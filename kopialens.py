@@ -11,9 +11,13 @@ The desktop app (shell/) starts it with ``--server``. The ``-m`` form mirrors ho
 workers from source, so the spawn sites and the command-line checks that find running workers work
 unchanged in both modes.
 """
+import os
 import sys
 
-USAGE = "usage: kopialens-server --server | --reset-password | --cli (the desktop app starts the server)"
+# Same as main.py: no OpenBLAS buffer per CPU thread, in every role this binary plays.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+USAGE ="usage: kopialens-server --server | --reset-password | --cli (the desktop app starts the server)"
 
 
 def run() -> int:

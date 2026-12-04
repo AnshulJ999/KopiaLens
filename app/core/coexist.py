@@ -28,6 +28,7 @@ log = get_logger("coexist")
 _SCAN_TTL = 10.0
 _scan_lock = threading.Lock()
 _scan_cache: tuple[float, tuple[list[dict], bool]] = (0.0, ([], False))
+_parent_pids: dict[tuple[int, float], int] = {}   # (pid, create time) -> parent pid, for live servers
 _OWNER_TTL = 86400.0            # maintenance owner and run times change rarely
 OWNER_OPEN_MAX_AGE = 3600.0     # a screen that shows them refreshes an answer older than this
 _owner_cache: dict[str, tuple[float, dict]] = {}
@@ -116,12 +117,25 @@ def _classify(exe: str, parent: str, pid: int, ours: set[int]) -> str:
     return "kopia"
 
 
+def _parent_pid(proc, seen: dict[tuple[int, float], int]) -> int:
+    """A process's parent pid, looked up once per process. psutil takes a snapshot of every
+    process for each parent lookup on Windows, and a server's parent never changes. The parent's
+    NAME is still read from the current scan, so a parent that has exited reads as unknown."""
+    key = (proc.pid, proc.create_time())
+    ppid = _parent_pids.get(key)
+    if ppid is None:
+        ppid = proc.ppid()
+    seen[key] = ppid
+    return ppid
+
+
 def _scan() -> tuple[list[dict], bool]:
     """One pass over the process list: every `kopia server start` this user can see (pid, app,
     config file, read-only) and whether KopiaUI is open. Names only for every process (cheap); the
     command line and parent are read only for processes named kopia or BlinkDisk. psutil's parent
-    lookup takes a process snapshot per call: asking it of every process took ~7 s here and stalled
-    the app's requests."""
+    lookup takes a process snapshot per call: asking it of every process stalled the app's
+    requests for seconds."""
+    global _parent_pids
     servers: list[dict] = []
     try:
         import psutil
@@ -133,6 +147,7 @@ def _scan() -> tuple[list[dict], bool]:
     default_cfg = os.path.join(kopia_config_dir(), "repository.config")
     names: dict[int, str] = {}
     candidates: list[int] = []
+    parents: dict[tuple[int, float], int] = {}
     kopiaui_open = False
     for proc in psutil.process_iter(["pid", "name"]):
         name = (proc.info.get("name") or "").lower()
@@ -148,13 +163,14 @@ def _scan() -> tuple[list[dict], bool]:
             if "server" not in cmd or "start" not in cmd:
                 continue
             exe = proc.exe() or (cmd[0] if cmd else "")
-            parent = names.get(proc.ppid(), "")
+            parent = names.get(_parent_pid(proc, parents), "")
             servers.append({"pid": pid, "exe": exe, "parent": parent,
                             "app": _classify(exe, parent, pid, ours),
                             "config": _flag_value(cmd, "--config-file") or default_cfg,
                             "readonly": "--readonly" in cmd})
         except Exception:  # noqa: BLE001 - access denied / process ended mid-scan
             continue
+    _parent_pids = parents   # only servers still running are kept
     return servers, kopiaui_open
 
 

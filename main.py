@@ -4,14 +4,20 @@ A 2nd instance (e.g. an auto-start-on-boot colliding with a manual/tray launch) 
 worker and hit DuckDB "Conflicting lock" errors BEFORE failing to bind the port - messy (though the
 DuckDB lock + port both prevent real damage). The guard exits cleanly first, and logs it to the
 normal log file so a boot-time collision is identifiable. It does NOT open a browser."""
+import os
 import socket
 import sys
 
-import uvicorn
+# numpy, loaded through pyarrow and DuckDB, makes OpenBLAS reserve buffers for every CPU thread:
+# a large memory commit for math KopiaLens never does. It must be set before anything loads
+# numpy; worker processes inherit it.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
-from app.core import auth
-from app.core.applog import get_logger, setup_logging
-from config import GUARD_HOST, PORT
+import uvicorn  # noqa: E402
+
+from app.core import auth  # noqa: E402
+from app.core.applog import get_logger, setup_logging  # noqa: E402
+from config import GUARD_HOST, PORT  # noqa: E402
 
 
 def _already_running(host: str, port: int) -> bool:

@@ -42,3 +42,32 @@ def test_the_base_directory_can_be_overridden(tmp_path, monkeypatch):
     assert os.path.exists(other / "w.parquet")
     assert sidecache.read("w", base=str(other)) == {"k": 1}
     assert sidecache.read("w") is None          # not in the default dir
+
+
+def test_a_cache_another_process_rewrites_is_read_again(tmp_path, monkeypatch):
+    # The index worker rewrites caches the app keeps in memory. A replace within one clock tick
+    # keeps the size and modification time, so only the file id tells the versions apart.
+    monkeypatch.setattr(sidecache, "CACHEDIR", str(tmp_path))
+    sidecache.write("n", {"v": 1})
+    assert sidecache.read("n") == {"v": 1}
+    first = os.stat(sidecache.path("n"))
+    other = tmp_path / "other"
+    sidecache.write("n", {"v": 2}, base=str(other))
+    os.utime(other / "n.parquet", ns=(first.st_atime_ns, first.st_mtime_ns))
+    os.replace(other / "n.parquet", sidecache.path("n"))
+    assert os.stat(sidecache.path("n")).st_size == first.st_size
+    assert sidecache.read("n") == {"v": 2}
+
+
+def test_an_encrypted_cache_kept_in_memory_is_not_served_while_locked(tmp_path, monkeypatch):
+    monkeypatch.setattr(sidecache, "CACHEDIR", str(tmp_path))
+    key = sidecache.crypto._new_key()
+    monkeypatch.setattr(sidecache.crypto, "enabled", lambda: True)
+    monkeypatch.setattr(sidecache.crypto, "_DATA_KEY", key)
+    assert sidecache.write("s", {"secret": 1}) is True
+    assert sidecache.crypto.file_is_encrypted(sidecache.path("s"))
+    assert sidecache.read("s") == {"secret": 1}
+    monkeypatch.setattr(sidecache.crypto, "_DATA_KEY", None)
+    assert sidecache.read("s") is None
+    monkeypatch.setattr(sidecache.crypto, "_DATA_KEY", key)
+    assert sidecache.read("s") == {"secret": 1}
