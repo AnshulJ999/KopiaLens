@@ -32,10 +32,11 @@ def _write(path: Path, payload: dict) -> None:
 
 
 class _Worker:
-    """A live kopia worker as psutil sees it: still running for one wait, then exited."""
+    """A live kopia worker as psutil sees it: still running for one wait, then exited (once
+    ``may_exit`` is set, when a test wants to look at it running)."""
 
-    def __init__(self, pid, cmd="app.index.worker", on_exit=None):
-        self.pid, self._cmd, self._waits, self._on_exit = pid, cmd, 0, on_exit
+    def __init__(self, pid, cmd="app.index.worker", on_exit=None, may_exit=None):
+        self.pid, self._cmd, self._waits, self._on_exit, self._may_exit = pid, cmd, 0, on_exit, may_exit
         self.terminated = False
 
     def cmdline(self):
@@ -45,6 +46,8 @@ class _Worker:
         self._waits += 1
         if self._waits == 1:
             raise psutil.TimeoutExpired(timeout)
+        if self._may_exit:
+            self._may_exit.wait(30)
         if self._on_exit:
             self._on_exit()
         return 0
@@ -71,7 +74,8 @@ def test_a_running_worker_is_taken_over_and_its_result_recorded(data, monkeypatc
         progress.unlink()
         _write(result, {"ok": True, "pid": 5001, "elapsed": 400.0, "trigger": "nightly", "stages": {"index": 1}})
 
-    worker = _Worker(5001, on_exit=finish)
+    checked = threading.Event()
+    worker = _Worker(5001, on_exit=finish, may_exit=checked)
     monkeypatch.setattr("psutil.Process", lambda pid: worker)
     done = []
 
@@ -79,6 +83,7 @@ def test_a_running_worker_is_taken_over_and_its_result_recorded(data, monkeypatc
     assert out["adopted"] == ["2"]
     assert not worker.terminated, "a healthy worker must be left running"
     assert nightly.reserved_repo() == "2", "the adopted run holds the slot so nothing starts beside it"
+    checked.set()
     _join_resumed()
 
     assert done == [("2", True, None)]
