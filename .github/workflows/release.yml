@@ -4,7 +4,10 @@
 # Nothing here runs on a push, a pull request or a schedule. It builds the commit of the tag given
 # (or the "commit" input) and, when asked, attaches the files to a DRAFT release in this repository.
 # Publishing, Docker's moving tags and the update service are handled outside this workflow.
-# A tag with a pre-release part (v1.2.0-beta.1) is a beta: the draft is marked pre-release.
+# A beta has a plain version like any other release; the "beta" input marks its draft pre-release.
+#
+# Most of a build is compiling, so the compiled Python and Rust are kept between runs. GitHub deletes
+# a cache nobody used for 7 days; the build after that starts from nothing and takes longer.
 #
 # Secrets (Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   the updater signing key
@@ -16,9 +19,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag in this repository, e.g. v1.2.3 or v1.3.0-beta.1"
+        description: "Release tag in this repository, e.g. v1.2.3"
         required: true
         type: string
+      beta:
+        description: "A beta release: the draft is marked pre-release and titled Beta"
+        type: boolean
+        default: false
       commit:
         description: "Commit or branch to build (empty: the commit of the tag)"
         type: string
@@ -28,11 +35,11 @@ on:
         type: boolean
         default: true
       linux_x64:
-        description: "Linux AppImage + deb + rpm (x64); betas: AppImage only"
+        description: "Linux AppImage + deb + rpm (x64)"
         type: boolean
         default: true
       linux_arm:
-        description: "Linux AppImage + deb + rpm (arm64, for Raspberry Pi 5 and ARM laptops); betas: AppImage only"
+        description: "Linux AppImage + deb + rpm (arm64, for Raspberry Pi 5 and ARM laptops)"
         type: boolean
         default: true
       macos:
@@ -44,17 +51,18 @@ on:
         type: boolean
         default: false
       docker:
-        description: "Docker image amd64 + arm64"
+        description: "Docker image"
         type: boolean
         default: true
       home_assistant:
-        description: "Home Assistant add-on images amd64 + aarch64 (needs Docker and Push images)"
+        description: "Home Assistant add-on image (needs Docker and Push images)"
         type: boolean
         default: true
-      amd64_images:
-        description: "Build the amd64 Docker and Home Assistant images here (off: built on the PC by the release script)"
-        type: boolean
-        default: true
+      images:
+        description: "Which images (the release script builds one kind on the PC when that is faster)"
+        type: choice
+        options: [both, amd64, arm64]
+        default: both
       push_images:
         description: "Push the images to GHCR; off: build and start-up check only"
         type: boolean
@@ -95,17 +103,17 @@ jobs:
       - id: v
         env:
           TAG: ${{ inputs.tag }}
+          BETA: ${{ inputs.beta }}
         run: |
           # The signing key is only ever used from main.
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::start this workflow from main (started from $GITHUB_REF)"; exit 1
           fi
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::tag must look like v1.2.3 or v1.2.3-beta.1, got '$TAG'"; exit 1
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag must look like v1.2.3, got '$TAG'"; exit 1
           fi
-          version="${TAG#v}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$([[ "$version" == *-* ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$BETA" >> "$GITHUB_OUTPUT"
       - id: c
         name: The commit to build
         env:
@@ -145,7 +153,7 @@ jobs:
           LINUX_ARM: ${{ inputs.linux_arm }}
           MACOS: ${{ inputs.macos }}
           MACOS_INTEL: ${{ inputs.macos_intel }}
-          AMD64_IMAGES: ${{ inputs.amd64_images }}
+          IMAGES: ${{ inputs.images }}
         run: |
           rows=()
           [ "$WINDOWS" = true ] && rows+=('{"name":"windows-x64","os":"windows-latest"}')
@@ -156,14 +164,17 @@ jobs:
           joined=$(IFS=,; echo "${rows[*]}")
           echo "desktop={\"include\":[${joined}]}" >> "$GITHUB_OUTPUT"
           echo "any_desktop=$([ ${#rows[@]} -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          docker='{"arch":"arm64","os":"ubuntu-24.04-arm"}'
-          ha='{"arch":"aarch64","docker_arch":"arm64","os":"ubuntu-24.04-arm"}'
-          if [ "$AMD64_IMAGES" = true ]; then
-            docker='{"arch":"amd64","os":"ubuntu-latest"},'"$docker"
-            ha='{"arch":"amd64","docker_arch":"amd64","os":"ubuntu-latest"},'"$ha"
+          docker=() ha=()
+          if [ "$IMAGES" != arm64 ]; then
+            docker+=('{"arch":"amd64","os":"ubuntu-latest"}')
+            ha+=('{"arch":"amd64","docker_arch":"amd64","os":"ubuntu-latest"}')
           fi
-          echo "docker={\"include\":[${docker}]}" >> "$GITHUB_OUTPUT"
-          echo "home_assistant={\"include\":[${ha}]}" >> "$GITHUB_OUTPUT"
+          if [ "$IMAGES" != amd64 ]; then
+            docker+=('{"arch":"arm64","os":"ubuntu-24.04-arm"}')
+            ha+=('{"arch":"aarch64","docker_arch":"arm64","os":"ubuntu-24.04-arm"}')
+          fi
+          echo "docker={\"include\":[$(IFS=,; echo "${docker[*]}")]}" >> "$GITHUB_OUTPUT"
+          echo "home_assistant={\"include\":[$(IFS=,; echo "${ha[*]}")]}" >> "$GITHUB_OUTPUT"
 
   key-check:
     name: Updater key
@@ -210,6 +221,7 @@ jobs:
       KOPIALENS_BUILD_ALLOW_DOWNLOADS: "1"   # Nuitka's own helper downloads; no one is there to confirm
       KOPIALENS_BANNED_FROM: service
       PYTHONUTF8: "1"
+      NUITKA_CACHE_DIR: ${{ github.workspace }}/klnuitka
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -218,6 +230,15 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      # Always a new key, so every build saves what it compiled; the newest earlier one is restored.
+      - name: Compiled Python from earlier builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NUITKA_CACHE_DIR }}
+          key: nuitka-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nuitka-${{ matrix.name }}-
       - name: Linux build packages
         if: runner.os == 'Linux'
         run: |
@@ -234,8 +255,26 @@ jobs:
             shell/cli-launcher -> ../../klbuild/launcher-target
             shell/disk-scanner -> ../../klbuild/scanner-target
           cache-bin: true
+      # Tauri's own build of its tool; compiling it takes 4-15 minutes. New checksums come with a new
+      # TAURI_CLI_VERSION (the release page of tauri-cli-v<version> lists them). ARM Linux has none.
       - name: Tauri CLI ${{ env.TAURI_CLI_VERSION }}
-        run: cargo tauri --version 2>/dev/null | grep -q "$TAURI_CLI_VERSION" || cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+        working-directory: ${{ runner.temp }}
+        run: |
+          cargo tauri --version 2>/dev/null | grep -q "$TAURI_CLI_VERSION" && exit 0
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) file=aarch64-apple-darwin.zip sum=ee35ee364a0c626df7852d9a5bc0c5394b6440772e9864cfb9b11dcb8d33f527 ;;
+            macOS-X64) file=x86_64-apple-darwin.zip sum=e5386ba6dadc3fbbdcf46c1f95b700f28caf03db979de50a29adb872022b4a57 ;;
+            Windows-X64) file=x86_64-pc-windows-msvc.zip sum=d3919ebe0bf7013dd98293862784dd37b8f76db2d650e13a3ec11c5dd799c519 ;;
+            Linux-X64) file=x86_64-unknown-linux-gnu.tgz sum=04ef3a9a2ed7b7dc479bef08ab40deee80065c99fc778f79ebce775eb72bbeff ;;
+            *) cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked; exit 0 ;;
+          esac
+          curl -fsSL --retry 3 -o "cargo-tauri-$file" \
+            "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI_VERSION/cargo-tauri-$file"
+          python -c 'import hashlib, shutil, sys; name, want, folder = sys.argv[1:]; got = hashlib.sha256(open(name, "rb").read()).hexdigest(); sys.exit(f"{name}: checksum is {got}") if got != want else shutil.unpack_archive(name, folder)' \
+            "cargo-tauri-$file" "$sum" tauri-cli
+          mv tauri-cli/cargo-tauri* "$HOME/.cargo/bin/"
+          chmod +x "$HOME"/.cargo/bin/cargo-tauri*
+          cargo tauri --version
       - name: Python packages
         run: python -m pip install -r requirements.txt "nuitka==$NUITKA_VERSION"
       - name: Build
@@ -367,13 +406,13 @@ jobs:
             ${{ env.GHCR_HA_IMAGE }}-${{ matrix.arch }}:${{ env.VERSION }}
             ${{ needs.prepare.outputs.prerelease != 'true' && format('{0}-{1}:latest', env.GHCR_HA_IMAGE, matrix.arch) || '' }}
       - name: Add-on folder for the add-on repository
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'aarch64'
         run: |
           mkdir -p "$RUNNER_TEMP/addon"
           cp -r packaging/homeassistant/kopialens "$RUNNER_TEMP/addon/"
           sed -i "s/^version: .*/version: \"$VERSION\"/" "$RUNNER_TEMP/addon/kopialens/config.yaml"
           grep -q "^version: \"$VERSION\"$" "$RUNNER_TEMP/addon/kopialens/config.yaml"
-      - if: matrix.arch == 'amd64'
+      - if: matrix.arch == 'aarch64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: homeassistant-addon
@@ -432,16 +471,15 @@ jobs:
       - name: Release notes from CHANGELOG.md
         if: inputs.publish == 'draft'
         run: |
-          # The version's section (a pre-release falls back to its base version's), up to the next "## [" heading.
+          # The version's section, up to the next "## [" heading.
           section() {
             awk -v h="## [$1]" 'index($0, h) == 1 { found = 1; next } found && /^## \[/ { exit } found { print }' CHANGELOG.md
           }
-          heading=$(grep -m1 -F "## [$VERSION]" CHANGELOG.md || grep -m1 -F "## [${VERSION%%-*}]" CHANGELOG.md || true)
+          heading=$(grep -m1 -F "## [$VERSION]" CHANGELOG.md || true)
           if [ -n "$heading" ] && ! grep -qE '[0-9]{4}-[0-9]{2}-[0-9]{2}' <<< "$heading"; then
             echo "::warning::'$heading' has no date yet; the public changelog gets the release date when the release is published"
           fi
           section "$VERSION" > "$RUNNER_TEMP/notes.md"
-          [ -s "$RUNNER_TEMP/notes.md" ] || section "${VERSION%%-*}" > "$RUNNER_TEMP/notes.md"
           if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
             echo "::warning::CHANGELOG.md has no section for $VERSION; the draft gets a placeholder note"
             echo "Draft made by the release builds. Check the files, write the notes, then publish." > "$RUNNER_TEMP/notes.md"
@@ -458,8 +496,9 @@ jobs:
           files=()
           for f in *; do [[ -f "$f" && "$f" != update-*.json ]] && files+=("$f"); done
           kind=()
-          [ "$PRERELEASE" = true ] && kind=(--prerelease)
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${kind[@]}" --title "KopiaLens $VERSION" \
+          title="KopiaLens $VERSION"
+          [ "$PRERELEASE" = true ] && kind=(--prerelease) && title="$title Beta"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${kind[@]}" --title "$title" \
             --notes-file "$RUNNER_TEMP/notes.md" "${files[@]}"
       - name: Summary
         run: |
