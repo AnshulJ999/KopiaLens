@@ -10,7 +10,7 @@ import sys
 from fastapi import APIRouter, HTTPException
 
 from config import APP_VERSION, DATA_DIR
-from ..core import engine, jobs, netaccess
+from ..core import checkin, engine, jobs, netaccess
 from ..core.applog import LOG_DIR
 from . import appconfig
 from ..settings import drop_defaults, load_settings, mutate_settings
@@ -60,7 +60,7 @@ def state() -> dict:
         for j in listed[:20]
     ]
     return {
-        "version": APP_VERSION, "platform": sys.platform,
+        "version": APP_VERSION, "beta": checkin.is_beta(), "platform": sys.platform,
         "data_dir": DATA_DIR, "log_dir": LOG_DIR,
         "prefs": _prefs(kl), "last_repo": settings.get("last_repo"),
         "repos": fresh["repos"], "pause": fresh["pause"], "jobs": recent,
@@ -96,7 +96,7 @@ def _update() -> dict | None:
     st = checkin.status()
     if not st["available"]:
         return None
-    return {"latest": st["latest"], "url": st["url"], "can_install": st["can_install"], "install": st["install"],
+    return {"latest": st["latest"], "beta": st["latest_beta"], "url": st["url"], "can_install": st["can_install"], "install": st["install"],
             "install_requested": checkin.install_requested(), "channel": st["channel"]}
 
 

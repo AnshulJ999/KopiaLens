@@ -9,6 +9,7 @@
           {{ logo_mark("tile", 'x-show="logo === \'tile\'" x-cloak') }}
           Kopia<span class="text-ok">Lens</span></button>
         <span x-show="lic.state === 'active' && showProBadge" x-cloak class="pro-mark" :title="lic.plan + (lic.name ? ', licensed to ' + lic.name : '')">Pro</span>
+        <span x-show="update().beta" x-cloak class="pro-mark beta-mark" :title="'You have ' + versionLabel() + ', a test version'" data-testid="beta-mark">Beta</span>
       </div>
       <div class="relative shrink-0" @click.outside="repoMenu = false">
         <button type="button" @click="repoMenu = !repoMenu" class="fld border border-bd bg-surface flex items-center gap-2 max-w-[16rem]" data-tour="repo"
@@ -166,7 +167,7 @@
           </div>
         </div>
         <button x-show="update().available" x-cloak @click="showUpdate = true" class="h-8 rounded border border-ok-bd bg-ok-bg text-ok px-2"
-                :title="'KopiaLens ' + update().latest + ' is out'">Update available</button>
+                :title="'KopiaLens ' + latestLabel() + ' is out'">Update available</button>
         <div class="relative" @click.outside="helpMenu = false">
           <button @click="toggleHelpMenu()" data-tour="help" class="h-8 w-8 rounded border border-bd kl-ibtn" :title="acct && acct.sign_in_on ? 'Help and account' : 'Help'" aria-label="Help" aria-haspopup="menu" :aria-expanded="helpMenu"><i class="ic ic-help"></i></button>
           <div x-show="helpMenu" x-cloak role="menu" class="absolute right-0 top-full mt-1 z-50 w-64 rounded-md border border-bd bg-surface shadow-lg py-1 text-sm">

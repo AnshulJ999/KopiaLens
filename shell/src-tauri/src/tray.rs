@@ -262,7 +262,12 @@ fn tooltip(h: Health, state: Option<&Value>) -> String {
         }
         _ => String::new(),
     };
-    format!("KopiaLens - {detail}")
+    format!("KopiaLens{} - {detail}", beta(state))
+}
+
+/// " Beta" while a copy runs (or, for an update, is offered) a beta version.
+fn beta(v: Option<&Value>) -> &'static str {
+    if v.and_then(|v| v.get("beta")).and_then(Value::as_bool) == Some(true) { " Beta" } else { "" }
 }
 
 pub fn pref(state: Option<&Value>, key: &str, default: &str) -> String {
@@ -368,10 +373,10 @@ fn build_menu(app: &AppHandle, h: Health, state: Option<&Value>) -> tauri::Resul
     menu.append(&MenuItem::with_id(app, "logs", "Open logs folder", true, None::<&str>)?)?;
     menu.append(&sep()?)?;
     if let Some(v) = state.map(|st| s(st, "version")).filter(|v| !v.is_empty()) {
-        menu.append(&MenuItem::with_id(app, "status:version", format!("KopiaLens {v}"), false, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(app, "status:version", format!("KopiaLens {v}{}", beta(state)), false, None::<&str>)?)?;
     }
     if let Some(u) = state.and_then(|st| st.get("update")).filter(|u| u.is_object()) {
-        let (latest, progress) = (s(u, "latest"), u.get("install").map(|i| s(i, "state")).unwrap_or(""));
+        let (latest, progress) = (format!("{}{}", s(u, "latest"), beta(Some(u))), u.get("install").map(|i| s(i, "state")).unwrap_or(""));
         let pct = u.get("install").and_then(|i| i.get("pct")).and_then(Value::as_i64);
         let busy = match progress {
             "waiting" => Some("Update waits for indexing and jobs".to_string()),

@@ -17,7 +17,7 @@ import threading
 import time
 import urllib.request
 
-from appversion import order_key
+from appversion import order_key, prerelease
 from config import APP_VERSION, CHECKIN_URL, COMPILED, DATA_DIR, DEMO_INSTANCE, REPO_URL, REPOS, is_demo, repo_record
 
 from .applog import get_logger
@@ -68,9 +68,28 @@ def stats_enabled() -> bool:
     return not _env_off("KOPIALENS_NO_USAGE_STATS") and bool(_kl().get("usage_stats", True))
 
 
-def channel() -> str:
-    """The update channel: "beta" also offers beta versions; anything else is "stable"."""
-    return "beta" if _kl().get("update_channel") == "beta" else "stable"
+def is_beta(info: dict | None = None) -> bool:
+    """This copy runs a version newer than the newest stable one. A beta has a plain version number, so
+    only the update service's last answer (``info``) can tell, and it stops being one when promoted."""
+    if info is None:
+        info = _read_state().get("update_info")
+    stable = info.get("stable") if isinstance(info, dict) else None
+    return prerelease(APP_VERSION) or bool(stable and _newer(APP_VERSION, stable))
+
+
+def version_label() -> str:
+    """The version as people see it: "1.3.0 Beta"."""
+    return f"{APP_VERSION} Beta" if is_beta() and not prerelease(APP_VERSION) else APP_VERSION
+
+
+def channel(info: dict | None = None) -> str:
+    """The update channel: "beta" also offers beta versions. Until the user picks one it follows the
+    version: a beta stays on beta until it, or a newer version, is stable."""
+    from ..settings import raw_kopialens_settings
+    chosen = raw_kopialens_settings().get("update_channel")
+    if chosen in ("stable", "beta"):
+        return chosen
+    return "beta" if is_beta(info) else "stable"
 
 
 def note_request(path: str) -> None:
@@ -281,6 +300,7 @@ def _clean_reply(data: dict) -> dict:
     by_major = data.get("latest_by_major")
     return {
         "latest": ver(data.get("latest")),
+        "stable": ver(data.get("stable")),
         "notice": _notice(data),
         "latest_by_major": {str(k): ver(v) for k, v in by_major.items() if ver(v) and str(k).isdigit()}
                            if isinstance(by_major, dict) else {},
@@ -306,8 +326,12 @@ def check_now(manual: bool = False) -> bool:
     if data is None:
         _write_state(retry_at=now + RETRY_AFTER_FAILURE)
         return False
+    info = _clean_reply(data)
+    now_on = channel(info)      # the answer itself can move a copy that never chose one
+    if now_on == "stable" and info["stable"]:
+        info["latest"] = info["stable"]
     _write_state(last_checkin_at=now, retry_at=0, stats_last=stats_enabled(),
-                 update_info={**_clean_reply(data), "manual": manual, "channel": channel()})
+                 update_info={**info, "manual": manual, "channel": now_on})
     if want_stats:
         _write_state(update_failed_at=None)
         with _lock:
@@ -332,8 +356,9 @@ def status() -> dict:
     enabled = updates_enabled()
     state = _read_state()
     info = state.get("update_info") if isinstance(state.get("update_info"), dict) else {}
+    on, beta = channel(info), is_beta(info)
     # An answer for the other channel no longer applies (the user switched since the last check).
-    if info.get("channel", "stable") != channel():
+    if info.get("channel", "stable") != on:
         info = {}
     latest = info.get("latest")
     # With automatic checks off, only an answer the user asked for (Check now) is shown.
@@ -341,11 +366,13 @@ def status() -> dict:
     available = bool(shown and _newer(latest, APP_VERSION))
     out = {
         "version": APP_VERSION,
-        "channel": channel(),
+        "beta": beta,
+        "channel": on,
         "checks_enabled": enabled,
         "stats_enabled": stats_enabled(),
         "available": available,
         "latest": latest if available else None,
+        "latest_beta": bool(available and info.get("stable") and _newer(latest, info["stable"])),
         "url": release_url(latest) if available else None,
         "notice": info.get("notice") if shown else None,
         "checked_at": info.get("checked_at"),

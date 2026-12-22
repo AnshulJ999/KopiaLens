@@ -67,7 +67,7 @@ def _showcase(rec: dict) -> dict:
 
 @router.get("/repos")
 def repos() -> dict:
-    from ..core import auth, dataupgrade, kopiabin
+    from ..core import auth, checkin, dataupgrade, kopiabin
     from ..core import repos as repo_store
 
     settings = load_settings()
@@ -76,6 +76,7 @@ def repos() -> dict:
     # server - anyone holding it could mint valid sessions. The UI only needs yes/no.
     kl.pop("auth_password_hash", None)
     kl["auth_protected"] = auth.enabled()
+    kl["update_channel"] = checkin.channel()   # follows the version until one is chosen
     from ..index.store import app_auto_threads, auto_limits, resolve_limits, worker_auto_threads
     kl["memory_auto"] = auto_limits()[0]  # what "Automatic" means on this PC
     limit = resolve_limits()[0]           # automatic threads follow the memory limit in use

@@ -93,6 +93,37 @@ def test_usage_stats_start_on_the_first_check_of_a_persistent_install(monkeypatc
     assert "install_id" not in sent[-1] and sent[-1]["stats"] == "waiting"
 
 
+def test_a_beta_is_told_apart_by_the_stable_version_and_follows_it(monkeypatch, sent):
+    """A beta has a plain number: it is one while newer than the newest stable version. A copy that never
+    chose a channel is on beta until then; a chosen channel stays."""
+    settings: dict = {}
+    reply: dict = {}
+    monkeypatch.setattr("app.settings.raw_kopialens_settings", lambda: settings)
+    monkeypatch.setattr(checkin, "APP_VERSION", "1.2.0")
+    monkeypatch.setattr(checkin, "_post", lambda payload: sent.append(payload) or dict(reply))
+
+    def check(**answer) -> dict:
+        reply.clear()
+        reply.update(answer)
+        assert checkin.check_now(manual=True)
+        return checkin.status()
+
+    s = check(latest="1.1.3", stable="1.1.3")
+    assert (s["beta"], s["channel"], s["available"]) == (True, "beta", False)
+    assert checkin.version_label() == "1.2.0 Beta"
+    s = check(latest="1.2.1", stable="1.1.3")
+    assert sent[-1]["channel"] == "beta"
+    assert (s["latest"], s["latest_beta"]) == ("1.2.1", True)
+    s = check(latest="1.3.0", stable="1.2.0")             # promoted, and a newer beta is out
+    assert (s["beta"], s["channel"], s["available"]) == (False, "stable", False)
+    assert checkin.version_label() == "1.2.0"
+    settings["update_channel"] = "beta"
+    s = check(latest="1.3.0", stable="1.2.0")
+    assert (s["channel"], s["latest"], s["latest_beta"]) == ("beta", "1.3.0", True)
+    s = check(latest="1.3.0")                             # an answer without the stable version
+    assert (s["beta"], s["latest_beta"], s["latest"]) == (False, False, "1.3.0")
+
+
 def test_check_now_compares_even_with_automatic_checks_off(monkeypatch, sent):
     _switches(monkeypatch, False, False)
     assert checkin.check_now(manual=True) is True

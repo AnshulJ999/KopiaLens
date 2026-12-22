@@ -34,6 +34,9 @@ const helpPart = {
 
     // ---- Updates ----
     update() { return (this.help && this.help.update) || {}; },
+    // "1.3.0 Beta": a beta has a plain number, so the word goes beside it.
+    versionLabel() { return (this.update().version || (this.help && this.help.version) || "") + (this.update().beta ? " Beta" : ""); },
+    latestLabel() { return this.update().latest + (this.update().latest_beta ? " Beta" : ""); },
     async checkUpdatesNow() {
       if (this.checkingUpdates) return;
       this.checkingUpdates = true;
@@ -43,7 +46,7 @@ const helpPart = {
         else await this.loadHelp();
         if (!r.ok) this.klNotify("Couldn't check for updates. Try again later.", "warn");
         else if (r.update.available) this.showUpdate = true;
-        else this.klNotify(`You have the latest version (${r.update.version}).`);
+        else this.klNotify(`You have the latest version (${this.versionLabel()}).`);
       } catch (e) {
         this.klNotify("Couldn't check for updates. Try again later.", "warn");
       } finally {
@@ -128,7 +131,7 @@ const helpPart = {
       const h = this.help || {};
       const base = h.links && h.links.repo ? h.links.repo.replace(/\/$/, "") : "";
       if (!base) return "";
-      const p = new URLSearchParams({ template: "bug_report.yml", version: h.version || "", ...fields });
+      const p = new URLSearchParams({ template: "bug_report.yml", version: this.versionLabel(), ...fields });
       return `${base}/issues/new?${p.toString()}`;
     },
     diagIssueUrl() {
@@ -143,7 +146,7 @@ const helpPart = {
       const h = this.help || {};
       const id = (this.diag && this.diag.id) || "";
       const subject = `KopiaLens problem (bundle ${id})`;
-      const body = `What happened:\n\nWhat I expected:\n\nKopiaLens ${h.version || ""}, ${h.install_type || ""}. Diagnostics bundle ${id} is attached.`;
+      const body = `What happened:\n\nWhat I expected:\n\nKopiaLens ${this.versionLabel()}, ${h.install_type || ""}. Diagnostics bundle ${id} is attached.`;
       this._openMail(`mailto:${(h.links && h.links.support_email) || ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
       this.diag.mailed = true;
     },
@@ -202,7 +205,7 @@ const helpPart = {
         const what = r.what.trim() + (r.expected.trim() ? `\n\nWhat I expected:\n${r.expected.trim()}` : "");
         let url;
         if (kind === "email") {
-          const body = `${what}\n\nKopiaLens ${h.version || ""}, ${h.install_type || ""}.${id ? ` Diagnostics file ${id} is attached.` : ""}`;
+          const body = `${what}\n\nKopiaLens ${this.versionLabel()}, ${h.install_type || ""}.${id ? ` Diagnostics file ${id} is attached.` : ""}`;
           url = `mailto:${(h.links && h.links.support_email) || ""}?subject=${encodeURIComponent("KopiaLens problem")}&body=${encodeURIComponent(body)}`;
         } else {
           url = this._issueUrl({ title: r.what.trim().split("\n")[0].slice(0, 80), what, ...(id ? { logs: `Diagnostics file ${id} (attached).` } : {}) });

@@ -120,7 +120,7 @@ def _licence_lines() -> list[str]:
 
 def _system_lines() -> list[str]:
     from . import checkin, kopiabin
-    lines = [f"KopiaLens version: {APP_VERSION}" + (f" (commit {APP_COMMIT})" if APP_COMMIT else ""),
+    lines = [f"KopiaLens version: {checkin.version_label()}" + (f" (commit {APP_COMMIT})" if APP_COMMIT else ""),
              f"Install type: {checkin.install_type()}",
              f"OS: {platform.platform()}", f"CPU: {platform.machine()} x{os.cpu_count()}",
              f"Python: {sys.version.split()[0]}"]

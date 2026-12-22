@@ -141,7 +141,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "retention_chip_color": "#2563eb",  # the custom chip colour
         "update_check": True,        # daily check for a newer version (docs/usage-stats.md)
         "usage_stats": True,         # anonymous usage stats sent with that check
-        # stable | beta (beta also offers beta versions); a beta build starts on beta
+        # stable | beta (beta also offers beta versions); until one is chosen, core/checkin.channel decides
         "update_channel": "beta" if prerelease(APP_VERSION) else "stable",
         "debug_log": False,          # also write data/logs/kopialens-debug.log at DEBUG (env KOPIALENS_DEBUG_LOG overrides)
         # Settings > Experimental (shown when "experimental" is on); a testing build starts with both on.
