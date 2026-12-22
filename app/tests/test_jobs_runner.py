@@ -24,6 +24,15 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, "_send_sigterm", lambda proc: False)
     calls = []
     monkeypatch.setattr(jobs.audit, "audit", lambda *a, **k: calls.append((a, k)))
+    run = jobs._run
+
+    def run_to_the_end(job, cmds):
+        try:
+            run(job, cmds)
+        finally:
+            job["_ended"] = True
+
+    monkeypatch.setattr(jobs, "_run", run_to_the_end)
     return calls
 
 
@@ -70,9 +79,12 @@ def _fake_stream(lines, rc=0, release=None, proc=None):
 
 
 def _wait_state(job, state, timeout=3.0):
+    """Wait until the job ended in ``state``. Its audit line and callbacks come after the state changes,
+    so this waits for the job thread, not only the state."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if jobs._JOBS.get(job["job_id"], {}).get("state") == state:
+        j = jobs._JOBS.get(job["job_id"], {})
+        if j.get("state") == state and j.get("_ended"):
             return
         time.sleep(0.02)
     raise AssertionError(f"job did not reach {state}: {jobs._JOBS.get(job['job_id'])}")

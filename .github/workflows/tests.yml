@@ -1,7 +1,8 @@
 # The test suite on Linux and macOS, after every push to main or beta and for pull requests.
 #
 # It only reports: nothing waits for it. A newer push to the same branch cancels the older run.
-# By hand: Actions > "Tests" > Run workflow, on any branch or commit, with an Intel Mac if wanted.
+# Automatic runs use an Intel Mac: GitHub often has no free Apple silicon machine and drops the job.
+# By hand: Actions > "Tests" > Run workflow, on any branch or commit and either Mac.
 
 name: Tests
 
@@ -15,10 +16,11 @@ on:
         description: "Branch, tag or commit to test (empty: the branch this is run from)"
         type: string
         default: ""
-      intel:
-        description: "Also test on an Intel Mac"
-        type: boolean
-        default: false
+      mac:
+        description: "Which Mac"
+        type: choice
+        options: [Intel, Apple silicon, both, none]
+        default: Intel
 
 permissions:
   contents: read
@@ -37,10 +39,11 @@ jobs:
     steps:
       - id: m
         env:
-          INTEL: ${{ inputs.intel }}
+          MAC: ${{ inputs.mac || 'Intel' }}
         run: |
-          rows='{"name":"Linux","os":"ubuntu-latest"},{"name":"macOS","os":"macos-latest"}'
-          if [ "$INTEL" = true ]; then rows="$rows"',{"name":"macOS Intel","os":"macos-15-intel"}'; fi
+          rows='{"name":"Linux","os":"ubuntu-latest"}'
+          case "$MAC" in Intel|both) rows="$rows"',{"name":"macOS Intel","os":"macos-15-intel"}';; esac
+          case "$MAC" in "Apple silicon"|both) rows="$rows"',{"name":"macOS Apple silicon","os":"macos-latest"}';; esac
           echo "matrix={\"include\":[${rows}]}" >> "$GITHUB_OUTPUT"
 
   test:
