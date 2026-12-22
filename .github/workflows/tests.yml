@@ -1,13 +1,14 @@
-# Mac check: the test suite on macOS (Apple silicon, optionally Intel).
+# The test suite on Linux and macOS, after every push to main or beta and for pull requests.
 #
-# On demand: Actions > "Mac check" > Run workflow, on any branch or commit. Use it before a release,
-# when merging a pull request, or during Mac-specific work.
-# Automatic runs on pushes that touch Mac-sensitive code are built in but off: uncomment the push
-# trigger below to turn them on.
+# It only reports: nothing waits for it. A newer push to the same branch cancels the older run.
+# By hand: Actions > "Tests" > Run workflow, on any branch or commit, with an Intel Mac if wanted.
 
-name: Mac check
+name: Tests
 
 on:
+  push:
+    branches: [main, beta]
+  pull_request:
   workflow_dispatch:
     inputs:
       ref:
@@ -18,20 +19,12 @@ on:
         description: "Also test on an Intel Mac"
         type: boolean
         default: false
-  # push:
-  #   branches: [main, beta]
-  #   paths:
-  #     - "shell/**"
-  #     - "packaging/**"
-  #     - "app/core/**"
-  #     - "app/backblaze/**"
-  #     - "requirements*.txt"
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-check-${{ github.ref }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -46,12 +39,12 @@ jobs:
         env:
           INTEL: ${{ inputs.intel }}
         run: |
-          rows='{"name":"apple-silicon","os":"macos-latest"}'
-          [ "$INTEL" = true ] && rows="$rows"',{"name":"intel","os":"macos-15-intel"}'
+          rows='{"name":"Linux","os":"ubuntu-latest"},{"name":"macOS","os":"macos-latest"}'
+          if [ "$INTEL" = true ]; then rows="$rows"',{"name":"macOS Intel","os":"macos-15-intel"}'; fi
           echo "matrix={\"include\":[${rows}]}" >> "$GITHUB_OUTPUT"
 
   test:
-    name: Tests on macOS ${{ matrix.name }}
+    name: ${{ matrix.name }}
     needs: plan
     strategy:
       fail-fast: false
@@ -60,6 +53,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
+      KOPIALENS_TEST_TIMEOUT: "600"   # small shared machines: only a stuck test should stop the run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +62,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - name: Python packages
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Tests

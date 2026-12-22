@@ -27,6 +27,8 @@ from pathlib import Path
 
 import psutil
 
+from app.tests._licensekit import licensekit_folder
+
 APP_ROOT = Path(__file__).resolve().parents[3]
 DEAD_URL = "http://127.0.0.1:9"         # nothing listens: check-in and licence calls fail at once
 REPO_PASSWORD = "fixture repo pw"
@@ -313,7 +315,7 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-KNOWN_ANSWERS = APP_ROOT.parents[1] / "LicenseKit" / "test-vectors" / "licensekit-known-answers.json"
+KNOWN_ANSWERS = licensekit_folder() / "test-vectors" / "licensekit-known-answers.json"
 
 
 def known_answer_licence() -> dict | None:

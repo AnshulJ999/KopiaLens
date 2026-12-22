@@ -133,9 +133,9 @@ def pytest_sessionstart(session):
 # loudly rather than eat the machine.
 os.environ["KOPIALENS_DUCKDB_MEMORY"] = "512MB"
 
-# A single test that runs longer than this is a bug, not a slow machine. The traceback names the
-# exact line, which is what turns "the suite is slow" into a one-line diagnosis.
-TEST_TIMEOUT = 60
+# A single test that runs longer than this (seconds) is stuck, or reads something enormous. The
+# traceback names the exact line. On Windows the forced stop can read as an access violation.
+TEST_TIMEOUT = int(os.environ.get("KOPIALENS_TEST_TIMEOUT") or 180)
 
 
 @pytest.fixture(autouse=True)

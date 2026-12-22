@@ -1,0 +1,5 @@
+#!/bin/sh
+# Checks what is about to be committed (guard.py explains the rules).
+py=$(command -v python3 || command -v python) || exit 0
+case "$(uname -s)" in MINGW* | MSYS*) py=python ;; esac
+exec "$py" "$(dirname "$0")/guard.py" staged

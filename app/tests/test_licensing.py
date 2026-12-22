@@ -14,6 +14,7 @@ from app.api import actions, deleteplan
 from app.api import jobs as jobs_api
 from app.licensing import features, licence
 from app.licensing.licensekit import NO_LICENCE
+from app.tests._licensekit import licensekit_folder
 
 REAL_CURRENT = licence.current   # captured before conftest's per-test Pro default
 
@@ -228,9 +229,9 @@ def test_every_route_that_builds_a_remove_command_checks_pro():
 
 
 def test_vendored_licensekit_matches_licensekit():
-    src = Path(__file__).resolve().parents[4] / "LicenseKit" / "licensekit"
+    src = licensekit_folder() / "licensekit"
     if not src.is_dir():
-        pytest.skip("LicenseKit source not next to KopiaLens")
+        pytest.skip("LicenseKit source not found")
     dst = Path(licence.__file__).parent / "licensekit"
     names = sorted(p.name for p in src.glob("*.py"))
     assert names == sorted(p.name for p in dst.glob("*.py"))

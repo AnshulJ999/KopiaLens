@@ -200,6 +200,8 @@ def test_set_kopia_rejects_junk_and_accepts_a_runnable_program(sandbox, tmp_path
 
 
 def test_set_kopia_with_an_empty_path_returns_to_automatic(sandbox):
+    if not kopiabin.info()["available"]:
+        pytest.skip("kopia isn't installed")
     out = setup.set_kopia(setup.KopiaPathRequest(path=""))
     assert "searched" in out and out["source"] != "setting"
 

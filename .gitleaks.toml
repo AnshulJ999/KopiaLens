@@ -1,0 +1,7 @@
+# gitleaks settings: its default rules, minus known false alarms.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Bundled third-party code: a keyboard shortcut in its docs reads like a key"
+paths = ['''^shell/vendor/''']

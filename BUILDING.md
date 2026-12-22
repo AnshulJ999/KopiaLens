@@ -20,11 +20,17 @@ To reset the sign-in password: `python main.py --reset-password`.
 ## Tests
 
 ```
-pip install -r requirements.txt -r requirements-dev.txt pytest
+pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest
 ```
 
+GitHub runs the same suite on Linux and macOS after every push to `main` or `beta` and for pull requests.
+
 The browser tests in `app/tests/ui` also need kopia, Playwright (`pip install playwright`, then `python -m playwright install chromium`) and the disk scanner (`cargo build --release` in `shell/disk-scanner`, with [Rust](https://rustup.rs) installed); they are skipped when kopia or Chromium is missing.
+
+## Commit checks
+
+`git config core.hooksPath .githooks` turns on this repository's git hooks. They stop a commit or push that holds a secret (found by [gitleaks](https://github.com/gitleaks/gitleaks), if it is installed) or a private file such as `.env` or `settings.json`.
 
 ## Build the server
 

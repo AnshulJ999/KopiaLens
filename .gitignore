@@ -1,5 +1,8 @@
 # Local settings and data
 data/
+devnotes/
+settings-link.json
+repos-link.json
 settings.json
 settings.json.tmp
 repos.json
@@ -18,6 +21,7 @@ __pycache__/
 venv/
 
 # Build output
+/COMMIT
 node_modules/
 shell/src-tauri/target/
 shell/src-tauri/gen/
