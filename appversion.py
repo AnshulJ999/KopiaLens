@@ -1,7 +1,8 @@
 """The KopiaLens version and build commit, from one place.
 
-Version: KOPIALENS_RELEASE_VERSION (a release build's tag) > the highest version tag on the current
-branch of a source checkout (kopialens/v* in the private repository, plain v* in the public one) >
+Version: KOPIALENS_RELEASE_VERSION (a release build's tag) > the VERSION file of a copy that also has a
+COMMIT file (builds and deployed copies write both, and such a copy may sit inside another repository) >
+the highest version tag on the current branch of a source checkout (kopialens/v* or plain v*) >
 the VERSION file, which builds write and installed copies, Docker and the web demo read.
 Commit: KOPIALENS_COMMIT (builds) > the COMMIT file a build ships > git's HEAD (a source checkout).
 Git's own files are read directly; git is run only to list the tags on the current branch, and without
@@ -117,7 +118,9 @@ def tag_version() -> str | None:
 
 def version() -> str:
     tagged = normalize(os.environ.get("KOPIALENS_RELEASE_VERSION", "") or "x")
-    return tagged or tag_version() or _read(os.path.join(HERE, "VERSION")) or "0.0.0"
+    written = _read(os.path.join(HERE, "VERSION"))
+    placed = written if _read(os.path.join(HERE, "COMMIT")) else None
+    return tagged or placed or tag_version() or written or "0.0.0"
 
 
 def stamp() -> str:
