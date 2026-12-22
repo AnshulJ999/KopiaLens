@@ -2,9 +2,13 @@
 server, installs it through the app and checks that the new version runs with its settings kept.
 
     python packaging\\update_test.py <old -updatetest setup.exe> <new release folder>
+    python packaging\\update_test.py --auto <old -updatetest setup.exe> <new release folder>
     python packaging\\update_test.py --here <old -updatetest setup.exe> <new release folder>
 
 Default: everything runs inside Windows Sandbox and nothing on this PC is touched.
+--auto: nobody needed. Uses the copy installed "just for me" on this PC (an install for everyone asks for
+admin), with a data folder of its own, and leaves that copy on the new version. Exit code 3: it couldn't
+run here, which says nothing about the update.
 --here: updates the test bed's installed copy on this PC (port 7128, its own data folder) instead.
 The script installs the old build over it, starts it and serves the update; a person then picks the
 Beta channel, checks for updates, clicks Install and answers the Windows prompt, while the script
@@ -211,8 +215,95 @@ def here(old_setup: str, new_dir: str) -> int:
     return 0 if ok else 1
 
 
+# ---------------------------------------------------------------- --auto
+
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KopiaLens"
+CANNOT_RUN = 3
+
+
+def _install(hive_name: str) -> str | None:
+    """The folder of the copy installed for everyone (HKEY_LOCAL_MACHINE) or for this user, if any."""
+    import winreg
+    try:
+        with winreg.OpenKey(getattr(winreg, hive_name), UNINSTALL_KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            return winreg.QueryValueEx(k, "InstallLocation")[0].strip('"')
+    except OSError:
+        return None
+
+
+def _post(path: str) -> dict:
+    request = urllib.request.Request(HERE_URL + path, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(request, timeout=60) as r:
+        return json.loads(r.read())
+
+
+def auto(old_setup: str, new_dir: str) -> int:
+    latest, new_setup = _load(new_dir)
+    old, new = _setup_version(old_setup), latest["version"]
+    print(f"Automatic update test: {old} -> {new}")
+    if _install("HKEY_LOCAL_MACHINE"):
+        print("  can't run: KopiaLens is installed for everyone here, and updating that asks for admin")
+        return CANNOT_RUN
+    checks: list[bool] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> bool:
+        checks.append(ok)
+        print(f"  {'PASS' if ok else 'FAIL'} {name} {detail}".rstrip(), flush=True)
+        return ok
+
+    def quit_copy(data: str) -> None:
+        folder = _install("HKEY_CURRENT_USER")
+        exe = os.path.join(folder, "KopiaLens.exe") if folder else ""
+        if os.path.isfile(exe):
+            subprocess.run([exe, "--quit"], env={**os.environ, "KOPIALENS_DATA_DIR": data}, timeout=120)
+            _wait(lambda: not _version(), 60)
+
+    if _version():
+        quit_copy(HERE_DATA)
+        if _version():
+            print(f"  can't run: a copy is still open at {HERE_URL}")
+            return CANNOT_RUN
+    os.makedirs(WORK, exist_ok=True)
+    data = tempfile.mkdtemp(prefix="auto-data-", dir=WORK)
+    port = int(HERE_URL.rsplit(":", 1)[1])
+    with open(os.path.join(data, "settings.json"), "w", encoding="utf-8") as fh:
+        json.dump({"kopialens": {"port": port, "control_port": port + 1, "update_channel": "beta", "usage_stats": False,
+                                 "task_view": "panel"}}, fh)
+    requests: list[str] = []
+    srv = _serve(latest, new_setup, requests)
+    try:
+        rc = subprocess.run([old_setup, "/P", "/CURRENTUSER"], timeout=600).returncode
+        if not check("the old version installs", rc == 0 and _installed_version() == old, f"exit {rc}, installed {_installed_version()}"):
+            return 1
+        exe = os.path.join(_install("HKEY_CURRENT_USER") or "", "KopiaLens.exe")
+        env = {**os.environ, "KOPIALENS_DATA_DIR": data, "KOPIALENS_CHECKIN_URL": f"http://127.0.0.1:{PORT}/v1/checkin"}
+        subprocess.Popen([exe, "--hidden"], env=env, close_fds=True)
+        if not check("it starts", _wait(lambda: _version() == old, 180), f"version {_version()}"):
+            return 1
+        found = _post("/api/help/check-updates")["update"]
+        if not check("it finds the new version and can install it", found.get("latest") == new and bool(found.get("can_install")),
+                     f"latest {found.get('latest')}, can install {found.get('can_install')}"):
+            return 1
+        _post("/api/help/install-update")
+        check("the new version runs after the update", _wait(lambda: _version() == new, 600), f"{old} -> {_version()}")
+        check("the installer recorded it", _installed_version() == new, f"{_installed_version()}")
+        with open(os.path.join(data, "settings.json"), encoding="utf-8") as fh:
+            kept = json.load(fh).get("kopialens", {})
+        check("settings are kept", kept.get("task_view") == "panel" and kept.get("update_channel") == "beta", f"{kept.get('task_view')}, {kept.get('update_channel')}")
+        check("the updater asked for the beta channel", any("/v1/update/" in r and "channel=beta" in r for r in requests))
+        check("the installer came from the test server", any("/files/new-setup.exe" in r for r in requests))
+        check("nothing is offered once updated", not _post("/api/help/check-updates")["update"].get("available"))
+    finally:
+        quit_copy(data)
+        srv.shutdown()
+        with open(os.path.join(WORK, "auto-requests.txt"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(requests) + "\n")
+    print(f"Update test {'passed' if all(checks) else 'FAILED'}: {sum(checks)}/{len(checks)} checks (data and logs: {data})")
+    return 0 if all(checks) else 1
+
+
 def main() -> int:
-    args = [a for a in sys.argv[1:] if a != "--here"]
+    args = [a for a in sys.argv[1:] if a not in ("--here", "--auto")]
     if len(args) != 2:
         print(__doc__)
         return 2
@@ -220,7 +311,8 @@ def main() -> int:
     if not os.path.isfile(old_setup):
         print(f"Missing installer: {old_setup}")
         return 2
-    return here(old_setup, new_dir) if "--here" in sys.argv[1:] else sandbox(old_setup, new_dir)
+    mode = auto if "--auto" in sys.argv[1:] else here if "--here" in sys.argv[1:] else sandbox
+    return mode(old_setup, new_dir)
 
 
 if __name__ == "__main__":

@@ -184,6 +184,8 @@ def test_dry_runs_do_not_take_the_write_lock(monkeypatch, isolated):
     monkeypatch.setattr(jobs, "kopia_job_stream", _fake_stream(["dry"], release=release))
     job = jobs.start_job("remove_files", "1", {"items": ["a"], "dry": True})
     _wait_running(job)
+    # Its own signal: stopping the dry run must not let this one finish.
+    monkeypatch.setattr(jobs, "kopia_job_stream", _fake_stream(["deleting"], release=threading.Event()))
     real = jobs.start_job("snapshot_delete", "1", {"snapshot_ids": ["s1"]})  # not blocked by the dry run
     assert real["state"] == "running"
     jobs.stop_job(job["job_id"])
