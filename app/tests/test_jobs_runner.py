@@ -367,11 +367,14 @@ def test_the_streamer_never_receives_a_doubled_kopia_prefix(monkeypatch, isolate
 
 
 def test_maintenance_running_is_scoped_and_state_gated(monkeypatch, isolated):
-    monkeypatch.setattr(jobs, "kopia_job_stream", _fake_stream(["gc found 0 unused contents"]))
+    release = threading.Event()
+    monkeypatch.setattr(jobs, "kopia_job_stream", _fake_stream(["gc found 0 unused contents"], release=release))
     assert jobs.maintenance_running() is False
     job = jobs.start_job("maintenance", "1", {"full": True})
+    _wait_running(job)
     assert jobs.maintenance_running() is True and jobs.maintenance_running("1") is True
     assert jobs.maintenance_running("2") is False
+    release.set()
     _wait_state(job, "done")
     assert jobs.maintenance_running() is False
 

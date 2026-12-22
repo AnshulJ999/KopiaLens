@@ -349,7 +349,7 @@ def test_each_connection_spills_into_its_own_temp_folder(tmp_path, monkeypatch):
 def test_sweep_removes_session_databases_a_crash_left_behind(tmp_path):
     d = tmp_path / "tmp"
     d.mkdir()
-    (d / "session_1234_abcdef.db").write_bytes(b"x")
+    (d / "session_4999999_abcdef.db").write_bytes(b"x")   # above every system's highest process id
     (d / "keep.parquet").write_bytes(b"x")
     assert crypto.sweep_sessions(str(d)) == 1
     assert (d / "keep.parquet").exists()
