@@ -39,6 +39,9 @@ Add `?lang=stretched` in development to see every text a third longer, the way a
 - **Tables** are described with `Column` (`ui/table/columns.ts`). A cell says what it is, and the table draws it. Nothing outside `ui/table/engine` knows which table library is used.
 - **Actions** (`actions/action.ts`) carry their label, icon, permission, Pro feature and confirm. Menus, buttons and shortcuts are built from them.
 - **Panels** use `Panel` (`ui/panel`) for their frame and `ask()` (`ui/confirm`) for a question. While one is open, or rows are selected, new data waits (`data/held.ts`).
+- **Parts that start without the app** (Settings, Backblaze, the documentation, the repository windows) are made with `later()` (`ui/later.ts`): they are fetched once the first page stands, or when they are opened before that. First-time setup and the tour load only when they are shown.
+- **A fault stays where it is:** each tab and each panel is drawn inside `Contained` (`ui/Contained.tsx`, for panels through `ui/panel/SafePanel.tsx`), which says so in that place and offers to try again.
+- **A panel is one `Panel` from its first moment on.** One that swaps a loading frame for another when its data arrives opens again after it was closed in between.
 - **Jobs** (anything long that kopia does) start with `startJob` (`panels/job`), which shows the panel. What a finished job makes out of date is in `data/jobs.ts`.
 - **Messages:** what a click did goes through `ui/notice`; a lasting problem is a banner (`shell/Banners.tsx`); a view that couldn't load says so in its own place (`ui/ViewError.tsx`).
 - **Texts** live in the text files, as whole sentences with plural forms (`_one`, `_other`). A wrong key or a missing value fails `npm run check`.
