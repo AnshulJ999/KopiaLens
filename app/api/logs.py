@@ -14,6 +14,8 @@ import re
 from fastapi import APIRouter, HTTPException
 
 from ..core.applog import DEBUG_LOG_FILE, LOG_FILE
+from .answers import answers
+from .shapes.tools import AppLog
 
 router = APIRouter(tags=["logs"])
 
@@ -42,6 +44,7 @@ def parse_records(text: str) -> list[dict]:
 
 
 @router.get("/logs/app")
+@answers(AppLog)
 def app_log_tail(limit: int = 500, file: str = "app", level: str = "info") -> dict:
     """The newest ``limit`` records of the app or debug log at ``level`` and above."""
     limit = max(1, min(limit, 2000))

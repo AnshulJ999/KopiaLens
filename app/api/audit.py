@@ -6,11 +6,14 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from ..core import audit
+from .answers import answers
+from .shapes.tools import AuditLog
 
 router = APIRouter(tags=["audit"])
 
 
 @router.get("/audit")
+@answers(AuditLog)
 def audit_tail(limit: int = 200, groups: str = "", hide_routine: bool = False) -> dict:
     """The last ``limit`` audit rows the Logs tab shows (oldest first), the file size and a count
     per filter chip. ``groups`` lists the chips that are on (none = everything); ``hide_routine``

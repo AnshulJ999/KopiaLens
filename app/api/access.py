@@ -11,6 +11,8 @@ from pydantic import BaseModel
 
 from ..core import auth, netaccess
 from ..settings import mutate_settings, raw_kopialens_settings
+from .answers import answers
+from .shapes.tools import RemoteAccess
 
 router = APIRouter(tags=["access"])
 
@@ -65,11 +67,13 @@ def _state(request: Request) -> dict:
 
 
 @router.get("/access")
+@answers(RemoteAccess)
 def get_access(request: Request) -> dict:
     return _state(request)
 
 
 @router.post("/access")
+@answers(RemoteAccess)
 def set_access(body: AccessUpdate, request: Request) -> dict:
     change: dict = {}
     if body.access is not None:

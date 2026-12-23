@@ -40,6 +40,9 @@ from ..index.holding import _segments, holding_snapshots
 from ..index.queries import versions as file_versions
 from . import freeids
 from .actions import FULL_LIST_CAP
+from .answers import answers
+from .shapes.common import Ok
+from .shapes.restoring import Opening, RestoreCheck, RestoreCheckStart, RestorePlan
 
 router = APIRouter(tags=["restore"])
 
@@ -280,6 +283,7 @@ def _compare(repo: str, r: dict, target: str, delete_extra: bool, cap: int | Non
 
 
 @router.post("/restore/plan")
+@answers(RestorePlan)
 def restore_plan(body: PlanBody) -> dict:
     return _plan(body)
 
@@ -338,6 +342,7 @@ _CHECKS_KEPT = 10
 
 
 @router.post("/restore/check")
+@answers(RestoreCheckStart)
 def restore_check_start(body: PlanBody) -> dict:
     """Start comparing every file with the destination (the preview stops at LIST_CAP)."""
     check_id = uuid.uuid4().hex[:12]
@@ -363,6 +368,7 @@ def restore_check_start(body: PlanBody) -> dict:
 
 
 @router.get("/restore/check/{check_id}")
+@answers(RestoreCheck)
 def restore_check_status(check_id: str) -> dict:
     st = _CHECKS.get(check_id)
     if st is None:
@@ -372,6 +378,7 @@ def restore_check_status(check_id: str) -> dict:
 
 
 @router.post("/restore/check/{check_id}/stop")
+@answers(Ok)
 def restore_check_stop(check_id: str) -> dict:
     st = _CHECKS.get(check_id)
     if st is not None:
@@ -433,6 +440,7 @@ def restore_download(repo: str, source: str, full_path: str, snapshot_id: str | 
 
 
 @router.post("/restore/open")
+@answers(Opening)
 def restore_open(body: OpenBody) -> dict:
     if not body.path or not os.path.exists(body.path):
         raise HTTPException(status_code=404, detail="That path does not exist.")

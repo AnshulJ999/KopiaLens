@@ -25,6 +25,8 @@ from ..core.applog import REPEATS, get_logger
 from ..core import audit
 from ..core.kopia import kopia, page_kopia_ok
 from ..index import sidecache
+from .answers import answers
+from .shapes.stats import DescriptionSaved, RepositoryStats
 
 router = APIRouter(tags=["stats"])
 log = get_logger("stats")
@@ -455,6 +457,7 @@ def refresh_stats(repo: str) -> None:
 
 
 @router.get("/stats")
+@answers(RepositoryStats)
 def stats(repo: str, refresh: bool = False) -> dict:
     """Fast read-only repo-level info for the Stats tab. Served from cache (serve-stale, saved
     across restarts); a stale cache is refreshed in the background. ``refresh`` recomputes now.
@@ -482,6 +485,7 @@ class DescriptionRequest(BaseModel):
 
 
 @router.post("/stats/description")
+@answers(DescriptionSaved)
 def set_description(payload: DescriptionRequest) -> dict:
     """Change this connection's description (`kopia repository set-client --description`)."""
     import config

@@ -9,6 +9,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..core import approvals, audit, auth, tokens, writemode
+from .answers import answers
+from .shapes.activity import ApiTokens, NewApiToken
+from .shapes.start import Approval, Approvals
 
 router = APIRouter()
 
@@ -20,6 +23,7 @@ def _state() -> dict:
 
 
 @router.get("/tokens")
+@answers(ApiTokens)
 def get_tokens() -> dict:
     return _state()
 
@@ -32,6 +36,7 @@ class CreateRequest(BaseModel):
 
 
 @router.post("/tokens")
+@answers(NewApiToken)
 def create_token(payload: CreateRequest) -> dict:
     """A token above Read-only asks for the KopiaLens password while sign-in is on."""
     if payload.mode != "read_only" and auth.enabled() and not writemode._password_ok(payload.password):
@@ -53,6 +58,7 @@ class EditRequest(BaseModel):
 
 
 @router.patch("/tokens/{token_id}")
+@answers(ApiTokens)
 def edit_token(token_id: str, payload: EditRequest) -> dict:
     """Raising the permission or extending the expiry asks for the password while sign-in is on."""
     old = next((t for t in tokens.list_tokens() if t["id"] == token_id), None)
@@ -81,6 +87,7 @@ def edit_token(token_id: str, payload: EditRequest) -> dict:
 
 
 @router.delete("/tokens/{token_id}")
+@answers(ApiTokens)
 def revoke_token(token_id: str) -> dict:
     gone = tokens.revoke(token_id)
     if gone is None:
@@ -92,6 +99,7 @@ def revoke_token(token_id: str) -> dict:
 # ---- approvals
 
 @router.get("/approvals")
+@answers(Approvals)
 def list_approvals() -> dict:
     from ..core import users
     return {"approvals": approvals.listing(), "waiting": approvals.waiting_count(), "ttl": approvals.TTL,
@@ -99,6 +107,7 @@ def list_approvals() -> dict:
 
 
 @router.get("/approvals/{approval_id}")
+@answers(Approval)
 def approval_status(approval_id: str) -> dict:
     rec = approvals.status(approval_id, tokens.current())
     if rec is None:
@@ -123,10 +132,12 @@ def _decide(approval_id: str, approve: bool, password: str | None) -> dict:
 
 
 @router.post("/approvals/{approval_id}/approve")
+@answers(Approvals)
 def approve(approval_id: str, payload: DecideRequest | None = None) -> dict:
     return _decide(approval_id, True, payload.password if payload else None)
 
 
 @router.post("/approvals/{approval_id}/deny")
+@answers(Approvals)
 def deny(approval_id: str) -> dict:
     return _decide(approval_id, False, None)

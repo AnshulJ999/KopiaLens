@@ -18,6 +18,10 @@ import config
 
 from ..core import audit, configbackup, exportname, pause, tls
 from ..core.applog import get_logger
+from .answers import answers
+from .shapes.common import Ok, Pause
+from .shapes.start import About, ConfigBackup, ConfigBackups, Host
+from .shapes.upkeep import Autostart, RestartAnswer, SettingsImport, SettingsRestorePlan, SettingsRestored
 
 log = get_logger("app")
 router = APIRouter(tags=["app"])
@@ -40,6 +44,7 @@ def notices() -> FileResponse:
 
 
 @router.get("/app/about")
+@answers(About)
 def about() -> dict:
     from ..core import auth, dataupgrade, kopiabin
     return {
@@ -87,6 +92,7 @@ def restart_requested() -> bool:
 
 
 @router.get("/app/host")
+@answers(Host)
 def host_info(request: Request) -> dict:
     """What this machine can do for the person using it (open folders, picker, mounts)."""
     from ..core import host
@@ -94,6 +100,7 @@ def host_info(request: Request) -> dict:
 
 
 @router.post("/app/restart")
+@answers(RestartAnswer)
 def restart() -> dict:
     """Restart KopiaLens. Under the desktop app the request is held for its status poll (every few
     seconds), which restarts this server; the control port is not needed. In Docker the server
@@ -122,6 +129,7 @@ class AutostartRequest(BaseModel):
 
 
 @router.get("/app/autostart")
+@answers(Autostart)
 def autostart() -> dict:
     """Start at logon, as the desktop app last reported it (``available`` false elsewhere)."""
     from . import shell
@@ -129,6 +137,7 @@ def autostart() -> dict:
 
 
 @router.post("/app/autostart")
+@answers(Autostart)
 def set_autostart(body: AutostartRequest) -> dict:
     """Turn Start at logon on or off: the desktop app applies it on its next status poll."""
     from . import shell
@@ -145,11 +154,13 @@ class PauseRequest(BaseModel):
 
 
 @router.get("/index/pause")
+@answers(Pause)
 def get_pause() -> dict:
     return pause.state()
 
 
 @router.post("/index/pause")
+@answers(Pause)
 def post_pause(body: PauseRequest) -> dict:
     try:
         return pause.pause(body.hours or None)
@@ -158,6 +169,7 @@ def post_pause(body: PauseRequest) -> dict:
 
 
 @router.post("/index/resume")
+@answers(Pause)
 def post_resume() -> dict:
     return pause.resume()
 
@@ -183,12 +195,14 @@ def _groups(groups: list[str]) -> list[str]:
 
 
 @router.get("/config-backups")
+@answers(ConfigBackups)
 def list_backups() -> dict:
     return {"backups": configbackup.list_backups(), "notices": configbackup.notices(),
             "keep": configbackup.KEEP, "groups": list(configbackup.GROUPS)}
 
 
 @router.post("/config-backups")
+@answers(ConfigBackup)
 def back_up_now() -> dict:
     made = configbackup.create("manual")
     if made is None:
@@ -197,6 +211,7 @@ def back_up_now() -> dict:
 
 
 @router.get("/config-backups/{backup_id}/preview")
+@answers(SettingsRestorePlan)
 def restore_preview(backup_id: str, groups: str = "settings,repos,accounts,keys") -> dict:
     """What restoring this backup would change, item by item. Nothing is written."""
     try:
@@ -206,6 +221,7 @@ def restore_preview(backup_id: str, groups: str = "settings,repos,accounts,keys"
 
 
 @router.post("/config-backups/{backup_id}/restore")
+@answers(SettingsRestored)
 def restore(backup_id: str, body: GroupsRequest) -> dict:
     try:
         out = configbackup.restore(backup_id, _groups(body.groups), body.keep)
@@ -226,6 +242,7 @@ def export(groups: str = "settings,repos") -> Response:
 
 
 @router.post("/config-backups/import")
+@answers(SettingsImport)
 async def import_preview(request: Request) -> dict:
     data = await request.body()
     if len(data) > 60 * 1024 * 1024:
@@ -237,6 +254,7 @@ async def import_preview(request: Request) -> dict:
 
 
 @router.post("/config-backups/import/apply")
+@answers(SettingsRestored)
 def import_apply(body: ImportApply) -> dict:
     try:
         out = configbackup.import_apply(body.token, _groups(body.groups), body.keep)
@@ -247,6 +265,7 @@ def import_apply(body: ImportApply) -> dict:
 
 
 @router.post("/config-backups/notices/{notice_id}/dismiss")
+@answers(Ok)
 def dismiss(notice_id: str) -> dict:
     configbackup.dismiss(notice_id)
     return {"ok": True}

@@ -36,6 +36,9 @@ from ..index.queries import (
     folder_summary,
     folder_top_children,
 )
+from .answers import answers
+from .shapes.panels import FolderContents, FolderDetail, FolderPolicy, FolderSummary, FolderVersions, PathOnDisk
+from .shapes.stats import Churn
 
 def _root_of(source_key: str) -> str:
     """The path a source is rooted at, no trailing separator, under its own case rule."""
@@ -95,6 +98,7 @@ def _with_source_physical(repo: str, out: dict) -> dict:
 
 
 @router.get("/churn")
+@answers(Churn)
 def churn(repo: str, days: int = 30, depth: int = 4, limit: int = 400,
           refresh: bool = False) -> dict:
     """New backed-up data in the last ``days``, rolled up three ways from one computation."""
@@ -109,6 +113,7 @@ def churn(repo: str, days: int = 30, depth: int = 4, limit: int = 400,
 
 
 @router.get("/folder/summary")
+@answers(FolderSummary)
 def folder_summary_route(repo: str, prefix: str = "", source: str | None = None) -> dict:
     """Instant folder facts + which sources back it up, each with its schedule and retention.
     Policy summaries come from the nightly-refreshed cache, so this stays a fast call."""
@@ -155,6 +160,7 @@ def folder_summary_route(repo: str, prefix: str = "", source: str | None = None)
 
 
 @router.get("/folder/contents")
+@answers(FolderContents)
 def folder_contents_route(repo: str, prefix: str = "", source: str | None = None,
                           limit: int = 500) -> dict:
     """Everything directly inside a folder (the folder panel's Contents tab)."""
@@ -173,6 +179,7 @@ def folder_contents_route(repo: str, prefix: str = "", source: str | None = None
 
 
 @router.get("/path/disk")
+@answers(PathOnDisk)
 def path_on_disk(source: str, path: str) -> dict:
     """The path on this computer's disk right now, for a source backed up from this computer.
     ``checked`` is False when the source is another computer's (nothing to compare)."""
@@ -192,6 +199,7 @@ def path_on_disk(source: str, path: str) -> dict:
 
 
 @router.get("/folder/versions")
+@answers(FolderVersions)
 def folder_versions(repo: str, prefix: str = "", source: str | None = None) -> dict:
     """How many distinct states the folder has had: the different folder objects at this path
     across every snapshot of the sources that back the folder itself (one object per state, since
@@ -211,6 +219,7 @@ def folder_versions(repo: str, prefix: str = "", source: str | None = None) -> d
 
 
 @router.get("/folder/policy")
+@answers(FolderPolicy)
 def folder_policy(repo: str, source: str = "", prefix: str = "") -> dict:
     """The EFFECTIVE kopia policy for this exact folder - kopia resolves inheritance, so a folder
     with its own rules (or its own ignore list) reports them rather than the source's. One
@@ -234,6 +243,7 @@ class FolderDetailRequest(BaseModel):
 
 
 @router.post("/folder/detail")
+@answers(FolderDetail)
 def folder_detail_route(payload: FolderDetailRequest) -> dict:
     """Deduped physical, freeable and shared for the whole subtree, over EVERY version.
 

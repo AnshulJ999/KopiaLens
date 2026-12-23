@@ -16,6 +16,8 @@ from pydantic import BaseModel
 from ..core import auth, users
 from ..core.applog import get_logger
 from ..index import crypto
+from .answers import answers
+from .shapes.upkeep import Account, AccountChange
 
 log = get_logger("account")
 router = APIRouter(tags=["account"])
@@ -118,11 +120,13 @@ def unlink() -> None:
 
 
 @router.get("/account")
+@answers(Account)
 def state() -> dict:
     return _state()
 
 
 @router.post("/account/create")
+@answers(AccountChange)
 def create(payload: CreateRequest, request: Request = None):
     """The first account (onboarding's Protect screen, or Settings before one exists)."""
     if users.has_accounts():
@@ -141,6 +145,7 @@ def create(payload: CreateRequest, request: Request = None):
 
 
 @router.post("/account/password")
+@answers(AccountChange)
 def change_password(payload: PasswordRequest):
     """Change the sign-in password - and the encryption password too while they are shared.
     Every other browser is signed out; this one gets a fresh session."""
@@ -166,6 +171,7 @@ def change_password(payload: PasswordRequest):
 
 
 @router.post("/account/username")
+@answers(AccountChange)
 def change_username(payload: UsernameRequest, request: Request):
     user = _account()
     name = payload.username.strip()
@@ -182,6 +188,7 @@ def change_username(payload: UsernameRequest, request: Request):
 
 
 @router.post("/account/sign-out-all")
+@answers(AccountChange)
 def sign_out_all():
     """Every existing session of the account stops working, this browser's included."""
     user = _account()
@@ -192,6 +199,7 @@ def sign_out_all():
 
 
 @router.post("/account/enabled")
+@answers(AccountChange)
 def set_enabled(payload: EnabledRequest, request: Request = None):
     """Sign-in on/off. Off keeps the account; on needs one. Switching off before any protection
     choice is onboarding's "skip protection", so it is under the first-run gate."""
@@ -211,6 +219,7 @@ def set_enabled(payload: EnabledRequest, request: Request = None):
 
 
 @router.post("/account/encryption/split")
+@answers(AccountChange)
 def split(payload: SplitRequest):
     """Give encryption its own password; the sign-in password stays as it is."""
     user = _account()
@@ -227,6 +236,7 @@ def split(payload: SplitRequest):
 
 
 @router.post("/account/encryption/join")
+@answers(AccountChange)
 def join(payload: JoinRequest):
     """Use the sign-in password for encryption again (one password for both)."""
     user = _account()

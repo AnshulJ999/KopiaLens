@@ -31,6 +31,9 @@ from pydantic import BaseModel
 from ..core import jobs as jobrunner
 from ..index import crypto, keyswitch, store
 from ..settings import mutate_settings
+from .answers import answers
+from .shapes.start import EncryptionChange, EncryptionStatus
+from .shapes.upkeep import EncryptionLevelStart, EncryptionReset, EncryptionResetPreview, RecoveryKey
 
 router = APIRouter(tags=["encryption"])
 
@@ -114,6 +117,7 @@ def _refuse(reason: str) -> HTTPException:
 
 
 @router.get("/encryption/status")
+@answers(EncryptionStatus)
 def status() -> dict:
     """Everything the UI needs to draw the section: is it set up, on, unlocked, remembered;
     which repos still need a rewrite; and what each repo's data currently is."""
@@ -121,6 +125,7 @@ def status() -> dict:
 
 
 @router.post("/encryption/setup")
+@answers(RecoveryKey)
 def setup(payload: SetupRequest) -> dict:
     """Create the keystore and turn the intent on. Existing data is NOT rewritten by this call -
     the response's ``pending`` lists the repos that need a switch."""
@@ -145,6 +150,7 @@ def setup(payload: SetupRequest) -> dict:
 
 
 @router.post("/encryption/unlock")
+@answers(EncryptionChange)
 def unlock(payload: UnlockRequest) -> dict:
     ok, reason = crypto.unlock_detailed(payload.password)
     if not ok:
@@ -153,6 +159,7 @@ def unlock(payload: UnlockRequest) -> dict:
 
 
 @router.post("/encryption/unlock-recovery")
+@answers(EncryptionChange)
 def unlock_recovery(payload: RecoveryRequest) -> dict:
     ok, reason = crypto.unlock_with_recovery_detailed(payload.recovery_key)
     if not ok:
@@ -161,6 +168,7 @@ def unlock_recovery(payload: RecoveryRequest) -> dict:
 
 
 @router.post("/encryption/lock")
+@answers(EncryptionChange)
 def lock() -> dict:
     """Forget the data key in this process and close every open store connection.
 
@@ -173,6 +181,7 @@ def lock() -> dict:
 
 
 @router.post("/encryption/change-password")
+@answers(EncryptionChange)
 def change_password(payload: ChangePasswordRequest) -> dict:
     if len(payload.new) < 8:
         raise HTTPException(status_code=400, detail="Use a password of at least 8 characters.")
@@ -185,6 +194,7 @@ def change_password(payload: ChangePasswordRequest) -> dict:
 
 
 @router.post("/encryption/reset-password")
+@answers(EncryptionChange)
 def reset_password(payload: ResetPasswordRequest) -> dict:
     """Forgot the password: set a new one with the recovery key. The recovery key keeps working."""
     if len(payload.new) < 8:
@@ -198,6 +208,7 @@ def reset_password(payload: ResetPasswordRequest) -> dict:
 
 
 @router.post("/encryption/recovery-key")
+@answers(RecoveryKey)
 def new_recovery_key(payload: UnlockRequest) -> dict:
     """Issue a fresh recovery key. The password proves the caller may have one."""
     ok, reason = crypto.unlock_detailed(payload.password)
@@ -210,6 +221,7 @@ def new_recovery_key(payload: UnlockRequest) -> dict:
 
 
 @router.post("/encryption/remember")
+@answers(EncryptionChange)
 def remember(payload: RememberRequest) -> dict:
     """Turn "remember on this machine" on or off (the OS keychain holds the data key)."""
     if payload.on and not crypto.unlocked():
@@ -222,6 +234,7 @@ def remember(payload: RememberRequest) -> dict:
 
 
 @router.post("/encryption/level")
+@answers(EncryptionLevelStart)
 def set_level(payload: LevelRequest) -> dict:
     """Move the whole install to an encryption level.
 
@@ -262,12 +275,14 @@ class ResetRequest(BaseModel):
 
 
 @router.get("/encryption/reset-preview")
+@answers(EncryptionResetPreview)
 def reset_preview() -> dict:
     """Start over after losing the password AND the recovery key: what goes, what rebuilds."""
     return keyswitch.reset_preview()
 
 
 @router.post("/encryption/reset")
+@answers(EncryptionReset)
 def reset(payload: ResetRequest) -> dict:
     """Forget the keystore, remove (or set aside) what it encrypted, turn encryption off and
     re-index from kopia. The kopia repositories are never touched."""

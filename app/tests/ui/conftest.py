@@ -75,6 +75,15 @@ def _watchdog():
         faulthandler.cancel_dump_traceback_later()
 
 
+@pytest.fixture(autouse=True)
+def _answers_fit_their_shapes():
+    """The frontend's types come from the shapes the routes declare (``app/api/answers.py``), so an
+    answer that differs from its shape fails the test that asked for it."""
+    yield
+    wrong = h.new_answer_problems()
+    assert not wrong, "answers differ from the shapes in app/api/shapes:\n  " + "\n  ".join(dict.fromkeys(wrong))
+
+
 @pytest.fixture(scope="session")
 def kopia() -> str:
     from app.core import kopiabin

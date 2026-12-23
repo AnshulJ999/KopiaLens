@@ -21,6 +21,10 @@ from ..index import foldercache
 from ..index.physical import file_detail, frees_for_files, storage_breakdown, stored_all_versions
 from ..index.queries import (_RANK_SORTS, _SEARCH_SORT, EXPORT_HEADER, group_by_folder, landing,
                              search_export, search_paths, versions)
+from .answers import answers
+from .shapes.browse import (AllReposSearchPage, FileVersions, FilesSpace, FolderGroups, FolderValues, FolderVersionCounts,
+                            MixedSearchPage, SearchPage)
+from .shapes.panels import FileDetail, StorageBreakdown
 
 router = APIRouter(tags=["search"])
 
@@ -34,6 +38,7 @@ def _saved_folder_values(repo: str, rows: list[dict], filtered: bool) -> dict[st
 
 
 @router.get("/search/group-by-folder")
+@answers(FolderGroups)
 def search_group_by_folder(
     repo: str, depth: int = 3, q: str = "", source: str | None = None, ext: str | None = None,
     ext_exclude: str | None = None, deleted_only: bool = False, min_gb: float = 0, min_files: int = 0,
@@ -68,6 +73,7 @@ class FolderVersionsRequest(BaseModel):
 
 
 @router.post("/search/folder-versions")
+@answers(FolderVersionCounts)
 def search_folder_versions(body: FolderVersionsRequest) -> dict:
     """How many distinct states each folder on screen has had: one tree walk per source
     for the whole page (capped at 100 folders)."""
@@ -106,6 +112,7 @@ class FolderValuesRequest(BaseModel):
 
 
 @router.post("/search/folder-values")
+@answers(FolderValues)
 def search_folder_values(body: FolderValuesRequest) -> dict:
     """One Search folder row's exact values: Physical (newest versions, each piece once), Physical
     (all) and Reclaimable - over the files the row stands for: the whole folder, only its loose
@@ -148,6 +155,7 @@ def _no_ids(rows: list) -> list:
 
 
 @router.get("/search")
+@answers(SearchPage)
 def search(
     repo: str,
     q: str = "",
@@ -253,6 +261,7 @@ def _ranked_cmp(field: str, desc: bool):
 
 
 @router.get("/search/mixed")
+@answers(MixedSearchPage)
 def search_mixed(
     repo: str, depth: int = 3, folder_min_gb: float = 0, folder_min_files: int = 0, min_depth: int = 0,
     q: str = "", deleted_only: bool = False, largest: bool = False, over_gb: float = 0,
@@ -332,6 +341,7 @@ _ALL_REPOS_DEPTH = 20_000
 
 
 @router.get("/search/all-repos")
+@answers(AllReposSearchPage)
 def search_all_repos(
     q: str = "", deleted_only: bool = False, largest: bool = False, over_gb: float = 0,
     ext: str | None = None, ext_exclude: str | None = None, sort: str = "size", dir: str = "desc",
@@ -391,6 +401,7 @@ class VersionsRequest(BaseModel):
 
 
 @router.post("/search/versions")
+@answers(FilesSpace)
 def search_versions(payload: VersionsRequest) -> dict:
     """All-versions sizes for the rows on screen: Stored (every version this path has held, shared
     chunks once) and Frees (what removing this file, every version, gives back - the file panel's
@@ -463,6 +474,7 @@ def export(
 
 
 @router.get("/search/versions")
+@answers(FileVersions)
 def file_versions(repo: str, source: str | None = None, full_path: str | None = None) -> dict:
     if not source or not full_path:
         raise HTTPException(status_code=400, detail="source and full_path are required")
@@ -472,6 +484,7 @@ def file_versions(repo: str, source: str | None = None, full_path: str | None = 
 
 
 @router.get("/search/detail")
+@answers(FileDetail)
 def detail(repo: str, source: str | None = None, full_path: str | None = None, others_cap: int = 500) -> dict:
     """Accurate per-file footprint: logical/physical/freeable + dedup chunks + shared paths
     (the first ``others_cap``; the panel's "Show all" asks for every one)."""
@@ -487,6 +500,7 @@ def detail(repo: str, source: str | None = None, full_path: str | None = None, o
 
 
 @router.get("/search/breakdown")
+@answers(StorageBreakdown)
 def breakdown(repo: str, source: str | None = None, full_path: str | None = None) -> dict:
     """Where a file's storage goes if it is deleted: freed bytes, identical copies, and the other
     files sharing its data."""

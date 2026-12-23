@@ -22,6 +22,8 @@ from ..index.queries import (
     tree_children_paths,
     tree_children_snaps,
 )
+from .answers import answers
+from .shapes.browse import PathHolders, Tree
 
 router = APIRouter(tags=["tree"])
 
@@ -136,6 +138,7 @@ def _covering_sources(repo: str, path: str) -> list[str]:
 
 
 @router.post("/tree/holders")
+@answers(PathHolders)
 def tree_holders(body: HoldersBody) -> dict:
     """Which backups hold each of these paths - the All-sources tree's file actions.
 
@@ -182,6 +185,7 @@ def _reply(repo: str, children: list[dict], mode: str) -> dict:
 
 
 @router.get("/tree")
+@answers(Tree)
 def tree(
     repo: str,
     source: str | None = None,

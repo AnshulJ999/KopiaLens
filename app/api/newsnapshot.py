@@ -16,6 +16,8 @@ import config
 from ..core import policyresolve
 from ..core.sources import sources_index
 from .policies import _defined, client_options
+from .answers import answers
+from .shapes.tools import NewSnapshotCheck, SourceFacts
 
 router = APIRouter(tags=["newsnapshot"])
 
@@ -55,6 +57,7 @@ def _policy_summary(repo: str, source: str) -> dict:
 
 
 @router.get("/newsnap/check")
+@answers(NewSnapshotCheck)
 def check(repo: str, path: str) -> dict:
     """Where a new snapshot of ``path`` would go. Paths are this computer's: KopiaLens can only
     back up what the machine it runs on can read."""
@@ -79,6 +82,7 @@ def check(repo: str, path: str) -> dict:
 
 
 @router.get("/newsnap/source")
+@answers(SourceFacts)
 def source_info(repo: str, source: str) -> dict:
     _need_kopia(repo)
     snaps = sources_index(repo).get(source)

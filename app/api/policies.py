@@ -39,6 +39,12 @@ from ..core.policybackup import BackupError
 from ..core.policytargets import TargetError
 from ..index import policypricing
 from ..core import atomicfile
+from .answers import answers
+from .shapes.panels import PathRules, RuleVariants
+from .shapes.policies import (ExclusionTargets, IgnoreFiles, MultiPolicyPlan, NewPolicyBackup, PoliciesOverview, PolicyBackupFile,
+                              PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft, PolicyFields, PolicyRestore, PolicyRestoreCommand,
+                              PolicySave, RulePreview, RulePrices, ScriptsChange, StoredRulePrices)
+from .shapes.start import KopiaClient
 
 router = APIRouter(tags=["policies"])
 
@@ -184,6 +190,7 @@ class VariantsBody(BaseModel):
 # ---- read half -------------------------------------------------------------------------
 
 @router.get("/policies/overview")
+@answers(PoliciesOverview)
 def overview(repo: str) -> dict:
     """Left-rail data: the global policy + every source with its inheritance state."""
     _kopia_repo(repo)
@@ -343,6 +350,7 @@ class ScriptsRequest(BaseModel):
 
 
 @router.post("/client/scripts")
+@answers(ScriptsChange)
 def set_scripts(body: ScriptsRequest) -> dict:
     """Allow or block snapshot scripts on this computer: the one top-level `enableActions` value
     in the connection file (kopia has no command for it; reconnecting rewrites the whole
@@ -379,6 +387,7 @@ def set_scripts(body: ScriptsRequest) -> dict:
 
 
 @router.get("/client")
+@answers(KopiaClient)
 def client(repo: str) -> dict:
     """This computer's kopia identity for the repo (user@host), for the owner filter."""
     _kopia_repo(repo)
@@ -386,6 +395,7 @@ def client(repo: str) -> dict:
 
 
 @router.get("/policies/meta")
+@answers(PolicyFields)
 def meta(repo: str) -> dict:
     """Field catalogue, option lists, and this computer's kopia client facts."""
     _kopia_repo(repo)
@@ -394,6 +404,7 @@ def meta(repo: str) -> dict:
 
 
 @router.post("/policies/resolve")
+@answers(PolicyDraft)
 def resolve_draft(body: ResolveBody) -> dict:
     """Effective values and where each comes from, before and after the staged changes."""
     _kopia_repo(body.repo)
@@ -449,6 +460,7 @@ class MultiBody(BaseModel):
 
 
 @router.post("/policies/multi-plan")
+@answers(MultiPolicyPlan)
 def multi_plan(body: MultiBody) -> dict:
     """Per field and target: today's value, whether it is inherited, and the shared parent."""
     _kopia_repo(body.repo)
@@ -487,6 +499,7 @@ class PreviewBody(BaseModel):
 
 
 @router.post("/policies/preview")
+@answers(RulePreview)
 def preview(body: PreviewBody) -> dict:
     """What one rule keeps out, listed: from the index (a new rule) or from disk (an active rule,
     whose matches were never indexed)."""
@@ -544,6 +557,7 @@ def check_status(repo: str) -> dict:
 
 
 @router.get("/policies/detail")
+@answers(PolicyDetail)
 def detail(repo: str, target: str = "") -> dict:
     """Full policy for ONE target (defined + effective + the rule block the tab renders)."""
     _kopia_repo(repo)
@@ -592,6 +606,7 @@ def detail(repo: str, target: str = "") -> dict:
 
 
 @router.post("/policies/price")
+@answers(RulePrices)
 def price(body: PriceBody) -> dict:
     """"Keeping out" pricing for each pattern - LIVE, for small rule sets only (the dialog's
     rule-about-to-be-added case). Large rule sets read the nightly-stored numbers instead:
@@ -618,6 +633,7 @@ def price(body: PriceBody) -> dict:
 
 
 @router.get("/policies/stored-prices")
+@answers(StoredRulePrices)
 def stored_prices(repo: str, target: str = "") -> dict:
     """Nightly-stored "keeping out" numbers for one target (whole policies - the Global
     rollup's 250 rules cost nothing to read here). Shape matches POST /policies/price's
@@ -635,6 +651,7 @@ def stored_prices(repo: str, target: str = "") -> dict:
 
 
 @router.get("/policies/ignore-files")
+@answers(IgnoreFiles)
 def ignore_files(repo: str, target: str = "") -> dict:
     """Dot-ignore files found under a target (whole repo when omitted) with the rules each holds
     and what they keep out. Read from the nightly artifact - no kopia calls."""
@@ -645,6 +662,7 @@ def ignore_files(repo: str, target: str = "") -> dict:
 
 
 @router.get("/policies/path-status")
+@answers(PathRules)
 def path_status(repo: str, source: str = "", path: str = "", is_folder: bool = False) -> dict:
     """The rule list a source uses for one path, and whether a rule already leaves it out."""
     _kopia_repo(repo)
@@ -657,6 +675,7 @@ def path_status(repo: str, source: str = "", path: str = "", is_folder: bool = F
 
 
 @router.post("/policies/exclusion-targets")
+@answers(ExclusionTargets)
 def exclusion_targets(body: TargetsBody) -> dict:
     """Policies that can receive an exclusion for ``path``, Smart picks first, each with its
     before/after coverage per source. ``price: false`` (default) keeps this a pure resolution
@@ -675,6 +694,7 @@ def exclusion_targets(body: TargetsBody) -> dict:
 
 
 @router.post("/policies/exclusion-variants")
+@answers(RuleVariants)
 def exclusion_variants(body: VariantsBody) -> dict:
     """Ready-made exclusion rules for the file/folder panel, each written for the policy Smart
     picks for it. Reads the cached policy export; no kopia call."""
@@ -787,6 +807,7 @@ def _build_diff(repo: str, target: str, changes: Changes, force: bool = False,
 
 
 @router.post("/policies/diff")
+@answers(PolicyDiff)
 def diff(body: DiffBody) -> dict:
     """Review data for staged edits - nothing is written."""
     _kopia_repo(body.repo)
@@ -796,6 +817,7 @@ def diff(body: DiffBody) -> dict:
 
 
 @router.post("/policies/save")
+@answers(PolicySave)
 def save(body: SaveBody) -> dict:
     """Preview -> confirm dialog -> HERE: fail-closed backup, then the write, then cache
     invalidation. A backup that cannot be produced and verified refuses the write."""
@@ -884,6 +906,7 @@ def _write_rules(repo: str, target: str, changes: Changes, log=None) -> dict:
 # ---- backups ---------------------------------------------------------------------------
 
 @router.get("/policies/backups")
+@answers(PolicyBackups)
 def backups(repo: str) -> dict:
     _kopia_repo(repo)
     return {"repo": repo, "dir": policybackup.backup_dir(repo),
@@ -892,6 +915,7 @@ def backups(repo: str) -> dict:
 
 
 @router.post("/policies/backup")
+@answers(NewPolicyBackup)
 def manual_backup(body: BackupBody) -> dict:
     _kopia_repo(body.repo)
     try:
@@ -902,6 +926,7 @@ def manual_backup(body: BackupBody) -> dict:
 
 
 @router.get("/policies/backup-file")
+@answers(PolicyBackupFile)
 def backup_file(repo: str, name: str = "") -> dict:
     _kopia_repo(repo)
     try:
@@ -914,6 +939,7 @@ def backup_file(repo: str, name: str = "") -> dict:
 
 
 @router.get("/policies/restore-cmd")
+@answers(PolicyRestoreCommand)
 def restore_cmd(repo: str, name: str = "", mode: str = "merge") -> dict:
     """The always-available copy path: the exact kopia command a restore would run."""
     _kopia_repo(repo)
@@ -934,6 +960,7 @@ def restore_cmd(repo: str, name: str = "", mode: str = "merge") -> dict:
 
 
 @router.post("/policies/restore")
+@answers(PolicyRestore)
 def restore(body: RestoreBody) -> dict:
     repo = _kopia_repo(body.repo)
     if not body.confirmed:

@@ -16,6 +16,10 @@ from config import is_demo
 from ..core import auth, basepath, host, kopiabin, repos, users
 from ..index import crypto
 from ..settings import load_settings, mutate_settings, raw_kopialens_settings
+from .answers import answers
+from .shapes.common import Ok
+from .shapes.start import Setup
+from .shapes.upkeep import FirstIndexStart, SetupBegun
 
 router = APIRouter(tags=["onboarding"])
 
@@ -75,6 +79,7 @@ def _set_onboarded(value: bool) -> None:
 
 
 @router.get("/onboarding/state")
+@answers(Setup)
 def state(request: Request) -> dict:
     """Everything the onboarding screens need before any other call. Reachable while setup is
     closed, so it carries nothing about the repositories beyond whether any exist."""
@@ -111,6 +116,7 @@ def state(request: Request) -> dict:
 
 
 @router.post("/onboarding/setup-code")
+@answers(Ok)
 def setup_code(payload: CodeRequest) -> JSONResponse:
     """Check the setup code once and remember it in this browser for the rest of setup."""
     if not auth.first_run_state()["needs_code"]:
@@ -124,6 +130,7 @@ def setup_code(payload: CodeRequest) -> JSONResponse:
 
 
 @router.post("/onboarding/begin")
+@answers(SetupBegun)
 def begin() -> dict:
     """Mark onboarding as in progress, so a reload after the first repository resumes it."""
     if needed():
@@ -132,6 +139,7 @@ def begin() -> dict:
 
 
 @router.post("/onboarding/restart")
+@answers(Ok)
 def restart() -> dict:
     """Run setup again on an install that is already set up; nothing is reset."""
     _update(onboarded=False, setup_rerun=True)
@@ -139,6 +147,7 @@ def restart() -> dict:
 
 
 @router.post("/onboarding/answer")
+@answers(Ok)
 def answer(payload: AnswerRequest) -> dict:
     """The Welcome screen's "Have you used kopia before?" answer."""
     if payload.kopia_user not in ("yes", "no"):
@@ -148,6 +157,7 @@ def answer(payload: AnswerRequest) -> dict:
 
 
 @router.post("/onboarding/skip")
+@answers(Ok)
 def skip(payload: SkipRequest, request: Request) -> dict:
     """Skip setup, or leave it for later: the app opens with a Finish setup banner. With no
     protection choice yet, sign-in is switched off, as Skip protection does."""
@@ -161,6 +171,7 @@ def skip(payload: SkipRequest, request: Request) -> dict:
 
 
 @router.post("/onboarding/resume")
+@answers(Ok)
 def resume() -> dict:
     """Finish setup from the banner: setup opens again at the step it was left on."""
     _update(onboarded=False, setup_rerun=None)
@@ -168,6 +179,7 @@ def resume() -> dict:
 
 
 @router.post("/onboarding/close")
+@answers(Ok)
 def close() -> dict:
     """Close "Run setup again" without finishing it; nothing it already saved is undone."""
     _update(onboarded=True, setup_rerun=None)
@@ -175,6 +187,7 @@ def close() -> dict:
 
 
 @router.post("/onboarding/dismiss")
+@answers(Ok)
 def dismiss() -> dict:
     """Hide the Finish setup banner for good."""
     _update(setup_skipped=None, setup_step=None)
@@ -182,6 +195,7 @@ def dismiss() -> dict:
 
 
 @router.post("/onboarding/finish")
+@answers(Ok)
 def finish() -> dict:
     if not repos.all_records():
         raise HTTPException(status_code=400, detail="Connect a repository first.")
@@ -190,6 +204,7 @@ def finish() -> dict:
 
 
 @router.post("/onboarding/start-indexing")
+@answers(FirstIndexStart)
 def start_indexing(payload: StartRequest) -> dict:
     """Index the new repositories now, one after another: each is queued with no wait, and the
     queue starts the next as soon as the previous pass finishes."""

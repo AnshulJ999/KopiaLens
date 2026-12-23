@@ -16,6 +16,10 @@ from config import APP_VERSION, DISCORD_URL, DOCS_URL, FEEDBACK_URL, REPO_URL, S
 
 from ..core import checkin, diagnostics, exportname, netaccess
 from ..core.kopia import page_kopia_ok
+from .answers import answers
+from .shapes.common import Ok
+from .shapes.start import HelpInfo
+from .shapes.upkeep import DiagnosticsPreview, Docs, UpdateCheck, UsagePreview
 
 router = APIRouter(tags=["help"])
 
@@ -24,6 +28,7 @@ _INDEX_LINK = re.compile(r"^\s*-\s*\[[^\]]+\]\(([^)#]+\.md)")
 
 
 @router.get("/help/docs")
+@answers(Docs)
 def docs() -> dict:
     """Every page of the user docs, grouped the way docs/README.md lists them (unlisted pages last)."""
     pages = {}
@@ -60,6 +65,7 @@ def docs_file(path: str) -> FileResponse:
 
 
 @router.get("/help/info")
+@answers(HelpInfo)
 def info() -> dict:
     from ..licensing import licence
     state = licence.status().get("state")
@@ -76,6 +82,7 @@ def info() -> dict:
 
 
 @router.post("/help/check-updates")
+@answers(UpdateCheck)
 def check_updates() -> dict:
     """Check now (the Settings button). The daily schedule is unchanged."""
     ok = checkin.check_now(manual=True)
@@ -83,6 +90,7 @@ def check_updates() -> dict:
 
 
 @router.post("/help/install-update")
+@answers(Ok)
 def install_update() -> dict:
     """Asks the desktop app to install the update (it waits for indexing and jobs to finish)."""
     st = checkin.status()
@@ -93,6 +101,7 @@ def install_update() -> dict:
 
 
 @router.get("/help/usage-preview")
+@answers(UsagePreview)
 def usage_preview() -> dict:
     """Exactly what the next check-in sends with the current settings."""
     if not (checkin.updates_enabled() or checkin.stats_enabled()):
@@ -109,6 +118,7 @@ def _days(days: int) -> int:
 
 
 @router.get("/diagnostics/preview")
+@answers(DiagnosticsPreview)
 def diagnostics_preview(request: Request, sections: str = "", anonymise: bool = True, days: int = 7) -> dict:
     with page_kopia_ok("the user is building a diagnostics report"):
         out = diagnostics.build(_sections(sections), anonymise=anonymise, days=_days(days),
@@ -124,6 +134,7 @@ class FeedbackRequest(BaseModel):
 
 
 @router.post("/help/feedback")
+@answers(Ok)
 def feedback(payload: FeedbackRequest) -> dict:
     """Help > Give feedback: passed to the check-in service, with only the version and system added."""
     message = payload.message.strip()

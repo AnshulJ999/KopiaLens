@@ -16,6 +16,10 @@ import config
 
 from ..core import approvals, audit, coexist, engine, filecrypto, jobs, pause as index_pause
 from ..core.applog import get_logger
+from .answers import answers
+from .shapes.activity import BackupsDetail, DescriptionChange, NameFixed, SourcePauseState, TaskDetail, Tasks
+from .shapes.common import Ok
+from .shapes.jobs import EngineAlerts, EnginePause, EngineSources, EngineStatus, RepoBackups, TaskStop
 
 log = get_logger("api.engine")
 
@@ -32,6 +36,7 @@ def _need_repo(repo: str) -> None:
 
 
 @router.get("/engine/status")
+@answers(EngineStatus)
 def status() -> dict:
     return {"pause": engine.pause_state(None),
             "repos": [engine.repo_status(r) for r in _kopia_repos()],
@@ -41,6 +46,7 @@ def status() -> dict:
 
 
 @router.get("/engine/repo")
+@answers(BackupsDetail)
 def repo_detail(repo: str) -> dict:
     if config.DEMO_SHOW is not None and config.is_demo(repo):
         # A showcase demo copy: backups read as run by KopiaLens; nothing behind it runs.
@@ -59,12 +65,14 @@ def repo_detail(repo: str) -> dict:
 
 
 @router.get("/engine/sources")
+@answers(EngineSources)
 def sources(repo: str) -> dict:
     _need_repo(repo)
     return {"running": engine.running(repo) is not None, "sources": engine.source_status(repo)}
 
 
 @router.get("/engine/alerts")
+@answers(EngineAlerts)
 def alert_list(after: int = 0) -> dict:
     return {"alerts": engine.alerts(after)}
 
@@ -77,6 +85,7 @@ class ChoiceRequest(BaseModel):
 
 
 @router.post("/engine/choice")
+@answers(RepoBackups)
 def choice(payload: ChoiceRequest) -> dict:
     _need_repo(payload.repo)
     try:
@@ -98,6 +107,7 @@ def _hours(h: float) -> float:
 
 
 @router.post("/engine/pause")
+@answers(EnginePause)
 def pause(payload: PauseRequest) -> dict:
     if payload.repo is not None:
         _need_repo(payload.repo)
@@ -109,6 +119,7 @@ class RepoRequest(BaseModel):
 
 
 @router.post("/engine/resume")
+@answers(EnginePause)
 def resume(payload: RepoRequest) -> dict:
     if payload.repo is not None:
         _need_repo(payload.repo)
@@ -127,6 +138,7 @@ class SourcePause(BaseModel):
 
 
 @router.post("/engine/source-pause")
+@answers(SourcePauseState)
 def source_pause(payload: SourcePause) -> dict:
     _need_repo(payload.repo)
     if config.repo_record(payload.repo).get("engine") != "kopialens":
@@ -135,12 +147,14 @@ def source_pause(payload: SourcePause) -> dict:
 
 
 @router.post("/engine/source-resume")
+@answers(SourcePauseState)
 def source_resume(payload: SourcePause) -> dict:
     _need_repo(payload.repo)
     return engine.resume_source(payload.repo, payload.source)
 
 
 @router.post("/engine/snapshot")
+@answers(Ok)
 def snapshot(payload: SourceRequest) -> dict:
     _need_repo(payload.repo)
     try:
@@ -155,6 +169,7 @@ def snapshot(payload: SourceRequest) -> dict:
 
 
 @router.post("/engine/cancel")
+@answers(Ok)
 def cancel(payload: SourceRequest) -> dict:
     _need_repo(payload.repo)
     try:
@@ -172,6 +187,7 @@ class DescriptionRequest(BaseModel):
 
 
 @router.post("/engine/snapshot-description")
+@answers(DescriptionChange)
 def snapshot_description(payload: DescriptionRequest) -> dict:
     from ..core import descedit
     _need_repo(payload.repo)
@@ -197,6 +213,7 @@ class IdentityRequest(BaseModel):
 
 
 @router.post("/engine/identity")
+@answers(NameFixed)
 def fix_identity(payload: IdentityRequest) -> dict:
     """Name this connection like the repository's snapshots (`kopia repository set-client`). Only
     the connection file changes; the maintenance owner is never moved (trap 55)."""
@@ -288,6 +305,7 @@ def _plain_line(line: str) -> str | None:
 
 
 @router.get("/tasks")
+@answers(Tasks)
 def tasks(repo: str = "all", limit: int = 1000) -> dict:
     by_id: dict[str, dict] = {}
     for t in engine.history(limit=limit * 2):
@@ -328,6 +346,7 @@ def _live(repo: str, tag: str, tid: str):
 
 
 @router.get("/tasks/detail")
+@answers(TaskDetail)
 def task_detail(id: str, after: int = 0, log: str = "") -> dict:
     """A task's details and log lines after cursor ``after``. ``log=kopia`` (KopiaLens's own
     command-line jobs): kopia's full log instead, where the cursor is a byte offset."""
@@ -366,6 +385,7 @@ class TaskCancel(BaseModel):
 
 
 @router.post("/tasks/cancel")
+@answers(TaskStop)
 def task_cancel(payload: TaskCancel) -> dict:
     origin, repo, tag, tid = _split(payload.id)
     try:

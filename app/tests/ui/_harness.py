@@ -327,15 +327,28 @@ def known_answer_licence() -> dict | None:
     return {"kid": data["kid"], "public_key": data["public_key"], "token": token}
 
 
+_SERVERS: list["Server"] = []
+
+
+def new_answer_problems() -> list[str]:
+    """Answers that disagreed with their declared shape since the last call, from every server."""
+    return [line for srv in _SERVERS for line in srv.answer_problems()]
+
+
 class Server:
-    """One KopiaLens process on a free loopback port with its own data folder. ``pro`` starts it
-    through ``_pro_main.py``, which trusts the test key so ``activate_test_licence`` makes it Pro."""
+    """One KopiaLens process on a free loopback port with its own data folder. It starts through
+    ``_checked_main.py``, which compares every answer with its declared shape. ``pro`` starts it
+    through ``_pro_main.py``, which also trusts the test key so ``activate_test_licence`` makes it Pro."""
 
     def __init__(self, root: Path, env: dict, name: str = "app", pro: bool = False):
         self.pro = pro
         self.data = root / f"data-{name}"
         self.log = root / f"server-{name}.log"
+        self.answer_log = root.with_name(f"{root.name}-answers-{name}.jsonl")   # beside root: a reset keeps it
+        self._answers_read = 0
+        _SERVERS.append(self)
         self.env = {**env, "KOPIALENS_DATA_DIR": str(self.data), "KOPIALENS_PROFILE": "server",
+                    "KOPIALENS_ANSWER_LOG": str(self.answer_log),
                     "KOPIALENS_BIND_HOST": "127.0.0.1", "KOPIALENS_PORT": str(_free_port()),
                     "KOPIALENS_HTTPS": "off"}   # a server install serves HTTPS by default; the flows test HTTP
         self.url = f"http://127.0.0.1:{self.env['KOPIALENS_PORT']}"
@@ -351,8 +364,8 @@ class Server:
 
     def start(self, timeout: float = 60) -> "Server":
         self._out = open(self.log, "a", encoding="utf-8")
-        entry = str(Path(__file__).with_name("_pro_main.py")) if self.pro else "main.py"
-        self.proc = contain(subprocess.Popen([sys.executable, entry], cwd=APP_ROOT, env=self.env,
+        entry = Path(__file__).with_name("_pro_main.py" if self.pro else "_checked_main.py")
+        self.proc = contain(subprocess.Popen([sys.executable, str(entry)], cwd=APP_ROOT, env=self.env,
                                              stdout=self._out, stderr=subprocess.STDOUT))
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -399,6 +412,15 @@ class Server:
             return "\n".join(self.log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
         except OSError:
             return "(no log)"
+
+    def answer_problems(self) -> list[str]:
+        """This server's answers that disagreed with their shape since the last call."""
+        try:
+            lines = self.answer_log.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+        fresh, self._answers_read = lines[self._answers_read:], len(lines)
+        return [f"{rec['route']}: {'; '.join(rec['problems'])}" for rec in map(json.loads, fresh) if rec["problems"]]
 
     # Small JSON client (keeps its own session cookie) for arranging state; a UI test asserts
     # through the browser, not here.

@@ -1,0 +1,190 @@
+"""Jobs (what a user started) and the backup engine."""
+
+from typing import Any, Literal, NotRequired, TypedDict
+
+from .common import Counter
+
+type JobKind = Literal["remove_files", "prune_versions", "snapshot_delete", "maintenance", "restore", "policy_write",
+                       "snapshot_create", "snapshot_pin", "snapshot_estimate", "source_delete", "move_history",
+                       "snapshot_verify", "encryption_level", "blob_stats"]
+type JobState = Literal["running", "done", "failed", "stopped"]
+
+
+class FreedSpace(TypedDict):
+    """The repository folder around a maintenance run."""
+    before: int
+    after: int
+    freed: int
+
+
+class DryRunSummary(TypedDict, total=False):
+    entries: int
+    snapshots: int
+    final_line: str
+
+
+class PolicyWriteResult(TypedDict):
+    target: str
+    ok: bool
+    error: str
+    # Only when kopia was asked to save
+    before: NotRequired[list[str]]
+    after: NotRequired[list[str]]
+    stored: NotRequired[list[str]]
+    """The rules kopia has now, read back after saving."""
+    fields: NotRequired[list[Any]]
+    matches: NotRequired[bool]
+    backup: NotRequired[str]
+
+
+class Job(TypedDict):
+    """One job. A job from before the last restart comes from the history file and has fewer fields."""
+    job_id: str
+    kind: JobKind
+    kind_label: str
+    repo: str
+    label: str
+    dry: bool
+    mutating: bool
+    state: JobState
+    rc: int | None
+    error: str | None
+    created: float
+    started: float | None
+    finished: float | None
+    elapsed: float
+    total: int
+    """Commands to run; ``done`` counts the finished ones."""
+    done: int
+    errors: int
+    log_path: str
+    counters: NotRequired[dict[str, Counter]]
+    detail: NotRequired[dict[str, Any]]
+    """History only."""
+    results: NotRequired[list[PolicyWriteResult]]
+    held: NotRequired[bool]
+    """A rule was not saved, so the delete after it waits for the user."""
+    target: NotRequired[str | None]
+    line_count: NotRequired[int]
+    commands_text: NotRequired[str]
+    dry_summary: NotRequired[DryRunSummary]
+    summary: NotRequired[DryRunSummary]
+    progress_pct: NotRequired[float | None]
+    progress_text: NotRequired[str]
+    stop_requested: NotRequired[bool]
+    actor: NotRequired[str | None]
+    note: NotRequired[str]
+    freed: NotRequired[FreedSpace | None]
+    level: NotRequired[dict[str, Any]]
+    server_task: NotRequired[str]
+    snapshot_id: NotRequired[str | None]
+
+
+class JobStatus(Job):
+    lines: list[str]
+    """Output after the ``after`` cursor, each line starting with its time."""
+    cursor: int
+    skipped: int
+    """Lines that left memory before they were asked for; the log file has them."""
+    from_history: NotRequired[bool]
+
+
+class JobList(TypedDict):
+    jobs: list[Job]
+
+
+class JobStop(TypedDict):
+    ok: bool
+    state: JobState
+    how: NotRequired[Literal["event", "terminated", "flagged"]]
+
+
+class TaskStop(TypedDict):
+    ok: bool
+    # When the task is a KopiaLens job
+    state: NotRequired[JobState]
+    how: NotRequired[Literal["event", "terminated", "flagged"]]
+
+
+class EnginePause(TypedDict):
+    on: bool
+    until: float | None
+    """None while on: until resumed."""
+    scope: Literal["all", "repo"]
+
+
+class BackupEvidence(TypedDict, total=False):
+    """What the snapshot list says about backups another app runs. Empty when no list is in memory."""
+    known: bool
+    last_snapshot: str | None
+    by: str
+    overdue: bool
+
+
+class RepoBackups(TypedDict):
+    repo: str
+    choice: Literal["kopialens", "external"]
+    state: str
+    engine: str
+    """The app running the backups now: "kopialens", "kopiaui", "blinkdisk", "none" and so on."""
+    conflict: str
+    until_restart: bool
+    pause: EnginePause
+    next: str | None
+    paused_sources: int
+    done_seq: int
+    """Goes up when a backup or maintenance task finishes, which is when a screen loads again."""
+    evidence: BackupEvidence
+    error: str | None
+    retry_at: float | None
+    connecting: bool
+
+
+class EngineStatus(TypedDict):
+    pause: EnginePause
+    repos: list[RepoBackups]
+    running_tasks: int
+    alert_seq: int
+    approvals_waiting: int
+
+
+class EngineAlert(TypedDict):
+    id: int
+    ts: float
+    repo: str | None
+    level: Literal["info", "warn", "error"]
+    title: str
+    body: str
+
+
+class EngineAlerts(TypedDict):
+    alerts: list[EngineAlert]
+
+
+class PausedSource(TypedDict):
+    on: bool
+    until: float | None
+    since: float | None
+
+
+class UploadProgress(TypedDict):
+    hashedBytes: int | None
+    cachedBytes: int | None
+    estimatedBytes: int | None
+    hashedFiles: int | None
+    cachedFiles: int | None
+    directory: str | None
+
+
+class EngineSource(TypedDict):
+    source: str
+    status: str
+    next: str | None
+    task: str
+    paused: PausedSource | None
+    progress: UploadProgress | None
+
+
+class EngineSources(TypedDict):
+    running: bool
+    sources: list[EngineSource]

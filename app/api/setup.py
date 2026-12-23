@@ -16,6 +16,11 @@ from pydantic import BaseModel
 
 from ..core import kopiabin, repoconnect, repos
 from ..settings import mutate_settings
+from .answers import answers
+from .shapes.repositories import (BackblazeAdded, BackblazeSetup, ConnectionCheck, ConnectionMove, ConnectionMoved, ConnectionRestored,
+                                  FoundConnections, KopiaPrograms, Providers, RepoRemovePreview, RepoRemoved, RepoSaved, RepositoryContents,
+                                  SampleData)
+from .shapes.start import KopiaProgram
 
 router = APIRouter(tags=["setup"])
 
@@ -75,6 +80,7 @@ class RepoEditRequest(BaseModel):
 
 
 @router.get("/setup/kopia")
+@answers(KopiaPrograms)
 def get_kopia() -> dict:
     """Which kopia program KopiaLens will run, where it was found, and the version (display only).
 
@@ -100,6 +106,7 @@ def get_data_status() -> dict:
 
 
 @router.post("/setup/kopia")
+@answers(KopiaProgram)
 def set_kopia(payload: KopiaPathRequest) -> dict:
     """Save an explicit path (empty = back to automatic) after checking it really is kopia."""
     path = (payload.path or "").strip()
@@ -118,6 +125,7 @@ def set_kopia(payload: KopiaPathRequest) -> dict:
 
 
 @router.get("/setup/providers")
+@answers(Providers)
 def get_providers() -> dict:
     """Every storage type kopia supports, with the field specs the connect form renders."""
     from ..core import host
@@ -127,6 +135,7 @@ def get_providers() -> dict:
 
 
 @router.get("/setup/detect-configs")
+@answers(FoundConnections)
 def detect_configs() -> dict:
     """kopia connections already on this machine (KopiaUI's, the CLI default) - the zero-typing
     path. Reads the config files only; a reachability check is a separate, explicit probe."""
@@ -135,6 +144,7 @@ def detect_configs() -> dict:
 
 
 @router.post("/setup/probe")
+@answers(ConnectionCheck)
 def probe(payload: ProbeRequest) -> dict:
     """LIVE check of one connection (or of a repo already in the store): reachable, unique id,
     storage type, capacity. This is the "verify" step of the connect flow."""
@@ -145,6 +155,7 @@ def probe(payload: ProbeRequest) -> dict:
 
 
 @router.post("/setup/connect")
+@answers(RepoSaved)
 def connect(payload: ConnectRequest) -> dict:
     """Connect a repository of any type kopia supports, and start tracking it."""
     try:
@@ -160,6 +171,7 @@ def connect(payload: ConnectRequest) -> dict:
 
 
 @router.post("/setup/create")
+@answers(RepoSaved)
 def create(payload: CreateRequest) -> dict:
     """Create a NEW repository in the chosen storage and start tracking it.
 
@@ -176,6 +188,7 @@ def create(payload: CreateRequest) -> dict:
 
 
 @router.post("/setup/attach")
+@answers(RepoSaved)
 def attach(payload: AttachRequest) -> dict:
     """Track an existing kopia connection (KopiaUI's list, the CLI default, a copied config)."""
     try:
@@ -189,6 +202,7 @@ def attach(payload: AttachRequest) -> dict:
 
 
 @router.post("/setup/repos/{repo}/unlock")
+@answers(ConnectionRestored)
 def unlock(repo: str, payload: UnlockRequest) -> dict:
     """Give kopia the repository password once so it can remember it, for a connection whose
     password is not remembered (KopiaUI's "remember" unchecked, or a config copied here)."""
@@ -204,6 +218,7 @@ class ReconnectRequest(BaseModel):
 
 
 @router.post("/setup/repos/{repo}/reconnect")
+@answers(ConnectionRestored)
 def reconnect(repo: str, payload: ReconnectRequest) -> dict:
     """Rebuild a repository's missing connection file in place (same id and index)."""
     try:
@@ -213,6 +228,7 @@ def reconnect(repo: str, payload: ReconnectRequest) -> dict:
 
 
 @router.get("/setup/repos/{repo}/take-connection")
+@answers(ConnectionMove)
 def take_connection_preview(repo: str) -> dict:
     """Moving or copying the connection file into KopiaLens's folder: from, to, who uses it."""
     try:
@@ -227,6 +243,7 @@ class TakeConnectionRequest(BaseModel):
 
 
 @router.post("/setup/repos/{repo}/take-connection")
+@answers(ConnectionMoved)
 def take_connection(repo: str, payload: TakeConnectionRequest) -> dict:
     try:
         return repoconnect.take_connection(repo, payload.mode, payload.password)
@@ -240,6 +257,7 @@ class ReadonlyRequest(BaseModel):
 
 
 @router.post("/setup/repos/{repo}/readonly")
+@answers(RepoSaved)
 def set_readonly(repo: str, payload: ReadonlyRequest):
     """kopia's own read-only connection on or off. 409 names the other app when the connection
     file is shared, so the screen can ask first."""
@@ -252,6 +270,7 @@ def set_readonly(repo: str, payload: ReadonlyRequest):
 
 
 @router.get("/setup/repos/{repo}/summary")
+@answers(RepositoryContents)
 def repo_summary(repo: str) -> dict:
     """Sources, computers and snapshots in a repository (one live listing) - the "Connected" card."""
     try:
@@ -261,6 +280,7 @@ def repo_summary(repo: str) -> dict:
 
 
 @router.patch("/setup/repos/{repo}")
+@answers(RepoSaved)
 def edit(repo: str, payload: RepoEditRequest) -> dict:
     """Rename a repo, set its short label, or take it out of the Excluded browser's coverage."""
     fields = {k: v for k, v in payload.model_dump().items() if v is not None}
@@ -274,6 +294,7 @@ def edit(repo: str, payload: RepoEditRequest) -> dict:
 
 
 @router.get("/setup/repos/{repo}/remove-preview")
+@answers(RepoRemovePreview)
 def remove_preview(repo: str) -> dict:
     """Exactly what removing this repo deletes (KopiaLens data only - the kopia repository is
     never touched), with sizes."""
@@ -284,6 +305,7 @@ def remove_preview(repo: str) -> dict:
 
 
 @router.delete("/setup/repos/{repo}")
+@answers(RepoRemoved)
 def remove(repo: str, confirm: bool = False, delete_config: bool = False) -> dict:
     """Remove a repo: the record and every app-owned file derived from it. `confirm=true` is
     required - this is the second half of the preview-then-execute pair."""
@@ -297,6 +319,7 @@ def remove(repo: str, confirm: bool = False, delete_config: bool = False) -> dic
 
 
 @router.get("/setup/sample")
+@answers(SampleData)
 def sample_state() -> dict:
     """Progress of adding the sample data: idle, building, done (with the new repo) or error."""
     from ..core import sampledata
@@ -304,6 +327,7 @@ def sample_state() -> dict:
 
 
 @router.post("/setup/sample")
+@answers(SampleData)
 def sample_add() -> dict:
     """Make the sample data on this computer (well under a minute here) and add it as a demo
     repository. It runs in the background; poll ``GET /setup/sample``."""
@@ -318,6 +342,7 @@ class BackblazeAddRequest(BaseModel):
 
 
 @router.get("/setup/backblaze")
+@answers(BackblazeSetup)
 def backblaze_state() -> dict:
     """Backblaze on this computer: found, where, and whether KopiaLens already reads it."""
     from config import DEMO_INSTANCE
@@ -341,6 +366,7 @@ class BackblazeFolderRequest(BaseModel):
 
 
 @router.post("/setup/backblaze/folder")
+@answers(BackblazeSetup)
 def backblaze_folder(payload: BackblazeFolderRequest) -> dict:
     """Read Backblaze from a folder: another computer's shared bzdata, or a non-default install."""
     from ..backblaze import paths as bz_paths
@@ -371,6 +397,7 @@ def backblaze_folder(payload: BackblazeFolderRequest) -> dict:
 
 
 @router.post("/setup/backblaze")
+@answers(BackblazeAdded)
 def backblaze_add(payload: BackblazeAddRequest) -> dict:
     """Start reading Backblaze. ``index`` builds its index right away (setup starts it itself)."""
     state = backblaze_state()

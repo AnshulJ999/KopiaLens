@@ -8,6 +8,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ..core import approvals, tokens, writemode
+from .answers import answers
+from .shapes.start import WriteModes
 
 router = APIRouter()
 
@@ -92,6 +94,7 @@ def _approval(request: Request, tok: dict, route: str, path: str, body: dict,
 
 
 @router.get("/write-mode")
+@answers(WriteModes)
 def get_mode() -> dict:
     return writemode.state()
 
@@ -103,6 +106,7 @@ class ModeRequest(BaseModel):
 
 
 @router.post("/write-mode")
+@answers(WriteModes)
 def set_mode(payload: ModeRequest) -> dict:
     import config
     if payload.repo is not None and (payload.repo not in config.REPOS or config.repo_kind(payload.repo) != "kopia"):

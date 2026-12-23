@@ -19,6 +19,8 @@ from ..core import jobs, writemode
 from ..core.sources import invalidate as invalidate_sources
 from ..licensing import features
 from . import freeids
+from .answers import answers
+from .shapes.jobs import JobList, JobStatus, JobStop
 
 
 def _on_this_computer(repo: str, path: str) -> bool:
@@ -310,6 +312,7 @@ def _require_pro(kind: str, repo: str, params: dict) -> None:
 
 
 @router.post("/jobs/start")
+@answers(JobStatus)
 def start(payload: JobStartRequest) -> dict:
     if payload.kind not in jobs.KINDS:
         raise HTTPException(status_code=409, detail=f"unknown job kind: {payload.kind}")
@@ -326,6 +329,7 @@ def start(payload: JobStartRequest) -> dict:
 
 
 @router.get("/jobs/status")
+@answers(JobStatus)
 def status(job_id: str, after: int = 0) -> dict:
     s = jobs.job_status(job_id, after) or jobs.history_status(job_id, after)
     if s is None:
@@ -334,6 +338,7 @@ def status(job_id: str, after: int = 0) -> dict:
 
 
 @router.post("/jobs/stop")
+@answers(JobStop)
 def stop(payload: JobStopRequest) -> dict:
     try:
         return jobs.stop_job(payload.job_id)
@@ -342,6 +347,7 @@ def stop(payload: JobStopRequest) -> dict:
 
 
 @router.get("/jobs/list")
+@answers(JobList)
 def list_all() -> dict:
     """In-memory registry (running + the last 50 finished) merged with the on-disk history
     so Activity survives a restart. Memory wins per job_id; newest first."""

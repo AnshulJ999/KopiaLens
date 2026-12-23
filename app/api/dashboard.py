@@ -16,6 +16,14 @@ from ..core.sources import sources_index
 from .errors import PASS_THROUGH
 from ..index.builder import index_status_with_summary
 from ..settings import drop_defaults, load_settings, mutate_settings
+from .answers import answers
+from .shapes.activity import IndexBackups, IndexRuns
+from .shapes.common import IndexStart, Ok
+from .shapes.dashboard import Dashboard
+from .shapes.indexing import Freshness, IndexLog, IndexNotices, IndexStatus, QueuedIndexes
+from .shapes.settings import Settings, TableLayouts
+from .shapes.start import AppState, Sources
+from .shapes.upkeep import Started
 
 router = APIRouter(tags=["dashboard"])
 
@@ -66,6 +74,7 @@ def _showcase(rec: dict) -> dict:
 
 
 @router.get("/repos")
+@answers(AppState)
 def repos() -> dict:
     from ..core import auth, checkin, dataupgrade, kopiabin
     from ..core import repos as repo_store
@@ -99,6 +108,7 @@ def repos() -> dict:
 
 
 @router.get("/dashboard")
+@answers(Dashboard)
 def dashboard(repo: str, refresh: bool = False) -> dict:
     _require_kopia(repo)
     try:
@@ -110,6 +120,7 @@ def dashboard(repo: str, refresh: bool = False) -> dict:
 
 
 @router.get("/sources")
+@answers(Sources)
 def sources(repo: str, force: bool = False) -> dict:
     _require_kopia(repo)
     srcs = sources_index(repo, force=force)
@@ -117,6 +128,7 @@ def sources(repo: str, force: bool = False) -> dict:
 
 
 @router.get("/index/status")
+@answers(IndexStatus)
 def get_index_status(repo: str) -> dict:
     _require_kopia(repo)
     from ..core import repos as repo_store
@@ -131,6 +143,7 @@ def get_index_status(repo: str) -> dict:
 
 
 @router.get("/index/backups")
+@answers(IndexBackups)
 def index_backups() -> dict:
     """Settings > Indexing: kept older versions per repo (space each one holds) and the copy
     folder's last result."""
@@ -144,6 +157,7 @@ _copy_thread: threading.Thread | None = None
 
 
 @router.post("/index/backups/copy")
+@answers(Started)
 def index_backups_copy() -> dict:
     """Copy every repo's index to the copy folder now, in the background (one run at a time)."""
     global _copy_thread
@@ -163,6 +177,7 @@ def index_backups_copy() -> dict:
 
 
 @router.get("/index/notices")
+@answers(IndexNotices)
 def index_notices() -> dict:
     """An index that was damaged and switched to a backup copy (the page banner)."""
     from ..index import versions
@@ -170,6 +185,7 @@ def index_notices() -> dict:
 
 
 @router.post("/index/notices/{notice_id}/dismiss")
+@answers(Ok)
 def index_notice_dismiss(notice_id: str) -> dict:
     from ..index import versions
     versions.dismiss(notice_id)
@@ -177,6 +193,7 @@ def index_notice_dismiss(notice_id: str) -> dict:
 
 
 @router.get("/index/log")
+@answers(IndexLog)
 def index_log(repo: str, after: int = 0, limit: int = 400) -> dict:
     """Paged tail of this repo's worker log for the panel's log pane. ``after`` is the
     cursor the previous call returned; only lines after it come back, and the cursor advances by
@@ -187,6 +204,7 @@ def index_log(repo: str, after: int = 0, limit: int = 400) -> dict:
 
 
 @router.get("/index/pending")
+@answers(QueuedIndexes)
 def index_pending() -> dict:
     """Index updates queued after deletes, with when each will start."""
     from ..core import reindexq
@@ -194,6 +212,7 @@ def index_pending() -> dict:
 
 
 @router.post("/index/pending/run")
+@answers(IndexStart)
 def index_pending_run(repo: str) -> dict:
     """Start a queued index update now instead of waiting out the quiet period."""
     _require_kopia(repo)
@@ -202,6 +221,7 @@ def index_pending_run(repo: str) -> dict:
 
 
 @router.get("/index/runs")
+@answers(IndexRuns)
 def index_runs(limit: int = 100) -> dict:
     """Per-run index history, ALL repos in one list (newest first) - the Logs tab's
     Indexing section. Records cover every outcome: the worker's stage timings, a timeout, or a
@@ -211,6 +231,7 @@ def index_runs(limit: int = 100) -> dict:
 
 
 @router.post("/index/build")
+@answers(IndexStart)
 def post_index_build(repo: str, source: str | None = None, full: bool = False) -> dict:
     """Manual index: the SAME worker-subprocess pass the nightly scheduler runs, so a
     hand-triggered index costs this process no memory either.
@@ -232,6 +253,7 @@ def post_index_build(repo: str, source: str | None = None, full: bool = False) -
 
 
 @router.get("/index/freshness")
+@answers(Freshness)
 def index_freshness() -> dict:
     """How current every repo's data is - one call for the whole header strip, so the UI does not
     need a per-repo round trip just to say "indexed 3h ago"."""
@@ -284,6 +306,7 @@ def index_freshness() -> dict:
 
 
 @router.post("/settings")
+@answers(Settings)
 def post_settings(payload: dict) -> dict:
     kl = payload.pop("kopialens", None)
     bz = payload.pop("backblaze", None)
@@ -326,6 +349,7 @@ def post_settings(payload: dict) -> dict:
 
 
 @router.get("/settings/defaults")
+@answers(Settings)
 def get_setting_defaults() -> dict:
     """The built-in defaults: Settings marks what differs from them and resets to them."""
     from ..settings import DEFAULT_SETTINGS
@@ -333,12 +357,14 @@ def get_setting_defaults() -> dict:
 
 
 @router.get("/settings/tables")
+@answers(TableLayouts)
 def get_table_prefs() -> dict:
     from ..core import uistate
     return uistate.tables()
 
 
 @router.post("/settings/table")
+@answers(Ok)
 def post_table_pref(payload: dict) -> dict:
     """Persist one table's Tabulator config (columns/sort) in ui_state.json."""
     from ..core import uistate
