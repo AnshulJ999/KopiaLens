@@ -177,8 +177,8 @@ export function Rules({ e }: { e: Editing }) {
             <List className="max-h-[max(12rem,calc(100vh-26rem))]" data-testid="rules">
               {rows.map((r) => (
                 <ListRow key={`${r.state}|${r.nth}|${r.rule}`} className="phone:flex-wrap" data-testid="rule">
-                  <span translate="no" className={cn("min-w-0 flex-1 font-mono break-all phone:basis-full", r.state === "removed" && "line-through opacity-50")}>{r.rule}</span>
-                  <span className={cn("shrink-0 text-(length:--fs-xs) text-muted tabular-nums", r.price?.error && "text-danger")}>{priceOf(r)}</span>{r.state === "added" && <Pill tone="warn">{t("notSaved")}</Pill>}
+                  <span translate="no" className={cn("min-w-32 flex-1 font-mono break-all phone:basis-full", r.state === "removed" && "line-through opacity-50")}>{r.rule}</span>
+                  <span className={cn("text-right text-(length:--fs-xs) text-muted tabular-nums", r.price?.error && "text-danger")}>{priceOf(r)}</span>{r.state === "added" && <Pill tone="warn">{t("notSaved")}</Pill>}
                   <Button look="quiet" className={SMALL} onClick={() => showMatches({ repo, target, pattern: r.rule, mode: r.state === "added" ? "index" : "disk", rules: own })}>{t("rules.preview")}</Button>
                   {r.state === "own" ? <Button look="quiet" className={SMALL} onClick={() => removeRule(repo, target, r.rule)}>{t("remove")}</Button>
                     : <Button look="quiet" className={SMALL} onClick={() => (r.state === "added" ? undoAdd(repo, target, r.rule) : undoRemove(repo, target, r.rule, own))}>{t("undo")}</Button>}

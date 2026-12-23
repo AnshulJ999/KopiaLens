@@ -94,13 +94,13 @@ export function Editor({ e }: { e: Editing }) {
     if (onePage) document.getElementById(idOf(id))?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
   return (
-    <div ref={body} className="space-y-3">
+    <div ref={body} className="@container space-y-3">
       <Summary e={e} />
       {e.failed && !e.resolved && <Callout role="alert">{t("cantLoad", { reason: e.failed })}</Callout>}
       <div role="tablist" className="sticky -top-px z-10 flex gap-0.5 overflow-x-auto border-b border-bd bg-canvas pt-px">
         {SECTIONS.map((id) => (
           <button key={id} type="button" role="tab" aria-selected={section === id} data-testid={`subtab-${id}`} onClick={() => open(id)}
-            className={cn("flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-1.75 text-[0.78125rem] text-muted -outline-offset-2 touch:py-3", section === id && "border-fg font-semibold text-fg")}>
+            className={cn("flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-1.75 text-[0.78125rem] text-muted -outline-offset-2 touch:py-3 @max-lg:px-1.5", section === id && "border-fg font-semibold text-fg")}>
             {t(`section.${id}`)}{changes(id) > 0 && <span className="text-(length:--fs-xs) font-semibold text-warn">{changes(id)}</span>}
           </button>
         ))}

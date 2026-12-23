@@ -117,7 +117,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
       width: c.grows ? grown() ?? widthOf(c) : widthOf(c),
       hozAlign: side,
       headerHozAlign: side,
-      headerTooltip: c.tip ? say({ key: c.tip }) : true,
+
       headerSort: c.sort !== false && c.cell.kind !== "actions",
       ...(c.sort && c.sort.by === "server" && { headerSortStartingDir: "desc" as const }),
       // With the order given, a header click only reports what was asked for.
@@ -168,6 +168,16 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
       if (spec.faded) element.classList.toggle("kl-faded", spec.faded(item.row));
     },
   });
+
+  /** Each title carries its column's name, and its explanation as a tooltip. */
+  const markTitles = () => {
+    for (const live of table.getColumns()) {
+      const column = byId.get(live.getField());
+      if (!column) continue;
+      live.getElement().dataset.column = column.id;
+      live.getElement().title = say({ key: column.tip ?? column.title });
+    }
+  };
 
   const quietly = (change: () => void) => {
     own = true;
@@ -238,7 +248,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     built = true;
     lookSoon();
     size = { width: host.clientWidth, height: host.clientHeight };
-    for (const c of table.getColumns()) c.getElement().dataset.column = c.getField();
+    markTitles();
     if (rows !== firstRows) void table.replaceData(items(rows));
     fitGrowing();
     cut();
@@ -421,7 +431,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
       natural = measured();
       quietly(() => {
         table.setColumns(ordered().map(definition));
-        for (const c of table.getColumns()) c.getElement().dataset.column = c.getField();
+        markTitles();
         const by = layout.sort ?? spec.sort;
         table.setSort(by.column, by.descending ? "desc" : "asc");
       });

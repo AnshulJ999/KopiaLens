@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useParams, useRouteContext } from "@tanstack/react-router";
+import { Navigate, useParams, useRouteContext } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect } from "react";
 import { tabsOf } from "@/address/places";
 import { appQuery, repoKind, setupQuery } from "@/data/app";
@@ -56,6 +56,8 @@ export function App() {
   if (setup?.needed) return <><Suspense fallback={<Starting />}><Setup /></Suspense><DocsHost /></>;
   if (!data) return <Starting />;
   const repo = data.repos.find((r) => r.id === open);
+  // An address that names nothing here.
+  if (!repo && data.repos.length) return <Navigate to="/" search={{}} replace />;
   if (!repo) return <div className="flex h-full flex-col"><NoRepository /><PanelHost /><JobPanelHost /><ConfirmHost /><ProNotice onEnter={enterLicence} /><DocsHost /></div>;
   const saved = data.settings.kopialens?.tab_order;
   const tabs = tabsOf(repoKind(repo), Array.isArray(saved) ? saved.map(String) : []);
