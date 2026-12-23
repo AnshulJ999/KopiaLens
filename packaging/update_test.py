@@ -307,7 +307,8 @@ def main() -> int:
     if len(args) != 2:
         print(__doc__)
         return 2
-    old_setup, new_dir = args
+    # Windows separators: the installer would read "/release/" in its own path as its /R switch.
+    old_setup, new_dir = map(os.path.abspath, args)
     if not os.path.isfile(old_setup):
         print(f"Missing installer: {old_setup}")
         return 2

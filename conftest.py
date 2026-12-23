@@ -2,8 +2,9 @@
 `config` resolves its module-level paths.
 
   * The cache folder is redirected, so no test reads or writes a developer's real index cache.
-  * The data folder is a throwaway copy: settings.json and the repo records, with their kopia
-    connections pointed at nothing (no test may reach a real repository). The run refuses to start
+  * The data folder is a throwaway one with default settings and stand-in repo records whose kopia
+    connections point at nothing (no test may reach a real repository). Nothing is read from an
+    installed KopiaLens, so its settings can't decide whether a test passes. The run refuses to start
     if config still resolves to the real data folder.
   * A memory cap and a watchdog stop a runaway test before it exhausts RAM or disk.
 """
@@ -21,15 +22,7 @@ import pytest
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def _real_config_dir() -> str:
-    """Where config.py would find repos.json/settings.json for this shell (read-only use)."""
-    env = os.environ.get("KOPIALENS_CONFIG_DIR") or os.environ.get("KOPIALENS_DATA_DIR")
-    if env:
-        return env
-    if os.path.exists(os.path.join(_HERE, "repos.json")):
-        return _HERE
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
-    return os.path.join(base, "KopiaLens")
+
 
 
 # Before `config` is imported by anything. A test must never reach the real walk caches or
@@ -43,12 +36,6 @@ os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"
 
 # A test must never write into the live data folder; every write lands in the sandbox.
 _DATA_SANDBOX = tempfile.mkdtemp(prefix="kopialens-test-data-")
-_REAL_CONFIG_DIR = _real_config_dir()
-_settings_src = os.path.join(_REAL_CONFIG_DIR, "settings.json")
-if os.path.isfile(_settings_src):
-    shutil.copy2(_settings_src, os.path.join(_DATA_SANDBOX, "settings.json"))
-
-
 _STANDIN_STORE = {"version": 1, "data_dir": None, "cache_dir": None, "repos": [
     {"id": "1", "name": "Test repo 1", "kind": "kopia", "config_file": None},
     {"id": "2", "name": "Test repo 2", "kind": "kopia", "config_file": None},
@@ -58,21 +45,15 @@ _STANDIN_STORE = {"version": 1, "data_dir": None, "cache_dir": None, "repos": [
 
 
 def _sandbox_repo_records() -> None:
-    """The real repo ids and names, but every kopia connection points at a config file that does
-    not exist: an unmocked kopia call in a test fails at once instead of reaching a real
-    repository. A test that truly needs kopia builds its own throwaway repo."""
-    src = os.path.join(_REAL_CONFIG_DIR, "repos.json")
-    try:
-        with open(src, encoding="utf-8") as fh:
-            store = json.load(fh)
-    except (OSError, ValueError):
-        store = _STANDIN_STORE   # a fresh checkout (CI, a Linux container) has no records of its own
-    dead =os.path.join(_DATA_SANDBOX, "no-such-kopia-config")
-    for rec in store.get("repos") or []:
-        if rec.get("kind", "kopia") == "kopia":
-            rec["config_file"] = os.path.join(dead, f"repo{rec.get('id')}.config")
+    """Stand-in repos whose kopia connections point at config files that do not exist: an unmocked
+    kopia call in a test fails at once instead of reaching a real repository. A test that truly
+    needs kopia builds its own throwaway repo."""
+    dead = os.path.join(_DATA_SANDBOX, "no-such-kopia-config")
+    for rec in _STANDIN_STORE["repos"]:
+        if rec["kind"] == "kopia":
+            rec["config_file"] = os.path.join(dead, f"repo{rec['id']}.config")
     with open(os.path.join(_DATA_SANDBOX, "repos.json"), "w", encoding="utf-8") as fh:
-        json.dump(store, fh)
+        json.dump(_STANDIN_STORE, fh)
 
 
 _sandbox_repo_records()

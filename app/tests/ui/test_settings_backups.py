@@ -86,6 +86,7 @@ def test_settings_search_finds_a_setting_and_opens_it(fresh_server, fixture_repo
     page = open_page(srv)
 
     page.locator("header button[title=Settings]").click()
+    expect(page.get_by_test_id("settings-modal")).to_be_visible()
     page.keyboard.press("Control+f")
     box = page.get_by_test_id("settings-search")
     expect(box).to_be_focused()

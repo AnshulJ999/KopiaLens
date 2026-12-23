@@ -22,7 +22,9 @@ def test_a_small_sample_indexes_through_the_real_worker_with_no_errors(tmp_path)
     assert {"index", "dashboard", "analysis", "churn", "folders", "policies"} <= set(r["stages"])
     assert r["backblaze"]["ok"] and 0 < r["backblaze"]["backed"] < r["backblaze"]["files"]
 
-    model = sampledata.Sample(sampledata.load_profile(), files=400, seed=11)
+    with open(os.path.join(out, "demo.json"), encoding="utf-8") as fh:
+        made = dt.datetime.fromisoformat(json.load(fh)["created_at"]).timestamp()   # the build's "today", even past midnight
+    model = sampledata.Sample(sampledata.load_profile(), files=400, seed=11, now=made)
     snaps = json.loads(model.answer("1", ["snapshot", "list", "--json"])[1])
     latest = {}
     for s in snaps:
