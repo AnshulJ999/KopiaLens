@@ -152,52 +152,40 @@ function Tools({ job, repoName }: { job: FollowedJob; repoName: string }) {
   );
 }
 
-function JobPanel({ id }: { id: string }) {
+const JobTitle = ({ job }: { job: FollowedJob }) => {
   const { t } = useTranslation("jobs");
-  const { data: job, error, refetch } = useQuery(jobQuery(id));
+  return <><span className="truncate">{job.kind_label}</span>{job.dry && <span className="kl-pill">{t("dryRun")}</span>}{job.state === "running" && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>;
+};
+const About = ({ job }: { job: FollowedJob }) => <Note>{useWords(job).about}</Note>;
+
+function Actions({ job }: { job: FollowedJob }) {
+  const { t } = useTranslation(["jobs", "common"]);
   const { data: host } = useQuery(hostQuery);
-  const label = useRepoLabel();
-  if (!job) {
-    return (
-      <Panel id="job" size="large" title={t("job")} onClose={closeJob}>
-        {error ? <div className="pb-16"><ViewError title={t("cantOpen")} error={error} onRetry={() => void refetch()} /></div> : <div className="h-64" />}
-      </Panel>
-    );
-  }
-  return <Loaded job={job} repoName={label(job.repo)} canOpen={!!host?.can_open} />;
+  const restored = host?.can_open && job.kind === "restore" && job.state === "done" ? job.target : undefined;
+  return (
+    <>
+      {restored && <Button onClick={() => void api.post("/api/restore/open", { path: restored }).catch(notifyFailure)}>{t("jobs:openFolder")}</Button>}
+      {job.commands_text && <Button look="quiet" onClick={() => copyText(job.commands_text ?? "")}>{t("common:copyCommand")}</Button>}
+    </>
+  );
 }
 
-function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string; canOpen: boolean }) {
-  const { t } = useTranslation(["jobs", "common", "repository"]);
+function Body({ job }: { job: FollowedJob }) {
+  const { t } = useTranslation(["jobs", "repository"]);
   const words = useWords(job);
   const running = job.state === "running";
   const bad = job.state === "failed" || job.errors > 0;
-  const restored = canOpen && job.kind === "restore" && job.state === "done" ? job.target : undefined;
-  const actions = [
-    restored && <Button key="open" onClick={() => void api.post("/api/restore/open", { path: restored }).catch(notifyFailure)}>{t("openFolder")}</Button>,
-    job.commands_text && <Button key="copy" look="quiet" onClick={() => copyText(job.commands_text ?? "")}>{t("common:copyCommand")}</Button>,
-  ].filter(Boolean);
   return (
-    <Panel
-      id="job"
-      size="large"
-      title={<><span className="truncate">{job.kind_label}</span>{job.dry && <span className="kl-pill">{t("dryRun")}</span>}{running && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>}
-      help={t("help")} docs="job-panel"
-      subtitle={<span translate="no" className="font-mono">{[repoName, job.label, t("jobId", { id: job.job_id.slice(0, 6) })].filter(Boolean).join(" · ")}</span>}
-      tools={<Tools job={job} repoName={repoName} />}
-      closeButton={!running}
-      onClose={closeJob}
-      footer={{ start: <Note>{words.about}</Note>, end: <>{actions}</> }}
-    >
+    <>
       <div className="flex flex-col gap-1.5 border-b border-bd px-4 py-3">
         <Bar value={percent(job)} label={job.kind_label} />
         <div className="flex items-center gap-2 text-xs text-muted">
           <span className="min-w-0 flex-1 truncate">{words.progress}</span>
           <span data-field="outcome" className={cn(bad ? "text-danger" : running || job.state === "stopped" ? "text-warn" : "text-ok")}>{words.outcome}</span>
-          <span className="tabular-nums">{t("elapsed", { time: format.elapsed(job.elapsed) })}</span>
+          <span className="tabular-nums">{t("jobs:elapsed", { time: format.elapsed(job.elapsed) })}</span>
         </div>
         {job.state === "failed" && job.error && <p className="text-xs break-words text-danger">{job.error}</p>}
-        {job.freed && <p className="text-xs font-medium text-ok">{t("freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
+        {job.freed && <p className="text-xs font-medium text-ok">{t("jobs:freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
         {words.verified && <p className="text-xs font-medium text-ok">{words.verified}</p>}
         {deletes(job) && !job.dry && job.state === "done" && !job.held && (
           <div className="flex items-center gap-2"><Note>{t("jobs:spaceLater")}</Note><Button look="quiet" className="h-5.5" data-testid="job-maintenance" onClick={() => showMaintenance(job.repo)}>{t("repository:maintenance.run")}</Button></div>
@@ -206,6 +194,29 @@ function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string
       <Counters of={job.counters} className="border-b border-bd" />
       <Results job={job} />
       <Output job={job} />
+    </>
+  );
+}
+
+function JobPanel({ id }: { id: string }) {
+  const { t } = useTranslation("jobs");
+  const { data: job, error, refetch } = useQuery(jobQuery(id));
+  const label = useRepoLabel();
+  // One frame from the first moment on, so closing it while the job is still on its way holds.
+  return (
+    <Panel
+      id="job"
+      size="large"
+      title={job ? <JobTitle job={job} /> : t("job")}
+      onClose={closeJob}
+      {...(job && {
+        help: t("help"), docs: "job-panel",
+        subtitle: <span translate="no" className="font-mono">{[label(job.repo), job.label, t("jobId", { id: job.job_id.slice(0, 6) })].filter(Boolean).join(" · ")}</span>,
+        tools: <Tools job={job} repoName={label(job.repo)} />, closeButton: job.state !== "running",
+        footer: { start: <About job={job} />, end: <Actions job={job} /> },
+      })}
+    >
+      {job ? <Body job={job} /> : error ? <div className="pb-16"><ViewError title={t("cantOpen")} error={error} onRetry={() => void refetch()} /></div> : <div className="h-64" />}
     </Panel>
   );
 }

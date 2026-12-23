@@ -142,6 +142,15 @@ def test_approving_a_password_action_asks_the_person_for_it(client, monkeypatch)
     assert ok.status_code == 200, ok.text[:200]
 
 
+def test_an_approval_for_remote_access_shows_what_is_set_now(client, monkeypatch):
+    """It used to say "not set" for everything but the access mode."""
+    from app.core import approvals
+    monkeypatch.setattr(auth, "allowed_hosts", lambda: ["old.example"])
+    resp = client.post("/api/access", json={"allowed_hosts": ["new.example"]}, headers=_token("full"))
+    rec = client.get(f"/api/approvals/{resp.headers[approvals.HEADER]}").json()
+    assert rec["facts"] == [["Hostnames", "old.example \u2192 new.example"]]
+
+
 def test_the_settings_save_refuses_settings_with_their_own_route(client, monkeypatch):
     """Sign-in, remote access, encryption and the kopia program have their own checks; the general
     save must not skip them, for a person either."""

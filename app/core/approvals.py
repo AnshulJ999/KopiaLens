@@ -253,6 +253,32 @@ def _policy_facts(repo, writes: list, out: dict) -> None:
                                  _change(fc.get("effective_before"), fc.get("effective_after"))])
 
 
+# Remote access in the words of Settings.
+_ACCESS = {"access": "Who can open KopiaLens", "access_addresses": "Allowed addresses", "https": "HTTPS",
+           "https_cert": "Certificate file", "https_key": "Key file",
+           "trusted_proxies": "Trusted proxy addresses", "allowed_hosts": "Hostnames"}
+_ACCESS_VALUES = {"window": "This window only", "computer": "This computer", "addresses": "These addresses",
+                  "network": "Anyone on the network", "off": "off", "auto": "Certificate made by KopiaLens",
+                  "files": "My own certificate files"}
+
+
+def _access_now(name: str):
+    from ..settings import raw_kopialens_settings
+    from . import auth, netaccess
+    now = {"access": netaccess.mode, "https": netaccess.https_mode, "trusted_proxies": netaccess.trusted_proxies,
+           "access_addresses": lambda: [str(n) for n in netaccess.addresses()], "allowed_hosts": auth.allowed_hosts}
+    return now[name]() if name in now else raw_kopialens_settings().get(name)
+
+
+def _access_said(name: str, value):
+    return _ACCESS_VALUES.get(value, value) if name in ("access", "https") else value
+
+
+def _access_facts(body: dict) -> list[list[str]]:
+    return [[label, _change(_access_said(name, _access_now(name)), _access_said(name, body[name]))]
+            for name, label in _ACCESS.items() if body.get(name) is not None]
+
+
 def describe(method: str, route: str, path: str, body: dict, query: dict) -> dict:
     """What the approval shows: a one-line label, facts with real values, a sample for deletes."""
     key = f"{method} {route}"
@@ -306,10 +332,8 @@ def describe(method: str, route: str, path: str, body: dict, query: dict) -> dic
         out["facts"].append(["Sign-in", _change(True, False)])
         return out
     if key == "POST /api/access":
-        from . import netaccess
         out["label"] = "Change remote access"
-        out["facts"] += [[k, _change(netaccess.mode() if k == "access" else None, v)]
-                         for k, v in sorted(body.items()) if v is not None]
+        out["facts"] += _access_facts(body)
         return out
     if key == "POST /api/encryption/level":
         from ..index import crypto
