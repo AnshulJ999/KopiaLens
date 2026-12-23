@@ -34,6 +34,14 @@ class Counter(TypedDict):
     """"error", "warning", "notice" or empty."""
 
 
+class IndexStop(TypedDict):
+    """Whether a running index was asked to stop."""
+    stopped: bool
+    pid: NotRequired[int]
+    reason: NotRequired[str]
+    """Why there was nothing to stop."""
+
+
 class IndexStart(TypedDict):
     """Whether an index run began."""
     started: bool

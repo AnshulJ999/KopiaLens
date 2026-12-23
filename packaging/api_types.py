@@ -106,8 +106,9 @@ def compile_types(spec: dict, folder: Path) -> str:
         raise SystemExit(f"openapi-typescript is missing: run npm ci in {TOOL} (needs Node).")
     source, out = folder / "openapi.json", folder / "schema.ts"
     source.write_text(json.dumps(spec), encoding="utf-8")
+    # A request field with a default may be left out, so its default must not make it required.
     done = subprocess.run([node, str(cli), str(source), "-o", str(out), "--root-types",
-                           "--root-types-no-schema-prefix"], cwd=TOOL,
+                           "--root-types-no-schema-prefix", "--default-non-nullable", "false"], cwd=TOOL,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
     if done.returncode or not out.is_file():
         raise SystemExit((done.stderr or done.stdout or "openapi-typescript failed").strip())

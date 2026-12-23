@@ -1,0 +1,68 @@
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { appQuery, type Repo, repoKind } from "@/data/app";
+import { engineQuery } from "@/data/engine";
+import { indexStatusQuery, startIndex } from "@/data/indexStatus";
+import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, useTrouble } from "@/data/notices";
+import * as format from "@/format/format";
+import { Banner } from "@/ui/Banner";
+import { Button } from "@/ui/Button";
+import { notifyFailure } from "@/ui/notice";
+
+const FILES = ["settings", "repos", "users"] as const;
+
+/** kopia has data here but KopiaLens hasn't read it yet: said once, instead of on every empty page. */
+function NeverIndexed({ repo }: { repo: string }) {
+  const { t } = useTranslation("banners");
+  const { data } = useQuery(indexStatusQuery(repo));
+  const { data: kl } = useQuery({ ...appQuery, select: (s) => s.settings.kopialens });
+  if (!data?.never_indexed) return null;
+  if (data.building) return <Banner title={t("indexing.title")} note={t("indexing.note")} />;
+  const mode = kl?.index_mode ?? "daily";
+  const note = mode === "off" ? t("notIndexed.off") : mode === "interval" ? t("notIndexed.interval") : t("notIndexed.daily", { time: String(kl?.index_time ?? "23:00") });
+  return <Banner title={t("notIndexed.title")} note={note}><Button look="primary" onClick={() => void startIndex(repo).catch(notifyFailure)}>{t("notIndexed.start")}</Button></Banner>;
+}
+
+/** KopiaLens makes this repository's backups but can't right now. Not while KopiaUI is handing over. */
+function BackupsStopped({ repo }: { repo: string }) {
+  const { t } = useTranslation("banners");
+  const { data: engine } = useQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
+  if (!engine || engine.choice !== "kopialens" || engine.until_restart) return null;
+  if (engine.state === "blocked") return <Banner tone="danger" data-testid="engine-banner" title={t("blocked.title", { conflict: engine.conflict ?? "" })} note={t("blocked.note")} />;
+  if (engine.state !== "failed") return null;
+  const again = engine.retry_at ? ` ${t("stopped.again", { when: format.time(engine.retry_at, true).shown })}` : "";
+  return <Banner tone="danger" data-testid="engine-banner" title={t("stopped.title")} note={(engine.error ?? "") + again} />;
+}
+
+/** What concerns the whole page, above the open tab. */
+export function Banners({ repos, open }: { repos: readonly Repo[]; open: Repo }) {
+  const { t } = useTranslation(["banners", "common"]);
+  const { data: files = [] } = useQuery(fileNoticesQuery);
+  const { data: indexes = [] } = useQuery(indexNoticesQuery);
+  const unlisted = useTrouble((s) => s.unlisted);
+  const kind = repoKind(open);
+  const label = (id: string) => { const r = repos.find((x) => x.id === id); return r?.short_name || r?.name || id; };
+  const dismiss = (run: () => Promise<void> | void) => <Button look="quiet" onClick={() => void run()?.catch(notifyFailure)}>{t("common:dismiss")}</Button>;
+  const fileName = (file: string) => { const known = FILES.find((f) => file === `${f}.json`); return known ? t(`files.${known}`) : file; };
+  return (
+    <div className="flex shrink-0 flex-col gap-2 empty:hidden not-empty:pb-2 phone:max-h-[40vh] phone:overflow-auto">
+      {open.sample && <Banner tone="plain" title={t("sample")} />}
+      {files.map((n) => (
+        <Banner key={n.id} note={n.kept_as && t("file.kept", { name: n.kept_as })}
+          title={n.kind === "recovered" ? t("file.recovered", { file: fileName(n.file), when: format.moment(n.backup_at ?? "") }) : t("file.reset", { file: fileName(n.file) })}>
+          {dismiss(() => dismissFileNotice(n.id))}
+        </Banner>
+      ))}
+      {unlisted.map((n) => <Banner key={n.repo} data-testid="listing-failed-notice" title={t("unlisted", { name: n.name })} note={n.reason}>{dismiss(() => dismissUnlisted(n.repo))}</Banner>)}
+      {indexes.map((n) => (
+        <Banner key={n.id} data-testid="index-recovered-notice" note={t("index.note")}
+          title={n.version_at ? t("index.from", { repo: label(n.repo), when: format.moment(n.version_at) }) : t("index.last", { repo: label(n.repo) })}>
+          {dismiss(() => dismissIndexNotice(n.id))}
+        </Banner>
+      ))}
+      {kind === "kopia" && !open.demo && <NeverIndexed repo={open.id} />}
+      {kind !== "backblaze" && <BackupsStopped repo={open.id} />}
+      {kind === "server" && <Banner tone="plain" title={t("server.title")} note={t("server.note")} />}
+    </div>
+  );
+}

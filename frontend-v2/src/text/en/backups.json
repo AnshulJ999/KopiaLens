@@ -1,0 +1,76 @@
+{
+  "folder": "Folder",
+  "source": "Source",
+  "repository": "Repository",
+  "schedule": "Schedule",
+  "staysPaused": "Stays paused",
+  "description": "Description (optional)",
+  "descriptionHint": "e.g. before the upgrade",
+  "paused": "Paused",
+  "now": {
+    "title": "Take a snapshot now?",
+    "titleHere": "Back up this folder now?",
+    "note": "Kopia applies this folder's policy: its exclusions, compression and retention.",
+    "confirm": "Snapshot now",
+    "confirmHere": "Back up now",
+    "wontAsk": "Snapshot now won't ask again. Change it in Settings > General."
+  },
+  "stop": {
+    "title": "Stop this backup?",
+    "confirm": "Stop backup",
+    "stopping": "Stopping the backup…"
+  },
+  "pause": {
+    "for": {
+      "0": "Until I resume",
+      "1": "1 hour",
+      "4": "4 hours",
+      "12": "12 hours",
+      "24": "1 day",
+      "72": "3 days",
+      "168": "1 week",
+      "custom": "Custom…"
+    },
+    "allHeading": "Pause all backups",
+    "all": "Pause all backups",
+    "one": "Pause backups of {{folder}}",
+    "folder": "Pause this folder's backups?",
+    "button": "Pause backups",
+    "confirm": "Pause",
+    "until": "Pause until",
+    "untilTime": "until {{when}}",
+    "untilResume": "until you resume",
+    "stops": "The backup running now stops.",
+    "past": "Pick a time in the future",
+    "paused": "Backups paused",
+    "pausedOne": "Backups paused for {{folder}}",
+    "resumedOne": "Backups resumed for {{folder}}",
+    "resumeAll": "Resume all backups"
+  },
+  "line": {
+    "here": "Backups: KopiaLens",
+    "hereNext": "Backups: KopiaLens · next {{when}}",
+    "starting": "Backups: KopiaLens · starting…",
+    "paused": "Backups: paused",
+    "takesOver": "Backups: KopiaLens takes over when KopiaUI restarts",
+    "blocked": "Backups: {{app}} is running them",
+    "failed": "Backups: stopped by an error",
+    "writeMode": "Backups: off in {{mode}} mode",
+    "checking": "Backups: checking…",
+    "none": "Backups: none yet",
+    "elsewhere": "Backups: another app",
+    "last": "Backups: last {{when}}",
+    "app": "Backups: {{app}}",
+    "tip": "Who runs this repository's backups",
+    "lastTip": "Last snapshot {{when}}",
+    "lastTipFrom": "Last snapshot {{when}} from {{owner}}",
+    "lateTip": "A backup is past its scheduled time."
+  },
+  "app": {
+    "kopiaui": "KopiaUI",
+    "blinkdisk": "BlinkDisk",
+    "kopia": "A kopia server",
+    "kopialens": "KopiaLens",
+    "none": "Nothing"
+  }
+}

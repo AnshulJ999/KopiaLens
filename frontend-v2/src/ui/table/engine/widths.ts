@@ -1,0 +1,72 @@
+import { say } from "@/text/text";
+
+import { cellText } from "../cells";
+import type { Column, SavedLayout } from "../columns";
+
+const SAMPLE = 60;
+const HEADER_EXTRA = 0.75; // rem: the padding, and a little air
+const CELL_EXTRA = 0.75;
+const SORT_ARROW = 1;
+const BUTTON_EXTRA = 1.25;
+const BOLDER = 1.06; // titles are semibold, the measuring font is not
+
+let canvas: CanvasRenderingContext2D | null = null;
+
+function measurer(host: HTMLElement): (text: string) => number {
+  canvas ??= document.createElement("canvas").getContext("2d");
+  const { fontWeight, fontSize, fontFamily } = getComputedStyle(host);
+  if (canvas) canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+  return (text) => canvas?.measureText(text).width ?? text.length * 7;
+}
+
+const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
+/**
+ * The width each column needs for what it holds, in pixels: worked out from a sample of the rows, so
+ * a table never has to be laid out twice to find out. `looked`: how many rows to look at.
+ */
+export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<Row>[], rows: readonly Row[], sorted: string, looked = SAMPLE): Record<string, number> {
+  const measure = measurer(host);
+  const unit = rem();
+  const step = Math.max(1, Math.floor(rows.length / looked));
+  const sample = rows.filter((_, i) => i % step === 0).slice(0, looked);
+  const widths: Record<string, number> = {};
+  for (const column of columns) {
+    const { cell } = column;
+    const title = measure(say({ key: column.title })) * BOLDER + (HEADER_EXTRA + (column.id === sorted ? SORT_ARROW : 0)) * unit;
+    let content: number;
+    if (cell.kind === "actions") {
+      content = 0;
+      for (const row of sample) {
+        const labels = cell.actions.filter((a) => a.applies?.([row]) !== false).map((a) => say(a.label([row])));
+        const status = cell.status?.(row);
+        const buttons = labels.reduce((sum, label) => sum + measure(label) + BUTTON_EXTRA * unit, 0);
+        content = Math.max(content, buttons + (status ? measure(status.label) * BOLDER + 0.5 * unit : 0));
+      }
+    } else {
+      // The longest text is nearly always the widest, and measuring one per column is enough.
+      let longest = "";
+      for (const row of sample) {
+        const text = cellText(cell, row);
+        if (text.length > longest.length) longest = text;
+      }
+      content = measure(longest);
+      if (cell.kind === "pills") content += unit;
+      if (cell.kind === "time" && cell.mark && sample.some((row) => cell.mark?.(row))) content += 4.5 * unit;
+      if (cell.kind === "bar") content += 5 * unit;
+    }
+    const wanted = Math.max(title, content + CELL_EXTRA * unit);
+    widths[column.id] = Math.ceil(Math.min((column.max ?? 40) * unit, Math.max((column.min ?? 3.5) * unit, wanted)));
+  }
+  return widths;
+}
+
+/** The growing column's width: what the others leave, between its own needs and its maximum. */
+export function grownWidth<Row>(columns: readonly Column<Row>[], widths: Record<string, number>, layout: SavedLayout, room: number): number | null {
+  const grows = columns.find((c) => c.grows);
+  if (!grows || layout.fit || layout.widths?.[grows.id] !== undefined) return null;
+  const others = columns.reduce((sum, c) => (c === grows ? sum : sum + (widths[c.id] ?? 0)), 0);
+  const unit = rem();
+  const least = Math.min(widths[grows.id] ?? 0, (grows.min ?? 12) * unit);
+  return Math.floor(Math.min((grows.max ?? 60) * unit, Math.max(least, room - others)));
+}

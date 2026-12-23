@@ -1,0 +1,158 @@
+import { queryOptions } from "@tanstack/react-query";
+import { create } from "zustand";
+import { api, ApiError } from "@/api/client";
+import { recall, remember } from "@/state/browser";
+import { appKey } from "./areas";
+import { queryClient } from "./client";
+import { isHeld, newDataWaits } from "./held";
+import { type DataEvent, markStale } from "./stale";
+
+/** Something long that KopiaLens runs with kopia: a delete, a restore, maintenance, a dry run. */
+export interface Job {
+  job_id: string;
+  kind: string;
+  kind_label: string;
+  repo: string;
+  label: string;
+  dry: boolean;
+  state: "running" | "done" | "failed" | "stopped";
+  /** Steps finished, of how many, and how many of them failed. */
+  done: number;
+  total: number;
+  errors: number;
+  /** A rule couldn't be added, so the delete that was to follow it didn't run. */
+  held?: boolean;
+  created?: number;
+  finished?: number | null;
+}
+
+export interface JobResult {
+  target: string;
+  ok: boolean;
+  matches?: boolean;
+  error?: string;
+}
+
+export interface JobStatus extends Job {
+  error: string | null;
+  elapsed: number;
+  line_count: number;
+  lines?: string[];
+  cursor: number;
+  progress_pct?: number | null;
+  progress_text?: string;
+  counters?: Record<string, { value?: number; level?: string; units?: string } | null>;
+  freed?: { freed: number; after: number } | null;
+  results?: JobResult[];
+  commands_text?: string;
+  target?: string;
+}
+
+/** A job with all the output read so far, but for the `early` lines that were let go. */
+export interface FollowedJob extends JobStatus {
+  lines: string[];
+  early: number;
+}
+
+const DAY = 24 * 3600;
+const SEEN_KEPT = 100;
+const LINES_KEPT = 5000;
+const BUSY = 5_000;
+const QUIET = 20_000;
+
+/** Finished jobs whose panel was opened: a failure nobody has looked at stays in the header. */
+const useSeen = create<{ seen: readonly string[] }>()(() => ({ seen: recall("kl-jobseen", []) }));
+export function markSeen(id: string): void {
+  const { seen } = useSeen.getState();
+  if (seen.at(-1) === id) return;
+  const next = [...seen.filter((x) => x !== id), id].slice(-SEEN_KEPT);
+  useSeen.setState({ seen: next });
+  remember("kl-jobseen", next);
+}
+export const useSeenJobs = (): readonly string[] => useSeen((s) => s.seen);
+
+/** What a finished job made out of date. What comes from the index changes later, when a new index is published. */
+function changedBy({ kind, kind_label, repo, held }: Job): DataEvent | null {
+  switch (kind) {
+    case "snapshot_create": case "source_delete": return { type: "snapshots-changed", repo, created: true };
+    case "snapshot_pin": case "snapshot_delete": case "remove_files": case "prune_versions": return { type: "snapshots-changed", repo };
+    case "policy_write":
+      if (kind_label === "Excluding and deleting" && !held) markStale(queryClient, { type: "snapshots-changed", repo }, isHeld());
+      return { type: "policies-changed", repo };
+    default: return null;
+  }
+}
+
+let handled: Set<string> | null = null;
+
+/** Every job the app knows, the finished ones included. Polled, since jobs also start elsewhere. */
+export const jobsQuery = queryOptions({
+  queryKey: appKey("jobs"),
+  queryFn: async ({ signal }) => {
+    const { jobs = [] } = await api.get("/api/jobs/list", { signal }) as { jobs?: Job[] };
+    const finished = jobs.filter((j) => j.state !== "running");
+    // What had already ended when the page opened changed nothing since.
+    const before = handled ?? new Set(finished.map((j) => j.job_id));
+    handled = before;
+    for (const job of finished) {
+      if (before.has(job.job_id)) continue;
+      before.add(job.job_id);
+      const event = job.dry ? null : changedBy(job);
+      if (event && markStale(queryClient, event, isHeld())) newDataWaits();
+      void queryClient.invalidateQueries({ queryKey: pendingQuery.queryKey });
+    }
+    return jobs;
+  },
+  staleTime: 0,
+  refetchInterval: ({ state }) => (state.data?.some((j) => j.state === "running") ? BUSY : QUIET),
+});
+
+/** Running jobs, and for a day the ones that went wrong and nobody opened. `now` in milliseconds. */
+export const worthShowing = (jobs: readonly Job[], seen: readonly string[], now: number): Job[] =>
+  jobs.filter((j) => j.state === "running" || ((j.state === "failed" || (j.state === "done" && j.errors > 0))
+    && !seen.includes(j.job_id) && now / 1000 - (j.finished || j.created || 0) < DAY));
+
+/** One job, followed line by line while it runs. */
+export const jobQuery = (id: string) => queryOptions({
+  queryKey: appKey("job", id),
+  queryFn: async ({ signal, queryKey }): Promise<FollowedJob> => {
+    const before = queryClient.getQueryData<FollowedJob>(queryKey);
+    let now: JobStatus;
+    try {
+      now = await api.get("/api/jobs/status", { query: { job_id: id, after: before?.cursor ?? 0 }, signal }) as JobStatus;
+    } catch (error) {
+      // Gone from KopiaLens's memory and history: never leave a chip that can't open.
+      if (error instanceof ApiError && error.status === 404) markSeen(id);
+      throw error;
+    }
+    if (now.state !== "running") {
+      markSeen(id);
+      if (before?.state === "running" || !before) void queryClient.invalidateQueries({ queryKey: jobsQuery.queryKey });
+    }
+    const lines = [...(before?.lines ?? []), ...(now.lines ?? [])];
+    const over = Math.max(0, lines.length - LINES_KEPT);
+    return { ...now, cursor: now.lines?.length ? now.cursor : before?.cursor ?? 0, lines: lines.slice(over), early: (before?.early ?? 0) + over };
+  },
+  structuralSharing: false,
+  staleTime: 0,
+  refetchInterval: ({ state }) => (state.data?.state === "running" ? 1000 : false),
+});
+
+/** An index update that waits: for deletes to be over, or for its turn. */
+export interface PendingIndex {
+  repo: string;
+  reason: string;
+  /** When it starts, by this computer's clock. */
+  due: number;
+}
+
+export const pendingQuery = queryOptions({
+  queryKey: appKey("index-pending"),
+  queryFn: async ({ signal }): Promise<PendingIndex[]> => {
+    const { pending = [], now } = await api.get("/api/index/pending", { signal }) as { pending?: PendingIndex[]; now: number };
+    const ahead = Date.now() / 1000 - now;
+    return pending.map((p) => ({ ...p, due: p.due + ahead }));
+  },
+  staleTime: 0,
+  refetchInterval: ({ state }) => (state.data?.length ? BUSY : QUIET),
+});

@@ -1,0 +1,86 @@
+{
+  "holds": "Repository holds",
+  "holdsTip": "Everything this repository stores, with shared data counted once",
+  "toolbar": "Dashboard",
+  "help": "Double-click a row to see its snapshots. Right-click a row for more; right-click a column header for alignment, widths and columns.",
+  "refresh": "Read new snapshots from kopia and recompute these numbers",
+  "refreshLabel": "Refresh the Dashboard",
+  "owners": {
+    "label": "Whose backups to show",
+    "all": "All computers",
+    "me": "This computer",
+    "mine": "This computer ({{owner}})"
+  },
+  "status": {
+    "share": "Backing up {{percent}}%",
+    "of": "{{size}} of about {{all}}",
+    "running": "Backing up…",
+    "waiting": "Waiting",
+    "waitingTip": "Starts when the backup before it finishes",
+    "paused": "Paused",
+    "until": "Until {{when}}",
+    "untilResume": "Until you resume"
+  },
+  "overdue": {
+    "label": "overdue",
+    "here": "This backup didn't start at its scheduled time.",
+    "nobody": "This backup didn't start at its scheduled time ({{when}}). No app is seen running these backups on this computer."
+  },
+  "noChanges": "No changes since {{when}}",
+  "noChangesEver": "No changes since the last snapshot",
+  "off": {
+    "notOurs": "Only when KopiaLens runs this repository's backups",
+    "paused": "Backups are paused for this repository",
+    "notRunning": "KopiaLens's backups aren't running right now"
+  },
+  "empty": "Nothing to show",
+  "failed": "Couldn't load the Dashboard",
+  "columns": {
+    "source": "Source",
+    "owner": "Owner",
+    "snaps": "Snaps",
+    "files": "Files",
+    "filesAll": "Files (all)",
+    "physicalAll": "Physical (all)",
+    "accum": "Accum",
+    "share": "% of repo",
+    "reclaimable": "Reclaimable",
+    "dedup": "Dedup",
+    "size": "Size",
+    "physical": "Physical",
+    "last": "Last snapshot",
+    "next": "Next snapshot",
+    "pins": "Pins",
+    "actions": "Actions"
+  },
+  "tips": {
+    "source": "The folder kopia backs up",
+    "owner": "The user and computer that back it up",
+    "snaps": "Snapshots of this folder",
+    "files": "Files in the latest snapshot",
+    "filesAll": "Every file in any snapshot of this folder",
+    "physicalAll": "Space every snapshot of this folder takes in the repository",
+    "accum": "Space all versions take, compared with the latest snapshot alone",
+    "share": "This folder's share of the space the repository takes",
+    "reclaimable": "Space you get back by deleting this. It comes back after the next full maintenance.",
+    "dedup": "Size of every snapshot added up, compared with the space they take",
+    "size": "Size of the latest snapshot, as on disk",
+    "physical": "Space the latest snapshot takes in the repository",
+    "last": "When the newest snapshot was taken",
+    "next": "When the schedule takes the next one",
+    "pins": "Pinned snapshots, which retention never removes"
+  },
+  "actions": {
+    "showSnapshots": "Show snapshots",
+    "showInTree": "Show in Tree",
+    "snapshotNow": "Snapshot now…",
+    "now": "Snapshot now",
+    "starting": "Starting…",
+    "stop": "Cancel",
+    "pause": "Pause backups",
+    "resume": "Resume backups",
+    "resumeShort": "Resume",
+    "delete": "Delete this source…",
+    "copySource": "Copy source"
+  }
+}

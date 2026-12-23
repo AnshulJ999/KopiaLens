@@ -1,0 +1,100 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+/* The themes and densities, shared with the classic page while both exist. */
+@import "../../frontend/css/tokens.css";
+@import "tabulator-tables/dist/css/tabulator_simple.min.css" layer(components);
+@import "./ui/table/table.css";
+@import "./look/motion.css";
+
+@custom-variant dark (&:is(.dark *));
+/* look/layout.ts asks the same question in code: change both. */
+@custom-variant phone {
+  @media (width < 40rem), ((pointer: coarse) and (height < 30rem)) { @slot; }
+}
+@custom-variant touch {
+  @media (pointer: coarse) { @slot; }
+}
+
+@font-face { font-family: "Inter"; src: url("../../frontend/vendor/fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist"; src: url("../../frontend/vendor/fonts/GeistVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("../../frontend/vendor/fonts/IBMPlexSans-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("../../frontend/vendor/fonts/IBMPlexSans-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("../../frontend/vendor/fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("../../frontend/vendor/fonts/IBMPlexSans-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+:root { --kl-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+html[data-font="geist"] { --kl-font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+html[data-font="plex"] { --kl-font: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+html[data-font="system"] { --kl-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+/* The theme's colours by the names the classic page uses (bg-surface, text-muted, border-bd). */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #fff;
+  --color-black: #000;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface2: var(--surface2);
+  --color-head: var(--head);
+  --color-hover: var(--hover);
+  --color-sel: var(--sel);
+  --color-bd: var(--bd);
+  --color-bd-soft: var(--bd-soft);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-link: var(--link);
+
+  --color-ok: var(--ok);
+  --color-ok-bd: var(--ok-bd);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-solid: var(--ok-solid);
+  --color-warn: var(--warn);
+  --color-warn-bd: var(--warn-bd);
+  --color-warn-bg: var(--warn-bg);
+  --color-danger: var(--danger);
+  --color-danger-bd: var(--danger-bd);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-solid: var(--danger-solid, var(--danger));
+  --color-accent: var(--accent);
+  --color-accent-bd: var(--accent-bd);
+  --color-accent-bg: var(--accent-bg);
+  --color-accent-solid: var(--accent-solid);
+
+  --color-primary: var(--primary-bg, var(--fg));
+  --color-primary-fg: var(--primary-fg, var(--surface));
+  --color-tab-on: var(--tab-on-bg, var(--sel));
+  --color-tab-on-fg: var(--tab-on-fg, var(--fg));
+  --color-chrome: var(--chrome-tint, var(--surface));
+  --color-term: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --color-term-dim: var(--term-dim);
+
+  --font-sans: var(--kl-font);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+}
+
+@layer base {
+  * { @apply border-bd; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-canvas font-sans text-fg; margin: 0; overflow: hidden; }
+  button:not(:disabled), a { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+}
+
+/* On a touch screen, a small control answers to a finger's width around it and looks the same. */
+@utility tap {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after { content: ""; position: absolute; top: 50%; left: 50%; width: 100%; min-width: 2.75rem; height: 100%; min-height: 2.75rem; translate: -50% -50%; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,42 @@
+{
+  "sample": "You're looking at sample data. Actions here change nothing.",
+  "files": {
+    "settings": "settings file",
+    "repos": "repository list",
+    "users": "sign-in accounts file"
+  },
+  "file": {
+    "recovered": "Your {{file}} was damaged. KopiaLens restored the last good copy, from {{when}}.",
+    "reset": "Your {{file}} was damaged and no backup had a good copy, so it started from defaults.",
+    "kept": "The damaged file was kept as {{name}}."
+  },
+  "unlisted": "Couldn’t list the snapshots in {{name}}",
+  "index": {
+    "from": "The index for {{repo}} was damaged. KopiaLens switched to the copy from {{when}}.",
+    "last": "The index for {{repo}} was damaged. KopiaLens switched to the last good copy.",
+    "note": "The next index brings it up to date."
+  },
+  "indexing": {
+    "title": "Building the first index…",
+    "note": "You can keep using KopiaLens. The pages fill in when it finishes."
+  },
+  "notIndexed": {
+    "title": "This repository isn't indexed yet",
+    "off": "Automatic updates are off. Start indexing to see this repository's data.",
+    "interval": "It runs with the next automatic update, or start it now.",
+    "daily": "It runs automatically at {{time}}, or start it now.",
+    "start": "Start indexing"
+  },
+  "blocked": {
+    "title": "{{conflict}} KopiaLens stopped its own backups here.",
+    "note": "Close the other app, or hand the backups back to it."
+  },
+  "stopped": {
+    "title": "KopiaLens stopped running backups for this repository.",
+    "again": "Trying again {{when}}."
+  },
+  "server": {
+    "title": "Browse-only: this repository is reached through a kopia server",
+    "note": "Snapshots, folders, restore, pins and policies work here. You see the snapshots your server account may see. Space analysis, dedup and cleanup need direct access to the storage: run KopiaLens on the computer that runs the kopia server, or connect to the storage itself."
+  }
+}

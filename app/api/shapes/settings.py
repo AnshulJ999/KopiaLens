@@ -35,6 +35,9 @@ class KopiaLensSettings(TypedDict):
     retention_chips: Literal["kopiaui", "uniform", "custom"]
     retention_chip_color: str
     # Layout of the screens
+    ui: Literal["classic", "new"]
+    """What "/" opens."""
+    page_address: bool
     dashboard_page_size: str | int
     tab_order: list[str]
     repo_order: NotRequired[list[str]]
@@ -49,6 +52,7 @@ class KopiaLensSettings(TypedDict):
     header_search_only: bool
     hide_overdue: bool
     ask_snapshot_now: bool
+    snapshot_progress: Literal["panel", "button"]
     # What each tab was left on
     churn_days: str | int
     churn_depth: int

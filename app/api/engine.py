@@ -216,7 +216,7 @@ class IdentityRequest(BaseModel):
 @answers(NameFixed)
 def fix_identity(payload: IdentityRequest) -> dict:
     """Name this connection like the repository's snapshots (`kopia repository set-client`). Only
-    the connection file changes; the maintenance owner is never moved (trap 55)."""
+    the connection file changes; the maintenance owner is never moved."""
     _need_repo(payload.repo)
     check = coexist.identity_check(payload.repo)
     if not check or not check["connect_needed"] or check["suggested"] != payload.identity:

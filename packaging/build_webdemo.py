@@ -19,6 +19,7 @@ import zipfile
 KL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KL_ROOT)
 import appversion  # noqa: E402
+import build_ui  # noqa: E402  (this folder's)
 
 BUILD_ROOT = os.environ.get("KOPIALENS_BUILD_ROOT") or r"J:\Excluded\KopiaLens-Build"
 WEBDEMO = os.path.join(KL_ROOT, "webdemo")
@@ -72,15 +73,16 @@ def data_files(root: str) -> list[tuple[str, str]]:
     return items
 
 
-def page(version: str, steps: list[dict]) -> str:
+def page(version: str, steps: list[dict], ui: str) -> str:
     """The app's own page, rendered once, with static paths made relative and the demo's
     loader in front of the app scripts."""
     scratch = os.path.join(BUILD_ROOT, "webdemo", "_render")
     os.makedirs(scratch, exist_ok=True)
-    text = child("import sys; from app.main import _compose_html; sys.stdout.write(_compose_html())", scratch)
-    text = text.replace('"/static/', '"static/')
-    if "/static/" in text:
-        sys.exit("page still holds an absolute /static/ path")
+    render = "webui.render(None)" if ui == "new" else "main._compose_html()"
+    text = child(f"import sys; from app import main, webui; sys.stdout.write({render})", scratch)
+    text = text.replace('"/static/', '"static/').replace('"/assets/', '"assets/')
+    if "/static/" in text or '"/assets/' in text:
+        sys.exit("page still holds an absolute path")
     cfg = {"version": version, "pyodide": PYODIDE, "packages": PACKAGES, "base": "webdemo/",
            "steps": [{"id": s["id"], "label": s["label"], "mb": s["mb"]} for s in steps]}
     head = (f'  <link href="webdemo/webdemo.css?v={version}" rel="stylesheet">\n'
@@ -97,8 +99,10 @@ def page(version: str, steps: list[dict]) -> str:
     return text[:at] + "\n" + loading + text[at:]
 
 
-def build(out: str, files: int) -> None:
+def build(out: str, files: int, ui: str) -> None:
     version = appversion.stamp()   # the demo's zip carries the VERSION file
+    if ui == "new":
+        build_ui.ensure()
     building = out + ".building"
     if os.path.isdir(building):
         shutil.rmtree(building)
@@ -118,9 +122,12 @@ def build(out: str, files: int) -> None:
              {"id": "data", "label": "Sample data", "mb": round(data_mb, 1)},
              {"id": "start", "label": "Starting KopiaLens", "mb": round(code_mb, 1)}]
     with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as f:
-        f.write(page(version, steps))
-    shutil.copytree(os.path.join(KL_ROOT, "frontend"), os.path.join(site, "static"),
-                    ignore=shutil.ignore_patterns("partials", "index.html"))
+        f.write(page(version, steps, ui))
+    if ui == "new":
+        shutil.copytree(build_ui.DIST / "assets", os.path.join(site, "assets"))
+    else:
+        shutil.copytree(os.path.join(KL_ROOT, "frontend"), os.path.join(site, "static"),
+                        ignore=shutil.ignore_patterns("partials", "index.html"))
     for name in ("bridge.js", "worker.js", "webdemo.css"):
         shutil.copy2(os.path.join(WEBDEMO, name), os.path.join(site, "webdemo", name))
 
@@ -140,9 +147,9 @@ def current(out: str) -> bool:
         return False
     if any(os.path.getmtime(os.path.join(KL_ROOT, f)) > built for f in ("config.py", os.path.join("packaging", "build_webdemo.py"))):
         return False
-    for top in ("app", "frontend", "webdemo"):
+    for top in ("app", "frontend", "frontend-v2", "webdemo"):
         for dirpath, dirs, files in os.walk(os.path.join(KL_ROOT, top)):
-            dirs[:] = [d for d in dirs if d not in ("__pycache__", "tests")]
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "tests", "node_modules", "dist")]
             if any(os.path.getmtime(os.path.join(dirpath, f)) > built for f in files):
                 return False
     return True
@@ -166,16 +173,17 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Build the KopiaLens web demo.")
     ap.add_argument("--out", help="output folder (default: <BUILD_ROOT>\\webdemo\\<version>)")
     ap.add_argument("--files", type=int, default=SAMPLE_FILES, help="sample size in files")
+    ap.add_argument("--ui", choices=("classic", "new"), default="classic", help="which page the demo shows")
     ap.add_argument("--serve", type=int, metavar="PORT", help="serve the built site afterwards")
     ap.add_argument("--reuse", action="store_true", help="skip the build when the site is up to date")
     ap.add_argument("--open", action="store_true", help="open the browser when serving")
     args = ap.parse_args()
     version = appversion.version()
-    out = args.out or os.path.join(BUILD_ROOT, "webdemo", version)
+    out = args.out or os.path.join(BUILD_ROOT, "webdemo", version + ("-new-ui" if args.ui == "new" else ""))
     if args.reuse and current(out):
         log(f"up to date: {os.path.join(out, 'site')}")
     else:
-        build(out, args.files)
+        build(out, args.files, args.ui)
     if args.serve:
         serve(os.path.join(out, "site"), args.serve, args.open)
 

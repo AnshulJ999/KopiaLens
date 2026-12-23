@@ -81,6 +81,7 @@ class Job(TypedDict):
 
 
 class JobStatus(Job):
+    line_count: int
     lines: list[str]
     """Output after the ``after`` cursor, each line starting with its time."""
     cursor: int

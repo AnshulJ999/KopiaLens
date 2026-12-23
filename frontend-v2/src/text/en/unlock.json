@@ -1,0 +1,20 @@
+{
+  "title": "Unlock the index",
+  "titleKey": "Unlock with your recovery key",
+  "signedInAs": "Signed in as {{name}}.",
+  "intro": "The index is locked. Enter the encryption password.",
+  "introShared": "The index is locked. Enter your KopiaLens password.",
+  "introKey": "Enter the recovery key you saved when encryption was set up.",
+  "password": "Password",
+  "encryptionPassword": "Encryption password",
+  "recoveryKey": "Recovery key",
+  "always": "Unlock automatically on this computer from now on",
+  "needPassword": "Enter the password.",
+  "needKey": "Enter the recovery key.",
+  "wrongKey": "That recovery key didn't work.",
+  "unlock": "Unlock",
+  "unlocking": "Unlocking…",
+  "useKey": "Use recovery key",
+  "usePassword": "Use password",
+  "signOut": "Sign out"
+}

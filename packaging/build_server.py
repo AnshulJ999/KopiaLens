@@ -129,6 +129,7 @@ def nuitka_args(notes: str | None) -> list[str]:
         "--no-deployment-flag=self-execution",
         "--python-flag=no_docstrings",
         f"--include-data-dir={tracked('frontend')}=frontend",
+        f"--include-data-dir={os.path.join(KL_ROOT, 'frontend-v2', 'dist')}=frontend-v2/dist",
         f"--include-data-dir={tracked('docs')}=docs",
         f"--include-data-files={os.path.join(KL_ROOT, 'VERSION')}=VERSION",
         *([f"--include-data-files={COMMIT_FILE}=COMMIT"] if appversion.commit() else []),
@@ -150,6 +151,9 @@ def main() -> int:
         print("Build venv does not match requirements.txt:\n  " + "\n  ".join(bad), file=sys.stderr)
         print("Run: <venv python> -m pip install -r requirements.txt", file=sys.stderr)
         return 3
+    sys.path.insert(0, os.path.join(KL_ROOT, "packaging"))
+    import build_ui
+    build_ui.ensure()   # never committed, so a checkout has no build or an old one
     os.makedirs(OUT_DIR, exist_ok=True)
     appversion.stamp()
     commit = appversion.commit()

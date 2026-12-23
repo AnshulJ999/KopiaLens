@@ -1,0 +1,40 @@
+import { Menu } from "@base-ui/react/menu";
+import { type Action, type Permissions, stateOf } from "@/actions/action";
+import { say } from "@/text/text";
+import { testId } from "@/ui/testids";
+import { MENU_POPUP, MenuEntries, type MenuEntry } from "./entries";
+
+/** The entries for some actions on these things: what applies to them, greyed where it can't run now. */
+export const entriesOf = <Thing,>(actions: readonly (Action<Thing> | null)[], things: readonly Thing[], may: Permissions): MenuEntry[] =>
+  actions.flatMap((action): MenuEntry[] => {
+    if (!action) return ["line"];
+    const state = stateOf(action, things, may);
+    if (!state.shown) return [];
+    const entry = { id: action.id, label: say(action.label(things)), icon: action.icon, off: state.reason, testId: testId.action(action.id) };
+    if (!action.choices) return [{ ...entry, danger: action.danger, run: () => void action.run(things) }];
+    return [{ ...entry, more: action.choices.map(({ id, label }) => ({ id, label: say(label), run: () => void action.run(things, id) })) }];
+  });
+
+interface Props<Thing> {
+  /** Where it opens, in the window; null while it is closed. */
+  at: { x: number; y: number } | null;
+  things: readonly Thing[];
+  actions: readonly (Action<Thing> | null)[];
+  may: Permissions;
+  onClose: () => void;
+}
+
+/** The menu of one or more things, built from their actions: right-click, the menu key or "…". */
+export function ActionMenu<Thing>({ at, things, actions, may, onClose }: Props<Thing>) {
+  const entries = entriesOf(actions, things, may);
+  const anchor = at && { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) };
+  return (
+    <Menu.Root open={at !== null && entries.some((e) => e !== "line")} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Menu.Portal>
+        <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={2} collisionPadding={8} className="z-50">
+          <Menu.Popup className={MENU_POPUP}><MenuEntries entries={entries} /></Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}

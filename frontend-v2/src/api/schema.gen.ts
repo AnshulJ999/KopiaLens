@@ -1939,7 +1939,7 @@ export interface paths {
         /**
          * Fix Identity
          * @description Name this connection like the repository's snapshots (`kopia repository set-client`). Only
-         *     the connection file changes; the maintenance owner is never moved (trap 55).
+         *     the connection file changes; the maintenance owner is never moved.
          */
         post: operations["fix_identity_api_engine_identity_post"];
         delete?: never;
@@ -5236,25 +5236,25 @@ export interface components {
         };
         AnswerRequest: {
             /** @default  */
-            kopia_user: string;
+            kopia_user?: string;
         };
         AttachRequest: {
             config_file?: string | null;
             /** @default  */
-            name: string;
+            name?: string;
             /** @default  */
-            short_name: string;
+            short_name?: string;
             /** @default true */
-            counts_as_backup: boolean;
+            counts_as_backup?: boolean;
             /** @default false */
-            allow_duplicate: boolean;
+            allow_duplicate?: boolean;
         };
         AutostartRequest: {
             on: boolean;
         };
         BackblazeAddRequest: {
             /** @default true */
-            index: boolean;
+            index?: boolean;
         };
         BackblazeFolderRequest: {
             path: string;
@@ -5268,7 +5268,7 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /** @default true */
-            all_versions: boolean;
+            all_versions?: boolean;
         };
         ChangePasswordRequest: {
             old: string;
@@ -5278,7 +5278,7 @@ export interface components {
             add?: string[];
             remove?: string[];
             /** @default false */
-            delete_policy: boolean;
+            delete_policy?: boolean;
             fields?: {
                 [key: string]: unknown;
             };
@@ -5288,34 +5288,34 @@ export interface components {
             repo: string;
             choice: string;
             /** @default share */
-            how: string;
+            how?: string;
             /** @default  */
-            password: string;
+            password?: string;
         };
         CodeRequest: {
             /** @default  */
-            code: string;
+            code?: string;
         };
         ConnectRequest: {
             provider: string;
             /** @default {} */
-            fields: {
+            fields?: {
                 [key: string]: unknown;
             };
             /** @default  */
-            password: string;
+            password?: string;
             /** @default  */
-            name: string;
+            name?: string;
             /** @default  */
-            short_name: string;
+            short_name?: string;
             /** @default true */
-            counts_as_backup: boolean;
+            counts_as_backup?: boolean;
             /** @default false */
-            allow_duplicate: boolean;
+            allow_duplicate?: boolean;
             /** @default  */
-            config_location: string;
+            config_location?: string;
             /** @default  */
-            config_folder: string;
+            config_folder?: string;
         };
         CountRequest: {
             path: string;
@@ -5328,7 +5328,7 @@ export interface components {
             target: string;
             changes: components["schemas"]["Changes"];
             /** @default true */
-            price: boolean;
+            price?: boolean;
         };
         EditRequest: {
             name?: string | null;
@@ -5339,18 +5339,18 @@ export interface components {
         EnabledRequest: {
             on: boolean;
             /** @default  */
-            code: string;
+            code?: string;
             /** @default  */
-            password: string;
+            password?: string;
         };
         FeedbackRequest: {
             /** @default  */
-            message: string;
+            message?: string;
             /** @default  */
-            email: string;
+            email?: string;
             rating?: number | null;
             /** @default true */
-            quote: boolean;
+            quote?: boolean;
         };
         FolderDetailRequest: {
             repo: string;
@@ -5366,14 +5366,14 @@ export interface components {
             repo: string;
             folder: string;
             /** @default false */
-            loose: boolean;
+            loose?: boolean;
             /** @default  */
-            q: string;
+            q?: string;
             source?: string | null;
             ext?: string | null;
             ext_exclude?: string | null;
             /** @default false */
-            deleted_only: boolean;
+            deleted_only?: boolean;
         };
         FolderVersionsRequest: {
             repo: string;
@@ -5386,9 +5386,9 @@ export interface components {
              *       "repos"
              *     ]
              */
-            groups: string[];
+            groups?: string[];
             /** @default [] */
-            keep: string[];
+            keep?: string[];
         };
         HTTPValidationError: {
             detail?: components["schemas"]["ValidationError"][];
@@ -5397,9 +5397,9 @@ export interface components {
             repo: string;
             full_paths: string[];
             /** @default false */
-            detail: boolean;
+            detail?: boolean;
             /** @default false */
-            folders: boolean;
+            folders?: boolean;
         };
         IdentityRequest: {
             repo: string;
@@ -5413,20 +5413,20 @@ export interface components {
              *       "repos"
              *     ]
              */
-            groups: string[];
+            groups?: string[];
             /** @default [] */
-            keep: string[];
+            keep?: string[];
         };
         IndexRebuildRequest: {
             repo: string;
             /** @default false */
-            confirm: boolean;
+            confirm?: boolean;
         };
         JobStartRequest: {
             kind: string;
             repo: string;
             /** @default {} */
-            params: {
+            params?: {
                 [key: string]: unknown;
             };
             label?: string | null;
@@ -5440,17 +5440,17 @@ export interface components {
         };
         KeyBody: {
             /** @default  */
-            key: string;
+            key?: string;
         };
         KopiaPathRequest: {
             /** @default  */
-            path: string;
+            path?: string;
         };
         LevelRequest: {
             /** @default full */
-            level: string;
+            level?: string;
             /** @default  */
-            password: string;
+            password?: string;
         };
         ModeRequest: {
             repo?: string | null;
@@ -5487,7 +5487,7 @@ export interface components {
             repo: string;
             snapshot_ids: string[];
             /** @default false */
-            remove: boolean;
+            remove?: boolean;
         };
         PlanFile: {
             source: string;
@@ -5504,22 +5504,22 @@ export interface components {
             pattern: string;
             source?: string | null;
             /** @default index */
-            mode: string;
+            mode?: string;
             rules?: string[] | null;
             /** @default 500 */
-            limit: number;
+            limit?: number;
         };
         PriceBody: {
             repo: string;
             target: string;
             patterns?: string[];
             /** @default 10 */
-            limit: number;
+            limit?: number;
         };
         PriceRequest: {
             token: string;
             /** @default [] */
-            remove: number[];
+            remove?: number[];
         };
         ProbeRequest: {
             config_file?: string | null;
@@ -5534,26 +5534,26 @@ export interface components {
             name: string;
             type: string;
             /** @default  */
-            min_severity: string;
+            min_severity?: string;
             /** @default {} */
-            fields: {
+            fields?: {
                 [key: string]: unknown;
             };
             /** @default [] */
-            headers: string[];
+            headers?: string[];
             /** @default false */
-            test: boolean;
+            test?: boolean;
         };
         ReadonlyRequest: {
             on: boolean;
             /** @default false */
-            shared_ok: boolean;
+            shared_ok?: boolean;
         };
         ReconnectRequest: {
             /** @default  */
-            password: string;
+            password?: string;
             /** @default {} */
-            keys: {
+            keys?: {
                 [key: string]: string;
             };
         };
@@ -5566,9 +5566,9 @@ export interface components {
         RemoveFilesRequest: {
             repo: string;
             /** @default object-id */
-            by: string;
+            by?: string;
             /** @default false */
-            everywhere: boolean;
+            everywhere?: boolean;
             sources?: string[] | null;
             source?: string | null;
             full_path?: string | null;
@@ -5583,32 +5583,32 @@ export interface components {
         RemovePlanRequest: {
             repo: string;
             /** @default  */
-            query: string;
+            query?: string;
             source?: string | null;
             ext?: string | null;
             ext_exclude?: string | null;
             /** @default false */
-            deleted_only: boolean;
+            deleted_only?: boolean;
             /** @default 0 */
-            over_gb: number;
+            over_gb?: number;
             /** @default 0 */
-            min_gb: number;
+            min_gb?: number;
             /** @default 0 */
-            max_gb: number;
+            max_gb?: number;
             /** @default 0 */
-            min_versions: number;
+            min_versions?: number;
             /** @default 0 */
-            shared_min: number;
+            shared_min?: number;
             date_from?: string | null;
             date_to?: string | null;
             first_from?: string | null;
             prefix?: string | null;
             /** @default false */
-            all_versions: boolean;
+            all_versions?: boolean;
             /** @default false */
-            everywhere: boolean;
+            everywhere?: boolean;
             /** @default object-id */
-            by: string;
+            by?: string;
             cap?: number | null;
             parts?: {
                 [key: string]: unknown;
@@ -5629,24 +5629,24 @@ export interface components {
         };
         ResetRequest: {
             /** @default false */
-            confirm: boolean;
+            confirm?: boolean;
             /** @default false */
-            keep_copy: boolean;
+            keep_copy?: boolean;
         };
         ResolveBody: {
             repo: string;
             target: string;
             changes?: components["schemas"]["Changes"];
             /** @default false */
-            impact: boolean;
+            impact?: boolean;
         };
         RestoreBody: {
             repo: string;
             name: string;
             /** @default merge */
-            mode: string;
+            mode?: string;
             /** @default false */
-            confirmed: boolean;
+            confirmed?: boolean;
         };
         RestoreItem: {
             source: string;
@@ -5654,30 +5654,30 @@ export interface components {
             snapshot_id?: string | null;
             content_id?: string | null;
             /** @default false */
-            version: boolean;
+            version?: boolean;
         };
         RetentionPolicy: {
             /** @default 100 */
-            latest: number;
+            latest?: number;
             /** @default 96 */
-            hourly: number;
+            hourly?: number;
             /** @default 30 */
-            daily: number;
+            daily?: number;
             /** @default 52 */
-            weekly: number;
+            weekly?: number;
             /** @default 36 */
-            monthly: number;
+            monthly?: number;
             /** @default 5 */
-            annual: number;
+            annual?: number;
         };
         SaveBody: {
             repo: string;
             target: string;
             changes: components["schemas"]["Changes"];
             /** @default true */
-            price: boolean;
+            price?: boolean;
             /** @default false */
-            confirmed: boolean;
+            confirmed?: boolean;
         };
         ScriptsRequest: {
             repo: string;
@@ -5685,37 +5685,37 @@ export interface components {
         };
         SessionBody: {
             /** @default  */
-            session: string;
+            session?: string;
         };
         SetReclaimRequest: {
             repo: string;
             snapshot_ids: string[];
             /** @default false */
-            refresh: boolean;
+            refresh?: boolean;
         };
         SetupRequest: {
             password: string;
             /** @default false */
-            remember: boolean;
+            remember?: boolean;
             /** @default true */
-            recovery: boolean;
+            recovery?: boolean;
             /** @default index */
-            level: string;
+            level?: string;
         };
         SimRequest: {
             repo: string;
             source?: string | null;
             /** @default false */
-            refresh: boolean;
+            refresh?: boolean;
             /** @default false */
-            cached_only: boolean;
+            cached_only?: boolean;
             policy?: components["schemas"]["RetentionPolicy"];
         };
         SkipRequest: {
             /** @default  */
-            step: string;
+            step?: string;
             /** @default  */
-            code: string;
+            code?: string;
         };
         SnapshotDeleteRequest: {
             repo: string;
@@ -5725,7 +5725,7 @@ export interface components {
             repo: string;
             source: string;
             /** @default 0 */
-            hours: number;
+            hours?: number;
         };
         SourceRequest: {
             repo: string;
@@ -5737,43 +5737,43 @@ export interface components {
         };
         StartRequest: {
             /** @default [] */
-            repos: string[];
+            repos?: string[];
         };
         StopRequest: {
             id: number;
         };
         TakeConnectionRequest: {
             /** @default move */
-            mode: string;
+            mode?: string;
             /** @default  */
-            password: string;
+            password?: string;
         };
         TargetsBody: {
             repo: string;
             path: string;
             source?: string | null;
             /** @default false */
-            is_folder: boolean;
+            is_folder?: boolean;
             /** @default exact */
-            shape: string;
+            shape?: string;
             /** @default 0 */
-            level: number;
+            level?: number;
             /** @default any */
-            where: string;
+            where?: string;
             leaf?: string | null;
             /** @default false */
-            price: boolean;
+            price?: boolean;
             /** @default false */
-            refresh: boolean;
+            refresh?: boolean;
             /** @default false */
-            suggest: boolean;
+            suggest?: boolean;
         };
         TaskCancel: {
             id: string;
         };
         TextBody: {
             /** @default  */
-            text: string;
+            text?: string;
         };
         UnmountRequest: {
             pid: number;
@@ -5793,7 +5793,7 @@ export interface components {
             path: string;
             source?: string | null;
             /** @default false */
-            is_folder: boolean;
+            is_folder?: boolean;
         };
         VersionRow: {
             source: string;
@@ -5805,25 +5805,25 @@ export interface components {
         };
         app__api__account__CreateRequest: {
             /** @default admin */
-            username: string;
+            username?: string;
             password: string;
             /** @default  */
-            code: string;
+            code?: string;
         };
         app__api__appconfig__PauseRequest: {
             /** @default 0 */
-            hours: number;
+            hours?: number;
         };
         app__api__deleteplan__PlanBody: {
             repo: string;
             files: components["schemas"]["PlanFile"][];
             /** @default remove */
-            method: string;
+            method?: string;
             /** @default object-id */
-            by: string;
+            by?: string;
             sources?: string[] | null;
             /** @default false */
-            copies: boolean;
+            copies?: boolean;
             list_cap?: number | null;
         };
         app__api__encryption__UnlockRequest: {
@@ -5833,58 +5833,58 @@ export interface components {
             repo: string;
             snapshot_id: string;
             /** @default  */
-            description: string;
+            description?: string;
             password?: string | null;
         };
         app__api__engine__PauseRequest: {
             repo?: string | null;
             /** @default 0 */
-            hours: number;
+            hours?: number;
         };
         app__api__restore__PlanBody: {
             repo: string;
             items: components["schemas"]["RestoreItem"][];
             /** @default folder */
-            target_mode: string;
+            target_mode?: string;
             /** @default  */
-            target: string;
+            target?: string;
             /** @default {} */
-            options: {
+            options?: {
                 [key: string]: unknown;
             };
             /** @default true */
-            preview: boolean;
+            preview?: boolean;
             /** @default 200 */
-            paths_shown: number;
+            paths_shown?: number;
         };
         app__api__setup__CreateRequest: {
             provider: string;
             /** @default {} */
-            fields: {
+            fields?: {
                 [key: string]: unknown;
             };
             /** @default  */
-            password: string;
+            password?: string;
             /** @default  */
-            name: string;
+            name?: string;
             /** @default  */
-            short_name: string;
+            short_name?: string;
             /** @default true */
-            counts_as_backup: boolean;
+            counts_as_backup?: boolean;
             /** @default false */
-            allow_duplicate: boolean;
+            allow_duplicate?: boolean;
             /** @default  */
-            config_location: string;
+            config_location?: string;
             /** @default  */
-            config_folder: string;
+            config_folder?: string;
             /** @default {} */
-            options: {
+            options?: {
                 [key: string]: unknown;
             };
         };
         app__api__setup__UnlockRequest: {
             /** @default  */
-            password: string;
+            password?: string;
         };
         app__api__stats__DescriptionRequest: {
             repo: string;
@@ -5893,9 +5893,9 @@ export interface components {
         app__api__tokens__CreateRequest: {
             name: string;
             /** @default read_only */
-            mode: string;
+            mode?: string;
             /** @default 90 */
-            days: number;
+            days?: number;
             password?: string | null;
         };
         About: {
@@ -7622,6 +7622,13 @@ export interface components {
             log_tail?: string[];
             queued_repo?: string | null;
         };
+        /** @description Whether a running index was asked to stop. */
+        IndexStop: {
+            stopped: boolean;
+            pid?: number;
+            /** @description Why there was nothing to stop. */
+            reason?: string;
+        };
         IndexSummary: {
             rows: number;
             sources: number;
@@ -7730,7 +7737,7 @@ export interface components {
             results?: components["schemas"]["PolicyWriteResult"][];
             held?: boolean;
             target?: string | null;
-            line_count?: number;
+            line_count: number;
             commands_text?: string;
             dry_summary?: components["schemas"]["DryRunSummary"];
             summary?: components["schemas"]["DryRunSummary"];
@@ -7825,6 +7832,12 @@ export interface components {
             /** @enum {string} */
             retention_chips: "kopiaui" | "uniform" | "custom";
             retention_chip_color: string;
+            /**
+             * @description What "/" opens.
+             * @enum {string}
+             */
+            ui: "classic" | "new";
+            page_address: boolean;
             dashboard_page_size: string | number;
             tab_order: string[];
             repo_order?: string[];
@@ -7843,6 +7856,8 @@ export interface components {
             header_search_only: boolean;
             hide_overdue: boolean;
             ask_snapshot_now: boolean;
+            /** @enum {string} */
+            snapshot_progress: "panel" | "button";
             churn_days: string | number;
             churn_depth: number;
             /** @enum {string} */
@@ -8193,17 +8208,18 @@ export interface components {
             verified: boolean;
             size: number;
         };
-        /** @description Where a new snapshot of a path would go, or ``error``. */
-        NewSnapshotCheck: {
-            ok: boolean;
-            error?: string;
-            path?: string;
+        NewSnapshotCheck: components["schemas"]["NewSnapshotPlace"] | components["schemas"]["NewSnapshotRefused"];
+        /** @description Where a new snapshot of a path would go. */
+        NewSnapshotPlace: {
+            /** @constant */
+            ok: true;
+            path: string;
             /** @enum {string} */
-            kind?: "dir" | "file";
-            source?: string;
-            identity?: string;
-            snapshots?: number;
-            policy?: components["schemas"]["NewSnapshotPolicy"];
+            kind: "dir" | "file";
+            source: string;
+            identity: string;
+            snapshots: number;
+            policy: components["schemas"]["NewSnapshotPolicy"];
         };
         NewSnapshotPolicy: {
             own: boolean;
@@ -8216,6 +8232,12 @@ export interface components {
                 [key: string]: number;
             };
             rules: number;
+        };
+        NewSnapshotRefused: {
+            /** @constant */
+            ok: false;
+            path?: string;
+            error: string;
         };
         NoSavedSimulation: {
             /** @constant */
@@ -9385,6 +9407,9 @@ export interface components {
             /** @enum {string} */
             retention_chips: "kopiaui" | "uniform" | "custom";
             retention_chip_color: string;
+            /** @enum {string} */
+            ui: "classic" | "new";
+            page_address: boolean;
             dashboard_page_size: string | number;
             tab_order: string[];
             repo_order?: string[];
@@ -9402,6 +9427,8 @@ export interface components {
             header_search_only: boolean;
             hide_overdue: boolean;
             ask_snapshot_now: boolean;
+            /** @enum {string} */
+            snapshot_progress: "panel" | "button";
             churn_days: string | number;
             churn_depth: number;
             /** @enum {string} */
@@ -10311,6 +10338,7 @@ export type IndexSeed = components['schemas']['IndexSeed'];
 export type IndexStage = components['schemas']['IndexStage'];
 export type IndexStart = components['schemas']['IndexStart'];
 export type IndexStatus = components['schemas']['IndexStatus'];
+export type IndexStop = components['schemas']['IndexStop'];
 export type IndexSummary = components['schemas']['IndexSummary'];
 export type IndexSync = components['schemas']['IndexSync'];
 export type Job = components['schemas']['Job'];
@@ -10347,7 +10375,9 @@ export type NewApiToken = components['schemas']['NewApiToken'];
 export type NewMount = components['schemas']['NewMount'];
 export type NewPolicyBackup = components['schemas']['NewPolicyBackup'];
 export type NewSnapshotCheck = components['schemas']['NewSnapshotCheck'];
+export type NewSnapshotPlace = components['schemas']['NewSnapshotPlace'];
 export type NewSnapshotPolicy = components['schemas']['NewSnapshotPolicy'];
+export type NewSnapshotRefused = components['schemas']['NewSnapshotRefused'];
 export type NoSavedSimulation = components['schemas']['NoSavedSimulation'];
 export type NotFound = components['schemas']['NotFound'];
 export type NotificationProfile = components['schemas']['NotificationProfile'];
@@ -10550,7 +10580,9 @@ export interface operations {
     };
     login_page_login_get: {
         parameters: {
-            query?: never;
+            query?: {
+                next?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10605,7 +10637,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["IndexStop"];
                 };
             };
         };
@@ -10665,7 +10697,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Ok"];
                 };
             };
         };

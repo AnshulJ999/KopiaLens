@@ -1,0 +1,47 @@
+# The KopiaLens UI
+
+React 19 with React Compiler, TypeScript, Vite and Tailwind. It replaces the page in `../frontend` when it is complete; until then KopiaLens serves it at `/next`, and the setting `ui` ("classic" or "new") decides what `/` opens.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `npm ci` | installs the packages |
+| `npm run dev` | development server on port 7131, in front of a running KopiaLens |
+| `npm run check` | types and lint; both must be clean |
+| `python ../packaging/build_ui.py` | builds `dist/` when something changed (never committed) |
+| `npm run preview` | serves `dist/` on port 7130, in front of a running KopiaLens |
+
+The development and preview servers use the KopiaLens at `KOPIALENS_URL` (default `http://127.0.0.1:7123`). They refuse requests that change a repository unless `KOPIALENS_UI_WRITES` lists its id, or says `all` for a throwaway copy. New routes are refused until `vite/backend.ts` knows them.
+
+Add `?lang=stretched` in development to see every text a third longer, the way a translation would be.
+
+## Where things are
+
+| Folder | Holds |
+|---|---|
+| `src/api` | the one way to make a request; `schema.gen.ts` has the backend's types |
+| `src/data` | the kept answers: their keys (`areas.ts`) and what makes them out of date (`stale.ts`) |
+| `src/address` | which repository and tab is open, and the browser's address |
+| `src/state` | saving preferences |
+| `src/look` | theme, density, font, and the phone and touch questions |
+| `src/text/en` | every text on screen, one file per screen |
+| `src/actions` | what can be done to a file, a snapshot, a source: defined once |
+| `src/ui` | shared pieces: the table, the panel frame, buttons, menus |
+| `src/shell` | the header, the tabs and what surrounds a screen |
+| `src/panels` | the panels that open over a screen |
+| `src/screens` | the screens |
+
+## Rules the pieces rely on
+
+- **Requests** go through `api`. Column values worked out in the background use `api.fill`, which leaves the browser's connections free for clicks.
+- **Answers** are kept under `repoKey(area, repo, ...inputs)`. After something changes, call `markStale` with what happened; never clear or reload by hand.
+- **Tables** are described with `Column` (`ui/table/columns.ts`). A cell says what it is, and the table draws it. Nothing outside `ui/table/engine` knows which table library is used.
+- **Actions** (`actions/action.ts`) carry their label, icon, permission, Pro feature and confirm. Menus, buttons and shortcuts are built from them.
+- **Panels** use `Panel` (`ui/panel`) for their frame and `ask()` (`ui/confirm`) for a question. While one is open, or rows are selected, new data waits (`data/held.ts`).
+- **Jobs** (anything long that kopia does) start with `startJob` (`panels/job`), which shows the panel. What a finished job makes out of date is in `data/jobs.ts`.
+- **Messages:** what a click did goes through `ui/notice`; a lasting problem is a banner (`shell/Banners.tsx`); a view that couldn't load says so in its own place (`ui/ViewError.tsx`).
+- **Texts** live in the text files, as whole sentences with plural forms (`_one`, `_other`). A wrong key or a missing value fails `npm run check`.
+- **Preferences** are saved with `savePrefs`, only what changed.
+- **Names for tests** are in `ui/testids.ts`.
+- **Two layouts:** `phone:` for the phone layout, `touch:` for larger hit areas and anything that would otherwise need a right-click or a hover.

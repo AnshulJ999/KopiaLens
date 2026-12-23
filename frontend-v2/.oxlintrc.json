@@ -1,0 +1,35 @@
+{
+  "plugins": ["react", "typescript", "import", "jsx-a11y"],
+  "jsPlugins": [{ "name": "react-hooks-js", "specifier": "eslint-plugin-react-hooks" }],
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "import/no-unassigned-import": "off",
+    "import/no-named-as-default-member": "off",
+    "no-shadow": "off",
+    "typescript/no-explicit-any": "error",
+
+    "react-hooks-js/rules-of-hooks": "error",
+    "react-hooks-js/exhaustive-deps": "error",
+    "react-hooks-js/set-state-in-effect": "error",
+    "react-hooks-js/refs": "error",
+    "react-hooks-js/immutability": "error",
+    "react-hooks-js/purity": "error",
+    "react-hooks-js/static-components": "error",
+    "react-hooks-js/preserve-manual-memoization": "error",
+    "react-hooks-js/incompatible-library": "warn",
+
+    "no-restricted-globals": ["error",
+      { "name": "fetch", "message": "Requests go through api/client." },
+      { "name": "localStorage", "message": "Preferences are saved in KopiaLens (state/prefs), so every window agrees." }
+    ],
+    "no-restricted-imports": ["error", {
+      "paths": [{ "name": "tabulator-tables", "message": "Tables go through ui/table; no screen knows the engine." }]
+    }]
+  },
+  "overrides": [
+    { "files": ["src/api/client.ts", "src/state/browser.ts", "vite/**", "scripts/**"], "rules": { "no-restricted-globals": "off" } },
+    { "files": ["src/ui/table/engine/**"], "rules": { "no-restricted-imports": "off" } }
+  ],
+  "ignorePatterns": ["dist", "src/**/*.gen.ts", "src/**/*.gen.d.ts"]
+}

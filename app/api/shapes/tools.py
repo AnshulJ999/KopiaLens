@@ -165,16 +165,24 @@ NewSnapshotPolicy = TypedDict("NewSnapshotPolicy", {
 })
 
 
-class NewSnapshotCheck(TypedDict):
-    """Where a new snapshot of a path would go, or ``error``."""
-    ok: bool
-    error: NotRequired[str]
+class NewSnapshotPlace(TypedDict):
+    """Where a new snapshot of a path would go."""
+    ok: Literal[True]
+    path: str
+    kind: Literal["dir", "file"]
+    source: str
+    identity: str
+    snapshots: int
+    policy: NewSnapshotPolicy
+
+
+class NewSnapshotRefused(TypedDict):
+    ok: Literal[False]
     path: NotRequired[str]
-    kind: NotRequired[Literal["dir", "file"]]
-    source: NotRequired[str]
-    identity: NotRequired[str]
-    snapshots: NotRequired[int]
-    policy: NotRequired[NewSnapshotPolicy]
+    error: str
+
+
+type NewSnapshotCheck = NewSnapshotPlace | NewSnapshotRefused
 
 
 class SourceFacts(TypedDict):
