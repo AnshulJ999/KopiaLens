@@ -127,7 +127,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
     columns: [
       { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
         cell: { kind: "path", value: (r) => folderOf(r.source) }, sort: { by: "value", key: (r) => folderKey(r.source) } },
-      { id: "owner", title: "dashboard:columns.owner", tip: "dashboard:tips.owner", max: 9.5, cell: { kind: "text", value: (r) => ownerOf(r.source) } },
+      { id: "owner", title: "dashboard:columns.owner", tip: "dashboard:tips.owner", max: 14, cell: { kind: "text", value: (r) => ownerOf(r.source) } },
       { id: "snaps", title: "dashboard:columns.snaps", tip: "dashboard:tips.snaps", cell: { kind: "count", value: (r) => r.snaps } },
       { id: "files_latest", title: "dashboard:columns.files", tip: "dashboard:tips.files", cell: { kind: "count", value: (r) => r.files_latest } },
       { id: "files_distinct", title: "dashboard:columns.filesAll", tip: "dashboard:tips.filesAll", cell: { kind: "count", value: (r) => r.files_distinct } },

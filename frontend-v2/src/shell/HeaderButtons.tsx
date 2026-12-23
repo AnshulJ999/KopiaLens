@@ -1,7 +1,7 @@
-import { ContextMenu } from "@base-ui/react/context-menu";
+import { Menu } from "@base-ui/react/menu";
 import { ArrowClockwise, Check, Clock, ClockClockwise, type Icon, Moon, Sun, Timer } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { indexStatusQuery, percentDone, refreshRepo, startIndex } from "@/data/indexStatus";
 import { type Styles, useStyles } from "@/format/styles";
@@ -10,34 +10,44 @@ import { savePrefs } from "@/state/prefs";
 import { cn } from "@/ui/cn";
 import { notifyFailure } from "@/ui/notice";
 
-const SQUARE = "tap grid size-8 shrink-0 place-items-center rounded-md border border-bd bg-surface hover:bg-hover disabled:opacity-50";
+const SQUARE = "tap grid size-8 shrink-0 place-items-center rounded border border-bd bg-surface hover:bg-hover disabled:opacity-50";
 const ITEM = "flex w-full cursor-default items-center gap-2 px-3 py-1.5 outline-none data-highlighted:bg-hover touch:py-2.5";
 
 export const IconButton = ({ icon: Icon, label, spin, ...rest }: ComponentProps<"button"> & { icon: Icon; label: string; spin?: boolean }) => (
   <button type="button" title={label} aria-label={label} className={SQUARE} {...rest}><Icon size={16} className={cn(spin && "animate-spin")} /></button>
 );
 
-/** A button that also has choices: right-click, or a long press on a touch screen. */
-function WithChoices<T extends string>({ value, choices, onChoose, children }: {
-  value: T; choices: readonly { id: T; label: ReactNode }[]; onChoose: (id: T) => void; children: ReactNode;
+/**
+ * A button that also has choices. They open with a right-click, a long press, or a click on the corner
+ * mark, which is there for people who would never try the other two.
+ */
+function WithChoices<T extends string>({ title, value, choices, onChoose, children }: {
+  title: string; value: T; choices: readonly { id: T; label: ReactNode }[]; onChoose: (id: T) => void; children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
   return (
-    <ContextMenu.Root>
-      <ContextMenu.Trigger className="relative after:absolute after:right-0.5 after:bottom-0.5 after:border-4 after:border-transparent after:border-r-faint after:border-b-faint after:content-['']">{children}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Positioner className="z-50">
-          <ContextMenu.Popup className="kl-pop max-h-(--available-height) min-w-44 overflow-auto rounded-lg border border-bd bg-surface py-1 text-sm shadow-lg outline-none">
-            <ContextMenu.RadioGroup value={value} onValueChange={(id: T) => onChoose(id)}>
-              {choices.map(({ id, label }) => (
-                <ContextMenu.RadioItem key={id} value={id} closeOnClick className={ITEM}>
-                  <span className="flex flex-1 items-center gap-2">{label}</span><ContextMenu.RadioItemIndicator><Check size={14} className="text-ok" /></ContextMenu.RadioItemIndicator>
-                </ContextMenu.RadioItem>
-              ))}
-            </ContextMenu.RadioGroup>
-          </ContextMenu.Popup>
-        </ContextMenu.Positioner>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
+    <span ref={box} className="relative" onContextMenu={(e) => { e.preventDefault(); setOpen(true); }}>
+      {children}
+      <button type="button" tabIndex={-1} aria-label={title} data-testid={`choices-${title.toLowerCase()}`} onClick={() => setOpen(true)}
+        className="kl-corner absolute right-0 bottom-0 grid size-3 place-items-end p-0.5 opacity-45 hover:opacity-100 touch:size-5"><i className="border-4 border-t-0 border-l-0 border-transparent border-b-current" /></button>
+      <Menu.Root open={open} onOpenChange={setOpen}>
+        <Menu.Portal>
+          <Menu.Positioner anchor={box} side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
+            <Menu.Popup className="kl-pop max-h-(--available-height) min-w-50 overflow-auto rounded-lg border border-bd bg-surface py-1 text-sm shadow-lg outline-none">
+              <p className="mb-0.5 border-b border-bd-soft px-3 pt-1 pb-1.5 text-(length:--fs-xs) text-muted">{title}</p>
+              <Menu.RadioGroup value={value} onValueChange={(id: T) => onChoose(id)}>
+                {choices.map(({ id, label }) => (
+                  <Menu.RadioItem key={id} value={id} closeOnClick className={ITEM}>
+                    <span className="flex flex-1 items-center gap-2">{label}</span><Menu.RadioItemIndicator><Check size={14} className="text-ok" /></Menu.RadioItemIndicator>
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioGroup>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </span>
   );
 }
 
@@ -58,7 +68,7 @@ export function TimesButton() {
     savePrefs({ time_format: next }).catch(notifyFailure);
   };
   return (
-    <WithChoices value={times} choices={TIMES.map((id) => ({ id, label: t(`times.${id}`) }))} onChoose={choose}>
+    <WithChoices title={t("times.title")} value={times} choices={TIMES.map((id) => ({ id, label: t(`times.${id}`) }))} onChoose={choose}>
       <IconButton icon={TIME_ICON[times]} label={t("header.times", { now: t(`timesNow.${times}`) })} data-testid="time-button"
         onClick={() => choose(TIMES[(TIMES.indexOf(times) + 1) % TIMES.length] ?? "auto")} />
     </WithChoices>
@@ -76,7 +86,7 @@ export function ThemeButton() {
     id, label: <><span className="size-3.5 shrink-0 rounded-full border border-bd" style={{ background: swatch }} />{t(`themes.${id}`)}</>,
   }));
   return (
-    <WithChoices value={theme} choices={choices} onChoose={(id) => void setTheme(id).catch(notifyFailure)}>
+    <WithChoices title={t("themes.title")} value={theme} choices={choices} onChoose={(id) => void setTheme(id).catch(notifyFailure)}>
       <IconButton icon={dark ? Sun : Moon} label={t("header.theme")} data-testid="theme-button" onClick={() => void switchSide().catch(notifyFailure)} />
     </WithChoices>
   );
@@ -93,7 +103,7 @@ export function IndexLine({ repo }: { repo: string }) {
   const line = via_server ? t("age.browseOnly") : building ? [t("index.building", { done, all }), ...(pct === null ? [] : [`${pct}%`])].join(" · ")
     : never_indexed ? t("index.never") : t("index.line", { done, all });
   return (
-    <span title={via_server ? t("index.viaServer") : undefined} data-testid="index-line" className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs whitespace-nowrap",
+    <span title={via_server ? t("index.viaServer") : undefined} data-testid="index-line" className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2 text-xs whitespace-nowrap",
       building ? "border-warn-bd bg-warn-bg text-warn" : "border-bd bg-surface2")}>
       {building && <span className="size-2 animate-pulse rounded-full bg-warn" />}{line}
     </span>
@@ -109,7 +119,7 @@ export function IndexButton({ repo }: { repo: string }) {
   return (
     <button type="button" disabled={!!data.building || start.isPending} onClick={() => start.mutate()} data-testid="index-button"
       title={data.never_indexed ? t("index.firstTip") : t("index.updateTip")}
-      className="tap h-8 shrink-0 rounded-md bg-primary px-3 text-xs font-medium whitespace-nowrap text-primary-fg disabled:opacity-50">
+      className="tap h-8 shrink-0 rounded bg-primary px-3 text-xs font-medium whitespace-nowrap text-primary-fg disabled:opacity-50">
       {data.never_indexed ? t("index.first") : t("index.update")}
     </button>
   );

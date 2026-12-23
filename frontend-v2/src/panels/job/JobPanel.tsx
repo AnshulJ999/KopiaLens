@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
-import { appQuery } from "@/data/app";
 import { hostQuery } from "@/data/host";
 import { type FollowedJob, jobQuery } from "@/data/jobs";
+import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { recall, remember } from "@/state/browser";
 import { cn } from "@/ui/cn";
@@ -127,7 +127,7 @@ function JobPanel({ id }: { id: string }) {
   const { t } = useTranslation("jobs");
   const { data: job, error, refetch } = useQuery(jobQuery(id));
   const { data: host } = useQuery(hostQuery);
-  const { data: repoName = "" } = useQuery({ ...appQuery, select: (s) => { const r = s.repos.find((x) => x.id === job?.repo); return r?.short_name || r?.name || ""; } });
+  const label = useRepoLabel();
   if (!job) {
     return (
       <Panel id="job" size="large" title={t("job")} onClose={closeJob}>
@@ -135,7 +135,7 @@ function JobPanel({ id }: { id: string }) {
       </Panel>
     );
   }
-  return <Loaded job={job} repoName={repoName} canOpen={!!host?.can_open} />;
+  return <Loaded job={job} repoName={label(job.repo)} canOpen={!!host?.can_open} />;
 }
 
 function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string; canOpen: boolean }) {

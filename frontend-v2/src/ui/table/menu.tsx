@@ -1,4 +1,5 @@
 import type { Repo } from "@/data/app";
+import { shortNameNow } from "@/data/repoNames";
 import { exportName } from "@/format/exportName";
 import { i18next } from "@/text/i18n";
 import { download } from "@/ui/download";
@@ -14,7 +15,7 @@ export function tableEntries<Row>(spec: TableSpec<Row>, rows: readonly Row[], { 
   return {
     exportCsv: {
       id: "export-csv", label: i18next.t("table:exportCsv"), testId: "export-csv",
-      run: () => download(exportName(spec.id, { repo: repo?.short_name || repo?.name || "" }), toCsv(spec, rows, layoutNow(spec.id)), "text/csv"),
+      run: () => download(exportName(spec.id, { repo: repo ? shortNameNow(repo.id) : "" }), toCsv(spec, rows, layoutNow(spec.id)), "text/csv"),
     },
     layout: {
       id: "table-layout", label: i18next.t("table:layout.open"),

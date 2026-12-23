@@ -3,7 +3,7 @@ import { CaretRight, Check, type Icon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { cn } from "@/ui/cn";
 
-export const MENU_POPUP = "kl-pop max-h-(--available-height) min-w-48 overflow-auto rounded-lg border border-bd bg-surface py-1 text-(length:--fs-md) shadow-lg outline-none";
+export const MENU_POPUP = "kl-pop max-h-(--available-height) min-w-48 overflow-auto rounded-lg border border-bd bg-surface py-1 text-sm shadow-lg outline-none";
 export const MENU_ITEM = "flex cursor-default items-center gap-2 px-3 py-1.5 outline-none select-none data-disabled:opacity-50 data-highlighted:bg-hover data-popup-open:bg-hover touch:py-2.5";
 
 /** A menu as data, so the same entries can stand in a toolbar's "…", a right-click menu or a button's list. */

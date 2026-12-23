@@ -1,6 +1,6 @@
 import { say } from "@/text/text";
 
-import { cellText } from "../cells";
+import { cellText, isNumber } from "../cells";
 import type { Column, SavedLayout } from "../columns";
 
 const SAMPLE = 60;
@@ -8,15 +8,21 @@ const HEADER_EXTRA = 0.75; // rem: the padding, and a little air
 const CELL_EXTRA = 0.75;
 const SORT_ARROW = 1;
 const BUTTON_EXTRA = 1.25;
-const BOLDER = 1.06; // titles are semibold, the measuring font is not
+const BOLDER = 1.06; // a status is semibold, the measuring font is not
+const TITLE = "700";
 
 let canvas: CanvasRenderingContext2D | null = null;
 
-function measurer(host: HTMLElement): (text: string) => number {
+/** Measures text in the font a table is written in. */
+export function measurer(host: HTMLElement, weight?: string): (text: string) => number {
   canvas ??= document.createElement("canvas").getContext("2d");
   const { fontWeight, fontSize, fontFamily } = getComputedStyle(host);
-  if (canvas) canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`;
-  return (text) => canvas?.measureText(text).width ?? text.length * 7;
+  const font = `${weight ?? fontWeight} ${fontSize} ${fontFamily}`;
+  return (text) => {
+    if (!canvas) return text.length * 7;
+    if (canvas.font !== font) canvas.font = font;
+    return canvas.measureText(text).width;
+  };
 }
 
 const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -27,13 +33,14 @@ const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).f
  */
 export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<Row>[], rows: readonly Row[], sorted: string, looked = SAMPLE): Record<string, number> {
   const measure = measurer(host);
+  const measureTitle = measurer(host, TITLE);
   const unit = rem();
   const step = Math.max(1, Math.floor(rows.length / looked));
   const sample = rows.filter((_, i) => i % step === 0).slice(0, looked);
   const widths: Record<string, number> = {};
   for (const column of columns) {
     const { cell } = column;
-    const title = measure(say({ key: column.title })) * BOLDER + (HEADER_EXTRA + (column.id === sorted ? SORT_ARROW : 0)) * unit;
+    const title = measureTitle(say({ key: column.title })) + (HEADER_EXTRA + (column.id === sorted ? SORT_ARROW : 0)) * unit;
     let content: number;
     if (cell.kind === "actions") {
       content = 0;
@@ -44,13 +51,14 @@ export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<R
         content = Math.max(content, buttons + (status ? measure(status.label) * BOLDER + 0.5 * unit : 0));
       }
     } else {
-      // The longest text is nearly always the widest, and measuring one per column is enough.
+      // The longest text is nearly always the widest, and measuring one per column is enough. In a column
+      // of figures every digit takes as much room as a 0, so a 1 is measured as one.
       let longest = "";
       for (const row of sample) {
         const text = cellText(cell, row);
         if (text.length > longest.length) longest = text;
       }
-      content = measure(longest);
+      content = measure(isNumber(column) ? longest.replace(/\d/g, "0") : longest);
       if (cell.kind === "pills") content += unit;
       if (cell.kind === "time" && cell.mark && sample.some((row) => cell.mark?.(row))) content += 4.5 * unit;
       if (cell.kind === "bar") content += 5 * unit;

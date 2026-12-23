@@ -1,15 +1,22 @@
 /* The table's look. Everything comes from the theme's tokens; the engine's own stylesheet only lays out. */
+:root { --row-line: 1.3125rem; }
+html[data-d-rowheight="29"] { --row-line: 1.25rem; }
+html[data-d-rowheight="31"] { --row-line: 1.375rem; }
+/* On the element itself, not on what the engine makes of it: widths are measured before it is built. */
+.kl-table { font-size: 0.78125rem; }
 .kl-table.tabulator { border: 1px solid var(--bd); border-radius: var(--r-lg); background: var(--surface); font-size: 0.78125rem; overflow: hidden; }
 .kl-table.tabulator:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 .kl-table .tabulator-header,
-.kl-table .tabulator-header .tabulator-col { background: var(--head); border-color: var(--bd); color: var(--fg); font-weight: 600; }
+.kl-table .tabulator-header .tabulator-col { background: var(--head); border-color: var(--bd); color: var(--fg); font-weight: 700; }
 .kl-table .tabulator-header .tabulator-col .tabulator-col-content { padding: var(--cell-py) var(--cell-px); }
 .kl-table .tabulator-header .tabulator-col.tabulator-sortable.tabulator-col-sorter-element:hover { background: var(--hover); }
 .kl-table .tabulator-tableholder { background: var(--surface); }
 .kl-table .tabulator-tableholder .tabulator-table { background: var(--surface); color: var(--fg); min-width: 100%; }
 .kl-table .tabulator-row { min-width: 100%; border-bottom: 1px solid var(--bd-soft); background: var(--surface); color: var(--fg); cursor: default; }
 .kl-table .tabulator-row.tabulator-row-even { background: var(--surface2); }
-.kl-table .tabulator-row .tabulator-cell { line-height: 1.25rem; border-right: 1px solid var(--bd-soft); padding: var(--cell-py) var(--cell-px); user-select: text; font-variant-numeric: tabular-nums; }
+.kl-table .tabulator-row .tabulator-cell { line-height: var(--row-line); border-right: 1px solid var(--bd); padding: var(--cell-py) var(--cell-px); user-select: text; }
+/* Figures of a column line up digit by digit. Elsewhere it would only widen hyphens. */
+.kl-table .tabulator-cell.kl-num { font-variant-numeric: tabular-nums; }
 @media (hover: hover) { .kl-table .tabulator-row:hover { background: var(--hover); } }
 .kl-table .tabulator-row.tabulator-selected { background: color-mix(in srgb, var(--link) 16%, var(--surface)); box-shadow: inset 3px 0 0 var(--link); }
 .kl-table .tabulator-placeholder { display: none; }

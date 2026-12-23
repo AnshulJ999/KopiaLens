@@ -42,7 +42,7 @@ export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo
     <Menu.Root>
       <Menu.Trigger title={t("header.switchRepo")} data-testid="repo-picker"
         className="tap flex h-[2.125rem] max-w-64 min-w-0 items-center gap-2 rounded-md border border-bd bg-surface px-2 text-(length:--fs-md) hover:bg-hover">
-        <span className="truncate" translate="no">{open.name}</span>{mark(open)}<CaretDown size={12} className="shrink-0 text-muted" />
+        <span className="truncate" translate="no">{open.name}</span>{mark(open)}<CaretDown size={14} className="shrink-0 text-muted" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-50">

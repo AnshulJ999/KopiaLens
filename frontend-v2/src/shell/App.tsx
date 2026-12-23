@@ -5,6 +5,8 @@ import { tabsOf } from "@/address/places";
 import { appQuery, repoKind } from "@/data/app";
 import { SetupNeeded } from "@/dev/Foundation";
 import { useStyles } from "@/format/styles";
+import { useAppearance } from "@/look/appearance";
+import { useDesign } from "@/look/design";
 import { useIsPhone } from "@/look/layout";
 import { JobPanelHost } from "@/panels/job/JobPanel";
 import { ConfirmHost } from "@/ui/confirm/ConfirmHost";
@@ -23,6 +25,9 @@ export function App() {
   const { repo: open, tab } = useParams({ strict: false });
   const styles = useStyles();
   const phone = useIsPhone();
+  // Tables measure their text and rows once, so what changes those builds them again.
+  const look = useAppearance(({ density, densityPct, font }) => `${density} ${densityPct} ${font}`);
+  const rowHeight = useDesign("rowheight", "30");
   if (!data) return <SetupNeeded />;
   const repo = data.repos.find((r) => r.id === open);
   if (!repo) return <p className="grid h-full place-items-center text-sm text-muted">{t("noRepos")}</p>;
@@ -32,13 +37,13 @@ export function App() {
     <div className="flex h-full flex-col">
       <Header repos={data.repos} open={repo} tabs={tabs} />
       {tab && !phone && (
-        <div className="shrink-0 bg-chrome px-3">
+        <div className="shrink-0 border-b border-bd-soft bg-chrome px-3">
           <TabStrip open={{ repo: repo.id, tab }} tabs={tabs} repos={data.repos} />
         </div>
       )}
       <main className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 phone:px-3">
-        <Banners repos={data.repos} open={repo} />
-        <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify(styles)} open={{ repo: repo.id, tab }} />}</div>
+        <Banners open={repo} />
+        <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, rowHeight])} open={{ repo: repo.id, tab }} />}</div>
       </main>
       {phone && <BottomBar tabs={tabs} open={repo} />}
       <PanelHost />

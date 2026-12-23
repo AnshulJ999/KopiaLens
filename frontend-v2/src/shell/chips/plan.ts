@@ -11,7 +11,7 @@ const MOST = 3;
 const EDGES = 32;
 const GAP = 12;
 const BETWEEN = 8;
-const SEARCH = 160;
+const SEARCH = 144;
 
 /**
  * What the header has room for beside its fixed parts and a usable search box. The index line says

@@ -36,7 +36,10 @@ const ON_A_REPO = new Set([
   "/api/policies/save", "/api/policies/restore", "/api/index/build", "/api/index/stop",
 ]);
 
-const PAGE_PARTS = /^\/(api|login|static|shell|assets|src|node_modules|vite|@)/;
+const PAGE_PARTS = /^\/(api|login|static|shell|devnotes|assets|src|node_modules|vite|@)/;
+
+// A developer add-on's own data (core/devaddons.py), which no repository is made of.
+const ADDON_DATA = "/api/devnotes/";
 
 function wantsPage(req: IncomingMessage): boolean {
   const { pathname } = new URL(req.url ?? "/", "http://x");
@@ -68,9 +71,12 @@ async function stamped(target: string, req: IncomingMessage, html: string): Prom
     ?? JSON.stringify(JSON.parse(/window\.KL_BOOT = (\{.*?\});<\/script>/s.exec(theirs)?.[1] ?? "{}").formats ?? {});
   const addresses = process.env.KOPIALENS_UI_ADDRESSES !== "off";
   const boot = `{"base":"","page":"","homeAssistant":false,"addresses":${addresses},"formats":${formats}}`;
+  // Developer add-ons put their markup at the end of the page; an ordinary KopiaLens has none.
+  const addons = /<script>window\.__KL_DEVNOTES[\s\S]*?(?=<\/body>)/.exec(theirs)?.[0] ?? "";
   return [200, html
     .replace('<html lang="en">', `<html${attributes}>`)
-    .replace("<!--kl-boot-->", `<script>window.KL_BOOT = ${boot};</script>`)];
+    .replace("<!--kl-boot-->", () => `<script>window.KL_BOOT = ${boot};</script>`)
+    .replace("</body>", () => `${addons}</body>`)];
 }
 
 async function readBody(req: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
@@ -110,7 +116,7 @@ function guard({ target, writable }: Options): Connect.NextHandleFunction {
   return (req, res, next) => {
     const { pathname } = new URL(req.url ?? "/", "http://x");
     if (req.method === "GET" || req.method === "HEAD" || !pathname.startsWith("/api/")) return next();
-    if (writable.includes("all") || HARMLESS.has(pathname)) return next();
+    if (writable.includes("all") || HARMLESS.has(pathname) || pathname.startsWith(ADDON_DATA)) return next();
     if (!ON_A_REPO.has(pathname)) return refuse(res, `This preview doesn't send ${req.method} ${pathname}.`);
     readBody(req).then((body) => {
       const repos = reposNamed(req, body);

@@ -9,6 +9,7 @@ import { queryClient } from "@/data/client";
 import { loadWaiting, useHeld } from "@/data/held";
 import { freshnessQuery } from "@/data/freshness";
 import { type Job, jobsQuery, type PendingIndex, pendingQuery, useSeenJobs, worthShowing } from "@/data/jobs";
+import { useRepoLabel } from "@/data/repoNames";
 import { useNow } from "@/look/now";
 import { openJob } from "@/panels/job/job";
 import { cn } from "@/ui/cn";
@@ -21,17 +22,16 @@ export interface HeaderNews {
   ids: ChipId[];
   jobs: Job[];
   pending: PendingIndex[];
-  repos: readonly Repo[];
   open: Repo;
 }
 
-export function useHeaderNews(repos: readonly Repo[], open: Repo): HeaderNews {
+export function useHeaderNews(open: Repo): HeaderNews {
   const { data: all = [], dataUpdatedAt } = useQuery(jobsQuery);
   const { data: pending = [] } = useQuery(pendingQuery);
   const waiting = useHeld((s) => s.waiting);
   const jobs = worthShowing(all, useSeenJobs(), dataUpdatedAt);
   const ids = [...(jobs.length ? ["jobs" as const] : []), ...(pending.length ? ["pending" as const] : []), ...(waiting ? ["updated" as const] : [])];
-  return { ids, jobs, pending, repos, open };
+  return { ids, jobs, pending, open };
 }
 
 const TONE = {
@@ -41,16 +41,16 @@ const TONE = {
   plain: "border-bd bg-surface",
 } as const;
 type Tone = keyof typeof TONE;
-const CHIP = "tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs whitespace-nowrap";
+const CHIP = "tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2.5 text-xs whitespace-nowrap";
 
 const Chip = ({ tone, className, ...rest }: ComponentProps<"button"> & { tone: Tone }) => <button type="button" {...rest} className={cn(CHIP, TONE[tone], className)} />;
 const Pulse = ({ on }: { on: boolean }) => <span className={cn("size-1.5 shrink-0 rounded-full", on ? "animate-pulse bg-warn" : "bg-danger")} />;
 
 const share = ({ total, done }: Job): string => (total ? `${Math.round((done / total) * 100)}%` : "");
 
-function useNewsWords({ jobs, repos, open }: HeaderNews) {
+function useNewsWords({ jobs, open }: HeaderNews) {
   const { t } = useTranslation("shell");
-  const label = (id: string) => { const r = repos.find((x) => x.id === id); return r?.short_name || r?.name || id; };
+  const label = useRepoLabel();
   const how = (j: Job) => t(j.state === "running" ? "jobs.running" : j.state === "failed" ? "jobs.failed" : "jobs.errors", { what: j.kind_label });
   const countOf = (state: Job["state"]) => jobs.filter((j) => j.state === state).length;
   const summary = [

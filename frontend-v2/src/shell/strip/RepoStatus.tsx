@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { ComponentProps, ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { useBackupsLine } from "@/actions/backupsLine";
 import { api } from "@/api/client";
 import type { Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
@@ -59,6 +60,12 @@ export function useRepoStatus(repos: readonly Repo[]) {
 
 const BUTTON = "tap h-(--ctl-h) rounded-md border border-bd px-2.5 text-xs hover:bg-hover";
 
+/** Who backs the repository up, in the words of the Dashboard's chip. */
+function BackupsLine({ repo }: { repo: string }) {
+  const line = useBackupsLine(repo);
+  return line && <p title={line.tip} data-field="backups" className={cn("mt-0.5 text-xs text-muted", line.tone === "warn" && "text-warn", line.tone === "danger" && "text-danger")}>{line.text}</p>;
+}
+
 /** What the app knows about one repository, with what can be done about it. */
 function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
   const { t } = useTranslation("shell");
@@ -74,6 +81,7 @@ function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
         {f.last_index && !f.running ? t("status.indexed", { when: format.ago(f.last_index) }) : age(f)}
         {f.pending && ` · ${t("status.queued")}`}
       </p>
+      {f.kind !== "backblaze" && <BackupsLine repo={f.repo} />}
       {f.error && <p className="mt-1 text-xs break-words text-danger">{f.error}</p>}
       <div className="mt-1.5 flex gap-1.5 touch:my-3 touch:gap-3">
         {!f.via_server && f.kind !== "backblaze" && !f.running && <button type="button" className={BUTTON} onClick={() => void indexNow()}>{t("status.indexNow")}</button>}

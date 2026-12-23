@@ -12,9 +12,9 @@ const SETTLED = 500;
 
 function Confirm({ question: q, at, id, resolve }: Asked) {
   const { t } = useTranslation("common");
-  const { isTop } = useLayer();
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
+  const { isTop } = useLayer(open);
   const [value, setValue] = useState(q.input?.value ?? "");
   const [typed, setTyped] = useState("");
   const [dontAsk, setDontAsk] = useState(false);

@@ -18,7 +18,7 @@ const K = ({ stem, mid, leg }: { stem: string; mid: string; leg: string }) => (
 function Mark({ id }: { id: string }) {
   const themed = <K stem="var(--logo-stem)" mid="var(--logo-mid)" leg="var(--logo-leg)" />;
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" className="size-6 shrink-0">
+    <svg viewBox="0 0 64 64" aria-hidden="true" className="size-7 shrink-0">
       {id === "k6s" ? themed
         : id === "k3a" ? <><circle cx="32" cy="32" r="26" fill="none" strokeWidth="5" stroke="var(--logo-ring)" /><g transform="translate(32 32) scale(0.46) translate(-32 -32)">{themed}</g></>
           : id === "tile" ? <><rect x="1" y="1" width="62" height="62" rx="14" fill={DARK} /><g transform="translate(32 32) scale(0.7) translate(-32 -32)"><K stem="#fff" mid="rgb(255 255 255 / 62%)" leg="#fbbf24" /></g></>
@@ -50,10 +50,10 @@ export function Logo() {
   const navigate = useNavigate();
   const { data: logo } = useQuery({ ...appQuery, select: (s) => String(s.settings.kopialens?.logo ?? "k3g") });
   return (
-    <button type="button" title={t("header.home")} className="flex shrink-0 items-center gap-2 text-lg font-semibold" translate="no"
+    <button type="button" title={t("header.home")} className="flex shrink-0 items-center gap-[0.4rem] text-lg font-semibold" translate="no"
       onClick={() => void navigate({ to: "/$repo", params: (now) => ({ repo: now.repo ?? "" }) })}>
       {logo !== "none" && <Mark id={logo ?? "k3g"} />}
-      <span className={logo === "none" ? "" : "@max-[45rem]:hidden"}>Kopia<span className="text-ok">Lens</span></span>
+      <span className={logo === "none" ? "" : "@max-[48rem]:hidden"}>Kopia<span className="text-ok">Lens</span></span>
       <Marks />
     </button>
   );

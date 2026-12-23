@@ -1,5 +1,6 @@
 {
   "retry": "Retry",
+  "repoNumber": "Repo {{id}}",
   "back": "Back",
   "cancel": "Cancel",
   "dismiss": "Dismiss",

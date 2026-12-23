@@ -30,8 +30,9 @@ export function cellText<Row>(cell: Cell<Row>, row: Row): string {
 }
 
 const NUMBERS = new Set<Cell<unknown>["kind"]>(["size", "count", "ratio", "percent", "duration"]);
+export const isNumber = <Row>({ cell }: Column<Row>): boolean => NUMBERS.has(cell.kind);
 export const alignOf = <Row>(column: Column<Row>): "start" | "center" | "end" =>
-  column.align ?? (NUMBERS.has(column.cell.kind) ? "end" : "start");
+  column.align ?? (isNumber(column) ? "end" : "start");
 
 /** The columns as the user arranged them: their alignment and their own way of writing times. */
 export const withChoices = <Row>(columns: readonly Column<Row>[], { align, aligned, times }: SavedLayout): Column<Row>[] =>

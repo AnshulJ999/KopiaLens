@@ -4,6 +4,7 @@ import { appQuery, type Repo, repoKind } from "@/data/app";
 import { engineQuery } from "@/data/engine";
 import { indexStatusQuery, startIndex } from "@/data/indexStatus";
 import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, useTrouble } from "@/data/notices";
+import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
@@ -35,13 +36,13 @@ function BackupsStopped({ repo }: { repo: string }) {
 }
 
 /** What concerns the whole page, above the open tab. */
-export function Banners({ repos, open }: { repos: readonly Repo[]; open: Repo }) {
+export function Banners({ open }: { open: Repo }) {
   const { t } = useTranslation(["banners", "common"]);
   const { data: files = [] } = useQuery(fileNoticesQuery);
   const { data: indexes = [] } = useQuery(indexNoticesQuery);
   const unlisted = useTrouble((s) => s.unlisted);
   const kind = repoKind(open);
-  const label = (id: string) => { const r = repos.find((x) => x.id === id); return r?.short_name || r?.name || id; };
+  const label = useRepoLabel();
   const dismiss = (run: () => Promise<void> | void) => <Button look="quiet" onClick={() => void run()?.catch(notifyFailure)}>{t("common:dismiss")}</Button>;
   const fileName = (file: string) => { const known = FILES.find((f) => file === `${f}.json`); return known ? t(`files.${known}`) : file; };
   return (

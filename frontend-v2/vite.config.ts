@@ -11,7 +11,7 @@ const target = process.env.KOPIALENS_URL || "http://127.0.0.1:7123";
 const writable = (process.env.KOPIALENS_UI_WRITES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
 const proxy = Object.fromEntries(
-  ["/api", "/login", "/static", "/shell"].map((p) => [p, { target, changeOrigin: true }]),
+  ["/api", "/login", "/static", "/shell", "/devnotes"].map((p) => [p, { target, changeOrigin: true }]),
 );
 
 export default defineConfig({

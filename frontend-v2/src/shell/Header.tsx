@@ -30,7 +30,7 @@ function SearchBox({ open, focused }: { open: Repo; focused?: boolean }) {
   const { text, setText } = useSearchText();
   const kind = repoKind(open);
   return (
-    <label className="relative max-w-[clamp(14rem,30vw,30rem)] min-w-40 flex-1 phone:max-w-none">
+    <label className="relative max-w-[clamp(14rem,30vw,30rem)] min-w-36 flex-1 phone:max-w-none">
       <MagnifyingGlass size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
       <input
         type="search"
@@ -58,7 +58,7 @@ const TAP = "grid size-11 shrink-0 place-items-center disabled:opacity-40";
 function PhoneHeader({ repos, open, tabs }: Props) {
   const { t } = useTranslation(["shell", "common"]);
   const [searching, setSearching] = useState(false);
-  const news = useHeaderNews(repos, open);
+  const news = useHeaderNews(open);
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 border-b border-bd bg-chrome px-1">
       {searching ? (
@@ -87,7 +87,7 @@ function PhoneHeader({ repos, open, tabs }: Props) {
 function WideHeader({ repos, open }: Props) {
   const [fit, row] = useFit();
   const kind = repoKind(open);
-  const news = useHeaderNews(repos, open);
+  const news = useHeaderNews(open);
   const indexed = kind !== "backblaze" && !open.demo;
   const plan = planHeader(fit, news.ids, indexed);
   return (

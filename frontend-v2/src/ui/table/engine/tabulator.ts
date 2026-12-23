@@ -3,12 +3,13 @@ import {
   PageModule, ResizeColumnsModule, type RowComponent, SelectRowModule, SortModule, Tabulator,
 } from "tabulator-tables";
 
-import { alignOf, compare, sortKey, withChoices } from "../cells";
+import { alignOf, compare, isNumber, sortKey, withChoices } from "../cells";
 import { say } from "@/text/text";
 import type { Column, Sort } from "../columns";
 import { draw } from "./draw";
 import type { CreateEngine } from "./engine";
-import { grownWidth, naturalWidths } from "./widths";
+import { cutPaths } from "./paths";
+import { grownWidth, measurer, naturalWidths } from "./widths";
 
 // Only the parts the app uses; the full library is twice the size.
 Tabulator.registerModule([
@@ -23,11 +24,12 @@ interface Item<Row> {
 
 const SIDE = { start: "left", center: "center", end: "right" } as const;
 
-/** One line of text plus the density's padding, in pixels. */
+/** One line of text plus the density's padding, in pixels. The line under a row comes on top. */
 function rowHeight(): number {
   const page = getComputedStyle(document.documentElement);
   const rem = Number.parseFloat(page.fontSize) || 16;
-  return Math.round(rem * (1.25 + 2 * (Number.parseFloat(page.getPropertyValue("--cell-py")) || 0.25)));
+  const size = (name: string, usual: number) => Number.parseFloat(page.getPropertyValue(name)) || usual;
+  return Math.round(rem * (size("--row-line", 1.3125) + 2 * size("--cell-py", 0.25)));
 }
 
 /** Pages, for people who want them, with their words from our own texts. */
@@ -108,7 +110,9 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
         ? () => 0
         : (_a, _b, a, b) => compare(sortKey(c, itemOf(a).row), sortKey(c, itemOf(b).row)),
       formatter: (cell) => {
-        cell.getElement().dataset.column = c.id;
+        const element = cell.getElement();
+        element.dataset.column = c.id;
+        element.classList.toggle("kl-num", isNumber(c));
         return draw(c.cell, (cell.getData() as Item<Row>).row, may());
       },
     };
@@ -160,6 +164,16 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
     fitGrowing();
   };
 
+  const measure = measurer(host);
+  const paths = spec.columns.filter((c) => c.cell.kind === "path").map((c) => `.tabulator-cell[data-column="${c.id}"]`);
+  const cut = () => { for (const cells of paths) cutPaths([...host.querySelectorAll<HTMLElement>(cells)], measure); };
+  // Once a drag or a window resize has come to rest; until then the browser's own "…" stands in.
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  const cutSoon = () => {
+    clearTimeout(resting);
+    resting = setTimeout(() => { if (!gone) cut(); }, 60);
+  };
+
   let size = { width: 0, height: 0 };
   const resized = new ResizeObserver(() => {
     const next = { width: host.clientWidth, height: host.clientHeight };
@@ -168,6 +182,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
     if (next.height !== size.height) table.redraw();
     if (next.width !== size.width) fitGrowing();
     size = next;
+    cutSoon();
   });
 
   table.on("tableBuilt", () => {
@@ -177,10 +192,13 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
     for (const c of table.getColumns()) c.getElement().dataset.column = c.getField();
     if (rows !== firstRows) void table.replaceData(items(rows));
     fitGrowing();
+    cut();
     resized.observe(host);
     setTimeout(() => { own = false; }, 0);
   });
 
+  table.on("scrollVertical", cutSoon); // rows drawn on the way
+  table.on("dataSorted", cutSoon);
   const picked = () => table.getSelectedRows().map((r) => itemOf(r).row);
   table.on("rowDblClick", (_e, row) => events.onOpen(itemOf(row).row));
   table.on("rowSelectionChanged", () => events.onSelect(picked()));
@@ -189,6 +207,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
     layout = { ...layout, widths: { ...layout.widths, [column.getField()]: Math.round(column.getWidth()) } };
     events.onLayout({ widths: layout.widths ?? {} });
     fitGrowing();
+    cutSoon();
   });
   table.on("columnMoved", (_column, columns: ColumnComponent[]) => {
     if (own) return;
@@ -289,6 +308,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
           if (!isSame(row, before[i])) component.reformat();
         });
         makeRoom();
+        cut();
         return;
       }
       const chosen = table.getSelectedRows().map((r) => itemOf(r).id);
@@ -297,6 +317,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
           const still = new Set(next.map(spec.rowId));
           const ids = chosen.filter((id) => still.has(id));
           if (ids.length) table.selectRow(ids);
+          cut();
         });
       });
     },
@@ -304,6 +325,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
       if (!built) return;
       const wanted = ids && new Set(ids);
       for (const row of table.getRows()) if (!wanted || wanted.has(itemOf(row).id)) row.reformat();
+      cut();
     },
     applyLayout(next) {
       layout = next;
@@ -315,6 +337,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
         const by = layout.sort ?? spec.sort;
         table.setSort(by.column, by.descending ? "desc" : "asc");
       });
+      cutSoon();
     },
     select(ids) {
       table.deselectRow();
@@ -323,6 +346,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, lay
     focus: () => host.focus(),
     destroy() {
       gone = true;
+      clearTimeout(resting);
       resized.disconnect();
       host.removeEventListener("copy", onCopy);
       host.removeEventListener("contextmenu", onContextMenu);

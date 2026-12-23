@@ -8,6 +8,7 @@ import type { Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { resumeBackups } from "@/data/engine";
 import { type Freshness, freshnessQuery, hasNews } from "@/data/freshness";
+import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { cn } from "@/ui/cn";
 import { FitParts } from "@/ui/fit/FitParts";
@@ -17,7 +18,7 @@ import { testId } from "@/ui/testids";
 import { planStrip } from "./plan";
 import { CHIP, Chip, Dot, StatusPopover, TONE, toneOf, useAge, useRepoStatus } from "./RepoStatus";
 
-const TAB = "shrink-0 rounded-md px-3 py-1 text-sm whitespace-nowrap";
+const TAB = "shrink-0 rounded-[0.4375rem] px-3 py-1.5 text-sm whitespace-nowrap";
 
 interface Props {
   open: Place;
@@ -32,7 +33,8 @@ export function TabStrip({ open, tabs, repos }: Props) {
   const age = useAge();
   const [fit, row] = useFit();
 
-  const label = (f: Freshness) => repos.find((r) => r.id === f.repo)?.short_name || f.name;
+  const repoLabel = useRepoLabel();
+  const label = (f: Freshness) => repoLabel(f.repo);
   const tabName = (slug: string) => t(`tabs.${slug}` as "tabs.dashboard");
 
   const plan = planStrip(fit, {
@@ -62,14 +64,14 @@ export function TabStrip({ open, tabs, repos }: Props) {
   const dot = <Dot tone={worst} />;
 
   return (
-    <nav ref={row} className={cn("relative flex h-11 shrink-0 items-center gap-1.5 overflow-hidden border-b border-bd-soft bg-chrome", !fit.room && "invisible")}>
+    <nav ref={row} className={cn("relative flex h-11 shrink-0 items-center gap-1.5 overflow-hidden", !fit.room && "invisible")}>
       {plan.tabs.map((slug) => (
         <Link
           key={slug}
           to="/$repo/$tab"
           params={{ repo: open.repo, tab: slug }}
           data-testid={testId.tab(slug)}
-          className={cn("tap", TAB, "hover:bg-hover data-[status=active]:bg-tab-on data-[status=active]:text-tab-on-fg")}
+          className={cn("tap", TAB, "hover:bg-hover data-[status=active]:bg-tab-on data-[status=active]:font-medium data-[status=active]:text-tab-on-fg")}
         >
           {tabName(slug)}
         </Link>
@@ -107,7 +109,7 @@ export function TabStrip({ open, tabs, repos }: Props) {
         )}
       </div>
       <FitParts>
-        {tabs.map(({ slug }) => <span key={slug} data-fit={`tab:${slug}`} className={TAB}>{tabName(slug)}</span>)}
+        {tabs.map(({ slug }) => <span key={slug} data-fit={`tab:${slug}`} className={cn(TAB, slug === open.tab && "font-medium")}>{tabName(slug)}</span>)}
         <span data-fit="more" className={cn(TAB, "inline-flex items-center gap-1")}>{t("chip.more")}<CaretDown size={12} /></span>
         {paused.flatMap((what) => (["full", "short"] as const).map((form) => <span key={what + form} data-fit={`pause:${what}:${form}`}>{pauseChip(what, form)}</span>))}
         {known.flatMap((f) => (["full", "short"] as const).map((form) => (

@@ -17,7 +17,7 @@ export function Panel({ id, size, title, subtitle, onBack, onClose, mayClose, to
   const { t } = useTranslation("common");
   const [open, setOpen] = useState(true);
   const popup = useRef<HTMLDivElement>(null);
-  const { isTop } = useLayer();
+  const { isTop } = useLayer(open);
   const close = async () => {
     if (!mayClose || await mayClose()) setOpen(false);
   };

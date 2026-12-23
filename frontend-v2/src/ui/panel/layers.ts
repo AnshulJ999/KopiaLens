@@ -7,9 +7,11 @@ import { hold } from "@/data/held";
  */
 const open: object[] = [];
 
-export function useLayer(): { isTop: () => boolean } {
+/** `shown` is false as soon as it starts to close, so the next Escape already reaches what is under it. */
+export function useLayer(shown: boolean): { isTop: () => boolean } {
   const self = useRef<object>({});
   useEffect(() => {
+    if (!shown) return;
     const me = self.current;
     open.push(me);
     const letGo = hold();
@@ -17,7 +19,7 @@ export function useLayer(): { isTop: () => boolean } {
       open.splice(open.indexOf(me), 1);
       letGo();
     };
-  }, []);
+  }, [shown]);
   return { isTop: () => open.at(-1) === self.current };
 }
 

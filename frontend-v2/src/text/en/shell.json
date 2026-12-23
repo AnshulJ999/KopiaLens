@@ -23,8 +23,8 @@
     "searchBackblaze": "Search Backblaze files…",
     "searchOff": "Search needs the index",
     "refresh": "Refresh this view and the snapshot list",
-    "times": "Times: {{now}}. Click to switch. Right-click for more.",
-    "theme": "Switch between your light and dark theme. Right-click to pick a theme."
+    "times": "Times: {{now}}. Click to switch. Right-click or use the corner arrow for more.",
+    "theme": "Switch between your light and dark theme. Right-click or use the corner arrow to pick a theme."
   },
   "jobs": {
     "title": "Jobs",
@@ -58,6 +58,7 @@
     "reload": "Reload"
   },
   "times": {
+    "title": "Times",
     "auto": "Automatic",
     "relative": "How long ago",
     "absolute": "Dates"
@@ -68,6 +69,7 @@
     "absolute": "dates"
   },
   "themes": {
+    "title": "Theme",
     "daylight": "Daylight",
     "parchment": "Parchment",
     "slate": "Slate",
