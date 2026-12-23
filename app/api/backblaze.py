@@ -120,7 +120,8 @@ def _archive_path() -> str:
 @answers(BackblazeStatus)
 def status() -> dict:
     st = indexer.state()
-    out = {"building": bool(st.get("building")), "available": paths.exists(),
+    building = bool(st.get("building"))
+    out = {"building": building, "progress": indexer.progress() if building else None, "available": paths.exists(),
            "last_run": st.get("last_run"), "last_error": st.get("last_error")}
     try:
         out.update(bzq.status())
@@ -227,12 +228,14 @@ def export(q: str = "", drive: str | None = None, ext: str | None = None, ext_ex
 
 @router.get("/group-by-folder")
 @answers(BackblazeFolderGroups)
-def group_by_folder(drive: str | None = None, depth: int = 2, status: str = "backed",
-                    min_files: int = 1, top: int = 300, collapse: bool = True) -> dict:
+def group_by_folder(q: str = "", drive: str | None = None, ext: str | None = None, ext_exclude: str | None = None,
+                    depth: int = 2, status: str = "backed", min_files: int = 1, top: int = 300,
+                    collapse: bool = True) -> dict:
+    """The files a search finds, added up per folder."""
     _require_data()
     return {"depth": depth, "rows": bzq.group_by_folder(
-        drive=drive, depth=depth, status=status, min_files=min_files, top=top,
-        collapse=_collapse_prefixes() if collapse else None)}
+        query=q, drive=drive, ext=ext, ext_exclude=ext_exclude, depth=depth, status=status, min_files=min_files,
+        top=top, collapse=_collapse_prefixes() if collapse else None)}
 
 
 # ---- Tree (per-drive folder browser; also used by the BZ Excluded drill) ----------------
@@ -259,9 +262,9 @@ def exclusions_generate(payload: dict) -> dict:
 
 @router.get("/naming-gap")
 @answers(BackblazeNamingGaps)
-def naming_gap(q: str, depth: int = 2) -> dict:
+def naming_gap(q: str) -> dict:
     _require_data()
-    return {"query": q, "rows": bzq.naming_gap(q, depth=depth)}
+    return {"query": q, "rows": bzq.naming_gap(q)}
 
 
 # ---- Queue / Sessions / Health / Dupes -------------------------------------------------

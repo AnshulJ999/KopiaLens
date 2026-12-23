@@ -150,6 +150,26 @@ def test_group_by_folder(store, tmp_path):
 
 
 @pytest.mark.parametrize("store", STORES)
+def test_group_by_folder_follows_the_search(store, tmp_path):
+    """The typed text and both extension filters once had no effect on the folders."""
+    _db(store, tmp_path)
+    found = queries.group_by_folder(depth=1, status="all", query="movie")
+    assert {r["folder"] for r in found} == {r"E:\dir1", r"E:\dir2"}
+    found = queries.group_by_folder(depth=1, status="all", drive="E", ext="mp4,mkv", ext_exclude="mkv")
+    assert {r["folder"]: r["files"] for r in found} == {r"E:\Photos": 1}
+
+
+@pytest.mark.parametrize("store", STORES)
+def test_naming_gap_names_the_folder_that_matches(store, tmp_path):
+    """It once named a folder two levels below the drive, whichever one matched, and counted files
+    that only have the word in their own name."""
+    _db(store, tmp_path)
+    assert [(r["folder"], r["backed_files"]) for r in queries.naming_gap("photo")] == [(r"E:\Photos", 2)]
+    assert [(r["folder"], r["status"]) for r in queries.naming_gap("\\users\\")] == [(r"C:\Users", "backed")]
+    assert queries.naming_gap("no such folder") == queries.naming_gap("*") == []
+
+
+@pytest.mark.parametrize("store", STORES)
 def test_dupes_heuristic(store, tmp_path):
     _db(store, tmp_path)
     d = queries.dupes(min_size=1000)

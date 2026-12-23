@@ -4934,7 +4934,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Group By Folder */
+        /**
+         * Group By Folder
+         * @description The files a search finds, added up per folder.
+         */
         get: operations["group_by_folder_api_backblaze_group_by_folder_get"];
         put?: never;
         post?: never;
@@ -6272,6 +6275,15 @@ export interface components {
             rule?: string | null;
             size?: number | null;
         };
+        /** @description The drive being read. There is none before the first and after the last, while the share is None or 1. */
+        BackblazeProgress: {
+            drive: string | null;
+            /** @description Which drive it is, counted from 1. */
+            at: number | null;
+            of: number | null;
+            /** @description How much of Backblaze's file lists is read, from 0 to 1. */
+            share: number | null;
+        };
         BackblazeQueue: {
             total_files: number;
             total_bytes: number;
@@ -6372,6 +6384,8 @@ export interface components {
         };
         BackblazeStatus: {
             building: boolean;
+            /** @description While building: what it is busy with, once it has said so. */
+            progress: components["schemas"]["BackblazeProgress"] | null;
             /** @description The Backblaze data folder can be reached. */
             available: boolean;
             last_run: number | null;
@@ -10190,6 +10204,7 @@ export type BackblazeNewRule = components['schemas']['BackblazeNewRule'];
 export type BackblazeNotice = components['schemas']['BackblazeNotice'];
 export type BackblazeOverview = components['schemas']['BackblazeOverview'];
 export type BackblazePathStatus = components['schemas']['BackblazePathStatus'];
+export type BackblazeProgress = components['schemas']['BackblazeProgress'];
 export type BackblazeQueue = components['schemas']['BackblazeQueue'];
 export type BackblazeQueueDrive = components['schemas']['BackblazeQueueDrive'];
 export type BackblazeRefresh = components['schemas']['BackblazeRefresh'];
@@ -16742,7 +16757,10 @@ export interface operations {
     group_by_folder_api_backblaze_group_by_folder_get: {
         parameters: {
             query?: {
+                q?: string;
                 drive?: string | null;
+                ext?: string | null;
+                ext_exclude?: string | null;
                 depth?: number;
                 status?: string;
                 min_files?: number;
@@ -16838,7 +16856,6 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
-                depth?: number;
             };
             header?: never;
             path?: never;

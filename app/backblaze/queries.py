@@ -15,7 +15,7 @@ import time
 
 from . import bbdb, parsers, paths, pq
 from ..core.paths import prefix_bounds
-from ..core.textmatch import ESCAPE_SQL, search_patterns
+from ..core.textmatch import ESCAPE_SQL, search_patterns, search_regex
 
 _CHURN_TAIL = 30 * 1024 * 1024  # bytes of the bzfileids tail scanned for "recently added"
 
@@ -269,8 +269,9 @@ def _overview_live() -> dict:
 
 
 # ---- folder rollup (bloat finder) -----------------------------------------------------
-def group_by_folder(drive=None, depth=2, status="backed", min_files=1, top=300, collapse=None) -> list[dict]:
-    where, params = _where("", drive, None, status, 0)
+def group_by_folder(drive=None, depth=2, status="backed", min_files=1, top=300, collapse=None,
+                    query="", ext=None, ext_exclude=None) -> list[dict]:
+    where, params = _where(query, drive, ext, status, 0, ext_exclude)
     cl = [(c.lower(), c) for c in (collapse or [])]
     mounts = paths.mount_roots()
     counts: dict[str, list] = {}
@@ -537,10 +538,19 @@ def folder_children(prefix: str) -> list[dict]:
 
 
 # ---- naming-gap hunter (excluded in one spot, NOT in another) --------------------------
-def naming_gap(query: str, depth: int = 2, top: int = 300) -> list[dict]:
-    """Every folder (depth-N) whose path contains `query`, with its backed-vs-excluded split.
+def _matched_folder(path: str, end: int, sep: str) -> str | None:
+    """The folder whose name a match ending at `end` is in. None when that is the file's own name."""
+    if path[end - 1:end] == sep:
+        end -= 1
+    cut = path.find(sep, end)
+    return path[:cut] if cut > 0 else None
+
+
+def naming_gap(query: str, top: int = 300) -> list[dict]:
+    """Every folder whose name contains `query`, with its backed-vs-excluded split. A folder inside
+    one that already matches counts towards the outer one.
     Surfaces 'you excluded \\google takeout\\ but F:\\GoogleTakeout is still backed up' gaps."""
-    if not query or not query.strip():
+    if not query or not query.strip(" *"):
         return []
     q = query.strip()
     store = _store()
@@ -557,9 +567,12 @@ def naming_gap(query: str, depth: int = 2, top: int = 300) -> list[dict]:
                 f"SELECT full_path, size, excluded FROM files WHERE {cond}", cp).fetchall()
     agg: dict[str, dict] = {}
     sep = _sep()
-    mounts = paths.mount_roots()
+    find = search_regex(q).search
     for full_path, size, excluded in rows:
-        key = paths.folder_at(full_path, depth, sep, mounts)
+        found = find(full_path)
+        key = _matched_folder(full_path, found.end(), sep) if found else None
+        if key is None:
+            continue
         e = agg.get(key)
         if not e:
             e = agg[key] = {"folder": key, "backed_files": 0, "backed_bytes": 0,
@@ -582,7 +595,7 @@ def naming_gap(query: str, depth: int = 2, top: int = 300) -> list[dict]:
 def _churn_recompute(depth: int, collapse_lc) -> dict:
     """Roll the recent bzfileids tail up to folder keys at `depth` (collapse-aware)."""
     fp = paths.fileids_path()
-    size = parsers.fileids_total_size(fp)
+    size = parsers.size_of(fp)
     counts: dict = {}
     if not size:
         return counts

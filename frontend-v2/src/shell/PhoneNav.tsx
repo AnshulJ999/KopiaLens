@@ -10,6 +10,7 @@ import type { Tab } from "@/address/places";
 import { type Repo, repoKind } from "@/data/app";
 import { cn } from "@/ui/cn";
 import { testId } from "@/ui/testids";
+import { BackblazeIndexButton, BackblazeRefreshButton } from "./BackblazeHeader";
 import { IndexButton, RefreshButton, ThemeButton, TimesButton } from "./HeaderButtons";
 
 const ICONS: Record<string, Icon> = {
@@ -57,9 +58,9 @@ export function Sidebar({ tabs, repos, open }: Props) {
           <div className="mt-auto flex items-center gap-3 border-t border-bd-soft px-2 py-3">
             <TimesButton />
             <ThemeButton />
-            {kind !== "backblaze" && <RefreshButton repo={open.id} />}
+            {kind === "backblaze" ? <BackblazeRefreshButton repo={open.id} /> : <RefreshButton repo={open.id} />}
             <span className="flex-1" />
-            {kind !== "backblaze" && !open.demo && <IndexButton repo={open.id} />}
+            {kind === "backblaze" ? <BackblazeIndexButton repo={open.id} /> : !open.demo && <IndexButton repo={open.id} />}
           </div>
         </Dialog.Popup>
       </Dialog.Portal>

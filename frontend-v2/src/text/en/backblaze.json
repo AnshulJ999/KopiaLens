@@ -1,0 +1,319 @@
+{
+  "failed": "Couldn't load Backblaze",
+  "empty": "Nothing to show",
+  "none": "—",
+  "allDrives": "All drives",
+  "refresh": "Refresh this view",
+  "files_one": "{{n}} file · {{size}}",
+  "files_other": "{{n}} files · {{size}}",
+  "filesOnly_one": "{{n}} file",
+  "filesOnly_other": "{{n}} files",
+  "index": {
+    "button": "Index BZ",
+    "tip": "Re-scan the read-only Backblaze index"
+  },
+  "line": {
+    "reading": "Indexing Backblaze…",
+    "readingShare": "Indexing Backblaze · {{percent}}%",
+    "waiting": "BZ: waiting for its first scan",
+    "notIndexed": "BZ: not indexed",
+    "unknown": "BZ",
+    "nothingLeft": "Nothing to upload",
+    "toUpload_one": "To upload: {{size}} · {{n}} file left",
+    "toUpload_other": "To upload: {{size}} · {{n}} files left",
+    "backed": "{{n}} backed",
+    "onDisk": "{{n}} on disk",
+    "checked": "checked for changes {{when}}",
+    "scanned": "Backblaze's last scan {{when}}"
+  },
+  "result": {
+    "done": "Backblaze indexed {{when}}",
+    "failed": "Couldn't index Backblaze: {{reason}}. Showing the last index."
+  },
+  "reading": {
+    "title": "Indexing Backblaze",
+    "queued": "Waiting for its turn",
+    "starting": "Starting…",
+    "drive": "Reading {{drive}} · drive {{at}} of {{of}}",
+    "finishing": "Finishing up…",
+    "note": "This page opens by itself when it's done.\nYou can keep using the rest of KopiaLens.",
+    "newFolder": "Reading the new folder. These pages reload when it finishes."
+  },
+  "waiting": {
+    "title": "Waiting for Backblaze's first scan",
+    "titleOn": "Waiting for Backblaze's first scan on {{computer}}",
+    "note": "Backblaze on that computer hasn't finished its first scan yet. These pages fill in when it does."
+  },
+  "notIndexed": {
+    "title": "Backblaze isn't indexed yet",
+    "note": "KopiaLens reads Backblaze's own lists once to fill these pages. It never changes anything of Backblaze's.",
+    "failed": "Couldn't index Backblaze: {{reason}}."
+  },
+  "state": {
+    "backed": "backed up",
+    "excluded": "excluded",
+    "mixed": "mixed",
+    "drive": "drive"
+  },
+  "depth": {
+    "label": "Depth",
+    "tip": "How many folders deep to group",
+    "value": "Depth {{depth}}",
+    "folder": "Folder depth",
+    "folderValue": "Folder depth {{depth}}"
+  },
+  "collapse": {
+    "label": "Collapse Kopia",
+    "tip": "Roll the Kopia repos up to one row each"
+  },
+  "dashboard": {
+    "files": "Selected files",
+    "filesTip": "Files Backblaze backs up",
+    "size": "Selected size",
+    "sizeTip": "How much those files add up to",
+    "remaining": "Remaining to upload",
+    "remainingTip": "Files waiting in Backblaze's upload queue",
+    "ids": "Cumulative IDs",
+    "idsTip": "Every file Backblaze has ever seen, including deleted and replaced ones",
+    "churn": "Recent churn (IDs)",
+    "churnTip": "Files added recently, grouped by folder below",
+    "drives": "Per-drive coverage",
+    "browseNote": "double-click a drive to browse",
+    "diffNote": "diff is KopiaLens's count minus Backblaze's",
+    "computer": "Backblaze on {{computer}}",
+    "recent": "Top recently-added folders (churn)",
+    "fullChurn": "full churn →",
+    "categories": "Category breakdown"
+  },
+  "categories": {
+    "tip": "{{what}} · click to search",
+    "names": {
+      "everything": "Everything",
+      "video": "Video",
+      "music": "Music",
+      "pict": "Pict",
+      "docs": "Docs",
+      "spreadsheets": "Spreadsheets",
+      "presentations": "Presentations",
+      "financial": "Financial",
+      "email": "Email",
+      "zips": "Zips",
+      "browserfavorites": "Browserfavorites",
+      "other": "Other"
+    },
+    "about": {
+      "everything": "All backed-up files",
+      "video": "Video files",
+      "music": "Music files",
+      "pict": "Pictures and images",
+      "docs": "Documents",
+      "spreadsheets": "Spreadsheets",
+      "presentations": "Presentations",
+      "financial": "Financial files",
+      "email": "Email files",
+      "zips": "Archives",
+      "browserfavorites": "Bookmarks",
+      "other": "Other files"
+    }
+  },
+  "search": {
+    "box": "Search Backblaze paths (substring)",
+    "status": {
+      "all": "Backed + excluded",
+      "backed": "Backed up only",
+      "excluded": "Excluded only"
+    },
+    "ext": "ext: mp4,iso",
+    "extLabel": "Only these extensions",
+    "hide": "hide ext: mp4,mkv",
+    "hideLabel": "Hide these extensions",
+    "byFolder": "By folder",
+    "byFolderTip": "Group results by folder",
+    "csv": "CSV",
+    "csvTip": "Export the full filtered set to CSV",
+    "infinite": "Infinite",
+    "results_one": "{{n}} result",
+    "results_other": "{{n}} results",
+    "folders_one": "{{n}} folder · depth {{depth}}",
+    "folders_other": "{{n}} folders · depth {{depth}}"
+  },
+  "tree": {
+    "note": "Status shows backed, excluded or mixed"
+  },
+  "excluded": {
+    "show": "What to show",
+    "excluded": "Not backed up",
+    "backed": "Backed up",
+    "all": "All",
+    "help": "What Backblaze leaves out, worked out from its own scan and its exclusion rules",
+    "drives_one": "{{count}} drive · {{size}} backed by Backblaze",
+    "drives_other": "{{count}} drives · {{size}} backed by Backblaze",
+    "size": "{{size}} excluded",
+    "items_one": "{{n}} item",
+    "items_other": "{{n}} items"
+  },
+  "file": {
+    "excluded": "Excluded",
+    "backedUp": "Backed up",
+    "rule": "Excluded by rule:",
+    "browse": "Browse folder (Tree)"
+  },
+  "churn": {
+    "title": "Recently added, by folder",
+    "high": "High recent churn outside Kopia repositories:",
+    "activeOnly": "Active only",
+    "showingAll": "Showing all",
+    "activeTip": "Show only folders that still have backed files (hide excluded / deleted)",
+    "total": "total recent IDs: {{n}}",
+    "newIds": "{{n}} new IDs",
+    "share": "{{percent}}% of recent",
+    "status": {
+      "active": "active",
+      "excluded": "excluded",
+      "gone": "gone"
+    }
+  },
+  "queue": {
+    "title": "Upload queue (scheduled for backup)",
+    "updated": "Updated {{when}}",
+    "noList": "Backblaze's upload queue isn't available right now. It reports {{left}} left to upload."
+  },
+  "sessions": {
+    "month": "Backed up in the last 30 days",
+    "monthNote": "Counted from Backblaze's own per-file completion records, so it covers every session, including the many that never write a closing log line. These are source-file sizes, not network traffic.",
+    "days": "By day",
+    "runs": "Recent backup sessions",
+    "runsNote": "(from Backblaze's event log)",
+    "uploads": "Daily upload history",
+    "uploadsNote": "(per-day successful-upload counts)",
+    "failed": "{{n}} failed",
+    "deletions": "Mass-deletion events",
+    "deletionsNote": "(large bz_done files)"
+  },
+  "took": {
+    "minutes": "{{m}} min",
+    "hours": "{{h}} h {{m}} min"
+  },
+  "health": {
+    "ok": "No known problems found. Backup state looks healthy.",
+    "okWithNotes": "No problems found. See the notes below.",
+    "issues_one": "{{n}} potential issue detected:",
+    "issues_other": "{{n}} potential issues detected:",
+    "looksFor": "Health looks for:",
+    "checks": {
+      "emptyDrive": "A drive that suddenly shows no backed-up files",
+      "unfinishedScan": "A drive scan Backblaze didn't finish",
+      "manyRemoved": "Many files removed from the backup at once",
+      "forgotten": "Files Backblaze forgot it had uploaded, so they upload again"
+    },
+    "outdated": "Backblaze {{installed}}. A newer version, {{newest}}, is out. Backblaze may take time to update itself.",
+    "releaseNotes": "Release notes",
+    "upToDate": "Backblaze {{installed}} · up to date",
+    "version": "Backblaze {{installed}}"
+  },
+  "exclusions": {
+    "folders": "Folder rules (user)",
+    "extensions": "Excluded extensions",
+    "editable": "Editable pattern rules",
+    "mandatory": "Mandatory pattern rules",
+    "impact": "Exclusion impact",
+    "impactNote": "files + size each rule keeps out of backup"
+  },
+  "named": {
+    "title": "Naming-gap hunter",
+    "note": "Rules match exact paths, so the same data can be excluded in one place and backed up in another. Type a name (e.g. <code>Downloads</code>, <code>cache</code>) to find every folder with that name and its backed-vs-excluded state.",
+    "field": "folder name fragment",
+    "find": "Find gaps",
+    "none": "No folder has this in its name"
+  },
+  "dormant": {
+    "title": "Dormant folder rules ({{n}})",
+    "note": "match nothing on disk now"
+  },
+  "rule": {
+    "title": "Generate exclusion",
+    "note": "KopiaLens never writes to Backblaze (read-only). This generates a paste-ready rule and how to apply it.",
+    "kind": "Kind",
+    "value": "What to exclude",
+    "kinds": {
+      "folder": "Folder (relative, all drives)",
+      "editable_endswith": "Ends with",
+      "editable_contains": "Contains"
+    },
+    "snippet": "Snippet"
+  },
+  "diff": {
+    "same": "Backblaze and KopiaLens agree",
+    "waiting_one": "{{n}} file waiting to upload",
+    "waiting_other": "{{n}} files waiting to upload",
+    "differs": "KopiaLens's count and Backblaze's own count disagree"
+  },
+  "actions": {
+    "open": "Open",
+    "details": "Details",
+    "copyPath": "Copy path",
+    "browseFolder": "Browse containing folder (Tree)",
+    "browseDrive": "Browse drive (Tree)",
+    "searchDrive": "Search this drive",
+    "ruleFolder": "Generate exclusion (this folder)",
+    "ruleName": "Generate exclusion (any folder with this name)",
+    "ruleFile": "Generate exclusion (this file)",
+    "showInSearch": "Show in Search"
+  },
+  "columns": {
+    "path": "Path",
+    "name": "Name",
+    "ext": "Ext",
+    "excludedBy": "Excluded by",
+    "total": "Total",
+    "share": "%",
+    "backedUp": "Backed Up",
+    "excluded": "Excluded",
+    "kopia": "Also in Kopia",
+    "drive": "Drive",
+    "backedFiles": "Backed files",
+    "backedFilesShort": "Backed Files",
+    "backedSize": "Backed size",
+    "backedSizeShort": "Backed Size",
+    "excludedFiles": "Excluded files",
+    "excludedSize": "Excluded size",
+    "exclFiles": "Excl Files",
+    "scanned": "Scanned",
+    "authoritative": "BZ authoritative",
+    "diff": "Diff",
+    "recentFolder": "Folder (recently added)",
+    "folder": "Folder",
+    "status": "Status",
+    "newIds": "New IDs",
+    "recentShare": "% recent",
+    "backedNow": "Backed now",
+    "size": "Size",
+    "delta": "Δ vs first",
+    "files": "Files",
+    "rule": "Rule",
+    "day": "Day",
+    "filesBackedUp": "Files backed up",
+    "uploaded": "Uploaded",
+    "started": "Started",
+    "took": "Took",
+    "date": "Date",
+    "uploadedOk": "Uploaded OK",
+    "failed": "Failed"
+  },
+  "tips": {
+    "backedUp": "Size Backblaze backs up here",
+    "excluded": "Size Backblaze leaves out here",
+    "backedFiles": "Files Backblaze backs up here",
+    "exclFiles": "Files Backblaze leaves out here",
+    "excludedBy": "The rule that leaves these files out",
+    "kopia": "This folder is also in a Kopia backup",
+    "scanned": "Files Backblaze found on this drive, including excluded ones",
+    "authoritative": "The number Backblaze itself reports for this drive",
+    "diff": "KopiaLens's backed-up count minus Backblaze's own count",
+    "newIds": "Files added recently in this folder",
+    "delta": "Backed-up files now, compared with the oldest day KopiaLens has on record",
+    "rule": "The Backblaze rule, as Backblaze stores it",
+    "ruleFiles": "Files this rule leaves out",
+    "ruleSize": "Size this rule leaves out"
+  }
+}

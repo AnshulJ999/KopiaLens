@@ -29,8 +29,20 @@ class BackblazeDrive(TypedDict):
     backed: int
 
 
+class BackblazeProgress(TypedDict):
+    """The drive being read. There is none before the first and after the last, while the share is None or 1."""
+    drive: str | None
+    at: int | None
+    """Which drive it is, counted from 1."""
+    of: int | None
+    share: float | None
+    """How much of Backblaze's file lists is read, from 0 to 1."""
+
+
 class BackblazeStatus(TypedDict):
     building: bool
+    progress: BackblazeProgress | None
+    """While building: what it is busy with, once it has said so."""
     available: bool
     """The Backblaze data folder can be reached."""
     last_run: float | None

@@ -14,13 +14,13 @@ export interface Repo {
   demo?: boolean;
   /** The invented repository KopiaLens makes for a first look. */
   sample?: boolean;
-  /** Where kopia keeps it; `type` is kopia's own name for the kind of place. */
-  storage?: { type?: string };
+  /** Where kopia keeps it; `type` and the fields of `config` are kopia's own names. */
+  storage?: { type?: string; config?: { path?: string } };
 }
 
 export interface AppState {
   repos: Repo[];
-  settings: { last_repo?: string; kopialens?: Record<string, unknown> };
+  settings: { last_repo?: string; kopialens?: Record<string, unknown>; backblaze?: { collapse_prefixes?: string[] } };
 }
 
 export interface SetupState {

@@ -22,13 +22,19 @@ _TAB = "\t"
 _SEP = "\\"
 
 
+_TELL_EVERY = 20_000  # lines between two reports of how far a file list is read
+
+
 # ---- per-volume filelists --------------------------------------------------------------
-def iter_filelist(path: str):
-    """Yield (mtime_hex:str, size:int, full_path:str) for every 'f' (regular file) line."""
+def iter_filelist(path: str, on_read=None):
+    """Yield (mtime_hex:str, size:int, full_path:str) for every 'f' (regular file) line.
+    `on_read(bytes)` hears now and then how far into the file the reading is."""
     if not os.path.exists(path):
         return
     with open_ro(path, encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+        for at, line in enumerate(fh, 1):
+            if on_read and at % _TELL_EVERY == 0:
+                on_read(fh.buffer.tell())
             if not line.startswith("f" + _TAB):
                 continue
             parts = line.rstrip("\n").split(_TAB)
@@ -53,7 +59,7 @@ def is_stub_filelist(path: str) -> bool:
 
 
 # ---- bzfileids (cumulative; churn) -----------------------------------------------------
-def fileids_total_size(path: str) -> int:
+def size_of(path: str) -> int:
     try:
         return os.path.getsize(path)
     except OSError:
