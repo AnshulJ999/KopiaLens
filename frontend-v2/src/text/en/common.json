@@ -1,5 +1,7 @@
 {
   "retry": "Retry",
+  "loading": "Loading…",
+  "blinkdiskDraft": "{{folder}} (BlinkDisk draft)",
   "repoNumber": "Repo {{id}}",
   "back": "Back",
   "cancel": "Cancel",
@@ -15,5 +17,24 @@
   "cantCopy": "Couldn't copy.",
   "close": "Close",
   "reload": "Reload",
-  "moreActions": "More actions"
+  "moreActions": "More actions",
+  "up": "Up one level",
+  "path": "Path",
+  "hiddenFolders": "The folders in between",
+  "selected_one": "{{count}} selected",
+  "selected_other": "{{count}} selected",
+  "clear": "Clear",
+  "clearTip": "Clear the selection (Esc)",
+  "delete": "Delete",
+  "next": "Next",
+  "tryAgain": "Try again",
+  "pro": {
+    "title": "Part of KopiaLens Pro",
+    "ended": "Your Pro licence ended on {{when}}",
+    "line": "{{what}} The preview stays free.",
+    "needed": "This needs Pro.",
+    "plans": "See plans",
+    "renew": "Renew",
+    "demoTip": "Pro feature. Free to try in the demo."
+  }
 }

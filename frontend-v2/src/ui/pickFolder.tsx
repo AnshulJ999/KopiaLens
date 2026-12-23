@@ -1,4 +1,4 @@
-import { ArrowUp, FolderSimple } from "@phosphor-icons/react";
+import { ArrowUp } from "@phosphor-icons/react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +9,7 @@ import { queryClient } from "@/data/client";
 import { hostQuery } from "@/data/host";
 import { i18next } from "@/text/i18n";
 import { Button } from "@/ui/Button";
+import { ItemIcon } from "@/ui/icons/fileIcon";
 import { notifyInfo, notifyWarning } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
@@ -56,18 +57,21 @@ function FolderBrowser({ initial, onDone }: { initial: string; onDone: (path: st
         <Input value={typed ?? here} onChange={(e) => setTyped(e.target.value)} aria-label={t("path")} placeholder={t(host?.os === "windows" ? "pathHintWindows" : "pathHint")} spellCheck={false} className="font-mono" />
         <Button type="submit">{t("go")}</Button>
       </form>
+      {/* The same height for every folder, so nothing jumps on the way through them. */}
+      <div className="min-h-72">
       {error && <p role="alert" className="px-4 pt-3 text-xs text-danger">{error.message}</p>}
       {data && !isFetching && !error && data.folders.length === 0 && <Note className="p-4">{t(here ? "empty" : "noDrives")}</Note>}
       <ul className="p-1.5" translate="no">
         {data?.folders.map((f) => (
           <li key={f.path}>
             <button type="button" onClick={() => go(f.path)} className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-hover touch:py-2.5">
-              <FolderSimple size={16} weight="fill" className="shrink-0 text-[#d99a1e]" /><span className="truncate">{f.name}</span>
+              <ItemIcon path={f.path} folder /><span className="truncate">{f.name}</span>
             </button>
           </li>
         ))}
       </ul>
       {data?.truncated && <Note className="p-4 pt-0">{t("truncated")}</Note>}
+      </div>
     </Panel>
   );
 }

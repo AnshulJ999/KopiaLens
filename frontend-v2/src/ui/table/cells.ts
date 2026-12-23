@@ -1,11 +1,13 @@
 import * as format from "@/format/format";
 import { i18next } from "@/text/i18n";
-import { type Cell, type Column, NOT_YET, PENDING, type SavedLayout } from "./columns";
+import { type Cell, type Column, FAILED, NOT_YET, NOTHING, PENDING, type SavedLayout, type Sort } from "./columns";
 
 /** Why a cell has no value to show, as text; undefined when it has one. */
 function missing(value: unknown): string | undefined {
   if (value === PENDING) return i18next.t("format:pending");
+  if (value === NOTHING) return "";
   if (value === NOT_YET) return i18next.t("format:notYet");
+  if (value === FAILED) return i18next.t("format:failed");
   if (value === null || value === undefined || value === "") return i18next.t("format:none");
   return undefined;
 }
@@ -18,11 +20,14 @@ export function cellText<Row>(cell: Cell<Row>, row: Row): string {
   if (none !== undefined) return none;
   switch (cell.kind) {
     case "size": return format.size(value as number);
-    case "count": return format.count(value as number);
+    case "count": {
+      const text = format.count(value as number);
+      return cell.signed && (value as number) > 0 ? `+${text}` : cell.signed && value === 0 ? cell.signed : text;
+    }
     case "ratio": return `${format.fixed(value as number, cell.digits ?? 1)}x`;
     case "percent":
     case "bar": return `${format.fixed(value as number, 1)}%`;
-    case "time": return format.time(value as string | number, cell.fresh, cell.as).shown;
+    case "time": return cell.day ? format.day(value as string | number) : format.time(value as string | number, cell.fresh, cell.as).shown;
     case "duration": return format.duration(value as number);
     case "pills": return (value as readonly { label: string }[]).map((p) => p.label).join(", ");
     default: return value as string;
@@ -53,7 +58,7 @@ export function sortKey<Row>(column: Column<Row>, row: Row): string | number {
   const { cell } = column;
   if (cell.kind === "actions") return 0;
   const value = cell.value(row);
-  if (value === null || value === undefined || typeof value === "symbol") return cell.kind === "text" || cell.kind === "path" ? "" : -Infinity;
+  if (value === null || value === undefined || typeof value === "symbol") return ["text", "path", "name", "link"].includes(cell.kind) ? "" : -Infinity;
   if (cell.kind === "time") return format.toDate(value as string | number).getTime();
   if (cell.kind === "pills") return (value as readonly unknown[]).length;
   return value as string | number;
@@ -62,3 +67,11 @@ export function sortKey<Row>(column: Column<Row>, row: Row): string | number {
 const words = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 export const compare = (a: string | number, b: string | number): number =>
   typeof a === "number" && typeof b === "number" ? (a === b ? 0 : a < b ? -1 : 1) : words.compare(String(a), String(b));
+
+/** Rows in the order a sort asks for; as they are when the column isn't there or can't be sorted. */
+export function inOrder<Row>(rows: readonly Row[], columns: readonly Column<Row>[], { column: id, descending }: Sort): Row[] {
+  const column = columns.find((c) => c.id === id);
+  if (!column || column.sort === false) return [...rows];
+  const keys = new Map(rows.map((row) => [row, sortKey(column, row)]));
+  return rows.toSorted((a, b) => compare(keys.get(a) ?? "", keys.get(b) ?? "") * (descending ? -1 : 1));
+}

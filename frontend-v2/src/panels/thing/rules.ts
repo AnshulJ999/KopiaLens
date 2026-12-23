@@ -1,0 +1,24 @@
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { useSourceName } from "@/data/owners";
+import { rulesQuery } from "./data";
+
+/** In a sentence: which rules reach a path, and which one leaves it out. */
+export function useRulesLine(repo: string, source: string, path: string, folder: boolean): string {
+  const { t } = useTranslation("thing");
+  const sourceName = useSourceName(repo);
+  const { data, error } = useQuery(rulesQuery(repo, source, path, folder));
+  if (error) return t("rules.failed");
+  if (!data) return "…";
+  const { origin, owner, rule_count: count, excluded, why } = data;
+  if (origin === "none") return t("rules.none");
+  const ownerName = (name: string | null) => (name === "global" ? t("rules.global") : name ? sourceName(name) : "");
+  const list = origin === "own" ? t("rules.own", { count }) : t("rules.inherited", { count, from: ownerName(owner) });
+  if (!excluded) return `${list} · ${t("rules.noneMatch")}`;
+  if (!why) return `${list} · ${t("rules.leftOut")}`;
+  const where = why.kind === "ignore_file" ? t("rules.inFile", { name: why.name ?? t("rules.anIgnoreFile"), folder: why.anchor ?? "" })
+    : why.kind === "root" && owner === "global" ? t("rules.inGlobal")
+      : t("rules.inPolicy", { source: (why.owner && sourceName(why.owner)) || why.anchor || "" });
+  const via = why.via?.split("/").pop();
+  return via ? t("rules.leftOutVia", { rule: why.rule, where, folder: via }) : t("rules.leftOutBy", { rule: why.rule, where });
+}

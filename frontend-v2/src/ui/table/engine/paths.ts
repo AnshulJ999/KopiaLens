@@ -4,13 +4,14 @@
  * width of the letters that do. The whole path stays in the page, for copying and for its tooltip.
  */
 const FEWEST = 3; // letters worth showing before the "…"
+const BESIDE = 6; // pixels between a path and what stands beside it
 
-/** How many letters of `text` fit with a "…" behind them. */
+/** How many letters of `text` fit in this room. */
 function fitting(text: string, room: number, measure: (text: string) => number): number {
   let [low, high] = [0, text.length];
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    if (measure(`${text.slice(0, middle)}…`) <= room) low = middle;
+    if (measure(text.slice(0, middle)) <= room) low = middle;
     else high = middle - 1;
   }
   return low;
@@ -24,20 +25,30 @@ export function cutPaths(cells: readonly HTMLElement[], measure: (text: string) 
   const [first] = cells;
   if (!first) return;
   const { paddingLeft, paddingRight } = getComputedStyle(first);
-  const room = first.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
-  if (room <= 0) return;
-  for (const cell of cells) {
-    const path = cell.firstElementChild;
-    const [start, end] = path?.children ?? [];
+  const inside = first.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+  if (inside <= 0) return;
+  // The browser draws the "…" by itself, so it is measured by itself: a font sets some pairs closer.
+  const dots = measure("…");
+  // What stands beside a path in its cell, its icon or a mark, takes room of its own.
+  const found = cells.flatMap((cell) => {
+    const path = cell.querySelector<HTMLElement>(".kl-path");
+    if (!path) return [];
+    const beside = path.parentElement === cell ? 0 : [...path.parentElement?.children ?? []].reduce((sum, e) => (e === path ? sum : sum + e.getBoundingClientRect().width + BESIDE), 0);
+    return [{ path, room: inside - beside }];
+  });
+  for (const { path, room } of found) {
+    const [start, end] = path.children;
     if (!(path instanceof HTMLElement) || !(start instanceof HTMLElement) || !start.classList.contains("kl-gives")) continue;
     if (path.dataset.cut === String(room)) continue;
     path.dataset.cut = String(room);
     const text = start.textContent ?? "";
     const left = room - measure(end?.textContent ?? "");
-    const letters = measure(text) <= left ? text.length : fitting(text, left, measure);
-    const exact = letters < text.length && letters >= FEWEST;
+    // Where even the last folder is too long, it is cut as well, by CSS.
+    const letters = measure(text) <= left ? text.length : Math.max(fitting(text, left - dots, measure), Math.min(FEWEST, text.length));
+    const exact = letters < text.length;
     if (!exact && !start.style.width) continue;
     start.style.flex = exact ? "none" : "";
-    start.style.width = exact ? `${(measure(`${text.slice(0, letters)}…`) + 0.5).toFixed(1)}px` : "";
+    start.style.minWidth = exact ? "0" : "";
+    start.style.width = exact ? `${(measure(text.slice(0, letters)) + dots + 0.5).toFixed(1)}px` : "";
   }
 }

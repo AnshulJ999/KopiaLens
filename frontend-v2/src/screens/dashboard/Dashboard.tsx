@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { useOwnerFilter } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
+import { Loading } from "@/ui/Loading";
 import { ViewError } from "@/ui/ViewError";
 import { notifyFailure } from "@/ui/notice";
 import { Table } from "@/ui/table/Table";
@@ -28,7 +29,7 @@ export function Dashboard({ repo }: { repo: string }) {
   const { data: pageSize = "all" } = useQuery({ ...appQuery, select: (s) => String(s.settings.kopialens?.dashboard_page_size ?? "all") });
   // A new description builds the table again, so it changes only with what it is made from.
   const spec = useMemo(() => dashboardTable(repo, Number(pageSize) || undefined), [repo, pageSize]);
-  if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;
+  if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;
   return (
     <section className="flex h-full flex-col gap-2">
       <DashboardToolbar repo={repo} spec={spec} rows={rows} total={data.union_total} owners={owners} pageSize={pageSize} refreshing={refresh.isPending} onRefresh={() => refresh.mutate()} />

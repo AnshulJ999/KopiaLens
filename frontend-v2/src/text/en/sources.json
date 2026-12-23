@@ -6,6 +6,7 @@
   "new": {
     "open": "New snapshot…",
     "title": "New snapshot",
+    "help": "Back up any folder now",
     "path": "Folder or file to back up",
     "hint": "/home/me/photos",
     "hintWindows": "D:\\Photos",
@@ -28,6 +29,8 @@
   "policy": {
     "name": "Policy",
     "own": "This folder's own policy",
+    "edit": "Edit its policy…",
+    "giveOwn": "Give it its own policy…",
     "global": "Global policy",
     "inherited": "Inherited from {{folder}}",
     "schedule": "Schedule",
@@ -50,6 +53,7 @@
   },
   "delete": {
     "title": "Delete {{folder}}?",
+    "help": "Deleting every snapshot of a folder",
     "reading": "Reading the source…",
     "source": "Source",
     "snapshots": "Snapshots",

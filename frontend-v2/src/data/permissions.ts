@@ -15,6 +15,13 @@ interface Licence {
   name?: string;
   /** Pro features this licence doesn't include. */
   locked?: string[];
+  /** Every Pro feature, with a sentence about it. */
+  features?: Record<string, string>;
+  expires?: string | null;
+  pricing_url?: string;
+  /** This whole KopiaLens is a demo: everything runs, and what is Pro is marked. */
+  demo?: boolean;
+  demo_hint?: boolean;
 }
 
 export const writeModeQuery = queryOptions({
@@ -45,6 +52,7 @@ export function usePermissions(repo: string): Permissions {
     connectedReadOnly: mode?.kopia_readonly ?? false,
     // Everything is unlocked on sample data.
     lockedFeatures: licence?.locked && !opened?.demo ? new Set(licence.locked) : nothing,
+    markedFeatures: licence?.demo ? new Set(Object.keys(licence.features ?? {})) : licence?.locked ? new Set(licence.locked) : nothing,
   };
 }
 

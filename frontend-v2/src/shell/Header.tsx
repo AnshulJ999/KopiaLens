@@ -1,6 +1,7 @@
 import { ArrowLeft, MagnifyingGlass } from "@phosphor-icons/react";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { useState } from "react";
+import { openTab } from "@/address/view";
 import { useTranslation } from "react-i18next";
 import type { Tab } from "@/address/places";
 import { type Repo, repoKind } from "@/data/app";
@@ -8,6 +9,8 @@ import { useIsPhone } from "@/look/layout";
 import { useSearchText } from "@/state/searchText";
 import { FitParts } from "@/ui/fit/FitParts";
 import { useFit } from "@/ui/fit/useFit";
+import { LateInput } from "@/ui/parts";
+import { BackblazeIndexButton, BackblazeLine, BackblazeRefreshButton } from "./BackblazeHeader";
 import { NewsChip, NewsDot, RestChip, useHeaderNews } from "./chips/HeaderChips";
 import { planHeader } from "./chips/plan";
 import { IndexButton, IndexLine, RefreshButton, ThemeButton, TimesButton } from "./HeaderButtons";
@@ -25,17 +28,16 @@ interface Props {
 /** Typing here opens the Search tab with it. Clicking into it changes nothing yet. */
 function SearchBox({ open, focused }: { open: Repo; focused?: boolean }) {
   const { t } = useTranslation("shell");
-  const navigate = useNavigate();
   const { tab } = useParams({ strict: false });
-  const { text, setText } = useSearchText();
+  const [text, search] = useSearchText(open.id);
   const kind = repoKind(open);
   return (
     <label className="relative max-w-[clamp(14rem,30vw,30rem)] min-w-36 flex-1 phone:max-w-none">
       <MagnifyingGlass size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
-      <input
+      <LateInput
+        key={open.id}
         type="search"
         name="kl-search"
-        autoComplete="off"
         // Only where pressing the search button is what brought the box up.
         ref={(box) => { if (focused) box?.focus(); }}
         value={text}
@@ -43,11 +45,10 @@ function SearchBox({ open, focused }: { open: Repo; focused?: boolean }) {
         aria-label={t("header.search")}
         title={kind === "server" ? t("header.searchNeedsIndex") : t("header.searchTip")}
         placeholder={kind === "backblaze" ? t("header.searchBackblaze") : kind === "server" ? t("header.searchOff") : t("header.searchFiles")}
-        onChange={(e) => {
-          setText(e.target.value);
-          if (tab !== "search") void navigate({ to: "/$repo/$tab", params: { repo: open.id, tab: "search" } });
-        }}
-        className="h-[2.125rem] w-full rounded-md border border-bd bg-surface2 pr-2 pl-9 text-(length:--fs-md) text-ellipsis disabled:opacity-60 phone:h-10 phone:text-base"
+        wait={300}
+        onInput={() => { if (tab !== "search") openTab(open.id, "search"); }}
+        onCommit={search}
+        className="pr-2 pl-9 text-ellipsis disabled:opacity-60"
       />
     </label>
   );
@@ -88,8 +89,10 @@ function WideHeader({ repos, open }: Props) {
   const [fit, row] = useFit();
   const kind = repoKind(open);
   const news = useHeaderNews(open);
-  const indexed = kind !== "backblaze" && !open.demo;
-  const plan = planHeader(fit, news.ids, indexed);
+  const backblaze = kind === "backblaze";
+  const indexed = !backblaze && !open.demo;
+  const line = backblaze ? <BackblazeLine repo={open.id} /> : indexed && <IndexLine repo={open.id} />;
+  const plan = planHeader(fit, news.ids, !!line);
   return (
     <header ref={row} className="@container relative flex h-14 shrink-0 items-center gap-3 border-b border-bd bg-chrome px-4">
       <div data-fixed="logo" className="shrink-0"><Logo /></div>
@@ -98,10 +101,10 @@ function WideHeader({ repos, open }: Props) {
       <div className="ml-auto flex shrink-0 items-center gap-2 touch:gap-3">
         {plan.chips.map((id) => <span key={id} className="kl-arrive"><NewsChip id={id} news={news} /></span>)}
         {plan.rest.length > 0 && <RestChip ids={plan.rest} news={news} />}
-        {plan.indexLine && <IndexLine repo={open.id} />}
+        {plan.indexLine && line}
         <div data-fixed="buttons" className="flex shrink-0 items-center gap-2 touch:gap-3">
           {indexed && <IndexButton repo={open.id} />}
-          {kind !== "backblaze" && <RefreshButton repo={open.id} />}
+          {backblaze ? <><BackblazeIndexButton repo={open.id} /><BackblazeRefreshButton repo={open.id} /></> : <RefreshButton repo={open.id} />}
           <TimesButton />
           <ThemeButton />
         </div>
@@ -109,7 +112,7 @@ function WideHeader({ repos, open }: Props) {
       <FitParts>
         {news.ids.map((id) => <span key={id} data-fit={`chip:${id}`}><NewsChip id={id} news={news} /></span>)}
         <span data-fit="chip:rest"><RestChip ids={news.ids} news={news} /></span>
-        {indexed && <span data-fit="index-line"><IndexLine repo={open.id} /></span>}
+        {line && <span data-fit="index-line" className="inline-flex">{line}</span>}
       </FitParts>
     </header>
   );

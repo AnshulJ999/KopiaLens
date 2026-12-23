@@ -1,0 +1,98 @@
+{
+  "details": "Details",
+  "showInSearch": "Show in Search",
+  "showFiles": "Show its files",
+  "showFilesShort": "Show files",
+  "restore": "Restore…",
+  "exclude": "Exclude…",
+  "pruneVersions": "Prune versions…",
+  "pruneSnapshots": "Prune snapshots…",
+  "deleteFile": "Delete from backups…",
+  "deleteFolder": "Delete folder from backups…",
+  "deleteShort": "Delete…",
+  "deleteFolderShort": "Delete folder…",
+  "excludeDelete": "Exclude & delete…",
+  "showInTree": "Show in Tree",
+  "showInSnapshots": "Show source in Snapshots",
+  "copyPath": "Copy path",
+  "copyPaths_one": "Copy {{count}} path",
+  "copyPaths_other": "Copy {{count}} paths",
+  "copySource": "Copy source",
+  "count_one": "{{shown}} file",
+  "count_other": "{{shown}} files",
+  "many": {
+    "details": {
+      "file_one": "Details of {{count}} file",
+      "file_other": "Details of {{count}} files",
+      "folder_one": "Details of {{count}} folder",
+      "folder_other": "Details of {{count}} folders",
+      "item_one": "Details of {{count}} item",
+      "item_other": "Details of {{count}} items"
+    },
+    "restore": {
+      "file_one": "Restore {{count}} file…",
+      "file_other": "Restore {{count}} files…",
+      "folder_one": "Restore {{count}} folder…",
+      "folder_other": "Restore {{count}} folders…",
+      "item_one": "Restore {{count}} item…",
+      "item_other": "Restore {{count}} items…"
+    },
+    "exclude": {
+      "file_one": "Exclude {{count}} file…",
+      "file_other": "Exclude {{count}} files…",
+      "folder_one": "Exclude {{count}} folder…",
+      "folder_other": "Exclude {{count}} folders…",
+      "item_one": "Exclude {{count}} item…",
+      "item_other": "Exclude {{count}} items…"
+    },
+    "delete": {
+      "file_one": "Delete {{count}} file from backups…",
+      "file_other": "Delete {{count}} files from backups…",
+      "folder_one": "Delete {{count}} folder from backups…",
+      "folder_other": "Delete {{count}} folders from backups…",
+      "item_one": "Delete {{count}} item from backups…",
+      "item_other": "Delete {{count}} items from backups…"
+    },
+    "excludeDelete": {
+      "file_one": "Exclude & delete {{count}} file…",
+      "file_other": "Exclude & delete {{count}} files…",
+      "folder_one": "Exclude & delete {{count}} folder…",
+      "folder_other": "Exclude & delete {{count}} folders…",
+      "item_one": "Exclude & delete {{count}} item…",
+      "item_other": "Exclude & delete {{count}} items…"
+    }
+  },
+  "holders": {
+    "failed": "Couldn't read which sources hold this path. Pick a source first.",
+    "none": "No indexed source holds this path.",
+    "leftOut_one": "{{count}} file isn't held by any indexed source, so it was left out.",
+    "leftOut_other": "{{count}} files aren't held by any indexed source, so they were left out.",
+    "several_one": "Held by {{count}} source. Showing {{source}}; switch in the panel's \"Backed up by\" list.",
+    "several_other": "Held by {{count}} sources. Showing {{source}}; switch in the panel's \"Backed up by\" list."
+  },
+  "download": {
+    "name": "Download",
+    "demo": "Downloading isn't available in the demo.",
+    "preparing": "Preparing {{name}}…",
+    "title": "Download {{name}}?",
+    "size": "Size",
+    "files": "Files",
+    "snapshot": "Snapshot",
+    "modified": "Modified time",
+    "expired": "Not restored: the snapshot has expired",
+    "expiredNote": "Modified time not restored: the snapshot has expired.",
+    "zipFirst": "The .zip is built on the server first, which needs this much free space.",
+    "confirm": "Download",
+    "building": "Building {{name}}.zip. The download starts when it is ready."
+  },
+  "mount": {
+    "as": "{{label}}",
+    "latest": "{{label}} (latest)",
+    "open": "Mount + open in {{app}}",
+    "only": "Mount",
+    "demo": "Mounting isn't available in the demo.",
+    "mounting": "Mounting…",
+    "done": "Mounted at {{place}}.",
+    "opening": "Opening {{app}}."
+  }
+}

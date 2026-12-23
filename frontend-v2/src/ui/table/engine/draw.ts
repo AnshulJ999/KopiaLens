@@ -1,8 +1,10 @@
 import { type Permissions, stateOf } from "@/actions/action";
 import * as format from "@/format/format";
+import { separatorOf } from "@/format/paths";
 import { say } from "@/text/text";
 import { cellText } from "../cells";
-import type { Cell, Tone } from "../columns";
+import { type Branch, type Cell, FAILED, type Pill, type PlainRow, type Tone } from "../columns";
+import { itemIconMarkup } from "@/ui/icons/fileIcon";
 
 /** Every text from the outside passes through here before it becomes markup. */
 export const escape = (text: string): string =>
@@ -18,6 +20,40 @@ const TONE: Record<Tone, string> = {
 /** The start of a path up to this long is never cut: "C:", "/home". */
 const SHORT = 5;
 
+const AROUND = 2 * Math.PI * 6; // the circle's line, in its own units
+const TURN = 1800; // ms: long enough that a row drawn again every few seconds never seems to jump
+
+/** Fills as the work goes on and breathes meanwhile; turns when there is no telling how far it is. */
+function circle(progress: number | null): string {
+  const phase = `animation-delay:-${Date.now() % TURN}ms`;
+  const line = progress === null ? `stroke-dasharray="10 ${(AROUND - 10).toFixed(1)}"` : `stroke-dasharray="${((AROUND * progress) / 100).toFixed(1)} ${AROUND.toFixed(1)}"`;
+  return `<svg class="kl-circle${progress === null ? " kl-turns" : ""}" style="${phase}" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="6" ${line}/></svg>`;
+}
+
+const pill = (p: Pill) => span(p.label, TONE[p.tone], p.tip);
+const CARET = '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>';
+
+/** Opens and closes what is under a row; the rows without anything keep its room. */
+const caret = (branch: Branch): string => (branch === null ? '<span class="kl-branch"></span>'
+  : `<button type="button" class="kl-branch" tabindex="-1" data-action="branch" aria-expanded="${String(branch !== "closed")}">${branch === "loading" ? circle(null) : CARET}</button>`);
+
+/** A row that is only a line of text. */
+export const drawPlain = ({ text, icon, run }: PlainRow): string =>
+  `<span class="kl-plain${run ? " kl-runs" : ""}">${icon === "up" ? '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z"/></svg>' : ""}${escape(text)}</span>`;
+
+/** The start gives way and the last part stays, since that is what tells two paths apart. */
+function drawPath(text: string): string {
+  const at = text.lastIndexOf(separatorOf(text));
+  const [start, end] = at > 0 && at < text.length - 1 ? [text.slice(0, at), text.slice(at)] : [text, ""];
+  return `<span class="kl-path" translate="no" title="${escape(text)}"><span${start.length > SHORT ? " class=\"kl-gives\"" : ""}>${escape(start)}</span><b>${escape(end)}</b></span>`;
+}
+
+const CHECK = "M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z";
+const OUT = "M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm88,104a87.56,87.56,0,0,1-20.41,56.28L71.72,60.4A88,88,0,0,1,216,128ZM40,128A87.56,87.56,0,0,1,60.41,71.72L184.28,195.6A88,88,0,0,1,40,128Z";
+/** In or left out, at a glance. */
+const sign = (isIn: boolean): string =>
+  `<span class="kl-sign kl-is-${isIn ? "ok" : "danger"}"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${isIn ? CHECK : OUT}"/></svg></span>`;
+
 /** A cell as markup, for engines whose cells are text. */
 export function draw<Row>(cell: Cell<Row>, row: Row, may: Permissions): string {
   if (cell.kind === "actions") {
@@ -28,32 +64,43 @@ export function draw<Row>(cell: Cell<Row>, row: Row, may: Permissions): string {
       return `<button type="button" class="kl-row-button" tabindex="-1" data-action="${escape(a.id)}"`
         + `${state.reason === null ? "" : ` disabled title="${escape(state.reason)}"`}>${escape(say(a.label([row])))}</button>`;
     });
-    return (status ? span(status.label, `kl-status kl-${status.tone}`, status.tip) : "") + buttons.join("");
+    if (!status) return buttons.join("");
+    const said = `<span class="kl-status kl-${status.tone}"${status.tip ? ` title="${escape(status.tip)}"` : ""}>${status.progress === undefined ? "" : circle(status.progress)}${escape(status.label)}</span>`;
+    return said + buttons.join("");
   }
   const value = cell.value(row);
   const text = cellText(cell, row);
-  if (value === null || value === undefined || typeof value === "symbol") return span(text, "kl-none");
+  if (value === FAILED) return span(text, "kl-failed", say({ key: "format:failedTip" }));
+  if (value === null || value === undefined || typeof value === "symbol") return span(text, "kl-none", ...(typeof value === "symbol" ? [say({ key: "format:notYetTip" })] : []));
   switch (cell.kind) {
     case "time": {
+      if (cell.day) return escape(text);
       const { shown, other } = format.time(value as string | number, cell.fresh, cell.as);
       const mark = cell.mark?.(row);
       return span(shown, "", [other, cell.tip?.(row)].filter(Boolean).join("\n")) + (mark ? ` ${span(mark.label, TONE[mark.tone], mark.tip)}` : "");
     }
     case "pills":
-      return (value as readonly { label: string; tone: Tone; tip?: string }[]).map((p) => span(p.label, TONE[p.tone], p.tip)).join("");
+      return (value as readonly Pill[]).map(pill).join("");
     case "bar":
       return `<span class="kl-share"><i style="width:${Math.min(100, Math.max(0, value as number))}%"></i></span>${escape(text)}`;
-    case "path": {
-      // The start gives way and the last part stays, since that is what tells two paths apart.
-      const at = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/"));
-      const [start, end] = at > 0 && at < text.length - 1 ? [text.slice(0, at), text.slice(at)] : [text, ""];
-      return `<span class="kl-path" translate="no" title="${escape(text)}"><span${start.length > SHORT ? " class=\"kl-gives\"" : ""}>${escape(start)}</span><b>${escape(end)}</b></span>`;
+    case "path":
+      return cell.mark ? `<span class="kl-name">${sign(cell.mark(row))}${drawPath(text)}</span>` : drawPath(text);
+    case "name": {
+      const level = cell.level?.(row) ?? 0;
+      const note = cell.note?.(row);
+      const mark = cell.pill?.(row);
+      const branch = cell.branch?.(row);
+      return `<span class="kl-name"${level ? ` style="--level:${level}"` : ""}>${branch === undefined ? "" : caret(branch)}${itemIconMarkup(text, cell.folder(row))}`
+        + `${text.lastIndexOf(separatorOf(text)) > 0 ? drawPath(text) : `<span class="kl-name-text" translate="no" title="${escape(text)}">${escape(text)}</span>`}${mark ? pill(mark) : ""}${note ? span(`· ${note}`, "kl-note") : ""}</span>`;
     }
-    case "name":
-      return `<span translate="no" title="${escape(text)}">${escape(text)}</span>`;
     case "link":
-      return `<button type="button" class="kl-link" tabindex="-1" data-action="open">${escape(text)}</button>`;
-    default:
-      return escape(text);
+      return `<button type="button" class="kl-link" tabindex="-1" data-action="link">${escape(text)}</button>`;
+    default: {
+      const tone = "tone" in cell ? cell.tone?.(row) : undefined;
+      const tip = "tip" in cell ? cell.tip?.(row) : undefined;
+      const strong = "strong" in cell && cell.strong;
+      const before = "before" in cell ? cell.before?.(row).map(pill).join("") ?? "" : "";
+      return before + (tone || tip || strong ? span(text, `${tone ? `kl-is-${tone}` : ""}${strong ? " kl-strong" : ""}`, tip ?? undefined) : escape(text));
+    }
   }
 }

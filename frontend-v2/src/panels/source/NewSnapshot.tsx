@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { runsHere } from "@/data/backups";
@@ -12,6 +12,7 @@ import { useWhyOff } from "@/data/permissions";
 import * as format from "@/format/format";
 import { startJob } from "@/panels/job/job";
 import { Counters } from "@/panels/job/Counters";
+import { showPolicy } from "@/panels/policy/PolicyPanel";
 import { Button } from "@/ui/Button";
 import { LogView } from "@/ui/LogView";
 import { notifyFailure } from "@/ui/notice";
@@ -41,7 +42,7 @@ function usePolicyFacts() {
 }
 
 /** kopia's own estimate, which reads the folder without backing anything up. */
-function Estimate({ repo, path }: { repo: string; path: string }) {
+function Estimate({ repo, path, before }: { repo: string; path: string; before: ReactNode }) {
   const { t } = useTranslation("sources");
   const [id, setId] = useState("");
   const { data: job } = useQuery({ ...jobQuery(id), enabled: id !== "" });
@@ -53,7 +54,8 @@ function Estimate({ repo, path }: { repo: string; path: string }) {
   const said = job?.lines.map((l) => l.slice(9)).filter((l) => /^(Snapshot (includes|excludes)|Encountered|Estimated upload time)/.test(l)) ?? [];
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {before}
         <Button disabled={running} data-testid="estimate" onClick={() => void start().catch(notifyFailure)}>{t(running ? "new.estimating" : "new.estimate")}</Button>
         {running && id && <Button look="quiet" onClick={() => void api.post("/api/jobs/stop", { job_id: id }).catch(notifyFailure)}>{t("new.stop")}</Button>}
         {running && job?.progress_text && <span className="min-w-0 flex-1 truncate text-xs text-muted">{job.progress_text}</span>}
@@ -105,7 +107,7 @@ export function NewSnapshot({ repo, onClose }: { repo: string; onClose: () => vo
   const problem = error?.message ?? (data && !data.ok ? data.error : "");
   const look = (next: string) => { setTyped(next); setPath(next.trim()); };
   return (
-    <Panel id="new-snapshot" size="medium" title={t("new.title")} onClose={onClose} footer={{
+    <Panel id="new-snapshot" size="medium" title={t("new.title")} help={t("new.help")} onClose={onClose} footer={{
       start: check && runsHere(engine) && <Note className="phone:hidden">{t("new.later")}</Note>,
       end: <Start repo={repo} source={check?.source ?? ""} path={check?.path ?? ""} description={description} />,
     }}>
@@ -115,7 +117,7 @@ export function NewSnapshot({ repo, onClose }: { repo: string; onClose: () => vo
             <Input value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={() => look(typed)} list="new-snapshot-paths" data-testid="new-snapshot-path"
               placeholder={t(host?.os === "windows" ? "new.hintWindows" : "new.hint")} spellCheck={false} className="font-mono" />
           </Field>
-          <Button className="h-[2.125rem] phone:h-10" onClick={() => void pickFolder(typed).then((chosen) => { if (chosen) look(chosen); })}>{t("folders:browse")}</Button>
+          <Button className="h-[2.125rem] font-medium phone:h-10" onClick={() => void pickFolder(typed).then((chosen) => { if (chosen) look(chosen); })}>{t("folders:browse")}</Button>
           <datalist id="new-snapshot-paths">{sources.map((s) => <option key={s} value={folderOf(s)}>{folderOf(s)}</option>)}</datalist>
         </form>
         {isFetching && !data && <Note>{t("new.checking")}</Note>}
@@ -127,7 +129,7 @@ export function NewSnapshot({ repo, onClose }: { repo: string; onClose: () => vo
               [t("new.soFar"), check.snapshots ? t("new.count", { count: check.snapshots }) : t("new.first")],
               ...policyFacts(check.policy),
             ]} />
-            <Estimate key={check.path} repo={repo} path={check.path} />
+            <Estimate key={check.path} repo={repo} path={check.path} before={<Button data-testid="new-snapshot-policy" onClick={() => showPolicy(repo, check.source, { create: true })}>{t(check.policy.own ? "policy.edit" : "policy.giveOwn")}</Button>} />
             <Field label={t("new.description")}><Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("new.descriptionHint")} /></Field>
           </>
         )}

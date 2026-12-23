@@ -1,11 +1,12 @@
-import { ClockCounterClockwise, Copy, Pause, Play, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Copy, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
+import { openTab } from "@/address/view";
 import type { Action } from "@/actions/action";
 import { pauseChoices, pauseOne, resumeOne, snapshotNow, stopBackup } from "@/actions/backups";
-import { router } from "@/address/router";
 import { api } from "@/api/client";
 import { runsHere } from "@/data/backups";
-import { folderOf, ownerOf } from "@/data/owners";
+import { folderKey, folderOf, ownerOf } from "@/data/owners";
 import * as format from "@/format/format";
+import { showPolicy } from "@/panels/policy/PolicyPanel";
 import { DeleteSource } from "@/panels/source/DeleteSource";
 import { say, type Text } from "@/text/text";
 import { copyText } from "@/ui/copy";
@@ -13,12 +14,6 @@ import { notifyFailure } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import type { Pill, TableSpec } from "@/ui/table/columns";
 import type { SourceRow } from "./rows";
-
-// Folders in alphabetical order, network shares after the drives.
-const folderKey = (source: string) => {
-  const folder = folderOf(source).toLowerCase();
-  return `${folder.startsWith("\\\\") ? 1 : 0}|${folder}`;
-};
 
 const uploading = ({ live, job }: SourceRow) => live?.status === "UPLOADING" || !!job;
 const paused = ({ live }: SourceRow) => live?.paused ?? null;
@@ -37,14 +32,15 @@ function status(row: SourceRow): Pill | null {
     const { hashedBytes = 0, cachedBytes = 0, estimatedBytes = 0, directory } = live.progress ?? {};
     const done = hashedBytes + cachedBytes;
     const size = format.size(done);
-    const label = estimatedBytes
-      ? say({ key: "dashboard:status.share", values: { percent: Math.min(100, Math.round((done * 100) / estimatedBytes)) } })
-      : say({ key: "dashboard:status.running" });
+    const percent = estimatedBytes ? Math.min(100, Math.round((done * 100) / estimatedBytes)) : null;
+    const words = percent === null ? say({ key: "dashboard:status.running" }) : say({ key: "dashboard:status.share", values: { percent } });
     const soFar = estimatedBytes ? say({ key: "dashboard:status.of", values: { size, all: format.size(estimatedBytes) } }) : size;
-    return { label, tone: "warn", tip: [soFar, directory].filter(Boolean).join("\n") };
+    const tip = [say({ key: "dashboard:status.soFar", values: { size: soFar } }), directory].filter(Boolean).join("\n");
+    if (row.running === "circle") return { label: percent === null ? size : `${percent}% · ${size}`, tone: "warn", tip, progress: percent };
+    return { label: row.running === "words" ? `${words} · ${size}` : words, tone: "warn", tip };
   }
   if (live?.status === "PENDING") return { label: say({ key: "dashboard:status.waiting" }), tone: "warn", tip: say({ key: "dashboard:status.waitingTip" }) };
-  if (job) return { label: say({ key: "dashboard:status.running" }), tone: "warn" };
+  if (job) return { label: say({ key: "dashboard:status.running" }), tone: "warn", ...(row.running === "circle" && { progress: null }) };
   const pause = paused(row);
   if (!pause) return null;
   const tip = pause.until ? say({ key: "dashboard:status.until", values: { when: format.moment(pause.until) } }) : say({ key: "dashboard:status.untilResume" });
@@ -74,13 +70,12 @@ const noChanges = (row: SourceRow): string | null => {
 };
 
 export function dashboardTable(repo: string, pageSize: number | undefined): TableSpec<SourceRow> {
-  const goTo = (tab: string) => void router.navigate({ to: "/$repo/$tab", params: { repo, tab } });
   const one = (run: (row: SourceRow) => void | Promise<void>) => ([row]: readonly SourceRow[]) => row && run(row);
 
   const showSnapshots: Action<SourceRow> = {
-    id: "show-snapshots", icon: ClockCounterClockwise, label: () => ({ key: "dashboard:actions.showSnapshots" }), run: () => goTo("snapshots"),
+    id: "show-snapshots", icon: ClockCounterClockwise, label: () => ({ key: "dashboard:actions.showSnapshots" }), run: one((row) => openTab(repo, "snapshots", { source: row.source })),
   };
-  const showInTree: Action<SourceRow> = { id: "show-in-tree", icon: TreeStructure, label: () => ({ key: "dashboard:actions.showInTree" }), run: () => goTo("tree") };
+  const showInTree: Action<SourceRow> = { id: "show-in-tree", icon: TreeStructure, label: () => ({ key: "dashboard:actions.showInTree" }), run: one((row) => openTab(repo, "tree", { source: row.source })) };
   const now: Action<SourceRow> = {
     id: "snapshot-now", icon: UploadSimple, needs: "non_destructive",
     label: () => ({ key: "dashboard:actions.snapshotNow" }),
@@ -97,6 +92,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
     id: "resume", icon: Play, label: () => ({ key: "dashboard:actions.resume" }),
     applies: ([row]) => !!row && !!paused(row), run: one((row) => resumeOne(repo, row.source)),
   };
+  const openPolicy: Action<SourceRow> = { id: "open-policy", icon: SlidersHorizontal, label: () => ({ key: "dashboard:actions.openPolicy" }), run: one((row) => showPolicy(repo, row.source)) };
   const copySource: Action<SourceRow> = {
     id: "copy-source", icon: Copy, label: () => ({ key: "dashboard:actions.copySource" }), run: (rows) => copyText(rows.map((r) => r.source).join("\n")),
   };
@@ -108,6 +104,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
   // The same actions with the short words that fit in a row, and only the ones that make sense there now.
   const inRow: Action<SourceRow>[] = [
     { ...now, label: ([row]) => ({ key: row?.starting ? "dashboard:actions.starting" : "dashboard:actions.now" }), applies: ([row]) => !!row && !status(row) },
+    { ...openPolicy, label: () => ({ key: "dashboard:actions.policy" }), applies: ([row]) => !!row && !status(row) },
     { ...resume, label: () => ({ key: "dashboard:actions.resumeShort" }) },
     {
       id: "stop-backup", icon: Stop, label: () => ({ key: "dashboard:actions.stop" }), applies: ([row]) => !!row && uploading(row),
@@ -120,10 +117,10 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
     rowId: (row) => row.source,
     sort: { column: "source", descending: false },
     select: "one",
-    open: () => goTo("snapshots"),
+    open: (row) => openTab(repo, "snapshots", { source: row.source }),
     empty: "dashboard:empty",
     ...(pageSize && { pageSize }),
-    actions: [showSnapshots, showInTree, null, now, pause, resume, null, copySource, null, deleteSource],
+    actions: [showSnapshots, showInTree, null, now, pause, resume, openPolicy, null, copySource, null, deleteSource],
     columns: [
       { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
         cell: { kind: "path", value: (r) => folderOf(r.source) }, sort: { by: "value", key: (r) => folderKey(r.source) } },

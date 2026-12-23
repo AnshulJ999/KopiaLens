@@ -1,5 +1,6 @@
 {
   "job": "Job",
+  "help": "Progress, output and result",
   "jobId": "job {{id}}",
   "cantOpen": "This job couldn't be opened",
   "dryRun": "dry run",
@@ -28,6 +29,14 @@
   "value": "Value",
   "global": "Global",
   "held": "A rule was not added. The delete did not run.",
+  "anyway": {
+    "button": "Run the delete…",
+    "title": "Run the delete without the rule?",
+    "rules": "Rules",
+    "added": "{{added}} of {{count}} added",
+    "callout": "Backups without the rule back this up again on their next snapshot.",
+    "confirm": "Run the delete"
+  },
   "saved": "Saved to {{target}}",
   "storedOther": "Kopia stored something different than expected. Check the Policies tab.",
   "notAdded": "not added",

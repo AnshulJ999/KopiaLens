@@ -1,0 +1,130 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { api } from "@/api/client";
+import { inDesktopApp } from "@/boot";
+import { appQuery } from "@/data/app";
+import { engineQuery } from "@/data/engine";
+import { useSourceName } from "@/data/owners";
+import { fieldsQuery } from "@/data/policies";
+import { useWhyOff } from "@/data/permissions";
+import * as format from "@/format/format";
+import { Button } from "@/ui/Button";
+import { ask } from "@/ui/confirm/confirm";
+import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
+import { Section as Part } from "@/ui/panel/parts";
+import { Callout, Note } from "@/ui/parts";
+import type { Section } from "./drafts";
+import { Fields } from "./FieldRows";
+import { Rules } from "./Rules";
+import type { Editing } from "./useEditing";
+import { valueAt } from "./values";
+
+const SHOWN = 8;
+const NEXT_SHOWN = 5;
+
+/** What a changed retention would keep of the snapshots there are. */
+export function RetentionImpact({ repo, impact }: { repo: string; impact: readonly { source: string; total: number; kept_before: number; kept_after: number }[] }) {
+  const { t } = useTranslation(["policy", "remove"]);
+  const sourceName = useSourceName(repo);
+  return (
+    <ul className="space-y-0.5 text-xs">
+      {impact.slice(0, SHOWN).map((r) => <li key={r.source} className="flex items-center gap-2"><span translate="no" className="min-w-0 flex-1 truncate">{sourceName(r.source)}</span><span className="tabular-nums">{t("impact.line", { before: r.kept_before, after: r.kept_after, all: t("remove:snapshots", { count: r.total }) })}</span></li>)}
+    </ul>
+  );
+}
+
+/** Who runs the schedules of a repository, in a sentence. */
+function useRunner(repo: string): string {
+  const { t } = useTranslation(["policy", "backups"]);
+  const { data: engine } = useQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
+  if (!engine) return t("runner.unknown");
+  if (engine.choice === "kopialens") return t(engine.state === "paused" ? "runner.paused" : "runner.here");
+  if (engine.engine === "none") return t("runner.nobody");
+  const app = (["kopiaui", "blinkdisk", "kopia", "kopialens"] as const).find((a) => a === engine.engine);
+  return t("runner.app", { app: app ? t(`backups:app.${app}`) : engine.engine });
+}
+
+function Schedule({ e }: { e: Editing }) {
+  const { t } = useTranslation("policy");
+  const runner = useRunner(e.repo);
+  const { resolved } = e;
+  const manual = !!valueAt(resolved?.effective, "scheduling.manual");
+  const next = manual ? [] : resolved?.next_snapshots.slice(0, NEXT_SHOWN) ?? [];
+  return (
+    <div className="space-y-3">
+      <Fields e={e} fields={e.fieldsOf("schedule")} />
+      <Part title={t("next.title")}>
+        {next.length > 0 ? <ul className="space-y-0.5 text-xs">{next.map((time) => <li key={time}><span className="tabular-nums">{format.moment(time)}</span> <span className="text-muted">({format.ago(time)})</span></li>)}</ul>
+          : resolved && <p className="text-xs">{t(manual ? "next.manual" : "next.none")}</p>}
+        <Note>{runner}</Note>
+      </Part>
+    </div>
+  );
+}
+
+/** Scripts run only where the connection file allows it, which the desktop app can change for its own computer. */
+function ScriptsSwitch({ e }: { e: Editing }) {
+  const { t } = useTranslation("policy");
+  const client = useQueryClient();
+  const off = useWhyOff(e.repo, "non_destructive");
+  const { data: repoName } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === e.repo)?.name });
+  const { user, host, enable_actions: isOn } = e.meta?.client ?? {};
+  const change = useMutation({
+    mutationFn: (enable: boolean) => api.post("/api/client/scripts", { repo: e.repo, enable }) as Promise<{ restart_apps?: string[] }>,
+    onSuccess: ({ restart_apps: apps = [] }, enable) => {
+      void client.invalidateQueries({ queryKey: fieldsQuery(e.repo).queryKey });
+      const done = t(enable ? "scripts.turnedOn" : "scripts.turnedOff");
+      if (apps.length) notifyWarning(`${done} ${t("scripts.restart", { apps: apps.join(", ") })}`); else notify(done);
+    },
+    onError: notifyFailure,
+  });
+  if (!host) return null;
+  const turn = async (enable: boolean) => {
+    const yes = await ask({
+      title: t(enable ? "scripts.askOn" : "scripts.askOff"), facts: [[t("scripts.repository"), repoName ?? e.repo], [t("scripts.computer"), user ? `${user}@${host}` : t("scripts.thisOne")]],
+      note: t(enable ? "scripts.noteOn" : "scripts.noteOff"), confirm: t(enable ? "scripts.on" : "scripts.off"),
+    });
+    if (yes) change.mutate(enable);
+  };
+  const button = inDesktopApp && <Button look="quiet" data-testid="scripts-switch" disabled={off !== null || change.isPending} title={off ?? undefined} onClick={() => void turn(!isOn)}>{t(isOn ? "scripts.off" : "scripts.on")}</Button>;
+  if (isOn) return button && <Note className="mb-2 flex items-center gap-2"><span className="flex-1">{t("scripts.areOn")}</span>{button}</Note>;
+  return <Callout className="mb-2 flex items-center gap-2"><span className="flex-1">{t("scripts.areOff")}</span>{button}</Callout>;
+}
+
+const Group = ({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) => (
+  <details open={open} className="border-t border-bd-soft pt-0.5 first:border-t-0"><summary className="cursor-pointer py-1.5 text-sm font-medium select-none">{title}</summary>{children}</details>
+);
+
+function Advanced({ e }: { e: Editing }) {
+  const { t } = useTranslation("policy");
+  const groups = [...new Set(e.fieldsOf("advanced").map((f) => f.group ?? ""))];
+  // The server names the groups.
+  const said: Record<string, ReactNode> = {
+    "Snapshot scripts": <ScriptsSwitch e={e} />, "Splitter": <Callout className="mb-2">{t("group.splitter")}</Callout>, "Logging": <Note className="mb-2">{t("group.logging")}</Note>, "Inheritance": <Callout className="mb-2">{t("group.inheritance")}</Callout>,
+  };
+  return (
+    <div className="space-y-2">
+      {groups.map((group) => <Group key={group} title={group} open={group === "Error handling"}>{said[group]}<Fields e={e} fields={e.fieldsOf("advanced", group)} /></Group>)}
+      {e.resolved && <Group title={t("raw")}><pre translate="no" className="max-h-72 overflow-auto rounded-md bg-surface2 p-2 font-mono text-(length:--fs-xs) whitespace-pre-wrap">{JSON.stringify(e.resolved.draft, null, 2)}</pre></Group>}
+    </div>
+  );
+}
+
+/** One part of a policy. */
+export function SectionBody({ section, e }: { section: Section; e: Editing }) {
+  const { t } = useTranslation("policy");
+  switch (section) {
+    case "exclusions": return <Rules e={e} />;
+    case "schedule": return <Schedule e={e} />;
+    case "advanced": return <Advanced e={e} />;
+    case "files": return <Fields e={e} fields={e.fieldsOf("files")} />;
+    case "compression": return <><Note className="mb-2">{t("compressionNote")}</Note><Fields e={e} fields={e.fieldsOf("compression")} /></>;
+    case "retention": return (
+      <div className="space-y-3">
+        <Fields e={e} fields={e.fieldsOf("retention")} />
+        {!!e.resolved?.retention_impact?.length && <Part title={t("impact.title")}><RetentionImpact repo={e.repo} impact={e.resolved.retention_impact} /><Note>{t("impact.note")}</Note></Part>}
+      </div>
+    );
+  }
+}

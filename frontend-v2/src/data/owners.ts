@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { savePrefs } from "@/state/prefs";
 import { appQuery } from "./app";
@@ -8,6 +9,30 @@ import { queryClient } from "./client";
 /** "user@computer:folder" → its two halves. */
 export const ownerOf = (source: string): string => source.split(":")[0] ?? "";
 export const folderOf = (source: string): string => (source.includes(":") ? source.slice(source.indexOf(":") + 1) : source);
+
+/** Folders in alphabetical order, network shares after the drives. */
+export function folderKey(source: string): string {
+  const folder = folderOf(source).toLowerCase();
+  return `${folder.startsWith("\\\\") ? 1 : 0}|${folder}`;
+}
+
+/** Stands for every source of a repository at once, in requests and saved choices. */
+export const EVERY_SOURCE = "*ALL*";
+
+const DRAFT = "BLINKDISK-DRAFT-";
+
+/** A source by its folder, with its owner where two computers back up the same one. */
+export function useSourceName(repo: string): (source: string) => string {
+  const { t } = useTranslation("common");
+  const { data: sources = [] } = useQuery(sourcesQuery(repo));
+  const holders = new Map<string, number>();
+  for (const s of sources) holders.set(folderKey(s), (holders.get(folderKey(s)) ?? 0) + 1);
+  return (source) => {
+    const folder = folderOf(source);
+    if (source.startsWith(DRAFT)) return t("blinkdiskDraft", { folder });
+    return (holders.get(folderKey(source)) ?? 0) > 1 ? `${folder} (${ownerOf(source)})` : folder;
+  };
+}
 
 /** Every folder with snapshots in a repository, as "user@computer:folder". */
 export const sourcesQuery = (repo: string) => queryOptions({

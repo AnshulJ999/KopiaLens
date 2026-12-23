@@ -3,18 +3,22 @@ import { createRootRouteWithContext, createRoute, createRouter, redirect } from 
 import { boot } from "@/boot";
 import { type AppState, appQuery, setupQuery } from "@/data/app";
 import { queryClient } from "@/data/client";
+import { hostQuery } from "@/data/host";
 import { startAppearance } from "@/look/appearance";
 import { App } from "@/shell/App";
 import { CantStart, Starting } from "@/shell/Starting";
 import { layoutsQuery } from "@/ui/table/layouts";
 import { addressFollows, createHistory } from "./history";
 import { type Place, placeFor } from "./places";
+import { keepView, searchValues, withoutPanel } from "./views";
 
 const root = createRootRouteWithContext<{ client: QueryClient }>()({
   beforeLoad: async ({ context: { client } }) => {
     const setup = await client.ensureQueryData(setupQuery);
     if (setup.needed && !setup.setup_unlocked) return { app: null };
     const [app] = await Promise.all([client.ensureQueryData(appQuery), client.ensureQueryData(layoutsQuery)]);
+    // Menus name this computer's own file manager, and are built when they open.
+    void client.prefetchQuery(hostQuery);
     startAppearance(app.settings.kopialens ?? {});
     return { app };
   },
@@ -49,7 +53,11 @@ const repository = createRoute({
 export const place = createRoute({
   getParentRoute: () => root,
   path: "/$repo/$tab",
-  beforeLoad: ({ context, params }) => settle(context.app, params),
+  validateSearch: searchValues,
+  beforeLoad: ({ context, params, search }) => {
+    settle(context.app, params);
+    keepView(params.repo, params.tab, withoutPanel(search));
+  },
 });
 
 export const router = createRouter({

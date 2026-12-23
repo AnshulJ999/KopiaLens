@@ -25,6 +25,9 @@ const HARMLESS = new Set([
   "/api/policies/multi-plan", "/api/policies/exclusion-targets", "/api/policies/exclusion-variants",
   "/api/simulate", "/api/simulate/all",
   "/api/restore/plan", "/api/disk-lookup/count",
+  // KopiaLens's own copy of Backblaze's lists, which are only ever read.
+  "/api/backblaze/refresh", "/api/backblaze/exclusions/generate",
+  "/api/actions/mount-open", "/api/actions/unmount", "/api/actions/unmount-all", "/api/actions/mount-browse",
 ]);
 
 // Requests that act on the repository they name, dry runs included.
@@ -33,7 +36,7 @@ const ON_A_REPO = new Set([
   "/api/actions/snapshot-delete", "/api/actions/remove-files", "/api/actions/remove-bat",
   "/api/actions/remove-files-dry-run", "/api/actions/remove-plan-dry-run", "/api/actions/snapshot-delete-dry-run",
   "/api/engine/snapshot", "/api/engine/snapshot-description", "/api/snapshots/pin",
-  "/api/policies/save", "/api/policies/restore", "/api/index/build", "/api/index/stop",
+  "/api/policies/save", "/api/policies/restore", "/api/policies/backup", "/api/client/scripts", "/api/index/build", "/api/index/stop",
 ]);
 
 const PAGE_PARTS = /^\/(api|login|static|shell|devnotes|assets|src|node_modules|vite|@)/;

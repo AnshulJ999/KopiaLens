@@ -1,4 +1,11 @@
 {
+  "clearSelection": "Clear selection",
+  "nothing": "Nothing to show",
+  "rows_one": "{{shown}} row",
+  "rows_other": "{{shown}} rows",
+  "downloadCsv": "Download CSV",
+  "showAll": "Show all {{total}}",
+  "asTable": "Show as a table",
   "align": "Align",
   "aligns": {
     "default": "Table default",
@@ -22,6 +29,8 @@
   "exportCsv": "Export CSV",
   "rowsPerPage": "Rows per page",
   "allRows": "All",
+  "perPage": "Per page",
+  "pageOf": "Page {{page}} of {{pages}}",
   "pages": {
     "first": "First",
     "firstTip": "First page",

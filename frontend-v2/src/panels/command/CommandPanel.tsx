@@ -9,7 +9,12 @@ import { Panel, useClosePanel } from "@/ui/panel/Panel";
 function CopyAndClose({ text }: { text: string }) {
   const { t } = useTranslation("common");
   const close = useClosePanel();
-  return <Button look="primary" onClick={() => { copyText(text); close(); }}>{t("copy")}</Button>;
+  return (
+    <>
+      <Button onClick={close}>{t("close")}</Button>
+      <Button look="primary" onClick={() => { copyText(text); close(); }}>{t("copy")}</Button>
+    </>
+  );
 }
 
 function CommandPanel({ commands, onClose }: { commands: string[]; onClose: () => void }) {

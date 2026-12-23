@@ -2,6 +2,7 @@
   "plugins": ["react", "typescript", "import", "jsx-a11y"],
   "jsPlugins": [{ "name": "react-hooks-js", "specifier": "eslint-plugin-react-hooks" }],
   "categories": { "correctness": "error", "suspicious": "warn" },
+  "settings": { "jsx-a11y": { "components": { "LateInput": "input" } } },
   "rules": {
     "react/react-in-jsx-scope": "off",
     "import/no-unassigned-import": "off",

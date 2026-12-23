@@ -1,6 +1,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { openRepo } from "@/address/view";
 import type { ComponentProps, ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useBackupsLine } from "@/actions/backupsLine";
@@ -69,7 +69,6 @@ function BackupsLine({ repo }: { repo: string }) {
 /** What the app knows about one repository, with what can be done about it. */
 function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
   const { t } = useTranslation("shell");
-  const navigate = useNavigate();
   const age = useAge();
   const indexNow = () => api.post("/api/index/build", undefined, { query: { repo: f.repo } })
     .then(() => queryClient.invalidateQueries(freshnessQuery))
@@ -85,7 +84,7 @@ function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
       {f.error && <p className="mt-1 text-xs break-words text-danger">{f.error}</p>}
       <div className="mt-1.5 flex gap-1.5 touch:my-3 touch:gap-3">
         {!f.via_server && f.kind !== "backblaze" && !f.running && <button type="button" className={BUTTON} onClick={() => void indexNow()}>{t("status.indexNow")}</button>}
-        {!open && <button type="button" className={BUTTON} onClick={() => void navigate({ to: "/$repo", params: { repo: f.repo } })}>{t("status.switch")}</button>}
+        {!open && <button type="button" className={BUTTON} onClick={() => openRepo(f.repo)}>{t("status.switch")}</button>}
       </div>
     </div>
   );

@@ -4,6 +4,9 @@
   "none": "—",
   "pending": "…",
   "notYet": "not yet",
+  "notYetTip": "Filled in by the next index run",
+  "failed": "error",
+  "failedTip": "Couldn't work this out",
   "elapsed": {
     "seconds": "{{s}}s",
     "minutes": "{{m}}m {{s}}s",

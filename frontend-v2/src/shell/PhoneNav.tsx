@@ -3,7 +3,8 @@ import {
   Archive, ChartLineUp, ClockCounterClockwise, Database, EyeSlash, Gauge, Heartbeat, type Icon, List, ListChecks, MagnifyingGlass,
   Prohibit, Queue, Scroll, Shield, TreeStructure, X,
 } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
+import { TabLink } from "@/address/TabLink";
+import { openRepo } from "@/address/view";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Tab } from "@/address/places";
@@ -48,12 +49,12 @@ export function Sidebar({ tabs, repos, open }: Props) {
           </div>
           <p className="px-3 pt-1 text-xs text-muted">{t("header.repositories")}</p>
           {repos.map((r) => (
-            <Link key={r.id} to="/$repo" params={{ repo: r.id }} onClick={close} className={cn("rounded-md px-3 py-2.5 text-sm", r.id === open.id && "bg-sel")} translate="no">{r.name}</Link>
+            <button key={r.id} type="button" onClick={() => { openRepo(r.id); close(); }} className={cn("rounded-md px-3 py-2.5 text-left text-sm", r.id === open.id && "bg-sel")} translate="no">{r.name}</button>
           ))}
           <hr className="my-1 border-bd-soft" />
           {tabs.map(({ slug }) => {
             const TabIcon = ICONS[slug] ?? Gauge;
-            return <Link key={slug} to="/$repo/$tab" params={{ repo: open.id, tab: slug }} onClick={close} data-testid={`sidebar-${slug}`} className={row}><TabIcon size={18} />{name(slug)}</Link>;
+            return <TabLink key={slug} repo={open.id} tab={slug} onClick={close} data-testid={`sidebar-${slug}`} className={row}><TabIcon size={18} />{name(slug)}</TabLink>;
           })}
           <div className="mt-auto flex items-center gap-3 border-t border-bd-soft px-2 py-3">
             <TimesButton />
@@ -81,10 +82,10 @@ export function BottomBar({ tabs, open }: { tabs: readonly Tab[]; open: Repo }) 
       {shown.map(({ slug }) => {
         const TabIcon = ICONS[slug] ?? Gauge;
         return (
-          <Link key={slug} to="/$repo/$tab" params={{ repo: open.id, tab: slug }} data-testid={testId.tab(slug)}
+          <TabLink key={slug} repo={open.id} tab={slug} data-testid={testId.tab(slug)}
             className="flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2 text-(length:--fs-xs) text-muted data-[status=active]:font-medium data-[status=active]:text-fg">
             <TabIcon size={22} /><span className="max-w-full truncate">{name(slug)}</span>
-          </Link>
+          </TabLink>
         );
       })}
     </nav>

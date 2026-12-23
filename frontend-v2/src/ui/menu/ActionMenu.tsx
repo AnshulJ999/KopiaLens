@@ -11,7 +11,7 @@ export const entriesOf = <Thing,>(actions: readonly (Action<Thing> | null)[], th
     const state = stateOf(action, things, may);
     if (!state.shown) return [];
     const entry = { id: action.id, label: say(action.label(things)), icon: action.icon, off: state.reason, testId: testId.action(action.id) };
-    if (!action.choices) return [{ ...entry, danger: action.danger, run: () => void action.run(things) }];
+    if (!action.choices) return [{ ...entry, danger: action.danger, pro: state.pro, run: () => void action.run(things) }];
     return [{ ...entry, more: action.choices.map(({ id, label }) => ({ id, label: say(label), run: () => void action.run(things, id) })) }];
   });
 
@@ -21,12 +21,14 @@ interface Props<Thing> {
   things: readonly Thing[];
   actions: readonly (Action<Thing> | null)[];
   may: Permissions;
+  /** Entries of the place it opens in, after the things' own. */
+  after?: MenuEntry[];
   onClose: () => void;
 }
 
 /** The menu of one or more things, built from their actions: right-click, the menu key or "…". */
-export function ActionMenu<Thing>({ at, things, actions, may, onClose }: Props<Thing>) {
-  const entries = entriesOf(actions, things, may);
+export function ActionMenu<Thing>({ at, things, actions, may, after = [], onClose }: Props<Thing>) {
+  const entries = [...entriesOf(actions, things, may), ...after];
   const anchor = at && { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) };
   return (
     <Menu.Root open={at !== null && entries.some((e) => e !== "line")} onOpenChange={(open) => { if (!open) onClose(); }}>

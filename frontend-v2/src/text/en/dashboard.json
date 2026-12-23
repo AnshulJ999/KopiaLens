@@ -15,6 +15,7 @@
     "share": "Backing up {{percent}}%",
     "of": "{{size}} of about {{all}}",
     "running": "Backing up…",
+    "soFar": "Backing up: {{size}}",
     "waiting": "Waiting",
     "waitingTip": "Starts when the backup before it finishes",
     "paused": "Paused",
@@ -80,6 +81,8 @@
     "pause": "Pause backups",
     "resume": "Resume backups",
     "resumeShort": "Resume",
+    "openPolicy": "Open policy",
+    "policy": "Policy",
     "delete": "Delete this source…",
     "copySource": "Copy source"
   }

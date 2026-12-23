@@ -2,22 +2,33 @@ import type { Fit } from "@/ui/fit/useFit";
 
 const GAP = 6;
 
+interface Planned {
+  id: string;
+  leaves?: number | undefined;
+  short?: unknown;
+}
+
 /**
- * Which items of a toolbar move into its "…" so the rest stays on one row. `leaves` says who goes
- * first; items without it never go.
+ * What a toolbar does to stay on one row: items with a shorter form take it first, then items move into
+ * its "…". `leaves` says who goes first; items without it never go.
  */
-export function planToolbar({ room, widths }: Fit, items: readonly { id: string; leaves?: number | undefined }[], hasMenu: boolean): Set<string> {
+export function planToolbar({ room, widths }: Fit, items: readonly Planned[], hasMenu: boolean): { folded: Set<string>; shortened: Set<string> } {
   const folded = new Set<string>();
-  if (!room) return folded;
+  const shortened = new Set<string>();
+  if (!room) return { folded, shortened };
   const needed = () => {
-    const shown = items.filter(({ id }) => !folded.has(id)).map(({ id }) => widths[`item:${id}`] ?? 0);
+    const shown = items.filter(({ id }) => !folded.has(id)).map(({ id }) => widths[shortened.has(id) ? `short:${id}` : `item:${id}`] ?? 0);
     if (hasMenu || folded.size) shown.push(widths.more ?? 0);
     return shown.reduce((sum, w) => sum + w, 0) + GAP * Math.max(0, shown.length - 1);
   };
+  for (const { id, short } of items) {
+    if (needed() <= room) break;
+    if (short) shortened.add(id);
+  }
   const leaving = items.flatMap((item) => (item.leaves === undefined ? [] : [{ id: item.id, leaves: item.leaves }])).toSorted((a, b) => a.leaves - b.leaves);
   for (const { id } of leaving) {
     if (needed() <= room) break;
     folded.add(id);
   }
-  return folded;
+  return { folded, shortened };
 }

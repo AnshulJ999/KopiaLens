@@ -3,7 +3,7 @@
  * how a log is shown. Anything the user would miss is a preference and goes through state/prefs. The
  * names are the classic page's, so both pages agree while both exist.
  */
-type Kept = { "kl-jobseen": string[]; "kl-jobmode": "clean" | "raw" };
+type Kept = { "kl-jobseen": string[]; "kl-jobmode": "clean" | "raw"; "kl-diffmode": "changes" | "full"; "kl-pol-rail": string };
 
 export function recall<Name extends keyof Kept>(name: Name, fallback: Kept[Name]): Kept[Name] {
   try {

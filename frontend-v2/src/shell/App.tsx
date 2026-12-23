@@ -9,8 +9,10 @@ import { useAppearance } from "@/look/appearance";
 import { useDesign } from "@/look/design";
 import { useIsPhone } from "@/look/layout";
 import { JobPanelHost } from "@/panels/job/JobPanel";
+import { ThingHost } from "@/panels/thing/ThingPanel";
 import { ConfirmHost } from "@/ui/confirm/ConfirmHost";
 import { PanelHost } from "@/ui/panel/open";
+import { ProNotice } from "@/ui/pro";
 import { Banners } from "./Banners";
 import { Unlock } from "./Unlock";
 import { Header } from "./Header";
@@ -28,6 +30,7 @@ export function App() {
   // Tables measure their text and rows once, so what changes those builds them again.
   const look = useAppearance(({ density, densityPct, font }) => `${density} ${densityPct} ${font}`);
   const rowHeight = useDesign("rowheight", "30");
+  const icons = useDesign("fileicons", "setting");
   if (!data) return <SetupNeeded />;
   const repo = data.repos.find((r) => r.id === open);
   if (!repo) return <p className="grid h-full place-items-center text-sm text-muted">{t("noRepos")}</p>;
@@ -43,13 +46,15 @@ export function App() {
       )}
       <main className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 phone:px-3">
         <Banners open={repo} />
-        <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, rowHeight])} open={{ repo: repo.id, tab }} />}</div>
+        <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, rowHeight, icons])} open={{ repo: repo.id, tab }} />}</div>
       </main>
       {phone && <BottomBar tabs={tabs} open={repo} />}
+      <ThingHost />
       <PanelHost />
       <JobPanelHost />
       <Unlock />
       <ConfirmHost />
+      <ProNotice />
     </div>
   );
 }

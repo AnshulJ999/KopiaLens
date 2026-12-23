@@ -3,10 +3,11 @@ import { say } from "@/text/text";
 import { cellText, isNumber } from "../cells";
 import type { Column, SavedLayout } from "../columns";
 
-const SAMPLE = 60;
-const HEADER_EXTRA = 0.75; // rem: the padding, and a little air
-const CELL_EXTRA = 0.75;
-const SORT_ARROW = 1;
+const SAMPLE = 500;
+const HEADER_EXTRA = 0.9; // rem: the padding, and a little air
+const CELL_EXTRA = 0.8;
+const SORT_ARROW = 1.6;
+const CLOSE = 2; // letters: a text this much shorter than the longest can still be wider
 const BUTTON_EXTRA = 1.25;
 const BOLDER = 1.06; // a status is semibold, the measuring font is not
 const TITLE = "700";
@@ -48,20 +49,21 @@ export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<R
         const labels = cell.actions.filter((a) => a.applies?.([row]) !== false).map((a) => say(a.label([row])));
         const status = cell.status?.(row);
         const buttons = labels.reduce((sum, label) => sum + measure(label) + BUTTON_EXTRA * unit, 0);
-        content = Math.max(content, buttons + (status ? measure(status.label) * BOLDER + 0.5 * unit : 0));
+        content = Math.max(content, buttons + (status ? measure(status.label) * BOLDER + (status.progress === undefined ? 0.5 : 1.75) * unit : 0));
       }
     } else {
-      // The longest text is nearly always the widest, and measuring one per column is enough. In a column
-      // of figures every digit takes as much room as a 0, so a 1 is measured as one.
-      let longest = "";
-      for (const row of sample) {
-        const text = cellText(cell, row);
-        if (text.length > longest.length) longest = text;
-      }
-      content = measure(isNumber(column) ? longest.replace(/\d/g, "0") : longest);
+      // Only the longest texts can be the widest. In a column of figures every digit takes as much room
+      // as a 0, so a 1 is measured as one.
+      const texts = new Set(sample.map((row) => (isNumber(column) ? cellText(cell, row).replace(/\d/g, "0") : cellText(cell, row))));
+      let longest = 0;
+      for (const text of texts) longest = Math.max(longest, text.length);
+      content = 0;
+      for (const text of texts) if (text.length >= longest - CLOSE) content = Math.max(content, measure(text));
       if (cell.kind === "pills") content += unit;
       if (cell.kind === "time" && cell.mark && sample.some((row) => cell.mark?.(row))) content += 4.5 * unit;
       if (cell.kind === "bar") content += 5 * unit;
+      if (cell.kind === "name" || (cell.kind === "path" && cell.mark)) content += 1.75 * unit;
+      if (cell.kind === "size" && cell.before) content += 1.75 * unit * Math.max(0, ...sample.map((row) => cell.before?.(row).length ?? 0));
     }
     const wanted = Math.max(title, content + CELL_EXTRA * unit);
     widths[column.id] = Math.ceil(Math.min((column.max ?? 40) * unit, Math.max((column.min ?? 3.5) * unit, wanted)));

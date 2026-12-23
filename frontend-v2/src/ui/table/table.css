@@ -27,11 +27,61 @@ html:not([data-sortarrows="all"]) .kl-table .tabulator-col.tabulator-sortable[ar
 
 .kl-path { display: flex; min-width: 0; }
 .kl-path > span { flex: none; white-space: pre; }
-.kl-path > .kl-gives { flex: 0 1 auto; min-width: 2rem; overflow: hidden; text-overflow: ellipsis; }
+.kl-path > .kl-gives { flex: 0 1000 auto; min-width: 2rem; overflow: hidden; text-overflow: ellipsis; }
 .kl-path > b { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: inherit; }
-.kl-path > b:not(:empty) { flex-shrink: 0.001; }
+.kl-sign { display: grid; flex: none; margin-right: 0.25rem; }
+.kl-sign > svg { width: 0.875rem; height: 0.875rem; }
 .kl-none { color: var(--faint); }
-.kl-pill { display: inline-block; margin: 0 1px; padding: 0 0.375rem; border: 1px solid var(--bd); border-radius: 999px; background: var(--surface2); color: var(--muted); font-size: 0.65625rem; }
+.kl-failed { color: var(--danger); }
+.kl-is-ok { color: var(--ok); }
+.kl-is-warn { color: var(--warn); }
+.kl-is-danger { color: var(--danger); }
+.kl-is-accent { color: var(--accent); }
+.kl-is-neutral { color: var(--muted); }
+.kl-strong { font-weight: 600; }
+.kl-name > .kl-path { flex: 0 1 auto; }
+
+/* A name with its icon. In a tree each level moves in, and a caret opens what is under it. */
+.kl-name { display: flex; align-items: center; min-width: 0; padding-left: calc(var(--level, 0) * 1.125rem); }
+.kl-name > .ic, .kl-name > .kl-emoji { margin-right: 0.375rem; }
+.kl-name-text { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.kl-name > .kl-pill { flex: none; margin-left: 0.375rem; }
+.kl-name > .kl-note { flex: none; margin-left: 0.375rem; color: var(--muted); }
+.kl-branch { display: grid; flex: none; width: 1.125rem; height: var(--row-line); place-items: center; color: var(--muted); }
+.kl-branch > svg { width: 0.75rem; height: 0.75rem; }
+button.kl-branch:hover { color: var(--fg); }
+.kl-branch[aria-expanded="true"] > svg:not(.kl-circle) { rotate: 90deg; }
+.ic.kl-picture { -webkit-mask: none; mask: none; background: var(--icd) center / contain no-repeat; }
+html:not(.dark) .ic.kl-picture { background-image: var(--icl, var(--icd)); }
+.kl-emoji { display: inline-block; width: 1.15em; text-align: center; font-style: normal; line-height: 1; }
+:root { --folder-ic: #d99a1e; --ft-image: #0891b2; --ft-audio: #9333ea; --ft-video: #dc2626; --ft-zip: #a16207; --ft-code: #16a34a;
+  --ft-text: #475569; --ft-pdf: #e11d48; --ft-doc: #2563eb; --ft-sheet: #059669; --ft-slides: #ea580c;
+  --ft-exe: #4f46e5; --ft-disk: #7c3aed; --ft-db: #0d9488; --ft-font: #db2777; --ft-file: #64748b; }
+html.dark { --folder-ic: #f0b93a; --ft-image: #22d3ee; --ft-audio: #c084fc; --ft-video: #f87171; --ft-zip: #facc15; --ft-code: #4ade80;
+  --ft-text: #cbd5e1; --ft-pdf: #fb7185; --ft-doc: #60a5fa; --ft-sheet: #34d399; --ft-slides: #fb923c;
+  --ft-exe: #a5b4fc; --ft-disk: #c4b5fd; --ft-db: #5eead4; --ft-font: #f472b6; --ft-file: #94a3b8; }
+.kl-folder { color: var(--folder-ic); }
+
+/* A row that only says something: the way up, the rest of a long folder. */
+.kl-plain { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--muted); }
+.kl-plain.kl-runs { cursor: pointer; }
+.kl-plain.kl-runs:hover { color: var(--fg); text-decoration: underline; }
+.kl-plain > svg { width: 0.875rem; height: 0.875rem; }
+.kl-table .tabulator-frozen-rows-holder .tabulator-row { background: var(--surface); }
+.kl-table .tabulator-header .tabulator-frozen-rows-holder { background: var(--surface); border-color: var(--bd); font-weight: 400; }
+
+/* Rows that open among others come in softly. */
+.kl-table .tabulator-row.kl-arrives { animation: kl-row 160ms ease-out; }
+@keyframes kl-row { from { opacity: 0; translate: 0 -0.25rem; } }
+
+/* Something is running. */
+.kl-circle { flex: none; width: 0.9375rem; height: 0.9375rem; rotate: -90deg; animation: kl-breathe 1.8s ease-in-out infinite; }
+.kl-circle.kl-turns { animation: kl-turn 1.8s linear infinite; }
+.kl-circle > circle { fill: none; stroke: var(--bd); stroke-width: 3; }
+.kl-circle > circle + circle { stroke: currentColor; stroke-linecap: round; }
+@keyframes kl-breathe { 50% { opacity: 0.5; } }
+@keyframes kl-turn { to { rotate: 630deg; } }
+.kl-pill { display: inline-block; margin: 0 1px; padding: 0 0.375rem; border: 1px solid var(--bd); border-radius: 999px; background: var(--surface2); color: var(--muted); font-size: 0.65625rem; line-height: 1.0625rem; }
 .kl-pill.kl-ok { border-color: var(--ok-bd); background: var(--ok-bg); color: var(--ok); }
 .kl-pill.kl-warn { border-color: var(--warn-bd); background: var(--warn-bg); color: var(--warn); }
 .kl-pill.kl-danger { border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger); }
@@ -41,7 +91,7 @@ html:not([data-sortarrows="all"]) .kl-table .tabulator-col.tabulator-sortable[ar
 .kl-row-button { height: 1.375rem; padding: 0 0.5rem; border-radius: var(--r-md); color: var(--muted); }
 .kl-row-button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 .kl-row-button:disabled { opacity: 0.45; }
-.kl-status { margin-right: 0.375rem; color: var(--muted); }
+.kl-status { display: inline-flex; align-items: center; gap: 0.375rem; margin-right: 0.375rem; color: var(--muted); font-variant-numeric: tabular-nums; vertical-align: top; }
 .kl-status.kl-warn { color: var(--warn); font-weight: 500; }
 .kl-status.kl-danger { color: var(--danger); font-weight: 500; }
 .kl-link { color: var(--link); }

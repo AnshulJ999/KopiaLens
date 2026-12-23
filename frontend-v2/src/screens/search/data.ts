@@ -1,0 +1,118 @@
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { api } from "@/api/client";
+import type { Answer } from "@/api/schema";
+import { repoKey } from "@/data/areas";
+
+/** Stands for every kopia repository in the source list. */
+export const EVERY_REPO = "*REPOS*";
+
+/** What Search's address can say. Text fields hold what was typed; empty means the filter is off. */
+export const SEARCH = {
+  q: "", source: "", deleted: false, big: false, ext: "", hide: "", minGb: "", maxGb: "", from: "", to: "", versions: "", shared: "",
+  folderGb: "", folderFiles: "", page: 1, view: "",
+};
+export type SearchView = typeof SEARCH;
+
+export const KINDS = ["files", "folders", "both"] as const;
+export type Kind = (typeof KINDS)[number];
+export const FOLDER_MODES = ["deepest", "nested", "own"] as const;
+export type FolderMode = (typeof FOLDER_MODES)[number];
+
+export type FileHit = Answer<"/api/search", "get">["results"][number];
+export type MixedHit = Answer<"/api/search/mixed", "get">["results"][number];
+export type FolderHit = Answer<"/api/search/group-by-folder", "get">["rows"][number];
+export type OldVersion = Answer<"/api/prune/outliers", "get">["rows"][number];
+
+const DAY = 86_400_000;
+const number = (text: string): number | undefined => (Number(text) > 0 ? Number(text) : undefined);
+
+/** Which files a search is about, as every search route takes it. */
+export interface Filters {
+  view: SearchView;
+  /** Only files first backed up in this many days. */
+  recent: string;
+  dedupe: boolean;
+  dedupeBy: string;
+}
+
+export const filterQuery = ({ view: v, recent, dedupe, dedupeBy }: Filters) => ({
+  q: v.q, deleted_only: v.deleted, over_gb: v.big ? 1 : 0, source: v.source && v.source !== EVERY_REPO ? v.source : undefined,
+  ext: v.ext || undefined, ext_exclude: v.hide || undefined, min_gb: number(v.minGb), max_gb: number(v.maxGb), date_from: v.from || undefined, date_to: v.to || undefined,
+  min_versions: number(v.versions), shared_min: number(v.shared),
+  first_from: number(recent) ? new Date(Date.now() - Number(recent) * DAY).toISOString().slice(0, 10) : undefined,
+  ...(dedupe && { dedupe: true, dedupe_by: dedupeBy }),
+});
+
+export interface FolderChoice {
+  depth: number;
+  minDepth: number;
+  loose: boolean;
+  mode: FolderMode;
+}
+
+export interface Ask extends Filters {
+  kind: Kind;
+  sort: string;
+  descending: boolean;
+  limit: number;
+  offset: number;
+  folders: FolderChoice;
+}
+
+/** A page of any of the three lists, brought to one shape. */
+export interface Page {
+  hits: readonly (MixedHit | FileHit)[];
+  /** Files that match, over all pages. */
+  total: number;
+  folders: number;
+  /** Repositories that were searched, and those that couldn't be. */
+  searched?: string[];
+  skipped?: string[];
+  /** How far the pages go when several repositories are searched. */
+  reach?: number;
+  /** The nightly list the order needs isn't there yet, so it is by Physical. */
+  unranked: boolean;
+}
+
+export const searchQuery = (repo: string, ask: Ask) => queryOptions({
+  queryKey: repoKey("search", repo, ask),
+  queryFn: async ({ signal }): Promise<Page> => {
+    const { sort, descending, limit, offset, kind, folders, view } = ask;
+    const query = { ...filterQuery(ask), sort, dir: descending ? "desc" : "asc", limit, offset };
+    if (view.source === EVERY_REPO) {
+      const { results, total, searched, skipped, max_depth } = await api.get("/api/search/all-repos", { query, signal });
+      return { hits: results, total, folders: 0, searched, skipped: skipped.map((s) => s.repo), reach: max_depth, unranked: false };
+    }
+    if (kind === "both") {
+      const { results, total, folders: count } = await api.get("/api/search/mixed", {
+        query: {
+          ...query, repo, depth: folders.depth, min_depth: folders.minDepth, loose: folders.loose, mode: folders.mode,
+          folder_min_gb: number(view.folderGb), folder_min_files: number(view.folderFiles),
+        },
+        signal,
+      });
+      return { hits: results, total, folders: count, unranked: false };
+    }
+    const { results, total, ranked } = await api.get("/api/search", { query: { ...query, repo }, signal });
+    return { hits: results, total, folders: 0, unranked: !!ranked?.kind && !ranked.available };
+  },
+  placeholderData: keepPreviousData,
+});
+
+export const foldersQuery = (repo: string, { view, folders }: Ask) => queryOptions({
+  queryKey: repoKey("search", repo, "folders", view, folders),
+  queryFn: ({ signal }) => api.get("/api/search/group-by-folder", {
+    query: {
+      repo, q: view.q, source: view.source || undefined, ext: view.ext || undefined, ext_exclude: view.hide || undefined, deleted_only: view.deleted,
+      min_gb: number(view.folderGb), min_files: number(view.folderFiles), depth: folders.depth, min_depth: folders.minDepth, loose: folders.loose, mode: folders.mode,
+      sort: "physical", direction: "desc", limit: 500,
+    },
+    signal,
+  }),
+  placeholderData: keepPreviousData,
+});
+
+export const oldVersionsQuery = (repo: string) => queryOptions({
+  queryKey: repoKey("search", repo, "old-versions"),
+  queryFn: ({ signal }) => api.get("/api/prune/outliers", { query: { repo, limit: 500 }, signal }),
+});

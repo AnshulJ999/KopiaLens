@@ -1,6 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
 import { CaretDown, Pause, Warning } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
+import { TabLink } from "@/address/TabLink";
 import { useTranslation } from "react-i18next";
 import type { Place, Tab } from "@/address/places";
 import { api } from "@/api/client";
@@ -66,15 +66,15 @@ export function TabStrip({ open, tabs, repos }: Props) {
   return (
     <nav ref={row} className={cn("relative flex h-11 shrink-0 items-center gap-1.5 overflow-hidden", !fit.room && "invisible")}>
       {plan.tabs.map((slug) => (
-        <Link
+        <TabLink
           key={slug}
-          to="/$repo/$tab"
-          params={{ repo: open.repo, tab: slug }}
+          repo={open.repo}
+          tab={slug}
           data-testid={testId.tab(slug)}
           className={cn("tap", TAB, "hover:bg-hover data-[status=active]:bg-tab-on data-[status=active]:font-medium data-[status=active]:text-tab-on-fg")}
         >
           {tabName(slug)}
-        </Link>
+        </TabLink>
       ))}
       {plan.moreTabs.length > 0 && (
         <Menu.Root>
@@ -84,7 +84,7 @@ export function TabStrip({ open, tabs, repos }: Props) {
               <Menu.Popup className="kl-pop min-w-40 rounded-lg border border-bd bg-surface py-1 text-sm shadow-lg outline-none">
                 {plan.moreTabs.map((slug) => (
                   <Menu.Item key={slug} className="block px-3 py-1.5 outline-none data-highlighted:bg-hover"
-                    render={<Link to="/$repo/$tab" params={{ repo: open.repo, tab: slug }} data-testid={testId.tab(slug)}>{tabName(slug)}</Link>} />
+                    render={<TabLink repo={open.repo} tab={slug} data-testid={testId.tab(slug)}>{tabName(slug)}</TabLink>} />
                 ))}
               </Menu.Popup>
             </Menu.Positioner>

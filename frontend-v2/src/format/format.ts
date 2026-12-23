@@ -46,6 +46,7 @@ const dateFormats = kept((key) => {
   const hour12 = h12 === "true" ? true : h12 === "false" ? false : undefined;
   const clock = { minute: "2-digit", ...(hour12 !== undefined && { hour12 }) } as const;
   if (what === "clock") return new Intl.DateTimeFormat(undefined, { hour: "2-digit", ...clock });
+  if (what === "short") return new Intl.DateTimeFormat(locale(tag), { month: "short", day: "numeric" });
   return new Intl.DateTimeFormat(locale(tag), what === "day" ? DAY : { ...DAY, hour: "numeric", ...clock });
 });
 
@@ -58,6 +59,9 @@ export function moment(time: string | number): string {
   return dateFormats(`${dates ?? ""}|moment|${hour12}`).format(d);
 }
 
+/** A time of day alone. */
+export const clock = (d: Date): string => dateFormats(`|clock|${styles().hour12}`).format(d);
+
 /** A date alone. */
 export function day(time: string | number): string {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(time)) ? new Date(`${time}T00:00:00`) : toDate(time);
@@ -65,6 +69,9 @@ export function day(time: string | number): string {
   const { dates, isoDates } = styles();
   return isoDates ? isoDay(d) : dateFormats(`${dates ?? ""}|day|`).format(d);
 }
+
+/** A day of this year: "Dec 21". */
+export const shortDay = (d: Date): string => dateFormats(`${styles().dates ?? ""}|short|`).format(d);
 
 const SPANS = [["year", 31_536_000], ["month", 2_592_000], ["day", 86_400], ["hour", 3600], ["minute", 60]] as const;
 const relative = kept((language) => new Intl.RelativeTimeFormat(language, { numeric: "always" }));

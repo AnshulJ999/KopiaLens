@@ -4,9 +4,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { hostQuery } from "@/data/host";
-import { type FollowedJob, jobQuery } from "@/data/jobs";
+import { type FollowedJob, jobQuery, type JobResult } from "@/data/jobs";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
+import { FieldChanges } from "@/panels/policy/FieldRows";
+import { RuleDiff } from "@/panels/policy/RuleDiff";
 import { recall, remember } from "@/state/browser";
 import { cn } from "@/ui/cn";
 import { ask } from "@/ui/confirm/confirm";
@@ -18,7 +20,7 @@ import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Bar, Callout, Note, Segments } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
 import { Counters } from "./Counters";
-import { closeJob, useOpenJob } from "./job";
+import { closeJob, startJob, useHeldDeletes, useOpenJob } from "./job";
 
 const DELETES = ["remove_files", "prune_versions", "snapshot_delete"];
 const DELETES_TOO = "Excluding and deleting";
@@ -63,16 +65,36 @@ function useWords(job: FollowedJob) {
   return { progress: progress(), outcome: outcome(), about: about(), verified: verified() };
 }
 
+/** What a policy was and is now. */
+function Written({ repo, name, result: { ok, matches, error, before = [], after = [], stored = after, fields = [] } }: { repo: string; name: string; result: JobResult }) {
+  const { t } = useTranslation("jobs");
+  if (!ok) return <Callout>{name}: {error || t("notAdded")}</Callout>;
+  return (
+    <div className="space-y-1">
+      <p className={cn("text-xs font-medium break-words", matches ? "text-ok" : "text-warn")}>{matches ? t("saved", { target: name }) : t("storedOther")}</p>
+      {fields.length > 0 && <FieldChanges repo={repo} changes={fields} />}
+      {JSON.stringify(before) !== JSON.stringify(stored) && <RuleDiff label={name} before={before} after={stored} />}
+    </div>
+  );
+}
+
 function Results({ job }: { job: FollowedJob }) {
   const { t } = useTranslation("jobs");
+  const waiting = useHeldDeletes((s) => s.held[job.job_id]);
   if (!job.results?.length && !job.held) return null;
+  const runAnyway = async () => {
+    if (!waiting) return;
+    const added = job.results?.filter((r) => r.ok).length ?? 0;
+    const yes = await ask({
+      title: t("anyway.title"), facts: [[t("anyway.rules"), t("anyway.added", { added, count: job.results?.length ?? 0 })]], callout: t("anyway.callout"), confirm: t("anyway.confirm"), danger: true,
+    });
+    if (yes) await startJob(waiting.kind, job.repo, waiting.params, job.label);
+  };
   const name = (target: string) => (target === "global" ? t("global") : target.slice(target.indexOf(":") + 1));
   return (
-    <div className="space-y-1.5 border-b border-bd px-4 py-3">
-      {job.held && <Callout>{t("held")}</Callout>}
-      {job.results?.map(({ target, ok, matches, error }) => (ok
-        ? <p key={target} className={cn("text-xs font-medium break-words", matches ? "text-ok" : "text-warn")}>{matches ? t("saved", { target: name(target) }) : t("storedOther")}</p>
-        : <Callout key={target}>{name(target)}: {error || t("notAdded")}</Callout>))}
+    <div className="max-h-[40vh] shrink-0 space-y-2 overflow-auto border-b border-bd px-4 py-3">
+      {job.held && <Callout className="flex flex-wrap items-center gap-3"><span className="flex-1">{t("held")}</span>{waiting && <Button look="danger" className="h-6" onClick={() => void runAnyway()}>{t("anyway.button")}</Button>}</Callout>}
+      {job.results?.map((result) => <Written key={result.target} repo={job.repo} name={name(result.target)} result={result} />)}
     </div>
   );
 }
@@ -153,6 +175,7 @@ function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string
       id="job"
       size="large"
       title={<><span className="truncate">{job.kind_label}</span>{job.dry && <span className="kl-pill">{t("dryRun")}</span>}{running && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>}
+      help={t("help")}
       subtitle={<span translate="no" className="font-mono">{[repoName, job.label, t("jobId", { id: job.job_id.slice(0, 6) })].filter(Boolean).join(" · ")}</span>}
       tools={<Tools job={job} repoName={repoName} />}
       closeButton={!running}

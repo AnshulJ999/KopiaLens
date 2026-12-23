@@ -1,7 +1,7 @@
 import { Progress } from "@base-ui/react/progress";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { cn } from "./cn";
 
 /** Facts, one per line: what it is on the left, its value on the right. */
@@ -9,7 +9,7 @@ export const Facts = ({ rows, className }: { rows: readonly (readonly [name: str
   <dl className={cn("overflow-hidden rounded-md border border-bd text-xs", className)}>
     {rows.map(([name, value]) => (
       <div key={name} className="flex gap-3 border-b border-bd px-2.5 py-1.5 last:border-b-0 odd:bg-surface2">
-        <dt className="w-32 shrink-0 text-muted phone:w-24">{name}</dt><dd className="min-w-0 flex-1 break-words tabular-nums">{value}</dd>
+        <dt className="w-32 shrink-0 break-words text-muted phone:w-24">{name}</dt><dd className="min-w-0 flex-1 break-words tabular-nums">{value}</dd>
       </div>
     ))}
   </dl>
@@ -24,13 +24,32 @@ export const Callout = ({ danger, className, ...rest }: ComponentProps<"div"> & 
     danger ? "border-danger-bd bg-danger-bg font-medium text-danger" : "border-warn-bd bg-warn-bg text-warn", className)} />
 );
 
-/** A field with its name above it. */
-export const Field = ({ label, className, children }: { label: ReactNode; className?: string; children: ReactNode }) => (
-  <label className={cn("flex flex-col gap-1 text-xs text-muted", className)}>{label}{children}</label>
+/** A field with its name above it. `quiet`: the name only says what is asked for already. */
+export const Field = ({ label, quiet, className, children }: { label: ReactNode; quiet?: boolean; className?: string; children: ReactNode }) => (
+  <label className={cn("flex flex-col gap-1 text-xs", quiet ? "text-muted" : "font-medium", className)}>{label}{children}</label>
 );
 export const Input = ({ className, ...rest }: ComponentProps<"input">) => (
   <input autoComplete="off" {...rest} className={cn("h-[2.125rem] w-full rounded-md border border-bd bg-surface2 px-2 text-(length:--fs-md) text-fg phone:h-10 phone:text-base", className)} />
 );
+/** An input that passes on what was typed once the typing stops, or it is left. */
+export function LateInput({ value, onCommit, wait = 350, ...rest }: Omit<ComponentProps<"input">, "value" | "onChange" | "onBlur"> & { value: string; onCommit: (text: string) => void; wait?: number }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const commit = (text: string) => {
+    clearTimeout(timer.current);
+    setTyped(null);
+    if (text !== value) onCommit(text);
+  };
+  return (
+    <Input {...rest} value={typed ?? value} onBlur={() => { if (typed !== null) commit(typed); }}
+      onChange={(e) => {
+        const text = e.target.value;
+        setTyped(text);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => commit(text), wait);
+      }} />
+  );
+}
 export const Check = ({ children, className, ...rest }: ComponentProps<"input">) => (
   <label className={cn("flex items-center gap-2 text-xs touch:min-h-11", className)}><input type="checkbox" autoComplete="off" {...rest} />{children}</label>
 );
@@ -44,14 +63,27 @@ export const Bar = ({ value, label }: { value: number | null; label: string }) =
   </Progress.Root>
 );
 
-/** A few choices side by side, one of them on. */
-export function Segments<T extends string>({ value, choices, onChoose, label }: {
-  value: T; choices: readonly { id: T; label: string }[]; onChoose: (id: T) => void; label: string;
+/** A control with its name above it. */
+export const Named = ({ label, tip, children }: { label: string; tip?: string | undefined; children: ReactNode }) => (
+  <div className="min-w-0"><p title={tip} className="mb-1 text-(length:--fs-xs) font-medium">{label}</p>{children}</div>
+);
+
+const CHIP = "tap inline-flex cursor-pointer items-center rounded-full border border-bd bg-surface px-2 py-px text-(length:--fs-xs) text-muted hover:bg-hover data-checked:border-fg data-checked:bg-sel data-checked:font-medium data-checked:text-fg data-disabled:cursor-default data-disabled:opacity-45 touch:py-1.5";
+/** One of several, where there may be too many to stand in one row. */
+export const Chips = ({ value, choices, onChoose, label }: { value: string; choices: readonly { id: string; label: string }[]; onChoose: (id: string) => void; label: string }) => (
+  <RadioGroup value={value} onValueChange={(next) => onChoose(String(next))} aria-label={label} className="flex flex-wrap gap-1 touch:gap-2">
+    {choices.map((c) => <Radio.Root key={c.id} value={c.id} className={CHIP}><span className="break-all">{c.label}</span></Radio.Root>)}
+  </RadioGroup>
+);
+
+/** A few choices side by side, one of them on. `tall`: as high as the buttons beside it. */
+export function Segments<T extends string>({ value, choices, onChoose, label, tall, ...rest }: {
+  value: T; choices: readonly { id: T; label: ReactNode; tip?: string | undefined; off?: boolean }[]; onChoose: (id: T) => void; label: string; tall?: boolean; title?: string | undefined; "data-testid"?: string | undefined;
 }) {
   return (
-    <RadioGroup value={value} onValueChange={onChoose} aria-label={label} className="inline-flex overflow-hidden rounded-md border border-bd">
+    <RadioGroup {...rest} value={value} onValueChange={onChoose} aria-label={label} className={cn("inline-flex overflow-hidden rounded-md border border-bd", tall ? "h-(--ctl-h) shrink-0 bg-surface" : "max-w-full flex-wrap")}>
       {choices.map((c) => (
-        <Radio.Root key={c.id} value={c.id} className="cursor-pointer px-2.5 py-0.5 text-(length:--fs-xs) text-muted -outline-offset-2 hover:bg-hover data-checked:bg-sel data-checked:font-medium data-checked:text-fg touch:py-2.5">{c.label}</Radio.Root>
+        <Radio.Root key={c.id} value={c.id} disabled={!!c.off} title={c.tip} className="inline-flex cursor-pointer items-center gap-1 px-2.5 py-0.5 text-(length:--fs-xs) whitespace-nowrap text-muted -outline-offset-2 hover:bg-hover data-checked:bg-sel data-checked:font-medium data-checked:text-fg data-disabled:cursor-default data-disabled:opacity-45 touch:py-2.5">{c.label}</Radio.Root>
       ))}
     </RadioGroup>
   );

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Place } from "@/address/places";
 import { cn } from "@/ui/cn";
 import { Screen } from "./Screen";
+import { TabOpen } from "./tabOpen";
 
 /**
  * How many tabs stay ready behind the open one. Building a large table again is what makes a return
@@ -33,7 +34,7 @@ export function TabHost({ open }: { open: Place }) {
             // The browser keeps what it drew but does no work for it until it shows again.
             className={cn("absolute inset-0", !isOpen && "invisible [content-visibility:hidden]")}
           >
-            <Screen place={place} />
+            <TabOpen value={isOpen}><Screen place={place} /></TabOpen>
           </div>
         );
       })}
