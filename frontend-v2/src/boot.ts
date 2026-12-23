@@ -31,6 +31,9 @@ export const boot: Readonly<Boot> = {
 
 export const isWebDemo = window.KL_WEB_DEMO !== undefined;
 
+/** A developer's own copy, with add-ons in its page. */
+export const isDeveloperCopy = (): boolean => "__KL_DEVNOTES" in window;
+
 interface DesktopApp {
   dialog?: { open: (options: { directory: boolean; defaultPath?: string | undefined }) => Promise<string | null> };
 }

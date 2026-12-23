@@ -1,5 +1,12 @@
 {
   "sample": "You're looking at sample data. Actions here change nothing.",
+  "connect": "Connect your repository",
+  "repoSettings": "Repository settings",
+  "setup": {
+    "title": "Setup isn't finished.",
+    "none": "Setup isn't finished: no repository is connected.",
+    "finish": "Finish setup"
+  },
   "files": {
     "settings": "settings file",
     "repos": "repository list",
@@ -8,7 +15,8 @@
   "file": {
     "recovered": "Your {{file}} was damaged. KopiaLens restored the last good copy, from {{when}}.",
     "reset": "Your {{file}} was damaged and no backup had a good copy, so it started from defaults.",
-    "kept": "The damaged file was kept as {{name}}."
+    "kept": "The damaged file was kept as {{name}}.",
+    "open": "Open Config Backups"
   },
   "unlisted": "Couldn’t list the snapshots in {{name}}",
   "index": {

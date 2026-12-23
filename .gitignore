@@ -32,3 +32,5 @@ shell/cli-launcher/target/
 # The new UI (frontend-v2): built where it is needed, never committed
 frontend-v2/dist/
 *.gen.d.ts
+# Its texts are named after the screens, some of them like files the app writes
+!frontend-v2/src/text/**/*.json

@@ -1,0 +1,22 @@
+{
+  "title": "KopiaLens {{version}} is out",
+  "none": "Updates",
+  "have": "You have",
+  "later": "Later",
+  "get": "Get it",
+  "download": "Download instead",
+  "install": "Install and restart",
+  "licence": "Your licence covers KopiaLens {{covers}}.x. Updating to {{latest}} turns Pro off.",
+  "covered": "The latest {{covers}}.x is {{version}}.",
+  "cantCheck": "Couldn't check for updates. Try again later.",
+  "latest": "You have the latest version ({{version}}).",
+  "states": {
+    "checking": "Preparing…",
+    "waiting": "Installs when indexing and running jobs finish.",
+    "downloading": "Downloading…",
+    "downloadingPercent": "Downloading… {{percent}}%",
+    "installing": "Installing. KopiaLens restarts when it's done.",
+    "none": "This update isn't ready to install yet. Try again later, or download it.",
+    "failed": "Couldn't install the update. Try again, or download it."
+  }
+}

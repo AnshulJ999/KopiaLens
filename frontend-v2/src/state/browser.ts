@@ -20,3 +20,16 @@ export function remember<Name extends keyof Kept>(name: Name, value: Kept[Name])
     localStorage.setItem(name, typeof value === "string" ? value : JSON.stringify(value));
   } catch { /* storage is blocked: it is forgotten with the page */ }
 }
+
+const NOTE = "kl-flash";
+/** Keeps a message for the page that loads next in this tab. */
+export function leaveNote(text: string): void {
+  try { sessionStorage.setItem(NOTE, text); } catch { /* storage is blocked: it goes unsaid */ }
+}
+export function takeNote(): string | null {
+  try {
+    const text = sessionStorage.getItem(NOTE);
+    sessionStorage.removeItem(NOTE);
+    return text;
+  } catch { return null; }
+}

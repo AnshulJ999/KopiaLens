@@ -72,6 +72,8 @@ function announce(res: Response, data: Record<string, unknown>): boolean {
     emitApiEvent({ type: "setup-code" });
     return true;
   }
+  // A repository without an index yet: the banner above the page says so, with the way to start it.
+  if (res.status === 503 && data.reason === "not indexed") return true;
   if (res.status === 503 && data.listing_failed) {
     emitApiEvent({ type: "listing-failed", repo: text(data.repo), name: text(data.name), reason: text(data.reason) });
     return true;
@@ -112,6 +114,8 @@ export const api = {
     request("post", route, options, json(body)) as Promise<Answer<P, "post">>,
   put: <P extends string>(route: P, body?: Body<P, "put">, options: RequestOptions = {}) =>
     request("put", route, options, json(body)) as Promise<Answer<P, "put">>,
+  patch: <P extends string>(route: P, body?: Body<P, "patch">, options: RequestOptions = {}) =>
+    request("patch", route, options, json(body)) as Promise<Answer<P, "patch">>,
   delete: <P extends string>(route: P, options: RequestOptions = {}) =>
     request("delete", route, options) as Promise<Answer<P, "delete">>,
 
@@ -126,6 +130,9 @@ export const api = {
       }) as Promise<Answer<P, "post">>,
   },
 };
+
+/** Sends a file as it is. */
+export const importFile = (route: string, file: File): Promise<unknown> => request("post", route, {}, { headers: { "Content-Type": "application/zip" }, body: file });
 
 // The server runs marked requests behind everything a click asks for.
 const FILL = { headers: { "X-KopiaLens-Fill": "1" }, priority: "low" } satisfies RequestInit;

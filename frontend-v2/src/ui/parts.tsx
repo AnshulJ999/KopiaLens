@@ -1,7 +1,9 @@
 import { Progress } from "@base-ui/react/progress";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
+import { Eye as EyeIcon, EyeSlash } from "@phosphor-icons/react";
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "./cn";
 
 /** Facts, one per line: what it is on the left, its value on the right. */
@@ -9,7 +11,7 @@ export const Facts = ({ rows, className }: { rows: readonly (readonly [name: str
   <dl className={cn("overflow-hidden rounded-md border border-bd text-xs", className)}>
     {rows.map(([name, value]) => (
       <div key={name} className="flex gap-3 border-b border-bd px-2.5 py-1.5 last:border-b-0 odd:bg-surface2">
-        <dt className="w-32 shrink-0 break-words text-muted phone:w-24">{name}</dt><dd className="min-w-0 flex-1 break-words tabular-nums">{value}</dd>
+        <dt className="w-32 shrink-0 break-words text-muted phone:w-24">{name}</dt><dd className="min-w-0 flex-1 break-words">{value}</dd>
       </div>
     ))}
   </dl>
@@ -28,9 +30,23 @@ export const Callout = ({ danger, className, ...rest }: ComponentProps<"div"> & 
 export const Field = ({ label, quiet, className, children }: { label: ReactNode; quiet?: boolean; className?: string; children: ReactNode }) => (
   <label className={cn("flex flex-col gap-1 text-xs", quiet ? "text-muted" : "font-medium", className)}>{label}{children}</label>
 );
+const INPUT = "h-[2.125rem] w-full rounded-md border border-bd bg-surface2 px-2 text-(length:--fs-md) text-fg phone:h-10 phone:text-base";
 export const Input = ({ className, ...rest }: ComponentProps<"input">) => (
-  <input autoComplete="off" {...rest} className={cn("h-[2.125rem] w-full rounded-md border border-bd bg-surface2 px-2 text-(length:--fs-md) text-fg phone:h-10 phone:text-base", className)} />
+  rest.type === "password" ? <Secret {...rest} className={className} /> : <input autoComplete="off" {...rest} className={cn(INPUT, className)} />
 );
+/** A password, with a button that shows it. The button is for the mouse: in a label its name would join the field's. */
+function Secret({ className, ...rest }: ComponentProps<"input">) {
+  const { t } = useTranslation("common");
+  const [shown, setShown] = useState(false);
+  const Eye = shown ? EyeSlash : EyeIcon;
+  return (
+    <span className="relative flex w-full">
+      <input autoComplete="off" {...rest} type={shown ? "text" : "password"} spellCheck={false} className={cn(INPUT, "pr-8 font-normal", className)} />
+      <button type="button" tabIndex={-1} aria-hidden title={t(shown ? "hidePassword" : "showPassword")} disabled={!!rest.disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => setShown(!shown)}
+        className="absolute inset-y-0 right-1 grid w-7 place-items-center rounded text-muted hover:text-fg touch:w-10"><Eye size={15} /></button>
+    </span>
+  );
+}
 /** An input that passes on what was typed once the typing stops, or it is left. */
 export function LateInput({ value, onCommit, wait = 350, ...rest }: Omit<ComponentProps<"input">, "value" | "onChange" | "onBlur"> & { value: string; onCommit: (text: string) => void; wait?: number }) {
   const [typed, setTyped] = useState<string | null>(null);
@@ -76,12 +92,12 @@ export const Chips = ({ value, choices, onChoose, label }: { value: string; choi
   </RadioGroup>
 );
 
-/** A few choices side by side, one of them on. `tall`: as high as the buttons beside it. */
+/** A few choices side by side, one of them on. `tall`: as high as the buttons beside it, or as a form's. */
 export function Segments<T extends string>({ value, choices, onChoose, label, tall, ...rest }: {
-  value: T; choices: readonly { id: T; label: ReactNode; tip?: string | undefined; off?: boolean }[]; onChoose: (id: T) => void; label: string; tall?: boolean; title?: string | undefined; "data-testid"?: string | undefined;
+  value: T; choices: readonly { id: T; label: ReactNode; tip?: string | undefined; off?: boolean }[]; onChoose: (id: T) => void; label: string; tall?: boolean | "form"; title?: string | undefined; "data-testid"?: string | undefined;
 }) {
   return (
-    <RadioGroup {...rest} value={value} onValueChange={onChoose} aria-label={label} className={cn("inline-flex overflow-hidden rounded-md border border-bd", tall ? "h-(--ctl-h) shrink-0 bg-surface" : "max-w-full flex-wrap")}>
+    <RadioGroup {...rest} value={value} onValueChange={onChoose} aria-label={label} className={cn("inline-flex overflow-hidden rounded-md border border-bd", tall ? "h-(--ctl-h) shrink-0 bg-surface" : "max-w-full flex-wrap", tall === "form" && "h-8 phone:h-10 [&>*]:text-(length:--fs-md)")}>
       {choices.map((c) => (
         <Radio.Root key={c.id} value={c.id} disabled={!!c.off} title={c.tip} className="inline-flex cursor-pointer items-center gap-1 px-2.5 py-0.5 text-(length:--fs-xs) whitespace-nowrap text-muted -outline-offset-2 hover:bg-hover data-checked:bg-sel data-checked:font-medium data-checked:text-fg data-disabled:cursor-default data-disabled:opacity-45 touch:py-2.5">{c.label}</Radio.Root>
       ))}

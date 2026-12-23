@@ -7829,6 +7829,7 @@ export interface components {
             /** @enum {string} */
             density: "comfortable" | "normal" | "compact" | "dense" | "custom";
             density_pct: number;
+            density_space: number;
             /** @enum {string} */
             font: "inter" | "geist" | "plex" | "system";
             /** @enum {string} */
@@ -7873,6 +7874,10 @@ export interface components {
             ask_snapshot_now: boolean;
             /** @enum {string} */
             snapshot_progress: "panel" | "button";
+            /** @enum {string} */
+            repo_status: "auto" | "one" | "top";
+            /** @enum {string} */
+            repo_chip_click: "card" | "switch";
             churn_days: string | number;
             churn_depth: number;
             /** @enum {string} */
@@ -9406,6 +9411,7 @@ export interface components {
             /** @enum {string} */
             density: "comfortable" | "normal" | "compact" | "dense" | "custom";
             density_pct: number;
+            density_space: number;
             /** @enum {string} */
             font: "inter" | "geist" | "plex" | "system";
             /** @enum {string} */
@@ -9446,6 +9452,10 @@ export interface components {
             ask_snapshot_now: boolean;
             /** @enum {string} */
             snapshot_progress: "panel" | "button";
+            /** @enum {string} */
+            repo_status: "auto" | "one" | "top";
+            /** @enum {string} */
+            repo_chip_click: "card" | "switch";
             churn_days: string | number;
             churn_depth: number;
             /** @enum {string} */

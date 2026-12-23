@@ -1,0 +1,144 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { setSizes, type Theme, THEMES, useAppearance } from "@/look/appearance";
+import { Mark } from "@/shell/Logo";
+import { cn } from "@/ui/cn";
+import { ItemIcon } from "@/ui/icons/fileIcon";
+import { notify, notifyFailure } from "@/ui/notice";
+import { savePrefs, usePref } from "@/state/prefs";
+import { Pick, SetButton } from "../controls";
+import { fieldOf, type Key } from "../fields";
+import { useNames } from "../names";
+import { Row, Setting } from "../Row";
+import { saveSetting, useValue } from "../values";
+
+const Several = ({ children, ...rest }: React.ComponentProps<"div">) => <div {...rest} className="flex flex-wrap gap-1.5 touch:gap-2">{children}</div>;
+
+function Themes() {
+  const { t } = useTranslation("shell");
+  const { t: s } = useTranslation("settings");
+  const theme = useAppearance((a) => a.theme);
+  const all = [...THEMES.map((x) => ({ ...x, id: x.id as Theme, tip: s(x.dark ? "darkTheme" : "lightTheme") })), { id: "system" as Theme, swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)", tip: s("systemTheme") }];
+  return (
+    <Several>
+      {all.map(({ id, swatch, tip }) => (
+        <Pick key={id} on={theme === id} title={tip} onClick={() => void saveSetting("theme", id)}><span className="size-4 rounded border border-bd" style={{ background: swatch }} />{t(`themes.${id}`)}</Pick>
+      ))}
+    </Several>
+  );
+}
+
+/** One of the two sizes of a custom density. The page follows while it is moved; it is saved when let go. */
+function Size({ name, now, onMove }: { name: "density_pct" | "density_space"; now: number; onMove: (value: number) => void }) {
+  const { t } = useTranslation("settings");
+  const field = fieldOf(name);
+  const [min, max] = field.kind === "number" ? [field.min, field.max] : [0, 100];
+  return (
+    <label className="flex items-center gap-3 text-xs">
+      <span className="w-16 shrink-0">{t(`sizes.${name}`)}</span>
+      <span className="text-muted tabular-nums">{min}%</span>
+      <input type="range" min={min} max={max} step={1} value={now} data-testid={`set-${name}`} className="min-w-0 flex-1 accent-(--fg)"
+        onChange={(e) => onMove(Number(e.target.value))} onPointerUp={() => void saveSetting(name, now)} onKeyUp={() => void saveSetting(name, now)} />
+      <span className="text-muted tabular-nums">{max}%</span><b className="w-10 text-right font-medium tabular-nums">{now}%</b>
+    </label>
+  );
+}
+
+function Density() {
+  const { t } = useTranslation("settings");
+  const { density, densityPct, densitySpace } = useAppearance();
+  const { choiceOf } = useNames();
+  const field = fieldOf("density");
+  return (
+    <div className="space-y-2">
+      <Several>{field.kind === "pick" && field.of.map((id) => <Pick key={id} on={density === id} data-testid={`density-${id}`} onClick={() => void saveSetting("density", id)}>{choiceOf("density", id)}</Pick>)}</Several>
+      {density === "custom" && (
+        <fieldset className="space-y-1.5" aria-label={t("choices.density.custom")}>
+          <Size name="density_pct" now={densityPct} onMove={(v) => setSizes({ densityPct: v })} />
+          <Size name="density_space" now={densitySpace} onMove={(v) => setSizes({ densitySpace: v })} />
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+const FONTS = { inter: ["Inter", "Inter"], geist: ["Geist", "Geist"], plex: ["IBM Plex Sans", "IBM Plex Sans"], system: [null, "ui-sans-serif, system-ui"] } as const;
+function Fonts() {
+  const { t } = useTranslation("settings");
+  const font = useAppearance((a) => a.font);
+  return (
+    <Several>
+      {(Object.keys(FONTS) as (keyof typeof FONTS)[]).map((id) => (
+        <Pick key={id} on={font === id} title={id === "system" ? t("systemFont") : undefined} style={{ fontFamily: `${FONTS[id][1]}, sans-serif` }} onClick={() => void saveSetting("font", id)}>{FONTS[id][0] ?? t("system")}</Pick>
+      ))}
+    </Several>
+  );
+}
+
+const SAMPLES = [["Documents", true], ["photo.jpg", false], ["song.mp3", false], ["report.pdf", false], ["budget.xlsx", false], ["backup.zip", false]] as const;
+function FileIcons() {
+  const { value } = useValue("file_icons");
+  const { choiceOf } = useNames();
+  const field = fieldOf("file_icons");
+  return (
+    <Several>
+      {field.kind === "pick" && field.of.map((id) => (
+        <Pick key={id} on={value === id} data-testid={`icons-${id}`} className="h-auto flex-col items-start gap-1 px-3 py-1.5 touch:h-auto" onClick={() => void saveSetting("file_icons", id)}>
+          {choiceOf("file_icons", id)}
+          <span className="flex items-center gap-1 text-sm">{SAMPLES.map(([name, folder]) => <ItemIcon key={name} path={name} folder={folder} set={String(id)} />)}</span>
+        </Pick>
+      ))}
+    </Several>
+  );
+}
+
+function Logos() {
+  const { value } = useValue("logo");
+  const { choiceOf } = useNames();
+  const field = fieldOf("logo");
+  return <Several>{field.kind === "pick" && field.of.map((id) => <Pick key={id} on={value === id} onClick={() => void saveSetting("logo", id)}>{id !== "none" && <Mark id={String(id)} className="size-4.5" />}{choiceOf("logo", id)}</Pick>)}</Several>;
+}
+
+function TabOrder() {
+  const { t } = useTranslation("settings");
+  const order = usePref("tab_order");
+  const reset = () => savePrefs({ tab_order: [] }).then(() => notify(t("tabOrder.done")), notifyFailure);
+  return <SetButton disabled={!Array.isArray(order) || !order.length} data-testid="tab-order-reset" onClick={() => void reset()}>{t("tabOrder.reset")}</SetButton>;
+}
+
+/** The colour is saved once its window is closed, not on every step in it. */
+function ChipColour() {
+  const { t } = useTranslation("settings");
+  const { value } = useValue("retention_chip_color");
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input type="color" value={typed ?? String(value)} aria-label={t("labels.retention_chip_color")} className="h-8 w-10 rounded-md border border-bd bg-surface2"
+      onChange={(e) => setTyped(e.target.value)} onBlur={() => { if (typed) void saveSetting("retention_chip_color", typed); setTyped(null); }} />
+  );
+}
+
+export function Appearance() {
+  const { t } = useTranslation("settings");
+  const { value: chips } = useValue("retention_chips");
+  const { value: badge } = useValue("show_pro_badge");
+  const plain: readonly Key[] = ["panel_layout", "hide_overdue", "docs_view", "policy_layout", "policy_leave", "repo_labels", "repo_status", "repo_chip_click"];
+  return (
+    <>
+      <Row name="theme" stacked><Themes /></Row>
+      <Row name="density" also={["density_pct", "density_space"]} stacked><Density /></Row>
+      <Row name="font" stacked><Fonts /></Row>
+      <Row name="file_icons" stacked><FileIcons /></Row>
+      <Row name="sort_arrows" />
+      <Row name="tab_order"><TabOrder /></Row>
+      <Row name="table_align" />
+      {plain.map((name) => <Row key={name} name={name} />)}
+      <Row name="logo" stacked><Logos /></Row>
+      <Row name="retention_chips" also={chips === "custom" ? ["retention_chip_color"] : []}>
+        <span className="flex items-center gap-2">{chips === "custom" && <ChipColour />}<Setting name="retention_chips" /></span>
+      </Row>
+      <Row name="show_pro_badge">
+        <SetButton aria-pressed={badge !== false} className={cn(badge === false && "text-muted")} onClick={() => void saveSetting("show_pro_badge", badge === false)}>{t(badge === false ? "hidden" : "shown")}</SetButton>
+      </Row>
+    </>
+  );
+}

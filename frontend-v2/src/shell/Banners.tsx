@@ -6,9 +6,15 @@ import { indexStatusQuery, startIndex } from "@/data/indexStatus";
 import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, useTrouble } from "@/data/notices";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
+import { isWebDemo } from "@/boot";
+import { ApprovalBanner } from "@/panels/approvals/Approvals";
+import { showAddRepository } from "@/panels/repository/Repository";
+import { showWhoRuns } from "@/panels/repository/WhoRuns";
+import { openSettings } from "@/panels/settings/openSettings";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { notifyFailure } from "@/ui/notice";
+import { SetupBanner } from "./NoRepository";
 
 const FILES = ["settings", "repos", "users"] as const;
 
@@ -26,13 +32,14 @@ function NeverIndexed({ repo }: { repo: string }) {
 
 /** KopiaLens makes this repository's backups but can't right now. Not while KopiaUI is handing over. */
 function BackupsStopped({ repo }: { repo: string }) {
-  const { t } = useTranslation("banners");
+  const { t } = useTranslation(["banners", "backups"]);
   const { data: engine } = useQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
   if (!engine || engine.choice !== "kopialens" || engine.until_restart) return null;
-  if (engine.state === "blocked") return <Banner tone="danger" data-testid="engine-banner" title={t("blocked.title", { conflict: engine.conflict ?? "" })} note={t("blocked.note")} />;
+  const whoRuns = <Button onClick={() => showWhoRuns(repo)}>{t("backups:whoRuns")}</Button>;
+  if (engine.state === "blocked") return <Banner tone="danger" data-testid="engine-banner" title={t("blocked.title", { conflict: engine.conflict ?? "" })} note={t("blocked.note")}>{whoRuns}</Banner>;
   if (engine.state !== "failed") return null;
   const again = engine.retry_at ? ` ${t("stopped.again", { when: format.time(engine.retry_at, true).shown })}` : "";
-  return <Banner tone="danger" data-testid="engine-banner" title={t("stopped.title")} note={(engine.error ?? "") + again} />;
+  return <Banner tone="danger" data-testid="engine-banner" title={t("stopped.title")} note={(engine.error ?? "") + again}>{whoRuns}</Banner>;
 }
 
 /** What concerns the whole page, above the open tab. */
@@ -47,14 +54,17 @@ export function Banners({ open }: { open: Repo }) {
   const fileName = (file: string) => { const known = FILES.find((f) => file === `${f}.json`); return known ? t(`files.${known}`) : file; };
   return (
     <div className="flex shrink-0 flex-col gap-2 empty:hidden not-empty:pb-2 phone:max-h-[40vh] phone:overflow-auto">
-      {open.sample && <Banner tone="plain" title={t("sample")} />}
+      {open.sample && <Banner tone="plain" title={t("sample")}>{!isWebDemo && <Button look="primary" onClick={showAddRepository}>{t("banners:connect")}</Button>}</Banner>}
+      <SetupBanner />
       {files.map((n) => (
         <Banner key={n.id} note={n.kept_as && t("file.kept", { name: n.kept_as })}
           title={n.kind === "recovered" ? t("file.recovered", { file: fileName(n.file), when: format.moment(n.backup_at ?? "") }) : t("file.reset", { file: fileName(n.file) })}>
+          <Button onClick={() => openSettings("config")}>{t("banners:file.open")}</Button>
           {dismiss(() => dismissFileNotice(n.id))}
         </Banner>
       ))}
-      {unlisted.map((n) => <Banner key={n.repo} data-testid="listing-failed-notice" title={t("unlisted", { name: n.name })} note={n.reason}>{dismiss(() => dismissUnlisted(n.repo))}</Banner>)}
+      <ApprovalBanner onShowAll={() => openSettings("tokens")} />
+      {unlisted.map((n) => <Banner key={n.repo} data-testid="listing-failed-notice" title={t("unlisted", { name: n.name })} note={n.reason}><Button onClick={() => openSettings("repositories")}>{t("banners:repoSettings")}</Button>{dismiss(() => dismissUnlisted(n.repo))}</Banner>)}
       {indexes.map((n) => (
         <Banner key={n.id} data-testid="index-recovered-notice" note={t("index.note")}
           title={n.version_at ? t("index.from", { repo: label(n.repo), when: format.moment(n.version_at) }) : t("index.last", { repo: label(n.repo) })}>

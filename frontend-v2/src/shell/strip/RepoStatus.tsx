@@ -1,4 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
+import { Pause as PauseIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { openRepo } from "@/address/view";
 import type { ComponentProps, ReactElement } from "react";
@@ -7,9 +8,10 @@ import { useBackupsLine } from "@/actions/backupsLine";
 import { api } from "@/api/client";
 import type { Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
-import { engineQuery } from "@/data/engine";
+import { engineQuery, resumeBackups } from "@/data/engine";
 import { type Freshness, freshnessQuery, hasNews, isLate } from "@/data/freshness";
 import * as format from "@/format/format";
+import { i18next } from "@/text/i18n";
 import { cn } from "@/ui/cn";
 import { notify, notifyFailure } from "@/ui/notice";
 
@@ -58,6 +60,19 @@ export function useRepoStatus(repos: readonly Repo[]) {
   return { known, paused, backupsUntil: engine?.until ?? null, worst, summary };
 }
 
+type Pause = "indexing" | "backups";
+const RESUME = {
+  indexing: () => api.post("/api/index/resume").then(() => queryClient.invalidateQueries({ queryKey: freshnessQuery.queryKey })),
+  backups: () => resumeBackups(null).then(() => notify(i18next.t("shell:chip.backupsResumed"))),
+};
+export const resume = (what: Pause): void => void RESUME[what]().catch(notifyFailure);
+
+/** What waits, where one chip stands for everything. */
+function PauseRows({ of }: { of: readonly Pause[] }) {
+  const { t } = useTranslation("shell");
+  return of.map((what) => <p key={what} className="flex items-center gap-2 py-2 text-xs text-warn first:pt-0 last:pb-0"><PauseIcon size={12} weight="bold" /><span className="flex-1">{t(`chip.${what}Paused`)}</span><button type="button" className="tap underline" onClick={() => resume(what)}>{t("chip.resume")}</button></p>);
+}
+
 const BUTTON = "tap h-(--ctl-h) rounded-md border border-bd px-2.5 text-xs hover:bg-hover";
 
 /** Who backs the repository up, in the words of the Dashboard's chip. */
@@ -93,20 +108,21 @@ function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
 /** One chip for every repository, where there is no room for a chip each. */
 export function AllReposChip({ repos, open }: { repos: readonly Repo[]; open: string }) {
   const { t } = useTranslation("shell");
-  const { known, worst, summary } = useRepoStatus(repos);
+  const { known, paused, worst, summary } = useRepoStatus(repos);
   if (!known.length) return null;
   const chip = <Chip tone={worst} aria-label={summary} data-testid="all-repos" className="h-7 px-2"><Dot tone={worst} />{t("chip.repos", { count: known.length })}</Chip>;
-  return <StatusPopover of={known} openRepo={open} chip={chip} />;
+  return <StatusPopover of={known} paused={paused} openRepo={open} chip={chip} />;
 }
 
 /** A chip that opens the state of one repository, or of several. */
-export function StatusPopover({ of, openRepo, chip }: { of: readonly Freshness[]; openRepo: string; chip: ReactElement }) {
+export function StatusPopover({ of, paused = [], openRepo, chip }: { of: readonly Freshness[]; paused?: readonly Pause[]; openRepo: string; chip: ReactElement }) {
   return (
     <Popover.Root>
       <Popover.Trigger render={chip} />
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
           <Popover.Popup className={cn("kl-pop max-h-(--available-height) w-72 divide-y divide-bd-soft overflow-auto rounded-lg border border-bd bg-surface p-3 text-sm shadow-lg outline-none")}>
+            <PauseRows of={paused} />
             {of.map((f) => <RepoLine key={f.repo} f={f} open={f.repo === openRepo} />)}
           </Popover.Popup>
         </Popover.Positioner>

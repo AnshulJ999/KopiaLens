@@ -74,7 +74,7 @@ export const pauseChoices: readonly { id: string; label: Text }[] = [
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 /** The hours behind a choice; null when the question for a time was cancelled. */
-async function hoursOf(choice: string, title: string): Promise<number | null> {
+export async function hoursOf(choice: string, title: string): Promise<number | null> {
   if (choice !== "custom") return Number(choice);
   const answer = await ask({
     title, confirm: t("pause.confirm"),
@@ -90,6 +90,11 @@ async function hoursOf(choice: string, title: string): Promise<number | null> {
 export async function pauseAll(choice: string): Promise<void> {
   const hours = await hoursOf(choice, t("pause.all"));
   if (hours !== null) await pauseBackups(null, hours).then(() => notify(t("pause.paused")), notifyFailure);
+}
+
+export async function pauseRepo(repo: string, choice: string): Promise<void> {
+  const hours = await hoursOf(choice, t("pause.repo"));
+  if (hours !== null) await pauseBackups(repo, hours).then(() => notify(t("pause.pausedRepo")), notifyFailure);
 }
 
 export async function pauseOne(repo: string, source: string, choice: string, runningNow: boolean): Promise<void> {

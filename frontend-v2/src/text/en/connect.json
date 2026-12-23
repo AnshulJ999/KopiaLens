@@ -1,0 +1,151 @@
+{
+  "optional": "(optional)",
+  "recommended": "Recommended",
+  "checking": "Checking…",
+  "browse": "Browse…",
+  "browseTip": "Pick a folder on the computer running KopiaLens",
+  "madeHere": "Made on this computer",
+  "localFolder": "Local folder",
+  "networkFolder": "Network folder",
+  "looking": "Looking for kopia repositories on this computer…",
+  "again": {
+    "title": "Add this repository again?",
+    "body": "It's the same repository as {{name}}. Adding it again indexes it twice and shows everything twice.",
+    "confirm": "Add anyway"
+  },
+  "range": {
+    "minute": "under a minute",
+    "minutes": "about {{low}}–{{high}} min",
+    "hours": "about {{low}}–{{high}} h",
+    "size": "about {{size}}",
+    "sizes": "about {{low}} – {{high}}"
+  },
+  "added": {
+    "attention": "Needs attention",
+    "ready": "Ready",
+    "connected": "Connected",
+    "checking": "Checking…",
+    "drives_one": "1 drive backed up",
+    "drives_other": "{{count}} drives backed up",
+    "sources_one": "1 source",
+    "sources_other": "{{count}} sources",
+    "computers_one": "1 computer",
+    "computers_other": "{{count}} computers",
+    "snapshots_one": "1 snapshot",
+    "snapshots_other": "{{shown}} snapshots",
+    "newest": "newest {{when}}",
+    "estimate": "First index: {{time}}, {{size}} of disk space.",
+    "cloud": "Cloud storage can take longer.",
+    "empty": "No snapshots yet. A source shows up after its first backup.",
+    "passwordNote": "kopia's own password for this repository, if it doesn't remember it. Not your KopiaLens password."
+  },
+  "remove": {
+    "button": "Remove",
+    "title": "Remove {{name}} from KopiaLens?",
+    "body": "The kopia repository itself isn't touched.",
+    "confirm": "Remove"
+  },
+  "found": {
+    "title": "Found on this computer",
+    "needsPassword": "needs the repository password",
+    "connect": "Connect…",
+    "vault": "BlinkDisk vault",
+    "vaultPassword": "needs the vault password",
+    "kopiaui": "also used by KopiaUI",
+    "server": "Through a kopia server: browse-only. Space analysis and cleanup need direct access to the storage.",
+    "use_one": "Use this repository",
+    "use_other": "Use {{count}} repositories"
+  },
+  "another": {
+    "title": "Add another repository",
+    "none": "No kopia repositories found on this computer"
+  },
+  "existing": {
+    "title": "Connect to an existing repository",
+    "tile": "Connect to an existing one",
+    "note": "A folder, B2, S3, SFTP, a kopia server…",
+    "go": "Connect",
+    "busy": "Connecting…"
+  },
+  "create": {
+    "title": "Create a new repository",
+    "note": "Start backing up with kopia",
+    "go": "Create repository",
+    "busy": "Creating…"
+  },
+  "docker": "No repository folder is attached to this container. To use a folder repository, add it under <code>volumes</code> in your compose file. <guide>Docker guide</guide>",
+  "backblaze": {
+    "here": "Backblaze on this computer",
+    "on": "Backblaze on {{computer}}",
+    "from": "From {{computer}}",
+    "what": "see what Backblaze backs up and what it skips",
+    "elsewhere": "Backblaze on another computer?",
+    "elsewhereTitle": "Backblaze on another computer",
+    "elsewhereNote": "Share its Backblaze data folder (bzdata) and enter it here. KopiaLens only reads it.",
+    "folder": "Backblaze data folder",
+    "folderHint": "e.g. {{example}} or /Volumes/bzdata",
+    "use": "Use folder",
+    "again": "Check again",
+    "blockedMac": "Backblaze is on this Mac, but macOS isn't letting KopiaLens read its data. Allow KopiaLens in System Settings › Privacy & Security › Full Disk Access, then check again.",
+    "blocked": "Backblaze's data folder is here, but KopiaLens can't open it. Check that this account can read {{path}}, then check again."
+  },
+  "storageType": "Storage type",
+  "name": "Name",
+  "shortName": "Short name",
+  "shortNameTip": "Used where space is tight, like the index strip",
+  "password": "Repository password",
+  "confirmPassword": "Confirm password",
+  "passwordsDiffer": "The passwords don't match.",
+  "passwordServer": "Your account's password on the kopia server. Not your KopiaLens password.",
+  "passwordCreate": "kopia encrypts the repository with this password. Without it the backups can't be read, so keep it safe. It's not your KopiaLens password.",
+  "passwordExisting": "kopia's own password for this repository. Not your KopiaLens password.",
+  "server": {
+    "note": "Through a kopia server you can browse snapshots and sources. Space analysis, dedup and cleanup need direct access to the storage: install KopiaLens on the computer that runs the kopia server, or connect to the storage itself (a folder, B2, S3…).",
+    "direct": "Connect to storage directly",
+    "browse": "Continue with browsing only"
+  },
+  "as": {
+    "title": "Connect as",
+    "user": "User",
+    "computer": "Computer",
+    "server": "Your account on the kopia server. Leave empty to use this computer's names.",
+    "create": "Leave empty to use this computer's names.",
+    "existing": "Leave empty to use this computer's names. Fill in to continue another computer's backups."
+  },
+  "file": {
+    "title": "Connection file",
+    "tip": "The file where kopia keeps this connection: where the repository is and how to reach it",
+    "data": "KopiaLens's folder",
+    "kopia": "kopia's folder, shared with KopiaUI",
+    "folder": "Another folder…",
+    "which": "Folder",
+    "shared": "KopiaUI will list this repository too, and may run its own backups and maintenance on it."
+  },
+  "advanced": {
+    "title": "Advanced options",
+    "note": "Most connections don't need these."
+  },
+  "format": {
+    "title": "Repository format",
+    "fixed": "can't be changed later",
+    "standard": "{{name}} (default)",
+    "off": "Off",
+    "extra": "{{percent}}% extra space",
+    "latest": "Latest",
+    "version": "Version {{version}}",
+    "names": {
+      "encryption": "Encryption",
+      "block_hash": "Hash",
+      "object_splitter": "Splitter",
+      "ecc_overhead_percent": "Error correction",
+      "format_version": "Format version"
+    },
+    "notes": {
+      "encryption": "How backup data is encrypted. Both are strong; ChaCha20 can be faster on computers without AES support.",
+      "block_hash": "How kopia recognises identical pieces of data.",
+      "object_splitter": "How files are cut into pieces. Dynamic finds more identical data between versions; the size is the average piece.",
+      "ecc_overhead_percent": "Stores repair data so kopia can fix small damage to stored files, such as bit rot. Uses the extra space chosen.",
+      "format_version": "Only needed when an older kopia must open this repository."
+    }
+  }
+}

@@ -77,7 +77,7 @@ export function ColumnMenu<Row>({ at, column, columns, layout, onChange, onReset
                 <Choices
                   value={layout.times?.[id] ?? "default"}
                   choices={(["default", "relative", "absolute", "both"] as const).map((a) => ({ id: a, label: t(`timesAs.${a}`) }))}
-                  onChoose={(a) => onChange({ times: a === "default" ? without(layout.times, id) : { ...layout.times, [id]: a } })}
+                  onChoose={(a) => onChange(a === "default" ? { times: without(layout.times, id) } : { times: { ...layout.times, [id]: a }, timeNames: { ...layout.timeNames, [id]: say({ key: column.title }) } })}
                 />
               </Submenu>
             )}

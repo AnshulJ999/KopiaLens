@@ -1,0 +1,31 @@
+{
+  "title": "Approval requests",
+  "review": "Approve “{{what}}”?",
+  "approve": "Approve",
+  "approveMore": "Approve…",
+  "deny": "Deny",
+  "approved": "Approved. The token can run it now.",
+  "denied": "Denied",
+  "needsPassword": "Enter your KopiaLens password to approve this.",
+  "password": "KopiaLens password",
+  "askedBy": "Asked by",
+  "token": "API token \"{{name}}\"",
+  "tokenLevel": "API token \"{{name}}\" ({{level}})",
+  "asked": "Asked",
+  "expires": "Expires",
+  "expiresIn": "in {{count}} min, or when KopiaLens restarts",
+  "waitingSince": "Asked {{when}} · expires in {{count}} min",
+  "asks": "API token \"{{name}}\" asks to: {{what}}",
+  "left": "expires in {{count}} min",
+  "more": "{{count}} more waiting · Review all",
+  "by": "{{state}} by {{who}}",
+  "firstOf": "The first {{shown}} of {{total}}",
+  "allOf": "All {{count}}",
+  "states": {
+    "waiting": "Waiting",
+    "approved": "Approved, not run yet",
+    "used": "Approved and run",
+    "denied": "Denied",
+    "expired": "Expired"
+  }
+}

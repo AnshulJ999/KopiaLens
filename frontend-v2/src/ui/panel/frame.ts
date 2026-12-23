@@ -22,6 +22,8 @@ export interface PanelProps {
   above?: ReactNode;
   /** Behind a "?" beside the title: what this panel does. */
   help?: ReactNode;
+  /** In the title's own row, after it: a search over what the panel holds, a way into the documentation. */
+  beside?: ReactNode;
   /** One line under the title: the path, the source, the date. */
   subtitle?: ReactNode;
   /** Opened from another panel: goes back to it, where closing would lose the place. */

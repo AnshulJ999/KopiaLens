@@ -9,29 +9,44 @@ import { queryClient } from "@/data/client";
 import { loadWaiting, useHeld } from "@/data/held";
 import { freshnessQuery } from "@/data/freshness";
 import { type Job, jobsQuery, type PendingIndex, pendingQuery, useSeenJobs, worthShowing } from "@/data/jobs";
+import { helpQuery, versionName } from "@/data/help";
+import { mountsQuery } from "@/data/mounts";
 import { useRepoLabel } from "@/data/repoNames";
 import { useNow } from "@/look/now";
+import { openTab } from "@/address/view";
+import { showUpdate } from "@/panels/help/Update";
 import { openJob } from "@/panels/job/job";
+import { MountList } from "@/panels/mounts/MountList";
 import { cn } from "@/ui/cn";
 import { notifyFailure, notifyWarning } from "@/ui/notice";
 
-type ChipId = "jobs" | "pending" | "updated";
+type ChipId = "newer" | "jobs" | "pending" | "updated" | "mounts";
 
-/** What the header reports: jobs, index updates that wait, and newer data that is held back. */
+/** What the header reports: a newer KopiaLens, jobs, index updates that wait, newer data that is held back, and mounted snapshots. */
 export interface HeaderNews {
   ids: ChipId[];
   jobs: Job[];
   pending: PendingIndex[];
+  mounted: number;
+  /** The repository of the first of them. */
+  mountedIn: string;
+  /** The version that is out. */
+  newer: string;
   open: Repo;
 }
 
 export function useHeaderNews(open: Repo): HeaderNews {
   const { data: all = [], dataUpdatedAt } = useQuery(jobsQuery);
   const { data: pending = [] } = useQuery(pendingQuery);
+  const { data: mounts = [] } = useQuery(mountsQuery);
+  const mounted = mounts.length;
+  const { data: newer = "" } = useQuery({ ...helpQuery, select: ({ update }) => (update.available ? versionName({ version: update.latest ?? "", beta: update.latest_beta }) : "") });
   const waiting = useHeld((s) => s.waiting);
   const jobs = worthShowing(all, useSeenJobs(), dataUpdatedAt);
-  const ids = [...(jobs.length ? ["jobs" as const] : []), ...(pending.length ? ["pending" as const] : []), ...(waiting ? ["updated" as const] : [])];
-  return { ids, jobs, pending, open };
+  const ids: ChipId[] = [
+    ...(jobs.length ? ["jobs" as const] : []), ...(pending.length ? ["pending" as const] : []), ...(waiting ? ["updated" as const] : []), ...(newer ? ["newer" as const] : []), ...(mounted ? ["mounts" as const] : []),
+  ];
+  return { ids, jobs, pending, mounted, mountedIn: mounts[0]?.repo ?? open.id, newer, open };
 }
 
 const TONE = {
@@ -83,6 +98,7 @@ function UpdateNow({ of: { reason, repo } }: { of: PendingIndex }) {
 
 const Heading = ({ children }: { children: ReactNode }) => <p className="border-b border-bd-soft px-3 pt-1 pb-1.5 text-(length:--fs-xs) text-muted">{children}</p>;
 
+const LINE = "flex w-full px-3 py-1.5 text-left hover:bg-hover touch:py-3";
 /** The same news as the chips, written out. */
 function Sections({ news, ids }: { news: HeaderNews; ids: readonly string[] }) {
   const { t } = useTranslation("shell");
@@ -111,8 +127,10 @@ function Sections({ news, ids }: { news: HeaderNews; ids: readonly string[] }) {
         </section>
       )}
       {ids.includes("updated") && (
-        <Popover.Close onClick={loadWaiting} className="flex w-full px-3 py-1.5 text-left hover:bg-hover touch:py-3">{t("updated.line")} · {t("updated.reload")}</Popover.Close>
+        <Popover.Close onClick={loadWaiting} className={LINE}>{t("updated.line")} · {t("updated.reload")}</Popover.Close>
       )}
+      {ids.includes("newer") && <Popover.Close onClick={showUpdate} title={t("newer.tip", { version: news.newer })} className={LINE}>{t("newer.chip")}</Popover.Close>}
+      {ids.includes("mounts") && <Popover.Close onClick={() => openTab(news.mountedIn, "tasks")} className={LINE}>{t("mounts.show", { count: news.mounted })}</Popover.Close>}
     </>
   );
 }
@@ -136,6 +154,19 @@ export function NewsChip({ id, news }: { id: string; news: HeaderNews }) {
   const words = useNewsWords(news);
   if (id === "updated") {
     return <span className={cn(CHIP, TONE.ok)}>{t("updated.line")}<button type="button" className="tap underline" data-testid="reload-chip" onClick={loadWaiting}>{t("updated.reload")}</button></span>;
+  }
+  if (id === "newer") return <Chip tone="ok" title={t("newer.tip", { version: news.newer })} data-testid="update-chip" onClick={showUpdate}>{t("newer.chip")}</Chip>;
+  if (id === "mounts") {
+    return (
+      <Popover.Root>
+        <Popover.Trigger render={<Chip tone="plain" title={t("mounts.tip")} data-testid="mount-chip">{t("mounts.chip", { count: news.mounted })}<CaretDown size={12} /></Chip>} />
+        <Popover.Portal>
+          <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-40">
+            <Popover.Popup className="kl-pop w-[52rem] max-w-[92vw] overflow-auto rounded-lg shadow-lg outline-none"><MountList /></Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    );
   }
   if (id === "pending") {
     const [only, ...others] = news.pending;
@@ -166,6 +197,7 @@ export function NewsDot({ news }: { news: HeaderNews }) {
   const { t } = useTranslation("shell");
   if (!news.ids.length) return null;
   const failed = news.jobs.some((j) => j.state !== "running");
-  const count = news.jobs.length + news.pending.length + (news.ids.includes("updated") ? 1 : 0);
-  return <Opens news={news} ids={news.ids} chip={<Chip tone={failed ? "danger" : "warn"} aria-label={t("header.news", { count })} data-testid="news" className="h-7 px-2"><Pulse on={!failed} />{count}</Chip>} />;
+  const count = news.jobs.length + news.pending.length + news.ids.filter((id) => id === "updated" || id === "newer" || id === "mounts").length;
+  const calm = !news.jobs.length && !news.pending.length;
+  return <Opens news={news} ids={news.ids} chip={<Chip tone={failed ? "danger" : calm ? "plain" : "warn"} aria-label={t("header.news", { count })} data-testid="news" className="h-7 px-2"><Pulse on={!failed} />{count}</Chip>} />;
 }

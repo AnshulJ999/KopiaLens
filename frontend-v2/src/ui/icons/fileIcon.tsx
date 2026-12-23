@@ -64,9 +64,9 @@ interface FileIcon {
 
 const picture = (pack: string, file: string) => `url("${appUrl(`/static/vendor/icons/${pack}/${file}.svg`)}")`;
 
-function iconOf(path: string, folder: boolean): FileIcon {
+function iconOf(path: string, folder: boolean, set = chosenSet()): FileIcon {
   const kind = folder ? "folder" : kindOf(path);
-  switch (chosenSet()) {
+  switch (set) {
     case "emoji": return { className: "kl-emoji", style: {}, emoji: folder ? "\u{1F4C1}" : EMOJI[kind] };
     case "fluent": return { className: "ic kl-picture", style: { "--icd": picture("fluent-emoji", folder ? "folder" : kind ? `file-${kind}` : "file") } };
     case "outline": return { className: cn(`ic ic-t-${folder ? "folder" : kind ? `file-${kind}` : "file"}`, folder ? "kl-folder" : "text-muted"), style: {} };
@@ -79,9 +79,9 @@ function iconOf(path: string, folder: boolean): FileIcon {
   }
 }
 
-/** The icon in front of a file's or folder's name. */
-export function ItemIcon({ path, folder }: { path: string; folder: boolean }) {
-  const { className, style, emoji } = iconOf(path, folder);
+/** The icon in front of a file's or folder's name. `set`: from another set than the chosen one. */
+export function ItemIcon({ path, folder, set }: { path: string; folder: boolean; set?: string }) {
+  const { className, style, emoji } = iconOf(path, folder, set);
   return <span aria-hidden className={cn("shrink-0", className)} style={style}>{emoji}</span>;
 }
 

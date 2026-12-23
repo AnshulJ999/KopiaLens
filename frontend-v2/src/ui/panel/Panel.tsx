@@ -15,7 +15,7 @@ const Close = createContext<() => void>(() => { /* outside a panel there is noth
 export const useClosePanel = (): (() => void) => use(Close);
 
 /** The frame of every panel (see PanelProps). It stays until its closing motion has finished, then calls onClose. */
-export function Panel({ id, size, tall, title, above, help, subtitle, onBack, onClose, mayClose, tools, closeButton = true, top, place = "", children, footer }: PanelProps) {
+export function Panel({ id, size, tall, title, above, help, beside, subtitle, onBack, onClose, mayClose, tools, closeButton = true, top, place = "", children, footer }: PanelProps) {
   const { t } = useTranslation("common");
   const [open, setOpen] = useState(true);
   const popup = useRef<HTMLDivElement>(null);
@@ -51,6 +51,7 @@ export function Panel({ id, size, tall, title, above, help, subtitle, onBack, on
                   <div className="flex min-w-0 items-center gap-2">
                     <Dialog.Title className="flex min-w-0 items-center gap-2 text-[0.9375rem] leading-snug font-semibold">{title}</Dialog.Title>
                     {help && <Help>{help}</Help>}
+                    {beside}
                   </div>
                   {subtitle && <Dialog.Description render={<div />} className="truncate text-xs text-muted">{subtitle}</Dialog.Description>}
                 </div>

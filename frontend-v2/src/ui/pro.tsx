@@ -37,8 +37,8 @@ export function ProMark({ feature, repo }: { feature: string | undefined; repo: 
 
 const CENTRE = { getBoundingClientRect: () => new DOMRect(window.innerWidth / 2, 120, 0, 0) };
 
-/** What Pro would give, opened by `proAllows`. */
-export function ProNotice() {
+/** What Pro would give, opened by `proAllows`. `onEnter`: the way to enter a licence. */
+export function ProNotice({ onEnter }: { onEnter: () => void }) {
   const { t } = useTranslation("common");
   const asked = useAsked((s) => s.asked);
   const { data: licence } = useQuery(licenceQuery);
@@ -51,7 +51,8 @@ export function ProNotice() {
           <Popover.Popup data-testid="pro-notice" className="kl-pop w-[18.75rem] rounded-lg border border-bd bg-surface p-3.5 text-(length:--fs-sm) shadow-xl outline-none">
             <Popover.Title className="flex items-center gap-2 font-semibold"><ProTag />{ended ? t("pro.ended", { when: format.day(ended) }) : t("pro.title")}</Popover.Title>
             <p className="mt-1.5 leading-relaxed text-muted">{t("pro.line", { what: (asked && licence?.features?.[asked.feature]) || t("pro.needed") })}</p>
-            <div className="mt-3 flex justify-end">
+            <div className="mt-3 flex justify-end gap-2">
+              <Button look="quiet" onClick={() => { close(); onEnter(); }}>{t("pro.enter")}</Button>
               <Button look="primary" onClick={() => { close(); window.open(licence?.pricing_url, "_blank", "noopener"); }}>{t(ended ? "pro.renew" : "pro.plans")}</Button>
             </div>
           </Popover.Popup>

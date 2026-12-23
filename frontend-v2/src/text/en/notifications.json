@@ -1,0 +1,72 @@
+{
+  "send": "Send",
+  "format": "Format",
+  "headers": "Extra headers, one per line",
+  "test": "Send a test",
+  "sending": "Sending…",
+  "tested": "Test message sent",
+  "method": "Method",
+  "messageFormat": "Message format",
+  "unchanged": "Unchanged",
+  "repository": "Repository",
+  "ours": {
+    "title": "From KopiaLens",
+    "note": "Failed jobs, failed backups and maintenance, and another app taking over backups. Plain text works with ntfy.",
+    "address": "Webhook address"
+  },
+  "kopia": {
+    "title": "From kopia",
+    "note": "Backup reports and errors from kopia itself. Profiles live in the repository, so KopiaUI and the kopia command line use them too.",
+    "none": "No profiles yet. Add one to get kopia's backup reports by email, Pushover or webhook."
+  },
+  "formats": {
+    "standard": "Default",
+    "txt": "Plain text"
+  },
+  "levels": {
+    "error": "Errors only",
+    "warn": "Warnings and errors",
+    "info": "Everything"
+  },
+  "kinds": {
+    "email": "Email",
+    "pushover": "Pushover",
+    "webhook": "Webhook"
+  },
+  "severity": {
+    "error": "Errors only",
+    "warning": "Warnings and errors",
+    "report": "Reports and up",
+    "success": "Successes and up",
+    "verbose": "Everything"
+  },
+  "fields": {
+    "smtpServer": "SMTP server",
+    "smtpPort": "SMTP port",
+    "smtpUsername": "Username",
+    "smtpPassword": "Password",
+    "from": "From",
+    "to": "To",
+    "cc": "Cc",
+    "appToken": "App token",
+    "userKey": "User key",
+    "endpoint": "Address"
+  },
+  "profile": {
+    "add": "Add profile…",
+    "name": "Profile name",
+    "by": "Send by",
+    "test": "Test",
+    "edit": "Edit",
+    "saveTest": "Save and send a test",
+    "saved": "Profile saved",
+    "savedTested": "Saved, and a test message was sent"
+  },
+  "remove": {
+    "title": "Delete the profile {{name}}?",
+    "to": "Sends to",
+    "note": "KopiaUI and the kopia command line use this profile too.",
+    "confirm": "Delete profile",
+    "done": "Profile deleted"
+  }
+}

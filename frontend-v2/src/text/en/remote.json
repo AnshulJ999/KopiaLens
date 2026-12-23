@@ -1,0 +1,49 @@
+{
+  "saved": "Saved - restart KopiaLens to apply",
+  "failed": "Couldn't load these settings.",
+  "restart": "Restart KopiaLens to apply these changes (tray menu > Restart).",
+  "environment": "Set by the environment, so changes here wait until it is removed: {{names}}",
+  "who": "Who can open KopiaLens",
+  "modes": {
+    "window": {
+      "name": "This window only",
+      "note": "Only the KopiaLens app window. Browsers, even on this computer, are turned away."
+    },
+    "computer": {
+      "name": "This computer",
+      "note": "Any browser on this computer."
+    },
+    "addresses": {
+      "name": "These addresses",
+      "note": "This computer, plus the addresses and networks you list."
+    },
+    "network": {
+      "name": "Anyone on the network",
+      "note": "Anyone who can reach this computer on the network. Turn on sign-in."
+    }
+  },
+  "allowed": "Allowed addresses",
+  "addFirst": "Used once there is an address here.",
+  "allowedNote": "One address or network per line. This computer is always allowed.",
+  "lockedOut": "You're using KopiaLens from another computer. After the restart, this browser can't reach it.",
+  "bind": "A listening address set in Advanced ({{address}}) decides which network cards KopiaLens listens on.",
+  "https": {
+    "auto": "Certificate made by KopiaLens",
+    "files": "My own certificate files",
+    "off": "Off (plain HTTP)",
+    "autoNote": "Browsers warn once, because no public authority signed it. Accept it, or use your own certificate.",
+    "certificate": "Certificate file",
+    "key": "Key file",
+    "desktop": "The desktop app serves plain HTTP. To reach it from elsewhere over HTTPS, put a reverse proxy in front.",
+    "inUse": "In use: expires {{day}}, fingerprint {{fingerprint}}"
+  },
+  "proxy": {
+    "title": "Behind a reverse proxy",
+    "trusted": "Trusted proxy addresses",
+    "trustedNote": "Requests from these addresses carry the visitor's real address, so sign-in limits apply per visitor and cookies are marked secure over HTTPS.",
+    "names": "Hostnames",
+    "namesNote": "Names you reach KopiaLens by, besides addresses and localhost."
+  },
+  "running": "Running now: {{protocol}} on {{address}}, {{mode}}.",
+  "runningProxies": "Running now: {{protocol}} on {{address}}, {{mode}}, trusting {{proxies}}."
+}

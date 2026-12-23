@@ -1,0 +1,153 @@
+{
+  "repository": "Repository",
+  "and": " and ",
+  "change": "Change…",
+  "order": "The order here is the order in the repository menu.",
+  "needsKopia": "Connect a kopia repository to use this.",
+  "madeHere": "Made on this computer",
+  "check": "Check",
+  "index": "Index",
+  "indexing": "Indexing {{name}}",
+  "checking": "Checking…",
+  "browseOnly": "Browse-only",
+  "connected": "Connected",
+  "cantConnect": "Can't connect",
+  "moveUp": "Move up",
+  "moveDown": "Move down",
+  "actions": "What to do with {{name}}",
+  "line": {
+    "backblaze": "Backblaze's own index, read-only",
+    "sample": "Sample data, not a backup",
+    "server": "No index through a kopia server",
+    "indexing": "Indexing now",
+    "failed": "Last index failed",
+    "indexed": "Indexed {{when}}",
+    "never": "Not indexed yet"
+  },
+  "add": {
+    "button": "Add repository…",
+    "title": "Add repository",
+    "indexed": "New repositories are indexed at the next scheduled time, or with Index now.",
+    "one": "{{name}} added",
+    "several": "{{count}} repositories added"
+  },
+  "edit": {
+    "button": "Edit…",
+    "title": "Edit repository",
+    "name": "Name",
+    "short": "Short name",
+    "needsName": "Enter a name.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "connection": "The file kopia keeps this connection in can move into KopiaLens's folder.",
+    "backblaze": "Its data folder, updates and history are in Settings.",
+    "toBackblaze": "Backblaze settings"
+  },
+  "move": {
+    "button": "Move connection…",
+    "title": "Move this connection into KopiaLens's folder?",
+    "from": "From",
+    "to": "To",
+    "ours": "This connection file is already in KopiaLens's folder.",
+    "usedBy": "{{apps}} uses this file. After a move, it stops connecting to this repository the next time it starts.",
+    "default": "This is kopia's default connection. After a move, kopia commands typed in a terminal no longer find this repository.",
+    "note": "Copy keeps the old file, so both apps stay connected. KopiaLens runs backups only if you choose it, and never while another app is running them.",
+    "copy": "Copy instead",
+    "copying": "Copying…",
+    "go": "Move connection",
+    "moving": "Moving…",
+    "moved": "Connection moved into KopiaLens's folder",
+    "copied": "Connection copied into KopiaLens's folder"
+  },
+  "remove": {
+    "button": "Remove…",
+    "title": "Remove {{name}} from KopiaLens?",
+    "confirm": "Remove repository",
+    "busy": "Removing…",
+    "done": "{{name}} removed",
+    "someLeft_one": "{{name}} removed. 1 file couldn't be deleted; see the log.",
+    "someLeft_other": "{{name}} removed. {{count}} files couldn't be deleted; see the log.",
+    "data": "KopiaLens data",
+    "dataSize_one": "{{size}} in 1 item",
+    "dataSize_other": "{{size}} in {{count}} items",
+    "noData": "None yet",
+    "repository": "Kopia repository",
+    "untouched": "Not touched",
+    "file": "Connection file",
+    "fileKept": "Kept (KopiaLens didn't create it)",
+    "fileDefault": "kopia's default, kept",
+    "read": "What KopiaLens read",
+    "kept": "Kept, so adding it back picks up where it left off",
+    "note": "KopiaLens deletes its index and history for this repository. The backups stay in the kopia repository, and you can add it again later.",
+    "withFile": "Also delete the connection file KopiaLens created",
+    "withFileNote": "KopiaUI and the kopia command line can use it too. Keep it if they do."
+  },
+  "repair": {
+    "save": "Save password",
+    "saved": "Password saved. kopia remembers it now.",
+    "connect": "Connect again",
+    "connected": "{{name}} is connected again.",
+    "passwordNote": "Only if kopia no longer remembers this repository's password. Not your KopiaLens password.",
+    "keysNote": "Makes a new connection file from the storage details KopiaLens kept and the keys you enter. KopiaLens doesn't keep storage keys.",
+    "fileNote": "Makes a new connection file from the storage details KopiaLens kept. Not your KopiaLens password."
+  },
+  "counts": {
+    "label": "Counts as a backup",
+    "note": "the Excluded view treats files in it as backed up"
+  },
+  "readOnly": {
+    "label": "Read-only connection",
+    "note": "kopia refuses every change: no backups, deletes or policy edits from here",
+    "on": "{{name}} is read-only now",
+    "off": "{{name}} can be changed again",
+    "confirm": "Make read-only",
+    "sharedTitle": "Make {{app}}'s connection read-only too?",
+    "sharedBody": "{{app}} uses the same connection to this repository. Read-only applies to both, so {{app}} can't back up to it until you turn this off."
+  },
+  "sample": {
+    "button": "Add sample data",
+    "tip": "An invented repository, made on this computer, to look around",
+    "starting": "Starting…",
+    "making": "Making the sample…",
+    "checking": "Checking it…",
+    "adding": "Adding it…",
+    "added": "{{name}} added",
+    "failed": "The sample data couldn't be made."
+  },
+  "backblaze": {
+    "add": "Add",
+    "adding": "Adding…",
+    "added": "Backblaze added",
+    "here_one": "Found on this computer · 1 drive backed up",
+    "here_other": "Found on this computer · {{count}} drives backed up",
+    "from_one": "From {{computer}} · 1 drive backed up",
+    "from_other": "From {{computer}} · {{count}} drives backed up"
+  },
+  "setup": {
+    "label": "Setup",
+    "button": "Run setup again",
+    "note": "Goes through connecting, sign-in and indexing again. What's already set up stays.",
+    "title": "Run setup again?",
+    "body": "Your repositories, sign-in and encryption stay as they are. You can change any of them on the way.",
+    "sample": "You can remove the sample data there too.",
+    "confirm": "Run setup"
+  },
+  "kopia": {
+    "title": "kopia program",
+    "path": "Path to kopia",
+    "find": "Find automatically",
+    "missing": "Not found",
+    "older": "older than KopiaLens supports ({{minimum}} or newer)",
+    "behind": "older than tested ({{tested}})",
+    "newer": "newer than tested ({{tested}})",
+    "from": {
+      "bundled": "bundled",
+      "setting": "chosen here",
+      "environment": "set by environment",
+      "PATH": "on PATH",
+      "install location": "installed",
+      "KopiaUI": "from KopiaUI"
+    }
+  }
+}

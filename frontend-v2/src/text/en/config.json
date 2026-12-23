@@ -1,0 +1,112 @@
+{
+  "on": "On",
+  "off": "Off",
+  "none": "none",
+  "standard": "default",
+  "changes": "What changes",
+  "changeCount_one": "1 change",
+  "changeCount_other": "{{count}} changes",
+  "keptCount": "{{count}} kept as now",
+  "working": "Working out what changes…",
+  "same": "Nothing differs from what you have now.",
+  "keep": "Keep current",
+  "keepTip": "Leave this as it is now",
+  "riskyNote": "Ticked items stay as they are now: sign-in, remote access, permissions, who runs backups, accounts and keys.",
+  "undo": "Your current files are backed up first, so this can be undone.",
+  "adds": "Adds {{name}}",
+  "removes": "Removes {{name}}",
+  "tables_one": "1 table laid out differently",
+  "tables_other": "{{count}} tables laid out differently",
+  "keysReplaced": "The backup's key files replace today's",
+  "parts": {
+    "settings": "Settings",
+    "repositories": "Repositories",
+    "accounts": "Accounts and keys"
+  },
+  "groups": {
+    "settings": "Settings",
+    "repos": "Repository list",
+    "accounts": "Sign-in accounts",
+    "keys": "Encryption key files"
+  },
+  "groupNotes": {
+    "accounts": "Usernames and passwords go back to what they were then.",
+    "keys": "Only if the key files are damaged. Keys from before an encryption reset can't open the current index."
+  },
+  "kinds": {
+    "change": "Before changes",
+    "weekly": "Weekly",
+    "upgrade": "Before upgrade",
+    "manual": "Manual",
+    "safety": "Before restore",
+    "import": "Before import"
+  },
+  "names": {
+    "kopialens_write_mode": "Permissions",
+    "kopialens_auth_enabled": "Sign-in",
+    "kopialens_bind_host": "Listens on",
+    "kopialens_access": "Who can connect",
+    "kopialens_access_addresses": "Allowed addresses",
+    "kopialens_allowed_hosts": "Allowed host names",
+    "kopialens_https": "HTTPS",
+    "kopialens_https_cert": "HTTPS certificate",
+    "kopialens_https_key": "HTTPS key",
+    "kopialens_trusted_proxies": "Trusted proxies",
+    "kopialens_encryption": "Encryption",
+    "kopialens_encryption_level": "Encryption level",
+    "kopialens_kopia_path": "Kopia program",
+    "last_repo": "Last repository"
+  },
+  "repoFields": {
+    "name": "name",
+    "short_name": "short name",
+    "config_file": "connection file",
+    "write_mode": "permissions",
+    "engine": "who runs backups",
+    "engine_moved_from": "moved KopiaUI file",
+    "counts_as_backup": "counts as a backup",
+    "kind": "kind"
+  },
+  "copies": {
+    "title": "Backups of these settings",
+    "note": "Your settings, repository list, sign-in accounts and encryption key files. Copies are made before changes, weekly and before upgrades. Your kopia backups aren't touched.",
+    "now": "Back up now",
+    "busy": "Backing up…",
+    "made": "Backup made",
+    "failed": "Couldn't load the backups.",
+    "none": "No backups yet. The first one is made before your next change."
+  },
+  "restore": {
+    "button": "Restore…",
+    "title": "Restore from {{when}}?",
+    "go": "Restore",
+    "busy": "Restoring…",
+    "done": "Restored",
+    "restart": "{{what}} restored. Restart KopiaLens to use them."
+  },
+  "import": {
+    "label": "Import from a file",
+    "note": "You see what would change before anything is replaced.",
+    "button": "Import…",
+    "reading": "Reading…",
+    "title": "Import settings from this file?",
+    "exported": "Exported {{when}}",
+    "go": "Import",
+    "busy": "Importing…",
+    "done": "Imported",
+    "restart": "{{what}} imported. Restart KopiaLens to use them."
+  },
+  "done": {
+    "later": "Later",
+    "restart": "Restart now",
+    "byService": "Restart KopiaLens from its tray icon or the service that runs it."
+  },
+  "export": {
+    "title": "Export to a file",
+    "note": "Settings and repository list, for moving to another computer or keeping a copy off this disk.",
+    "button": "Download export",
+    "accounts": "Include sign-in accounts",
+    "keys": "Include encryption key files",
+    "private": "The file then holds password hashes or your locked encryption key. Keep it somewhere private."
+  }
+}

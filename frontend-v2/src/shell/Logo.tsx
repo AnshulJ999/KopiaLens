@@ -15,10 +15,10 @@ const K = ({ stem, mid, leg }: { stem: string; mid: string; leg: string }) => (
 );
 
 /** The mark chosen in Settings > Appearance. Shapes match packaging/build_logos.py. */
-function Mark({ id }: { id: string }) {
+export function Mark({ id, className = "size-7" }: { id: string; className?: string }) {
   const themed = <K stem="var(--logo-stem)" mid="var(--logo-mid)" leg="var(--logo-leg)" />;
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" className="size-7 shrink-0">
+    <svg viewBox="0 0 64 64" aria-hidden="true" className={`${className} shrink-0`}>
       {id === "k6s" ? themed
         : id === "k3a" ? <><circle cx="32" cy="32" r="26" fill="none" strokeWidth="5" stroke="var(--logo-ring)" /><g transform="translate(32 32) scale(0.46) translate(-32 -32)">{themed}</g></>
           : id === "tile" ? <><rect x="1" y="1" width="62" height="62" rx="14" fill={DARK} /><g transform="translate(32 32) scale(0.7) translate(-32 -32)"><K stem="#fff" mid="rgb(255 255 255 / 62%)" leg="#fbbf24" /></g></>

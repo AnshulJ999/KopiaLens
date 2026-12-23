@@ -9,6 +9,7 @@ import { useSourceName } from "@/data/owners";
 import { fieldsQuery } from "@/data/policies";
 import { useWhyOff } from "@/data/permissions";
 import * as format from "@/format/format";
+import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { Button } from "@/ui/Button";
 import { ask } from "@/ui/confirm/confirm";
 import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
@@ -46,7 +47,7 @@ function useRunner(repo: string): string {
 }
 
 function Schedule({ e }: { e: Editing }) {
-  const { t } = useTranslation("policy");
+  const { t } = useTranslation(["policy", "backups"]);
   const runner = useRunner(e.repo);
   const { resolved } = e;
   const manual = !!valueAt(resolved?.effective, "scheduling.manual");
@@ -57,7 +58,7 @@ function Schedule({ e }: { e: Editing }) {
       <Part title={t("next.title")}>
         {next.length > 0 ? <ul className="space-y-0.5 text-xs">{next.map((time) => <li key={time}><span className="tabular-nums">{format.moment(time)}</span> <span className="text-muted">({format.ago(time)})</span></li>)}</ul>
           : resolved && <p className="text-xs">{t(manual ? "next.manual" : "next.none")}</p>}
-        <Note>{runner}</Note>
+        <Note>{runner} <button type="button" className="tap underline hover:text-fg" onClick={() => showWhoRuns(e.repo)}>{t("backups:whoRuns")}</button></Note>
       </Part>
     </div>
   );
