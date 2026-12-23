@@ -72,7 +72,7 @@ export function SnapshotRows({ repo, snapshots }: { repo: string; snapshots: Sna
     <>
       {snapshots.map((s) => (
         <ListRow key={s.snapshot_id || `${s.source}|${s.start_time}`} className="phone:flex-wrap">
-          <span className="w-38 shrink-0 tabular-nums">{format.time(s.start_time).shown}</span><span translate="no" className="min-w-0 flex-1 font-mono break-all">{sourceName(s.source)}</span>
+          <span className="w-38 shrink-0 tabular-nums">{format.time(s.start_time).shown}</span><span translate="no" className="min-w-0 flex-1 font-mono break-all phone:order-last phone:basis-full">{sourceName(s.source)}</span>
           {s.pinned && <Pill tone="warn">{t("pinned")}</Pill>}
           {s.retention.length > 0 && <KeptFor rules={s.retention} />}
           {s.paths.length > 1 && <Note className="shrink-0">{t("paths", { count: s.paths.length })}</Note>}

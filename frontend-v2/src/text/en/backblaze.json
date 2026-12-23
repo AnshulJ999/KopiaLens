@@ -181,6 +181,9 @@
   "sessions": {
     "month": "Backed up in the last 30 days",
     "monthNote": "Counted from Backblaze's own per-file completion records, so it covers every session, including the many that never write a closing log line. These are source-file sizes, not network traffic.",
+    "layout": "How the tables stand",
+    "stacked": "Stacked",
+    "beside": "Side by side",
     "days": "By day",
     "runs": "Recent backup sessions",
     "runsNote": "(from Backblaze's event log)",
@@ -222,6 +225,7 @@
   "named": {
     "title": "Naming-gap hunter",
     "note": "Rules match exact paths, so the same data can be excluded in one place and backed up in another. Type a name (e.g. <code>Downloads</code>, <code>cache</code>) to find every folder with that name and its backed-vs-excluded state.",
+    "short": "Finds folders with the same name, where one is backed up and another is excluded.",
     "field": "folder name fragment",
     "find": "Find gaps",
     "none": "No folder has this in its name"

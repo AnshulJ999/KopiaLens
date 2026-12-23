@@ -23,8 +23,8 @@ const HARMLESS = new Set([
   "/api/delete/plan", "/api/delete/stats", "/api/prune/plan", "/api/prune/price",
   "/api/policies/resolve", "/api/policies/preview", "/api/policies/price", "/api/policies/diff",
   "/api/policies/multi-plan", "/api/policies/exclusion-targets", "/api/policies/exclusion-variants",
-  "/api/simulate", "/api/simulate/all",
-  "/api/restore/plan", "/api/disk-lookup/count",
+  "/api/simulate", "/api/simulate/all", "/api/snapshots/analyze", "/api/snapshots/analyze-all",
+  "/api/restore/plan", "/api/disk-lookup/count", "/api/disk-lookup/stop", "/api/disk-lookup/left",
   // KopiaLens's own copy of Backblaze's lists, which are only ever read.
   "/api/backblaze/refresh", "/api/backblaze/exclusions/generate",
   "/api/actions/mount-open", "/api/actions/unmount", "/api/actions/unmount-all", "/api/actions/mount-browse",
@@ -32,7 +32,7 @@ const HARMLESS = new Set([
 
 // Requests that act on the repository they name, dry runs included.
 const ON_A_REPO = new Set([
-  "/api/jobs/start", "/api/jobs/stop",
+  "/api/jobs/start", "/api/jobs/stop", "/api/stats/description",
   "/api/actions/snapshot-delete", "/api/actions/remove-files", "/api/actions/remove-bat",
   "/api/actions/remove-files-dry-run", "/api/actions/remove-plan-dry-run", "/api/actions/snapshot-delete-dry-run",
   "/api/engine/snapshot", "/api/engine/snapshot-description", "/api/snapshots/pin",

@@ -1,0 +1,71 @@
+{
+  "failed": "Couldn't work out churn",
+  "empty": "No new data in this time",
+  "help": "Churn shows what keeps adding new data to your backups in the chosen window. Files rewritten again and again are often worth excluding.",
+  "recompute": "Recompute now",
+  "recomputing": "Computing churn…",
+  "noType": "(no extension)",
+  "perDay": "{{size}}/d",
+  "view": {
+    "label": "View",
+    "folder": "By folder",
+    "source": "By source",
+    "ext": "By file type"
+  },
+  "days": {
+    "label": "Time window",
+    "1": "Last 24 hours",
+    "3": "Last 3 days",
+    "7": "Last 7 days",
+    "30": "Last 30 days",
+    "90": "Last 90 days",
+    "180": "Last 6 months",
+    "365": "Last year"
+  },
+  "depth": {
+    "label": "Depth",
+    "tip": "How many folder levels deep to group by"
+  },
+  "line": {
+    "new": "{{size}} new ({{counted}} counted per path)",
+    "files_one": "{{shown}} file",
+    "files_other": "{{shown}} files",
+    "versions_one": "{{shown}} version",
+    "versions_other": "{{shown}} versions",
+    "asOf": "as of {{when}}"
+  },
+  "columns": {
+    "folder": "Folder",
+    "source": "Source",
+    "type": "File type",
+    "bytes": "New data",
+    "perDay": "Per day",
+    "versions": "Versions",
+    "rewrite": "Rewrite",
+    "files": "Files",
+    "logical": "New (logical)",
+    "sizeNow": "Size now",
+    "physical": "Physical",
+    "stored": "Physical (all versions)",
+    "sources": "Sources",
+    "topFolder": "Mostly from"
+  },
+  "tips": {
+    "bytes": "Content first stored during the window. Data shared by two paths counts for both.",
+    "perDay": "New data divided by the window length, so windows of different sizes compare fairly.",
+    "versions": "How many file versions were written. A big number against few files means the same files are being rewritten.",
+    "rewrite": "Versions divided by files: how many times the average file here was rewritten.",
+    "often": "Heavily rewritten",
+    "logical": "The same new versions at their plain file size, before dedup and compression.",
+    "sizeNow": "Plain size of everything here in the latest backup.",
+    "physical": "Space the newest version takes in the repository, after compression and deduplication.",
+    "stored": "Stored size of every version kept.",
+    "storedOnScreen": "Stored size of every version kept. Worked out for the rows on screen as you scroll; sorting uses the rows worked out so far.",
+    "sources": "How many backup sources contributed churn in this folder. Several usually means sub-folders with their own policies, not duplication. Open the folder to see which cover it."
+  },
+  "actions": {
+    "topFolder": "Details of its top folder",
+    "searchSource": "Search this source",
+    "searchType": "Search this extension"
+  }
+}

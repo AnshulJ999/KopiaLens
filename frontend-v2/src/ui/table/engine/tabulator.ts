@@ -3,7 +3,7 @@ import {
   PageModule, ResizeColumnsModule, type RowComponent, SelectRowModule, SortModule, Tabulator,
 } from "tabulator-tables";
 
-import { alignOf, compare, isNumber, sortKey, withChoices } from "../cells";
+import { alignOf, compare, isNumber, missingLast, sortKey, withChoices } from "../cells";
 import { say } from "@/text/text";
 import type { Column, Sort } from "../columns";
 import { draw, drawPlain } from "./draw";
@@ -28,10 +28,10 @@ interface Item<Row> {
 const SIDE = { start: "left", center: "center", end: "right" } as const;
 
 /** One line of text plus the density's padding, in pixels. The line under a row comes on top. */
-function rowHeight(): number {
-  const page = getComputedStyle(document.documentElement);
-  const rem = Number.parseFloat(page.fontSize) || 16;
-  const size = (name: string, usual: number) => Number.parseFloat(page.getPropertyValue(name)) || usual;
+function rowHeight(host: HTMLElement): number {
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const here = getComputedStyle(host);
+  const size = (name: string, usual: number) => Number.parseFloat(here.getPropertyValue(name)) || usual;
   return Math.round(rem * (size("--row-line", 1.3125) + 2 * size("--cell-py", 0.25)));
 }
 
@@ -123,7 +123,10 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
       // With the order given, a header click only reports what was asked for.
       sorter: spec.order
         ? () => 0
-        : (_a, _b, a, b) => compare(sortKey(c, itemOf(a).row), sortKey(c, itemOf(b).row)),
+        : (_a, _b, a, b, _column, dir) => { // going down, it is given the two the other way round
+          const [x, y] = [sortKey(c, itemOf(a).row), sortKey(c, itemOf(b).row)];
+          return missingLast(c, x, y) * (dir === "desc" ? -1 : 1) || compare(x, y);
+        },
       formatter: (cell) => {
         const element = cell.getElement();
         const { row } = cell.getData() as Item<Row>;
@@ -146,7 +149,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     // Rows drawn beyond the edge, in pixels. The default is a whole screen more, which doubles the
     // cost of opening a table.
     renderVerticalBuffer: 200,
-    rowHeight: rowHeight(), // one line each; measuring every row instead is slow
+    rowHeight: rowHeight(host), // one line each; measuring every row instead is slow
     movableColumns: true,
     placeholder: "",
     initialSort: [{ column: sort.column, dir: sort.descending ? "desc" : "asc" }],
@@ -159,9 +162,10 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     ...(spec.pageSize && pages(spec.pageSize)),
     rowFormatter: (row) => {
       const element = row.getElement();
-      const { id } = itemOf(row);
-      element.dataset.row = id;
-      element.classList.toggle("kl-arrives", arriving.has(id));
+      const item = itemOf(row);
+      element.dataset.row = item.id;
+      element.classList.toggle("kl-arrives", arriving.has(item.id));
+      if (spec.faded) element.classList.toggle("kl-faded", spec.faded(item.row));
     },
   });
 
@@ -280,7 +284,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
   };
   /** A menu acts on what is highlighted, so a row outside the selection becomes the selection. */
   const openMenu = (row: RowComponent, at: { x: number; y: number }) => {
-    if (plainOf(row)) return;
+    if (plainOf(row) || !spec.actions.length) return;
     if (!row.isSelected()) {
       lent ??= table.getSelectedRows().map((r) => itemOf(r).id);
       table.deselectRow();
@@ -323,7 +327,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     void table.scrollToRow(row, by > 0 ? "bottom" : "top", false).catch(() => { /* already in view */ });
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    const page = Math.max(1, Math.floor(host.clientHeight / rowHeight()) - 2);
+    const page = Math.max(1, Math.floor(host.clientHeight / rowHeight(host)) - 2);
     const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -Infinity, End: Infinity };
     const [chosen] = table.getSelectedRows();
     const folds = main?.cell.kind === "name" ? main.cell : undefined;

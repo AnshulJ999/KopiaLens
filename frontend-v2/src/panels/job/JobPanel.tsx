@@ -7,6 +7,7 @@ import { hostQuery } from "@/data/host";
 import { type FollowedJob, jobQuery, type JobResult } from "@/data/jobs";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
+import { showMaintenance } from "@/panels/maintenance/Maintenance";
 import { FieldChanges } from "@/panels/policy/FieldRows";
 import { RuleDiff } from "@/panels/policy/RuleDiff";
 import { recall, remember } from "@/state/browser";
@@ -161,7 +162,7 @@ function JobPanel({ id }: { id: string }) {
 }
 
 function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string; canOpen: boolean }) {
-  const { t } = useTranslation(["jobs", "common"]);
+  const { t } = useTranslation(["jobs", "common", "repository"]);
   const words = useWords(job);
   const running = job.state === "running";
   const bad = job.state === "failed" || job.errors > 0;
@@ -192,7 +193,9 @@ function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string
         {job.state === "failed" && job.error && <p className="text-xs break-words text-danger">{job.error}</p>}
         {job.freed && <p className="text-xs font-medium text-ok">{t("freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
         {words.verified && <p className="text-xs font-medium text-ok">{words.verified}</p>}
-        {deletes(job) && !job.dry && job.state === "done" && !job.held && <Note>{t("spaceLater")}</Note>}
+        {deletes(job) && !job.dry && job.state === "done" && !job.held && (
+          <div className="flex items-center gap-2"><Note>{t("jobs:spaceLater")}</Note><Button look="quiet" className="h-5.5" data-testid="job-maintenance" onClick={() => showMaintenance(job.repo)}>{t("repository:maintenance.run")}</Button></div>
+        )}
       </div>
       <Counters of={job.counters} className="border-b border-bd" />
       <Results job={job} />

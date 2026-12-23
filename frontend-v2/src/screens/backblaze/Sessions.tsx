@@ -1,12 +1,15 @@
+import { Columns, Rows } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Permissions } from "@/actions/action";
 import { usePermissions } from "@/data/permissions";
 import * as format from "@/format/format";
-import { useDesign } from "@/look/design";
+import { savePrefs, usePref } from "@/state/prefs";
 import { i18next } from "@/text/i18n";
 import { cn } from "@/ui/cn";
+import { notifyFailure } from "@/ui/notice";
+import { Segments } from "@/ui/parts";
 import { NOTHING, type TableSpec } from "@/ui/table/columns";
 import { Table } from "@/ui/table/Table";
 import { ViewError } from "@/ui/ViewError";
@@ -63,18 +66,28 @@ export function Sessions({ repo }: { repo: string }) {
   const { t } = useTranslation("backblaze");
   const may = usePermissions(repo);
   const { data, error, refetch } = useQuery(sessionsQuery(repo));
-  const beside = useDesign<"today" | "beside">("bzsessions", "today") === "beside";
+  const layout = usePref("bz_sessions_layout") === "beside" ? "beside" : "stacked";
+  const beside = layout === "beside";
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;
   const { last_30d: month, deletion_events: deletions } = data;
   const tall = beside ? "h-[17rem] @min-[60rem]:h-auto @min-[60rem]:min-h-0 @min-[60rem]:flex-1" : "h-[17rem]";
   const dayTable = <Part spec={days} rows={data.backup_days} may={may} height={tall} />;
   const total = (children?: ReactNode) => (
     <div className="shrink-0 rounded border border-bd-soft p-3">
-      <div className="flex flex-wrap items-baseline gap-3" data-field="last-30-days">
-        <h2 className="text-sm font-medium">{t("sessions.month")}</h2><span className="text-xl font-medium">{format.size(month.bytes)}</span>
-        <span className="text-xs text-muted">{t("filesOnly", { count: month.files, n: format.count(month.files) })}</span>
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-3" data-field="last-30-days">
+            <h2 className="text-sm font-medium">{t("sessions.month")}</h2><span className="text-xl font-medium">{format.size(month.bytes)}</span>
+            <span className="text-xs text-muted">{t("filesOnly", { count: month.files, n: format.count(month.files) })}</span>
+          </div>
+          <p className="mt-1 text-[0.6875rem] text-muted">{t("sessions.monthNote")}</p>
+        </div>
+        {/* On a phone the tables stand under each other either way. */}
+        <span className="phone:hidden">
+          <Segments tall label={t("sessions.layout")} data-testid="bz-sessions-layout" value={layout} onChoose={(id) => void savePrefs({ bz_sessions_layout: id }).catch(notifyFailure)}
+            choices={[{ id: "stacked", label: <><Rows size={14} />{t("sessions.stacked")}</> }, { id: "beside", label: <><Columns size={14} />{t("sessions.beside")}</> }]} />
+        </span>
       </div>
-      <p className="mt-1 text-[0.6875rem] text-muted">{t("sessions.monthNote")}</p>
       {children}
     </div>
   );

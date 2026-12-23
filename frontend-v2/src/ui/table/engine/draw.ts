@@ -30,7 +30,7 @@ function circle(progress: number | null): string {
   return `<svg class="kl-circle${progress === null ? " kl-turns" : ""}" style="${phase}" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="6" ${line}/></svg>`;
 }
 
-const pill = (p: Pill) => span(p.label, TONE[p.tone], p.tip);
+const pill = (p: Pill) => span(p.label, p.badge ? `kl-pill kl-rt kl-rt-${p.badge}` : TONE[p.tone], p.tip);
 const CARET = '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>';
 
 /** Opens and closes what is under a row; the rows without anything keep its room. */
@@ -90,7 +90,7 @@ export function draw<Row>(cell: Cell<Row>, row: Row, may: Permissions): string {
       const note = cell.note?.(row);
       const mark = cell.pill?.(row);
       const branch = cell.branch?.(row);
-      return `<span class="kl-name"${level ? ` style="--level:${level}"` : ""}>${branch === undefined ? "" : caret(branch)}${itemIconMarkup(text, cell.folder(row))}`
+      return `<span class="kl-name"${level ? ` style="--level:${level}"` : ""}>${branch === undefined ? "" : caret(branch)}${cell.bare?.(row) ? "" : itemIconMarkup(text, cell.folder(row))}`
         + `${text.lastIndexOf(separatorOf(text)) > 0 ? drawPath(text) : `<span class="kl-name-text" translate="no" title="${escape(text)}">${escape(text)}</span>`}${mark ? pill(mark) : ""}${note ? span(`· ${note}`, "kl-note") : ""}</span>`;
     }
     case "link":

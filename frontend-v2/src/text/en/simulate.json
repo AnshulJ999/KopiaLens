@@ -1,0 +1,45 @@
+{
+  "title": "Simulate",
+  "back": "Back to Snapshots",
+  "sameSource": "The same source as Snapshots",
+  "everySource": "all-sources",
+  "rules": {
+    "latest": "Latest",
+    "hourly": "Hourly",
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "annual": "Annual"
+  },
+  "run": "Run",
+  "running": "Simulating…",
+  "recompute": "Recompute (ignore the saved result)",
+  "help": "Try a retention policy without changing anything: see which snapshots it would keep and how much space deleting the rest frees. The boxes start from this repository's Global policy.",
+  "start": "Try a retention policy to see what it would keep and free, then press Run.",
+  "kept": "kept",
+  "deleted": "deleted",
+  "columns": {
+    "result": "Result",
+    "reasons": "Why kept",
+    "total": "Total",
+    "keep": "Keep",
+    "delete": "Delete"
+  },
+  "tips": {
+    "result": "What this policy does with the snapshot",
+    "reasons": "Kopia's reasons for keeping it, under this policy",
+    "frees": "Space freed by deleting only this snapshot. Deleting several frees at least their sum.",
+    "reclaim": "What this source alone gives back. Data shared with other sources is only in the total."
+  },
+  "line": {
+    "keeps_one": "keeps {{keep}} of {{count}} snapshot",
+    "keeps_other": "keeps {{keep}} of {{count}} snapshots",
+    "deletes": "deletes {{count}}",
+    "frees": "frees {{size}}",
+    "biggest": "the 5 biggest alone free at least {{size}}",
+    "total": "Frees {{size}} in total",
+    "sum": "the sources' own figures add up to {{sum}}; {{shared}} is shared between sources",
+    "saved": "saved result",
+    "savedAt": "saved result from {{when}}"
+  }
+}

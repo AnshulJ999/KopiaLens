@@ -27,7 +27,7 @@ function Title<Row>({ column: { cell }, row }: { column: Column<Row>; row: Row }
   const isPath = at > 0 && at < text.length - 1;
   return (
     <>
-      {cell.kind === "name" && <ItemIcon path={text} folder={cell.folder(row)} />}
+      {cell.kind === "name" && !cell.bare?.(row) && <ItemIcon path={text} folder={cell.folder(row)} />}
       <span className="flex min-w-0">{isPath && <span className="shrink-[1000] truncate">{text.slice(0, at)}</span>}<span className="truncate">{isPath ? text.slice(at) : text}</span></span>
     </>
   );
@@ -83,7 +83,7 @@ export function Cards<Row>({ spec, rows, may, onVisible, sort: given, empty, wai
             );
           }
           return (
-            <li key={id} data-row={id} className="flex items-stretch rounded-lg border border-bd bg-surface [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
+            <li key={id} data-row={id} className={cn("flex items-stretch rounded-lg border border-bd bg-surface [contain-intrinsic-size:auto_4rem] [content-visibility:auto]", spec.faded?.(row) && "kl-faded")}>
               <button type="button" onClick={() => spec.open?.(row)} className="grid min-w-0 flex-1 grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2.5 pl-3 text-left last:pr-3">
                 <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium" translate="no">{place("title").map((c) => <Title key={c.id} column={c} row={row} />)}</span>
                 <span className="text-sm tabular-nums">{place("value").map((c) => c.cardText?.(row) ?? cellText(c.cell, row)).join(" ")}</span>

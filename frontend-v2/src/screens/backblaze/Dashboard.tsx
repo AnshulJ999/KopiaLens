@@ -7,10 +7,11 @@ import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { cn } from "@/ui/cn";
 import { Table } from "@/ui/table/Table";
+import { TableBox } from "@/ui/table/TableBox";
 import { ViewError } from "@/ui/ViewError";
 import { drivesTable } from "./drives";
 import { CATEGORIES, endingsOf } from "./categories";
-import { Figures, Heading, Page, TableBox } from "./parts";
+import { Figures, Heading, Page } from "./parts";
 import { showChurn, showInSearch } from "./places";
 import { type ChurnRow, churnQuery, overviewQuery, type Stats, statsQuery } from "./queries";
 

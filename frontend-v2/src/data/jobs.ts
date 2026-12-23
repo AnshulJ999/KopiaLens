@@ -93,6 +93,7 @@ function changedBy({ kind, kind_label, repo, held }: Job): DataEvent | null {
     case "policy_write":
       if (kind_label === "Excluding and deleting" && !held) markStale(queryClient, { type: "snapshots-changed", repo }, isHeld());
       return { type: "policies-changed", repo };
+    case "maintenance": case "blob_stats": return { type: "repository-checked", repo };
     default: return null;
   }
 }

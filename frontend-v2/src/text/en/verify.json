@@ -1,0 +1,33 @@
+{
+  "title": "Verify backups",
+  "help": "Reads backups back from the repository without changing anything. A share of the files can be downloaded and checked too.",
+  "what": "Checks that every snapshot's folders and file records can be read back from the repository.",
+  "long": "On a repository this size, this can take hours.",
+  "ask": "Verify backups?",
+  "confirm": "Verify",
+  "readsOnly": "Reads only. Nothing in the repository changes.",
+  "job": "all sources",
+  "scope": {
+    "label": "What to check",
+    "every": "Every source",
+    "one": "One source",
+    "source": "Source",
+    "pick": "Pick a source"
+  },
+  "files": {
+    "label": "Also download and check files",
+    "0": "None",
+    "1": "1% of files",
+    "5": "5% of files",
+    "10": "10% of files",
+    "100": "Every file"
+  },
+  "facts": {
+    "repository": "Repository",
+    "checks": "Checks",
+    "every": "Every snapshot",
+    "files": "Files read back",
+    "noFiles": "None (folders and file records only)",
+    "share": "{{share}}% of files, downloaded and checked"
+  }
+}

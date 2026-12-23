@@ -28,13 +28,7 @@ export const Heading = ({ title, note, className, children }: { title: string; n
   <div className={cn("flex shrink-0 flex-wrap items-baseline gap-x-2 text-sm", className)}><h2 className="font-medium">{title}</h2>{note && <span className="text-xs text-muted">{note}</span>}{children}</div>
 );
 
-/** A table as one part of a page: as tall as its rows, between two heights in rem. Cards on a phone take what they need. */
-export const TableBox = ({ rows, least, most, children }: { rows: number; least: number; most?: number; children: ReactNode }) => (
-  <div style={{ "--rows": rows + 1, "--least": `${least}rem`, "--most": most ? `${most}rem` : "none" } as React.CSSProperties}
-    className="flex h-[calc(var(--rows)*(var(--row-line)+2*var(--cell-py)+1px)+0.5rem)] max-h-(--most) min-h-(--least) shrink-0 flex-col phone:h-auto phone:max-h-none phone:min-h-0">
-    {children}
-  </div>
-);
+
 
 export type BackupState = "backed" | "excluded" | "mixed" | "drive";
 export const statePill = (state: BackupState): Pill => ({

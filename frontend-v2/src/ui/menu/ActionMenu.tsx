@@ -11,8 +11,9 @@ export const entriesOf = <Thing,>(actions: readonly (Action<Thing> | null)[], th
     const state = stateOf(action, things, may);
     if (!state.shown) return [];
     const entry = { id: action.id, label: say(action.label(things)), icon: action.icon, off: state.reason, testId: testId.action(action.id) };
-    if (!action.choices) return [{ ...entry, danger: action.danger, pro: state.pro, run: () => void action.run(things) }];
-    return [{ ...entry, more: action.choices.map(({ id, label }) => ({ id, label: say(label), run: () => void action.run(things, id) })) }];
+    const choices = typeof action.choices === "function" ? action.choices(things) : action.choices;
+    if (!choices?.length) return [{ ...entry, danger: action.danger, pro: state.pro, run: () => void action.run(things) }];
+    return [{ ...entry, more: choices.map(({ id, label }) => ({ id, label: say(label), run: () => void action.run(things, id) })) }];
   });
 
 interface Props<Thing> {

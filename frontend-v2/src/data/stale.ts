@@ -8,6 +8,8 @@ export type DataEvent =
   /** Snapshots were created, pinned or deleted. */
   | { type: "snapshots-changed"; repo: string; created?: boolean }
   | { type: "policies-changed"; repo: string }
+  /** Maintenance ran, or kopia was asked something about the whole repository. */
+  | { type: "repository-checked"; repo: string }
   | { type: "backblaze-refreshed"; repo: string };
 
 export function isStaleAfter(event: DataEvent, key: QueryKey): boolean {
@@ -18,6 +20,7 @@ export function isStaleAfter(event: DataEvent, key: QueryKey): boolean {
     case "index-published": return source === "index" || source === "snapshots";
     case "snapshots-changed": return source === "snapshots" || (area === "dashboard" && !!event.created);
     case "policies-changed": return source === "policies";
+    case "repository-checked": return area === "stats";
     case "backblaze-refreshed": return source === "backblaze";
   }
 }

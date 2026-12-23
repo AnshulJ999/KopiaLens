@@ -1,0 +1,14 @@
+import { queryOptions } from "@tanstack/react-query";
+import { api } from "@/api/client";
+import type { Answer } from "@/api/schema";
+import { repoKey } from "./areas";
+
+export type RepositoryStats = Answer<"/api/stats", "get">;
+
+/** What kopia says about a repository: its storage, content, maintenance and settings. */
+export const statsQuery = (repo: string) => queryOptions({
+  queryKey: repoKey("stats", repo),
+  queryFn: ({ signal }) => api.get("/api/stats", { query: { repo }, signal }),
+});
+/** Asks kopia again, which takes a few seconds. */
+export const readStatsAgain = (repo: string) => api.get("/api/stats", { query: { repo, refresh: true } });

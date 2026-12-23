@@ -5,24 +5,26 @@ import { Trans, useTranslation } from "react-i18next";
 import { useVolumes, type Volumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
 import * as format from "@/format/format";
-import { useDesign } from "@/look/design";
 import { ruleForFolder } from "@/panels/backblaze/GenerateRule";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
+import { Help } from "@/ui/Help";
 import { Input, Note } from "@/ui/parts";
 import type { TableSpec } from "@/ui/table/columns";
 import { Table } from "@/ui/table/Table";
+import { TableBox } from "@/ui/table/TableBox";
 import { ViewError } from "@/ui/ViewError";
-import { Figures, filesText, Heading, Page, statePill, TableBox } from "./parts";
+import { Figures, filesText, Heading, Page, statePill } from "./parts";
 import { showInSearch } from "./places";
 import { type Exclusions as Answer, exclusionsQuery, type NamedFolder, namedQuery } from "./queries";
 
 type Rule = Answer["impact"][number];
+const isFolderRule = ({ rule }: Rule) => rule.startsWith("folder:");
 
 const rules: TableSpec<Rule> = {
   id: "bz-impact", rowId: (r) => r.rule, sort: { column: "bytes", descending: true }, select: "one", empty: "backblaze:empty", actions: [],
   columns: [
-    { id: "rule", title: "backblaze:columns.rule", tip: "backblaze:tips.rule", card: "title", grows: true, min: 18, max: 200, cell: { kind: "text", value: (r) => r.rule } },
+    { id: "rule", title: "backblaze:columns.rule", tip: "backblaze:tips.rule", card: "title", grows: true, min: 18, max: 200, cell: { kind: "name", value: (r) => r.rule, folder: isFolderRule, bare: (r) => !isFolderRule(r) } },
     { id: "files", title: "backblaze:columns.files", tip: "backblaze:tips.ruleFiles", card: "note", cardText: (r) => filesText(r.files), min: 7.5, cell: { kind: "count", value: (r) => r.files } },
     { id: "bytes", title: "backblaze:columns.size", tip: "backblaze:tips.ruleSize", card: "value", min: 8, cell: { kind: "size", value: (r) => r.bytes } },
   ],
@@ -52,14 +54,14 @@ function NamingGaps({ repo }: { repo: string }) {
   const [asked, setAsked] = useState("");
   const { data, error, isFetching } = useQuery(namedQuery(repo, asked));
   const spec = useMemo(() => namedTable(repo, volumes), [repo, volumes]);
-  const plain = useDesign<"blue" | "plain">("bznaming", "blue") === "plain";
   return (
-    <div className={cn("shrink-0 rounded border p-3", plain ? "border-bd bg-surface" : "border-accent-bd bg-accent-bg")}>
-      <h2 className="mb-1 text-sm font-medium">{t("named.title")}</h2>
-      <Note className="mb-2"><Trans t={t} i18nKey="named.note" components={{ code: <code className="font-mono" /> }} /></Note>
-      <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); setAsked(typed.trim()); }}>
-        <Input aria-label={t("named.field")} placeholder={t("named.field")} value={typed} onChange={(e) => setTyped(e.target.value)} className="max-w-72 bg-surface" />
+    <div className="shrink-0 rounded border border-bd bg-surface px-2.5 py-1.5">
+      <form className="flex items-center gap-x-2.5 gap-y-1.5 phone:flex-wrap" onSubmit={(e) => { e.preventDefault(); setAsked(typed.trim()); }}>
+        <h2 className="shrink-0 text-sm font-medium phone:order-first">{t("named.title")}</h2>
+        <Input aria-label={t("named.field")} placeholder={t("named.field")} value={typed} onChange={(e) => setTyped(e.target.value)} className="h-(--ctl-h) max-w-60 min-w-32 text-(length:--fs-sm) phone:max-w-none phone:flex-1 phone:basis-52" />
         <Button type="submit" look="primary" disabled={isFetching}>{t("named.find")}</Button>
+        <Note className="min-w-0 flex-1 truncate phone:hidden">{t("named.short")}</Note>
+        <span className="phone:order-first phone:mr-auto"><Help><Trans t={t} i18nKey="named.note" components={{ code: <code className="font-mono" /> }} /></Help></span>
       </form>
       {error && <p role="alert" className="mt-2 text-xs text-danger">{error.message}</p>}
       {data && asked && <div className={cn("mt-2 transition-opacity", isFetching && "opacity-50")}><TableBox rows={data.rows.length} least={7} most={30}><Table spec={spec} rows={data.rows} may={may} /></TableBox></div>}

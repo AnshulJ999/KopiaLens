@@ -1,4 +1,4 @@
-import { ClockCounterClockwise, Copy, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Copy, Flask, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
 import { openTab } from "@/address/view";
 import type { Action } from "@/actions/action";
 import { pauseChoices, pauseOne, resumeOne, snapshotNow, stopBackup } from "@/actions/backups";
@@ -8,6 +8,7 @@ import { folderKey, folderOf, ownerOf } from "@/data/owners";
 import * as format from "@/format/format";
 import { showPolicy } from "@/panels/policy/PolicyPanel";
 import { DeleteSource } from "@/panels/source/DeleteSource";
+import { simulateSource } from "@/screens/snapshots/place";
 import { say, type Text } from "@/text/text";
 import { copyText } from "@/ui/copy";
 import { notifyFailure } from "@/ui/notice";
@@ -76,6 +77,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
     id: "show-snapshots", icon: ClockCounterClockwise, label: () => ({ key: "dashboard:actions.showSnapshots" }), run: one((row) => openTab(repo, "snapshots", { source: row.source })),
   };
   const showInTree: Action<SourceRow> = { id: "show-in-tree", icon: TreeStructure, label: () => ({ key: "dashboard:actions.showInTree" }), run: one((row) => openTab(repo, "tree", { source: row.source })) };
+  const simulate: Action<SourceRow> = { id: "simulate-source", icon: Flask, label: () => ({ key: "dashboard:actions.simulate" }), run: one((row) => simulateSource(repo, row.source)) };
   const now: Action<SourceRow> = {
     id: "snapshot-now", icon: UploadSimple, needs: "non_destructive",
     label: () => ({ key: "dashboard:actions.snapshotNow" }),
@@ -120,7 +122,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
     open: (row) => openTab(repo, "snapshots", { source: row.source }),
     empty: "dashboard:empty",
     ...(pageSize && { pageSize }),
-    actions: [showSnapshots, showInTree, null, now, pause, resume, openPolicy, null, copySource, null, deleteSource],
+    actions: [showSnapshots, showInTree, simulate, null, now, pause, resume, openPolicy, null, copySource, null, deleteSource],
     columns: [
       { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
         cell: { kind: "path", value: (r) => folderOf(r.source) }, sort: { by: "value", key: (r) => folderKey(r.source) } },

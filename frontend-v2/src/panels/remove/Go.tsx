@@ -26,9 +26,9 @@ export function Go({ repo, d, title, action }: Props) {
   const off = useWhyOff(repo, "full");
   const [busy, setBusy] = useState(false);
   const run = async () => {
-    if (!d.job || !proAllows(d.feature, repo)) return;
+    if (!d.job || (d.feature && !proAllows(d.feature, repo))) return;
     const yes = await ask({
-      title, facts: [d.what, ...d.facts], ...(d.callout && { callout: d.callout }), note: `${d.dry.checked ? "" : `${t("noDryRun")} `}${t("spaceLater")}`,
+      title, facts: [d.what, ...d.facts], ...(d.callout && { callout: d.callout }), note: `${d.dry.checked ? "" : `${t("noDryRun")} `}${d.note ?? t("spaceLater")}`,
       ...(d.command && { command: d.command }), confirm: action, danger: true,
     });
     if (!yes) return;

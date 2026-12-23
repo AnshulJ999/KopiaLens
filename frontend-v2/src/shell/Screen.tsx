@@ -1,17 +1,29 @@
 import type { Place } from "@/address/places";
 import { Foundation } from "@/dev/Foundation";
 import { Backblaze } from "@/screens/backblaze/Backblaze";
+import { Churn } from "@/screens/churn/Churn";
 import { Dashboard } from "@/screens/dashboard/Dashboard";
+import { Excluded } from "@/screens/excluded/Excluded";
+import { Logs } from "@/screens/logs/Logs";
 import { Policies } from "@/screens/policies/Policies";
+import { Repository } from "@/screens/repository/Repository";
 import { Search } from "@/screens/search/Search";
+import { Snapshots } from "@/screens/snapshots/Snapshots";
+import { Tasks } from "@/screens/tasks/Tasks";
 import { Tree } from "@/screens/tree/Tree";
 
 /** The screen of a tab. */
 export function Screen({ place: { repo, tab } }: { place: Place }) {
   if (repo === "bz") return <Backblaze repo={repo} tab={tab} />;
   if (tab === "dashboard") return <Dashboard repo={repo} />;
+  if (tab === "snapshots") return <Snapshots key={repo} repo={repo} />;
   if (tab === "tree") return <Tree key={repo} repo={repo} />;
   if (tab === "search") return <Search key={repo} repo={repo} />;
+  if (tab === "churn") return <Churn key={repo} repo={repo} />;
+  if (tab === "excluded") return <Excluded key={repo} repo={repo} />;
+  if (tab === "tasks") return <Tasks key={repo} repo={repo} />;
+  if (tab === "logs") return <Logs key={repo} repo={repo} />;
+  if (tab === "repository") return <Repository key={repo} repo={repo} />;
   if (tab === "policies" && repo !== "bz") return <Policies key={repo} repo={repo} />;
   return <Foundation open={repo} />;
 }

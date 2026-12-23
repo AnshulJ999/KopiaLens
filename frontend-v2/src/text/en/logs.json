@@ -1,0 +1,197 @@
+{
+  "failed": "Couldn't read the log",
+  "help": "What KopiaLens did: changes it made, jobs, index runs and its own log.",
+  "refresh": "Refresh",
+  "section": "Log",
+  "everyRepo": "All repos",
+  "views": {
+    "audit": "Audit",
+    "activity": "Activity",
+    "indexing": "Indexing",
+    "app": "App log",
+    "notices": "Notices"
+  },
+  "notes": {
+    "audit": "Every change made through KopiaLens, and who made it. This list is never cleared.",
+    "activity": "Deletes, restores, dry runs and other jobs. Double-click one to see its output.",
+    "indexing": "Each time KopiaLens read your backups: how long it took, and what failed or was skipped.",
+    "app": "KopiaLens's own log, for finding out why something went wrong. Settings, Advanced can turn on a more detailed one.",
+    "notices": "Messages you may have missed. They are gone once you reload the page."
+  },
+  "groups": {
+    "changes": "Changes",
+    "snapshots": "Snapshots",
+    "previews": "Previews",
+    "failed": "Failed"
+  },
+  "groupTips": {
+    "changes": "Everything that changed something, plus approvals, tokens and commands handed out",
+    "snapshots": "Snapshots you started",
+    "previews": "Dry runs and read-only checks",
+    "failed": "Actions that ended with an error"
+  },
+  "columns": {
+    "when": "When",
+    "event": "Event",
+    "action": "Action",
+    "repo": "Repo",
+    "summary": "Summary",
+    "by": "By",
+    "started": "Started",
+    "kind": "Kind",
+    "what": "What",
+    "state": "State",
+    "progress": "Progress",
+    "took": "Took",
+    "finished": "Finished",
+    "trigger": "Trigger",
+    "result": "Result",
+    "stages": "Stages",
+    "detail": "Detail",
+    "time": "Time",
+    "message": "Message"
+  },
+  "entry": {
+    "title": "Log entry",
+    "raw": "As recorded"
+  },
+  "state": {
+    "running": "Running",
+    "done": "Done",
+    "failed": "Failed",
+    "stopped": "Stopped"
+  },
+  "activity": {
+    "empty": "No jobs yet. Deletes, restores and dry runs show up here.",
+    "dry": "{{kind}} (dry run)"
+  },
+  "indexing": {
+    "empty": "No index runs yet",
+    "ok": "OK",
+    "failed": "Failed",
+    "skipped": "skipped: {{stages}}",
+    "sources_one": "{{count}} source couldn't be analyzed",
+    "sources_other": "{{count}} sources couldn't be analyzed",
+    "warnings_one": "{{count}} warning",
+    "warnings_other": "{{count}} warnings"
+  },
+  "notices": {
+    "empty": "No messages yet in this window"
+  },
+  "app": {
+    "level": "Show",
+    "debug": "Everything",
+    "info": "Info and above",
+    "warning": "Warnings and errors",
+    "error": "Errors only",
+    "file": "File",
+    "files": {
+      "app": "App log",
+      "debug": "Debug log"
+    },
+    "empty": "Nothing at this level",
+    "cut": "Only the newest part is shown. The whole file is {{path}}."
+  },
+  "audit": {
+    "empty": "Nothing here yet",
+    "exit": "Exit code {{code}}",
+    "token": "{{name}} (token)",
+    "global": "Global",
+    "aFile": "a file",
+    "excludeDelete": "Exclude and delete",
+    "event": {
+      "failed": "Failed",
+      "executed": "Done",
+      "generated": "Prepared",
+      "dry-run": "Dry run",
+      "mount": "Mounted",
+      "unmount": "Unmounted",
+      "config": "Settings"
+    },
+    "action": {
+      "remove-files": "Remove files",
+      "remove-files-chunked": "Remove folder",
+      "remove-files-commands": "Remove files (commands)",
+      "snapshot-delete": "Delete snapshots",
+      "snapshot-delete-commands": "Delete snapshots (commands)",
+      "remove-plan": "Removal plan",
+      "remove-bat": "Removal script",
+      "prune-versions": "Prune versions",
+      "policy-write": "Save policy",
+      "policy-set": "Save policy",
+      "policy-delete": "Delete policy",
+      "policy-import": "Import policies",
+      "policy-backup": "Back up policies",
+      "policy-restore": "Restore policies",
+      "snapshot-create": "New snapshot",
+      "snapshot-pin": "Pin snapshots",
+      "snapshot-verify": "Verify backups",
+      "snapshot-estimate": "Estimate size",
+      "write-mode": "Permissions",
+      "encryption-level": "Encryption level",
+      "encryption-reset": "Reset encryption",
+      "blob-stats": "Blob stats",
+      "repo-attach": "Add repository",
+      "repo-remove": "Remove repository",
+      "repo-unlock": "Unlock repository"
+    },
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
+    "snapshots_one": "{{count}} snapshot",
+    "snapshots_other": "{{count}} snapshots",
+    "policies_one": "{{count}} policy",
+    "policies_other": "{{count}} policies",
+    "batches_one": "in {{count}} batch",
+    "batches_other": "in {{count}} batches",
+    "errors_one": "{{count}} error",
+    "errors_other": "{{count}} errors",
+    "stopped": "stopped early",
+    "pruned": {
+      "done_one": "Removed {{count}} version of {{name}} from {{snapshots}}",
+      "done_other": "Removed {{count}} versions of {{name}} from {{snapshots}}",
+      "would_one": "Would remove {{count}} version of {{name}} from {{snapshots}}",
+      "would_other": "Would remove {{count}} versions of {{name}} from {{snapshots}}"
+    },
+    "removed": {
+      "done": "Removed {{items}}",
+      "would": "Would remove {{items}}"
+    },
+    "removedFrom": {
+      "done": "Removed {{items}} from {{source}}",
+      "would": "Would remove {{items}} from {{source}}"
+    },
+    "deleted": {
+      "done": "Deleted {{snapshots}}",
+      "would": "Would delete {{snapshots}}"
+    },
+    "restored": "Restored to {{target}}",
+    "restoredMany": "Restored to {{target}} ({{items}})",
+    "maintenance": {
+      "full": "Full maintenance",
+      "quick": "Quick maintenance",
+      "none": ", safety none"
+    },
+    "savedPolicies": "Saved {{policies}}",
+    "excluded": {
+      "done": "Removed {{items}} after excluding them in {{policies}}",
+      "would": "Would remove {{items}} after excluding them in {{policies}}"
+    },
+    "rulesAdded_one": "{{count}} rule added",
+    "rulesAdded_other": "{{count}} rules added",
+    "rulesRemoved_one": "{{count}} rule removed",
+    "rulesRemoved_other": "{{count}} rules removed",
+    "policyRules": "{{policy}}: {{rules}}",
+    "policySaved": "{{policy}}: settings changed",
+    "policyDeleted": "Deleted the policy of {{policy}}",
+    "sources_one": "{{count}} source",
+    "sources_other": "{{count}} sources",
+    "everySource": "every source",
+    "commandsFor": "Commands for {{what}}",
+    "verified": "Checked {{checked}}",
+    "verifiedFiles": "Checked {{checked}}, with {{percent}}% of the files read back",
+    "estimated": "Estimated {{path}}",
+    "snapshotOf": "Snapshot of {{path}}",
+    "pinned": "Pinned {{snapshots}}",
+    "unpinned": "Unpinned {{snapshots}}"
+  }
+}

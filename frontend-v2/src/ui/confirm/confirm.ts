@@ -21,7 +21,7 @@ export interface Question {
   danger?: boolean;
   /** A word to type first. Kept for the one action that deletes a folder's whole history. */
   typed?: string;
-  input?: { label: string; value?: string; placeholder?: string; type?: "text" | "number" | "datetime-local"; min?: number | string };
+  input?: { label: string; value?: string; placeholder?: string; type?: "text" | "number" | "password" | "datetime-local"; min?: number | string };
   offerDontAsk?: boolean;
 }
 

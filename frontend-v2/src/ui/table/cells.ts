@@ -68,10 +68,17 @@ const words = new Intl.Collator(undefined, { sensitivity: "base", numeric: true 
 export const compare = (a: string | number, b: string | number): number =>
   typeof a === "number" && typeof b === "number" ? (a === b ? 0 : a < b ? -1 : 1) : words.compare(String(a), String(b));
 
+/** 1 or -1 where only one of two keys has a value and the column keeps the others at the end; 0 where the keys decide. */
+export const missingLast = <Row>({ sort }: Column<Row>, a: string | number, b: string | number): number =>
+  sort && sort.by === "value" && sort.missing && (a === -Infinity) !== (b === -Infinity) ? (a === -Infinity ? 1 : -1) : 0;
+
 /** Rows in the order a sort asks for; as they are when the column isn't there or can't be sorted. */
 export function inOrder<Row>(rows: readonly Row[], columns: readonly Column<Row>[], { column: id, descending }: Sort): Row[] {
   const column = columns.find((c) => c.id === id);
   if (!column || column.sort === false) return [...rows];
   const keys = new Map(rows.map((row) => [row, sortKey(column, row)]));
-  return rows.toSorted((a, b) => compare(keys.get(a) ?? "", keys.get(b) ?? "") * (descending ? -1 : 1));
+  return rows.toSorted((a, b) => {
+    const [x, y] = [keys.get(a) ?? "", keys.get(b) ?? ""];
+    return missingLast(column, x, y) || compare(x, y) * (descending ? -1 : 1);
+  });
 }

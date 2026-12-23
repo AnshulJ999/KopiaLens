@@ -29,7 +29,7 @@ interface Common {
 
 /** One thing in a toolbar. Described rather than drawn, because it also has to work as a menu entry. */
 export type ToolItem = Common & (
-  | { button: string; icon?: Icon; iconOnly?: boolean; look?: ButtonLook; busy?: boolean; off?: string | null; on?: boolean; /** The mark of a Pro feature. */ pro?: boolean; run: () => void }
+  | { button: string; icon?: Icon; iconOnly?: boolean; look?: ButtonLook; busy?: boolean; off?: string | null; on?: boolean; /** The mark of a Pro feature. */ pro?: boolean; /** One of several filters that can be on together. */ chip?: boolean; run: () => void }
   | { menu: string; tone?: "warn" | "danger" | undefined; entries: MenuEntry[] }
   /** One of a few: shows the one that is on, or all of them side by side. */
   | { choice: string; value: string; choices: readonly { id: string; label: string; tip?: string; off?: boolean }[]; onChoose: (id: string) => void; beside?: boolean; wide?: boolean; before?: string }
@@ -66,7 +66,7 @@ function Item({ item, copy }: { item: ToolItem; copy?: boolean }): ReactNode {
     const { button, icon, iconOnly, look, busy, off, on, run } = item;
     return (
       <Button {...named} title={off ?? item.tip} look={look ?? "normal"} disabled={!!off || !!busy} aria-pressed={on} aria-label={iconOnly ? button : undefined} onClick={run}
-        className={cn(iconOnly && "w-(--ctl-h) px-0", on && "border-fg bg-sel", busy && "[&_svg]:animate-spin")} {...(icon && { icon })}>
+        className={cn(iconOnly && "w-(--ctl-h) px-0", item.chip && "h-6 rounded-full text-(length:--fs-xs) text-muted", on && "border-fg bg-sel", item.chip && on && "font-medium text-fg", busy && "[&_svg]:animate-spin")} {...(icon && { icon })}>
         {!iconOnly && button}{item.pro && <ProTag />}
       </Button>
     );

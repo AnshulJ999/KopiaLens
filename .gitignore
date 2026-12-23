@@ -9,7 +9,7 @@ repos.json
 users.json
 .env
 .env.*
-logs/
+/logs/
 private/
 packaging/docker/devnotes/
 

@@ -1,0 +1,105 @@
+{
+  "help": "Storage, maintenance and health of this repository.",
+  "failed": "Couldn't read this repository",
+  "refresh": "Refresh",
+  "refreshTip": "Read everything from kopia again",
+  "updated": "Updated {{when}}",
+  "unknown": "Unknown",
+  "on": "On",
+  "off": "Off",
+  "health": {
+    "title": "Health",
+    "warnings_one": "{{count}} warning",
+    "warnings_other": "{{count}} warnings",
+    "fine": "All checks passed.",
+    "fix": "Copy fix",
+    "fixTip": "Copy: {{command}}"
+  },
+  "storage": {
+    "title": "Storage",
+    "free": "{{free}} free of {{all}}",
+    "id": "ID {{id}}…"
+  },
+  "content": {
+    "title": "Content",
+    "count_one": "{{shown}} content",
+    "count_other": "{{shown}} contents",
+    "logical": "Logical {{size}}",
+    "packed": "Packed {{size}}",
+    "packedSaved": "Packed {{size}} ({{percent}}% saved)",
+    "change": "7-day change {{size}}"
+  },
+  "maintenance": {
+    "title": "Maintenance",
+    "owner": "Owner {{owner}}",
+    "notUs": "Another computer runs this repository's maintenance",
+    "lastQuick": "Last quick run {{when}}",
+    "lastFull": "Last full run {{when}}",
+    "lastFullFailed": "Last full run {{when}} (failed)",
+    "lastRun": "Last run {{when}}",
+    "nextQuick": "Next quick run {{when}}",
+    "nextFull": "Next full run {{when}}",
+    "run": "Run maintenance…"
+  },
+  "index": {
+    "title": "KopiaLens index",
+    "audit": "Audit log {{size}}"
+  },
+  "details": {
+    "title": "Details",
+    "verify": "Verify backups…",
+    "edit": "Edit…",
+    "description": "Description",
+    "file": "Connection file",
+    "as": "Connected as",
+    "readOnly": "{{who}} (read-only)",
+    "scripts": "Snapshot scripts",
+    "scriptsOn": "Allowed on this computer",
+    "scriptsOff": "Off on this computer",
+    "encryption": "Encryption",
+    "hash": "Hash",
+    "splitter": "Splitter",
+    "ecc": "Error correction",
+    "format": "Format version",
+    "formatIndex": "{{version}} (index {{index}})",
+    "pack": "Pack size",
+    "epochs": "Epoch index"
+  },
+  "describe": {
+    "title": "Repository description",
+    "label": "Description",
+    "hint": "Main backups",
+    "save": "Save",
+    "saved": "Description saved"
+  },
+  "pruning": {
+    "title": "Versions worth pruning",
+    "note": "Old versions of big files that free the most on their own",
+    "inSearch": "Open in Search",
+    "inSearchTip": "The same list in Search: sorting, columns and CSV",
+    "find": "Find them"
+  },
+  "raw": {
+    "title": "Raw kopia output",
+    "status": "Repository status",
+    "content": "Content stats",
+    "maintenance": "Maintenance",
+    "cache": "Cache info",
+    "blobs": "Blob stats"
+  },
+  "blobs": {
+    "open": "Run blob stats…",
+    "running": "Running…",
+    "slow": "Slow on large repositories",
+    "ask": "Run blob stats?",
+    "note": "Lists every file in the repository's storage. On a large repository this takes a long time and keeps the disk busy. You can stop it from the progress panel.",
+    "run": "Run blob stats",
+    "job": "blob stats"
+  },
+  "retention": {
+    "failed_one": "Retention check did not run: {{failed}} of {{count}} source failed",
+    "failed_other": "Retention check did not run: {{failed}} of {{count}} sources failed",
+    "mismatch_one": "Retention check: {{mismatches}} of {{count}} source disagrees with kopia",
+    "mismatch_other": "Retention check: {{mismatches}} of {{count}} sources disagree with kopia"
+  }
+}

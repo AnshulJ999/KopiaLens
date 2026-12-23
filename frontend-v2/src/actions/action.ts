@@ -18,6 +18,8 @@ export interface Permissions {
   markedFeatures: ReadonlySet<string>;
 }
 
+export interface ActionChoice { id: string; label: Text }
+
 /**
  * Something the user can do to one or more things of the same kind (files, snapshots, sources).
  * Defined once; the right-click menu, the "…" button, toolbars, panel footers and shortcuts are all
@@ -41,18 +43,19 @@ export interface Action<Thing> {
   applies?: (things: readonly Thing[]) => boolean;
   /** Why it can't run right now although it could: it is then shown greyed, with this reason. */
   blocked?: (things: readonly Thing[]) => Text | null;
-  /** It comes with a choice, such as for how long: a list opens beside it. */
-  choices?: readonly { id: string; label: Text }[];
+  /** It comes with a choice, such as for how long: a list opens beside it. Where these things leave no choice (an empty list), it is an ordinary entry. */
+  choices?: readonly ActionChoice[] | ((things: readonly Thing[]) => readonly ActionChoice[]);
   /** `choice` is the id of the one that was picked, where there are choices. */
   run: (things: readonly Thing[], choice?: string) => void | Promise<void>;
 }
 
 /** The same action for other things that stand for these, such as a table's rows for files. */
 export const actionFor = <Row, Thing>(action: Action<Thing>, thingOf: (row: Row) => Thing): Action<Row> => {
-  const { label, applies, blocked, run, ...rest } = action;
+  const { label, applies, blocked, choices, run, ...rest } = action;
   const all = (rows: readonly Row[]) => rows.map(thingOf);
   return {
     ...rest,
+    ...(choices && { choices: typeof choices === "function" ? (rows: readonly Row[]) => choices(all(rows)) : choices }),
     label: (rows) => label(all(rows)),
     run: (rows, choice) => run(all(rows), choice),
     ...(applies && { applies: (rows: readonly Row[]) => applies(all(rows)) }),

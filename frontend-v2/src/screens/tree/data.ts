@@ -5,6 +5,7 @@ import type { Answer } from "@/api/schema";
 import { changeView } from "@/address/view";
 import { repoKey } from "@/data/areas";
 import { EVERY_SOURCE } from "@/data/owners";
+import { type SnapshotList, snapshotListQuery } from "@/data/snapshots";
 
 export type TreeAnswer = Answer<"/api/tree", "get">;
 export type TreeChild = TreeAnswer["children"][number];
@@ -43,10 +44,7 @@ export const treeQuery = (repo: string, ask: TreeAsk) => queryOptions({
   placeholderData: keepPreviousData,
 });
 
-export const snapshotsQuery = (repo: string, source: string) => queryOptions({
-  queryKey: repoKey("snapshots", repo, source),
-  queryFn: async ({ signal }) => (await api.get("/api/snapshots", { query: { repo, source }, signal })).snapshots,
-});
+export const snapshotsQuery = (repo: string, source: string) => ({ ...snapshotListQuery(repo, source), select: (list: SnapshotList) => list.snapshots });
 
 export const openFolder = (repo: string, folder: string): void => changeView(repo, "tree", TREE, { folder }, true);
 

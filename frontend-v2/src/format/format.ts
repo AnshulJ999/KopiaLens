@@ -59,6 +59,21 @@ export function moment(time: string | number): string {
   return dateFormats(`${dates ?? ""}|moment|${hour12}`).format(d);
 }
 
+const stamps = kept((key) => {
+  const [tag = "", iso, h12] = key.split("|");
+  const time = { hour: "numeric", minute: "2-digit", second: "2-digit", ...(h12 !== "undefined" && { hour12: h12 === "true" }) } as const;
+  return new Intl.DateTimeFormat(iso === "true" ? undefined : locale(tag), iso === "true" ? time : { month: "short", day: "numeric", ...time });
+});
+
+/** A time to the second, as a log needs it. */
+export function stamp(time: string | number): string {
+  const d = toDate(time);
+  if (Number.isNaN(d.getTime())) return String(time).slice(0, 19);
+  const { dates, isoDates, hour12 } = styles();
+  const text = stamps(`${dates ?? ""}|${!!isoDates}|${hour12}`).format(d);
+  return isoDates ? `${isoDay(d)} ${text}` : text;
+}
+
 /** A time of day alone. */
 export const clock = (d: Date): string => dateFormats(`|clock|${styles().hour12}`).format(d);
 

@@ -1,0 +1,50 @@
+{
+  "title": "Run maintenance",
+  "help": "A quick run tidies the index and cache. A full run deletes data no snapshot uses any more, which is when space comes back.",
+  "reading": "Reading maintenance info…",
+  "runs": "Runs as a job. Kopia usually needs a few runs to return all space.",
+  "notOwner": "This computer is not the maintenance owner ({{owner}}). Kopia refuses to run maintenance from here.",
+  "noneNow": "Safety none deletes unused data immediately. Run it only when no snapshot is in progress on this repository.",
+  "long": "A full run after a large delete can take hours. It keeps running in the background.",
+  "type": {
+    "quick": "Quick",
+    "quickTip": "Index and cache housekeeping. Frees little space.",
+    "full": "Full",
+    "fullTip": "Deletes data no snapshot uses any more"
+  },
+  "safety": {
+    "full": "Normal",
+    "fullTip": "Kopia waits before deleting unused data. Space returns over later runs.",
+    "none": "None",
+    "noneTip": "Deletes unused data now. For single-user repositories."
+  },
+  "facts": {
+    "repository": "Repository",
+    "type": "Type",
+    "safety": "Safety",
+    "owner": "Owner",
+    "unknown": "unknown",
+    "lastQuick": "Last quick run",
+    "lastFull": "Last full run",
+    "lastRun": "Last run",
+    "nextFull": "Next scheduled full",
+    "disk": "Disk",
+    "free": "{{free}} free of {{all}}"
+  },
+  "ask": {
+    "quick": "Run quick maintenance?",
+    "full": "Run full maintenance?"
+  },
+  "run": {
+    "quick": "Run quick maintenance",
+    "full": "Run full maintenance"
+  },
+  "job": {
+    "quick": "quick maintenance",
+    "full": "full maintenance"
+  },
+  "jobNone": {
+    "quick": "quick maintenance, safety none",
+    "full": "full maintenance, safety none"
+  }
+}

@@ -4,6 +4,9 @@ html[data-d-rowheight="29"] { --row-line: 1.25rem; }
 html[data-d-rowheight="31"] { --row-line: 1.375rem; }
 /* On the element itself, not on what the engine makes of it: widths are measured before it is built. */
 .kl-table { font-size: 0.78125rem; }
+/* A list that is read rather than worked in, such as a log, can be smaller. */
+.kl-small-table { --row-line: 1.125rem; }
+.kl-small-table .kl-table, .kl-small-table .kl-table.tabulator { font-size: 0.6875rem; }
 .kl-table.tabulator { border: 1px solid var(--bd); border-radius: var(--r-lg); background: var(--surface); font-size: 0.78125rem; overflow: hidden; }
 .kl-table.tabulator:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 .kl-table .tabulator-header,
@@ -86,6 +89,14 @@ html.dark { --folder-ic: #f0b93a; --ft-image: #22d3ee; --ft-audio: #c084fc; --ft
 .kl-pill.kl-warn { border-color: var(--warn-bd); background: var(--warn-bg); color: var(--warn); }
 .kl-pill.kl-danger { border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger); }
 .kl-pill.kl-accent { border-color: var(--accent-bd); background: var(--accent-bg); color: var(--accent); }
+/* Retention rules, by type in kopia's own colours, or in the colour chosen in Settings. */
+.kl-pill.kl-rt { border-color: transparent; color: #fff; }
+.kl-rt.kl-rt-latest { background: #5da745; } .kl-rt.kl-rt-daily { background: #159489; } .kl-rt.kl-rt-weekly { background: #f3712b; }
+.kl-rt.kl-rt-monthly { background: #787a7d; } .kl-rt.kl-rt-annual { background: #c49508; } .kl-rt.kl-rt-other { background: #5b89b4; }
+html.dark .kl-rt.kl-rt-latest { background: #498235; } html.dark .kl-rt.kl-rt-daily { background: #127d74; } html.dark .kl-rt.kl-rt-weekly { background: #c14b0b; }
+html.dark .kl-rt.kl-rt-monthly { background: #6e7072; } html.dark .kl-rt.kl-rt-other { background: #47729a; }
+.kl-pill.kl-rt.kl-rt-own { background: var(--rt-own); color: var(--rt-own-fg); }
+.kl-faded { opacity: 0.75; }
 .kl-share { display: inline-block; width: 4rem; height: 0.375rem; margin-right: 0.375rem; overflow: hidden; border-radius: 999px; background: var(--bd-soft); vertical-align: middle; }
 .kl-share > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .kl-row-button { height: 1.375rem; padding: 0 0.5rem; border-radius: var(--r-md); color: var(--muted); }

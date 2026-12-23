@@ -1,0 +1,103 @@
+{
+  "failed": "Couldn't list this folder",
+  "empty": "Nothing to show",
+  "locations": "Locations",
+  "help": "Not backed up means on disk but in no latest snapshot of any repository. Shows this computer's drives and the places added in Settings > Disk scanning.",
+  "getEverything": "Get Everything",
+  "notIndexed": "Everything doesn't index this location.",
+  "notADrive": "Open a folder first. A whole drive can't be excluded.",
+  "as": "backed up as {{path}}",
+  "asOn": "backed up as {{path}} on {{computer}}",
+  "show": {
+    "label": "Show",
+    "excluded": "Not backed up",
+    "backed": "Backed up",
+    "all": "All"
+  },
+  "line": {
+    "locations_one": "{{count}} location",
+    "locations_other": "{{count}} locations",
+    "items_one": "{{shown}} item",
+    "items_other": "{{shown}} items",
+    "excluded": "{{size}} not backed up",
+    "counted": "counted {{when}}",
+    "unreadable_one": "{{count}} folder couldn't be read",
+    "unreadable_other": "{{count}} folders couldn't be read",
+    "unreadableTip": "Couldn't read:"
+  },
+  "advice": {
+    "off": "Disk scanning is off. Turn it on to see what isn't backed up.",
+    "scanner": "Turn on the KopiaLens scanner to compare your disks with your backups.",
+    "noTool": "Everything's command-line tool (es.exe) wasn't found. Set its path in Disk scanning settings.",
+    "notRunning": "Everything isn't running. Start it, or turn on the KopiaLens scanner.",
+    "install": "Install Everything to see what isn't backed up, or turn on the KopiaLens scanner.",
+    "none": "Disk scanning isn't available."
+  },
+  "scan": {
+    "waiting": "Waiting to count {{path}}",
+    "counting": "Counting {{path}}",
+    "stop": "Stop",
+    "stopIt": "Stop counting {{path}}"
+  },
+  "status": {
+    "backed": "backed up",
+    "excluded": "NOT backed up",
+    "partial": "partial",
+    "new": "new (not yet)",
+    "drive": "drive",
+    "counting": "counting…",
+    "not_counted": "not counted",
+    "other_disk": "other disk",
+    "empty": "empty"
+  },
+  "unknown": {
+    "counting": "Counting…",
+    "not_counted": "Not counted",
+    "other_disk": "Other disk",
+    "not_indexed": "Not indexed"
+  },
+  "unknownTip": {
+    "used": "{{size}} used on this drive",
+    "other_disk": "Another disk mounted here. Open it to count it.",
+    "not_indexed": "Everything doesn't index this location"
+  },
+  "columns": {
+    "name": "Name",
+    "status": "Status",
+    "total": "Total",
+    "backed": "Backed Up",
+    "excluded": "Excluded",
+    "share": "% Excl",
+    "files": "Files",
+    "backedFiles": "Backed Files",
+    "excludedFiles": "Excl Files",
+    "lastBacked": "Last backed",
+    "repo": "Repo",
+    "backblaze": "Also in BZ",
+    "modified": "Modified"
+  },
+  "tips": {
+    "total": "Size on disk",
+    "backed": "In the latest snapshots",
+    "excluded": "On disk, but in no latest snapshot",
+    "share": "Share of its size that isn't backed up",
+    "lastBacked": "When it was last backed up",
+    "repo": "The repositories that hold it",
+    "backblaze": "What Backblaze holds of it"
+  },
+  "actions": {
+    "count": "Count size",
+    "backUp": "Back this up…",
+    "policy": "Policy…"
+  },
+  "backUp": {
+    "title": "Back this up",
+    "note": "Each command makes a first snapshot in that repository. Its schedule and rules then come from the repository's Global policy."
+  },
+  "details": {
+    "backed": "Backed up",
+    "share": "% Excluded",
+    "files": "Files (total / excluded)",
+    "repo": "Backed by repo"
+  }
+}

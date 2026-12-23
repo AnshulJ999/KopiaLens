@@ -1,0 +1,69 @@
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { api } from "@/api/client";
+import type { Answer } from "@/api/schema";
+import { openTab } from "@/address/view";
+import { viewNow } from "@/address/views";
+import { repoKey } from "@/data/areas";
+import { queryClient } from "@/data/client";
+import { nameOf, separatorOf, trail, withoutEnd } from "@/format/paths";
+import { notifyFailure } from "@/ui/notice";
+
+export type Drives = Answer<"/api/excluded/drives", "get">;
+export type Drive = Drives["drives"][number];
+export type Listing = Answer<"/api/excluded/list", "get">;
+export type Entry = Listing["items"][number];
+export type Scan = Listing["scans"][number];
+export type DiskLookup = Drives["disk_lookup"];
+export type BackedUpAs = NonNullable<Drive["backed_up_as"]>;
+
+/** What the tab's address can say. No folder: the drives, and the places added in Settings. */
+export const EXCLUDED = { folder: "", show: "" };
+export const SHOWN = ["excluded", "backed", "all"] as const;
+export type Shown = (typeof SHOWN)[number];
+
+export const openLocation = (repo: string, folder: string): void => {
+  const { folder: _before, ...view } = viewNow(repo, "excluded");
+  openTab(repo, "excluded", { ...view, ...(folder && { folder }) });
+};
+
+// While something is counted, the figures come in one by one. Asking again only reads what is there.
+const AGAIN = 3000;
+
+export const drivesQuery = (repo: string) => queryOptions({
+  queryKey: repoKey("excluded", repo, "drives"),
+  queryFn: ({ signal }) => api.get("/api/excluded/drives", { signal }),
+  refetchInterval: ({ state: { data } }) => (data && (data.drives.some((d) => d.counting) || data.disk_lookup.scans.length) ? AGAIN : false),
+});
+export const listQuery = (repo: string, folder: string) => queryOptions({
+  queryKey: repoKey("excluded", repo, "list", folder),
+  queryFn: ({ signal }) => api.get("/api/excluded/list", { query: { path: folder }, signal }),
+  placeholderData: keepPreviousData,
+  refetchInterval: ({ state: { data } }) => (data && (data.counting || data.scans.length) ? AGAIN : false),
+});
+const reload = (repo: string) => queryClient.invalidateQueries({ queryKey: repoKey("excluded", repo) });
+
+export const countSize = (repo: string, path: string): Promise<void> => api.post("/api/disk-lookup/count", { path }).then(() => reload(repo), notifyFailure);
+export const stopCounting = (repo: string, id: number): Promise<void> => api.post("/api/disk-lookup/stop", { id }).then(() => reload(repo), notifyFailure);
+/** Counts the tab started by itself stop once it is left; one that was asked for goes on. */
+export const leaveScans = (): void => void api.post("/api/disk-lookup/left", {}).catch(() => { /* they end by themselves */ });
+
+/** A folder of its own on this computer: "C:" alone would be the open folder of that drive. */
+const whole = (path: string): string => (/^[A-Za-z]:$/.test(path) ? `${path}\\` : path);
+
+/** The drive or added place a folder is in, the longest that fits, so that the way to it starts there. */
+function rootOf(drives: readonly Drive[], folder: string): Drive | undefined {
+  const same = (path: string) => (separatorOf(path) === "\\" ? withoutEnd(path).toLowerCase() : withoutEnd(path));
+  const inside = (d: Drive) => {
+    const [root, separator] = [same(d.path), separatorOf(d.path)];
+    return same(folder) === root || same(folder).startsWith(root.endsWith(separator) ? root : root + separator);
+  };
+  return drives.filter(inside).toSorted((a, b) => withoutEnd(b.path).length - withoutEnd(a.path).length)[0];
+}
+
+/** From the drive or place down to a folder. */
+export function crumbsOf(drives: readonly Drive[], folder: string): { id: string; label: string }[] {
+  if (!folder) return [];
+  const root = rootOf(drives, folder);
+  const steps = trail(withoutEnd(folder), root?.path ?? "").map((path) => ({ id: whole(path), label: nameOf(path) || path }));
+  return root ? [{ id: root.path, label: withoutEnd(root.path) }, ...steps] : steps;
+}

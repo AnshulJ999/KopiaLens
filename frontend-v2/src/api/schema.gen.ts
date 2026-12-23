@@ -2202,7 +2202,8 @@ export interface paths {
          * Audit Tail
          * @description The last ``limit`` audit rows the Logs tab shows (oldest first), the file size and a count
          *     per filter chip. ``groups`` lists the chips that are on (none = everything); ``hide_routine``
-         *     is the tickbox's filter, used when the chips are switched off in the frontend.
+         *     is the tickbox's filter, used when the chips are switched off in the frontend. ``repo`` keeps
+         *     the rows and the counts to one repository.
          */
         get: operations["audit_tail_api_audit_get"];
         put?: never;
@@ -7916,6 +7917,8 @@ export interface components {
             bz_queue_depth?: number;
             bz_queue_collapse?: boolean;
             /** @enum {string} */
+            bz_sessions_layout?: "stacked" | "beside";
+            /** @enum {string} */
             index_mode: "daily" | "interval" | "off";
             index_time: string;
             index_interval: number;
@@ -9486,6 +9489,8 @@ export interface components {
             bz_churn_collapse?: boolean;
             bz_queue_depth?: number;
             bz_queue_collapse?: boolean;
+            /** @enum {string} */
+            bz_sessions_layout?: "stacked" | "beside";
             /** @enum {string} */
             index_mode: "daily" | "interval" | "off";
             index_time: string;
@@ -13357,6 +13362,7 @@ export interface operations {
                 limit?: number;
                 groups?: string;
                 hide_routine?: boolean;
+                repo?: string;
             };
             header?: never;
             path?: never;

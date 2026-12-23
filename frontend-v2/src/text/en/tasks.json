@@ -1,0 +1,86 @@
+{
+  "failed": "Couldn't load the tasks",
+  "none": "Backups, maintenance and actions show here when they run",
+  "noMatch": "No tasks match these filters",
+  "help": "Backups, maintenance and KopiaLens jobs, running and finished. Click one for its figures and output.",
+  "refresh": "Refresh",
+  "refreshTip": "Reload the list",
+  "kept_one": "Kept {{count}} day",
+  "kept_other": "Kept {{count}} days",
+  "keptTip": "How long finished backups and maintenance stay here. Change it in Settings, Advanced.",
+  "everyKind": "All kinds",
+  "everyRepo": "All repositories",
+  "hideRoutine": "Hide routine",
+  "hideRoutineTip_one": "Tasks that finished without errors in under {{count}} second",
+  "hideRoutineTip_other": "Tasks that finished without errors in under {{count}} seconds",
+  "filter": "Apply",
+  "filterLabel": "Filter tasks",
+  "filterHint": "Filter by folder or text",
+  "runningAt": "Running {{percent}}%",
+  "cantOpen": "This task couldn't be opened",
+  "openJob": "Open in job panel",
+  "asWindow": "Open as a full-size popup",
+  "asPanel": "Show as a small panel under the list",
+  "show": {
+    "all": "All",
+    "running": "Running",
+    "failed": "Failed"
+  },
+  "status": {
+    "running": "Running",
+    "success": "Succeeded",
+    "warning": "Finished with errors",
+    "failed": "Failed",
+    "canceled": "Canceled",
+    "canceling": "Canceling"
+  },
+  "columns": {
+    "started": "Started",
+    "status": "Status",
+    "kind": "Kind",
+    "what": "What",
+    "repository": "Repository",
+    "took": "Took",
+    "files": "Files",
+    "hashed": "Hashed",
+    "cached": "Cached",
+    "uploaded": "Uploaded",
+    "errors": "Errors"
+  },
+  "tips": {
+    "files": "Files read (hashed) plus files kopia knew were unchanged (cached)",
+    "hashed": "Data read and checked because it was new or changed",
+    "cached": "Data skipped because it hadn't changed",
+    "uploaded": "New data written to the repository"
+  },
+  "summary": {
+    "running": "Running for {{took}}",
+    "percent": "{{percent}}%",
+    "left": "about {{left}} left",
+    "success": "Succeeded after {{took}}",
+    "warning": "Finished after {{took}} with errors"
+  },
+  "facts": {
+    "started": "Started",
+    "finished": "Finished",
+    "duration": "Duration",
+    "steps": "Steps",
+    "of": "{{done}} of {{total}}"
+  },
+  "log": {
+    "label": "Log",
+    "own": "Output",
+    "kopia": "Full log",
+    "whole": "kopia's own log",
+    "cut": "The last part of kopia's own log",
+    "waiting": "Waiting for output…",
+    "none": "No log for this task."
+  },
+  "stop": {
+    "button": "Stop",
+    "task": "task",
+    "ask": "Stop this {{kind}}?",
+    "confirm": "Stop",
+    "stopping": "Stopping…"
+  }
+}

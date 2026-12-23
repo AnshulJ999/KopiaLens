@@ -23,8 +23,10 @@ export interface TableProps<Row> {
   may: Permissions;
   /** What the rows are of, such as the open folder: another one starts at the top, or where it was left. */
   about?: string;
-  /** The rows picked with Ctrl and Shift. Change it from outside by changing `picked`. */
+  /** The rows picked with Ctrl and Shift; none once the table is built anew. */
   onSelect?: (rows: Row[]) => void;
+  /** Picks exactly these rows when it changes to another object. */
+  pick?: { ids: readonly string[] } | undefined;
   /** Clears the selection when it goes up. */
   cleared?: number;
   /** The rows on screen, for values worked out as they come into view. */
@@ -45,7 +47,7 @@ export function Table<Row>(props: TableProps<Row>) {
 
 const byId = <Row,>(actions: readonly (Action<Row> | null)[], id: string) => actions.find((a) => a?.id === id);
 
-function Grid<Row>({ spec, rows, may, about = "", onSelect, cleared = 0, onVisible, sort, onSort, empty, waiting }: TableProps<Row>) {
+function Grid<Row>({ spec, rows, may, about = "", onSelect, pick, cleared = 0, onVisible, sort, onSort, empty, waiting }: TableProps<Row>) {
   const { t } = useTranslation("table");
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<TableEngine<Row> | null>(null);
@@ -97,6 +99,10 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, cleared = 0, onVisib
     },
   }));
 
+  const forget = useEffectEvent(() => {
+    setSeveral(false);
+    onSelect?.([]);
+  });
   useEffect(() => {
     if (!host.current) return;
     const made = build(host.current, spec);
@@ -104,6 +110,7 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, cleared = 0, onVisib
     return () => {
       engine.current = null;
       made.destroy();
+      forget();
     };
   }, [spec]);
 
@@ -114,6 +121,14 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, cleared = 0, onVisib
   useEffect(() => { if (sortedBy) showSort(); }, [sortedBy]);
 
   useEffect(() => { if (cleared) engine.current?.select([]); }, [cleared]);
+
+  // What was asked for before this table was there is over.
+  const pickedBefore = useRef(pick);
+  useEffect(() => {
+    if (!pick || pick === pickedBefore.current) return;
+    pickedBefore.current = pick;
+    engine.current?.select(pick.ids);
+  }, [pick]);
 
   // Another window changed this table's layout.
   useEffect(() => {

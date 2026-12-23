@@ -30,6 +30,8 @@ export interface Pill {
   tip?: string;
   /** Something is running: a small circle that fills to this many percent, or turns while nobody can say. */
   progress?: number | null;
+  /** A colour of its own instead of the tone, for things people tell apart by colour (`kl-rt-…` in table.css). */
+  badge?: string;
 }
 
 /** A row that isn't a thing: "Up to Photos", "Show 300 more". Only its text shows, and it can't be picked. */
@@ -62,13 +64,15 @@ export type Cell<Row> =
   /** A file or folder with its icon. In a tree, `level` moves it in and `branch` opens what is under it. */
   | {
     kind: "name"; value: Read<Row, string>; folder: (row: Row) => boolean; note?: (row: Row) => string | null; pill?: (row: Row) => Pill | null;
+    /** It is neither a file nor a folder, so it gets no icon. */
+    bare?: (row: Row) => boolean;
     level?: (row: Row) => number; branch?: (row: Row) => Branch | undefined; toggle?: (row: Row) => void;
   }
   /** `before`: short marks in front of it, such as the repositories that hold it. */
   | { kind: "size"; value: Read<Row, number>; before?: (row: Row) => readonly Pill[] } & Look<Row>
   /** `signed`: a difference, written with its sign; the value is how "no difference" is written. */
   | { kind: "count"; value: Read<Row, number>; signed?: "0" | "+0" } & Look<Row>
-  | { kind: "ratio"; value: Read<Row, number>; digits?: number }
+  | { kind: "ratio"; value: Read<Row, number>; digits?: number } & Look<Row>
   | { kind: "percent"; value: Read<Row, number> } & Look<Row>
   /** A share of the whole, drawn as a bar behind the number. */
   | { kind: "bar"; value: Read<Row, number> }
@@ -96,8 +100,11 @@ export interface Column<Row> {
   max?: number;
   /** Takes the spare room, up to its maximum. One per table, usually the name. */
   grows?: boolean;
-  /** "server": the order comes with the rows, under this name. False: it can't be sorted. */
-  sort?: { by: "value"; key?: (row: Row) => string | number } | { by: "server"; name: string } | false;
+  /**
+   * "server": the order comes with the rows, under this name. False: it can't be sorted. `missing`:
+   * rows without a value stay at the end both ways, for a column that fills in while it is looked at.
+   */
+  sort?: { by: "value"; key?: (row: Row) => string | number; missing?: "last" } | { by: "server"; name: string } | false;
   /** Off until the user turns it on in the column menu. */
   optional?: boolean;
   /** Its place on a phone's card; columns without one are left out there. */
@@ -127,6 +134,8 @@ export interface TableSpec<Row> {
   order?: "given";
   /** Rows that aren't things (see PlainRow); null for all others. */
   plain?: (row: Row) => PlainRow | null;
+  /** Rows that matter less here, such as the ones that stay when the table is about what goes. */
+  faded?: (row: Row) => boolean;
   /** Rows per page; every row in one scrolling list when left out. */
   pageSize?: number;
   empty: TextKey;

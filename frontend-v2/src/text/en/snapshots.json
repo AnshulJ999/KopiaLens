@@ -1,0 +1,162 @@
+{
+  "toolbar": "Snapshots",
+  "source": "Source",
+  "allSources": "All sources",
+  "analyze": "Analyze",
+  "analyzing": "Analyzing…",
+  "analyzingTip": "Working out churn and reclaimable space",
+  "analyzeTip": "Work out churn and reclaimable space for this source",
+  "analyzeAllTip": "Work out churn and reclaimable space for every source",
+  "analyzeAll": "Analyze every source",
+  "analysis": {
+    "indexing": "This repository is being indexed. Try again when that is done.",
+    "notSaved": "The analysis couldn't be saved because the repository was busy. Run it again."
+  },
+  "simulate": "Simulate retention…",
+  "simulateTip": "Try a retention policy and see what it would keep and free",
+  "old": {
+    "label": "Numbers from the last run",
+    "tip": "Churn and reclaimable numbers are from the previous index run. Analyze updates them."
+  },
+  "deletePicked_one": "Delete snapshot…",
+  "deletePicked_other": "Delete {{count}} snapshots…",
+  "pickFirst": "Select snapshots first",
+  "help": "Churn is the new data a snapshot added. Reclaimable is the space deleting it gives back. With all sources, the list is sorted by reclaimable space: Analyze fills it in. Select rows, then right-click for more.",
+  "helpServer": "Double-click a snapshot to browse its folders.",
+  "empty": "No snapshots",
+  "failed": "Couldn't load the snapshots",
+  "andMore_one": "{{first}}; and {{count}} more",
+  "andMore_other": "{{first}}; and {{count}} more",
+  "columns": {
+    "source": "Source",
+    "time": "Snap time",
+    "age": "Age",
+    "description": "Description",
+    "logical": "Logical",
+    "physical": "Physical",
+    "accum": "Accum",
+    "churn": "Churn (new)",
+    "reclaimable": "Reclaimable",
+    "files": "Files",
+    "dirs": "Dirs",
+    "retention": "Retention",
+    "pins": "Pins",
+    "id": "ID"
+  },
+  "tips": {
+    "reclaimable": "Space you get back by deleting this. It comes back after the next full maintenance."
+  },
+  "card": {
+    "reclaimable": "{{size}} reclaimable"
+  },
+  "actions": {
+    "browse": "Browse files",
+    "restore": "Restore this snapshot…",
+    "describe": "Edit description…",
+    "compare": "Compare 2 snapshots",
+    "pin_one": "Pin…",
+    "pin_other": "Pin {{count}} snapshots…",
+    "unpin_one": "Unpin",
+    "unpin_other": "Unpin {{count}} snapshots",
+    "renamePin": "Rename pin…",
+    "pinName": "{{name}}",
+    "pinNameAsk": "{{name}}…",
+    "selectUnretained": "Select unretained snapshots",
+    "selectDuplicates": "Select identical duplicates",
+    "delete_one": "Delete…",
+    "delete_other": "Delete {{count}} snapshots…",
+    "copyId_one": "Copy snapshot ID",
+    "copyId_other": "Copy snapshot IDs"
+  },
+  "select": {
+    "unretained_one": "{{count}} snapshot selected that no retention rule or pin keeps.",
+    "unretained_other": "{{count}} snapshots selected that no retention rule or pin keeps.",
+    "allKept": "Every snapshot is pinned or kept by retention.",
+    "duplicates_one": "{{count}} duplicate snapshot selected. The oldest and newest of each identical set are kept.",
+    "duplicates_other": "{{count}} duplicate snapshots selected. The oldest and newest of each identical set are kept.",
+    "noDuplicates": "No identical duplicates to select."
+  },
+  "facts": {
+    "snapshot": "Snapshot",
+    "snapshots": "Snapshots",
+    "folder": "Folder",
+    "source_one": "Source",
+    "source_other": "Sources",
+    "pin": "Pin",
+    "pinnedNow": "Pinned now"
+  },
+  "pin": {
+    "ask_one": "Pin {{count}} snapshot?",
+    "ask_other": "Pin {{count}} snapshots?",
+    "name": "Pin name",
+    "note": "Pinned snapshots are never removed by retention.",
+    "confirm_one": "Pin {{count}} snapshot",
+    "confirm_other": "Pin {{count}} snapshots",
+    "job_one": "pin {{count}} snapshot",
+    "job_other": "pin {{count}} snapshots"
+  },
+  "unpin": {
+    "ask_one": "Unpin {{count}} snapshot?",
+    "ask_other": "Unpin {{count}} snapshots?",
+    "note": "Unpinned snapshots follow retention again and can expire at the next cleanup.",
+    "confirm_one": "Unpin {{count}} snapshot",
+    "confirm_other": "Unpin {{count}} snapshots",
+    "job_one": "unpin {{count}} snapshot",
+    "job_other": "unpin {{count}} snapshots"
+  },
+  "rename": {
+    "ask": "Rename the pin {{pin}}?",
+    "with": "Snapshots with it",
+    "name": "New name",
+    "confirm": "Rename pin",
+    "job_one": "rename pin on {{count}} snapshot",
+    "job_other": "rename pin on {{count}} snapshots"
+  },
+  "describe": {
+    "title": "Edit snapshot description",
+    "label": "Description",
+    "hint": "e.g. before the upgrade",
+    "confirm": "Save description",
+    "password": "Repository password",
+    "passwordNote": "Needed to save the description. It isn't stored.",
+    "saved": "Description saved"
+  },
+  "delete": {
+    "help": "Deletes whole snapshots, with every file in them that no other snapshot holds.",
+    "others": "Files also in other snapshots stay.",
+    "chosen": "Pinned and retained snapshots are restore points you chose to keep.",
+    "chosenToo": "Pinned and retained snapshots are restore points you chose to keep. Deleting removes them, and any pins with them.",
+    "working": "Working out the exact space this frees…",
+    "sum": "No analysis yet, so this adds up each snapshot's own figure. Analyze on the Snapshots tab gives the exact one.",
+    "estimate": "Content shared between these sources isn't fully subtracted, so this is an estimate."
+  },
+  "files": {
+    "title": "Biggest files",
+    "new": "new in these snapshots",
+    "accurate": "the accurate list",
+    "fast": "Fast (approx)",
+    "fastTip": "Approximate: the largest files these snapshots added. Some may still be held by other snapshots.",
+    "precise": "Precise",
+    "preciseTip": "Accurate: only content no other snapshot holds. The first time can take a minute.",
+    "fastNote": "Some of these files are also in other snapshots, so not all of this is freed. Precise lists only what is.",
+    "boundNote": "Content shared between several sources isn't fully subtracted, so less than this may be freed.",
+    "working": "Working this out. The first precise list can take a minute.",
+    "failed": "Couldn't read the file list.",
+    "none": "No files to list."
+  },
+  "compare": {
+    "range": "From {{from}} to {{to}}",
+    "running": "Comparing…",
+    "same": "No differences."
+  },
+  "browse": {
+    "title": "Snapshot from {{when}}",
+    "restore": "Restore this folder…",
+    "actions": "Actions",
+    "empty": "This folder is empty.",
+    "folders_one": "{{count}} folder",
+    "folders_other": "{{count}} folders",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files"
+  }
+}

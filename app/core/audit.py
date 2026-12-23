@@ -124,10 +124,11 @@ def read_view(limit: int = 200, keep=None) -> list[dict]:
         window *= 4
 
 
-def group_counts() -> dict[str, int]:
+def group_counts(repo: str = "") -> dict[str, int]:
+    """How many rows each filter chip has, in one repository or in all of them."""
     out = dict.fromkeys(GROUPS, 0)
     for r in read_tail(_MAX_WINDOW):
-        if not _retired(r):
+        if not _retired(r) and (not repo or r.get("repo") == repo):
             out[group(r)] += 1
             out["failed"] += failed(r)
     return out
