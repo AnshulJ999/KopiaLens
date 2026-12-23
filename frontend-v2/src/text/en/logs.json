@@ -99,6 +99,7 @@
     "global": "Global",
     "aFile": "a file",
     "excludeDelete": "Exclude and delete",
+    "restoreSettings": "Restore settings",
     "event": {
       "failed": "Failed",
       "executed": "Done",
@@ -133,8 +134,77 @@
       "blob-stats": "Blob stats",
       "repo-attach": "Add repository",
       "repo-remove": "Remove repository",
-      "repo-unlock": "Unlock repository"
+      "repo-unlock": "Unlock repository",
+      "source-delete": "Delete source",
+      "move-history": "Merge histories",
+      "snapshot-description": "Edit description",
+      "mount": "Mount snapshot",
+      "unmount": "Unmount snapshot",
+      "download": "Download",
+      "approval": "Ask for approval",
+      "approval-approve": "Approve request",
+      "approval-deny": "Deny request",
+      "token-create": "Create API token",
+      "token-edit": "Edit API token",
+      "token-revoke": "Revoke API token",
+      "engine-choice": "Who runs backups",
+      "engine-pause": "Pause backups",
+      "engine-resume": "Resume backups",
+      "engine-pause-source": "Pause a source",
+      "engine-resume-source": "Resume a source",
+      "client-scripts": "Snapshot scripts",
+      "notification-profile": "Save notification profile",
+      "notification-profile-delete": "Delete notification profile",
+      "repo-connect": "Connect repository",
+      "repo-create": "Create repository",
+      "repo-reconnect": "Reconnect repository",
+      "repo-take-connection": "Change connection file",
+      "repo-readonly": "Read-only connection",
+      "repo-set-client": "Edit repository",
+      "export": "Export settings",
+      "import": "Import settings",
+      "index_recovered": "Recover index"
     },
+    "itemsIn": "{{items}} in {{sources}}",
+    "scriptFor": "{{file}}, for {{what}}",
+    "sourceDeleted": {
+      "alone": { "done": "Deleted every snapshot of {{source}}", "would": "Would delete every snapshot of {{source}}" },
+      "withPolicy": { "done": "Deleted every snapshot of {{source}}, and its policy", "would": "Would delete every snapshot of {{source}}, and its policy" }
+    },
+    "merged": "{{from}} into {{to}}",
+    "snapshotId": "Snapshot {{id}}",
+    "mountedAt": "{{snapshot}} at {{place}}",
+    "askedBy": "{{what}}, asked by {{name}}",
+    "tokenUntil": "{{name}}: {{access}}, until {{day}}",
+    "tokenOpen": "{{name}}: {{access}}, no end date",
+    "change": "From {{from}} to {{to}}",
+    "encryption": {
+      "off": "Off",
+      "index": "Index",
+      "full": "Full"
+    },
+    "backups": {
+      "kopialens": "KopiaLens runs them",
+      "other": "Another program runs them"
+    },
+    "paused": {
+      "hours_one": "For {{count}} hour",
+      "hours_other": "For {{count}} hours",
+      "open": "Until resumed"
+    },
+    "scripts": {
+      "on": "Allowed on this computer",
+      "off": "Not allowed on this computer"
+    },
+    "readOnly": {
+      "on": "Turned on",
+      "off": "Turned off"
+    },
+    "description": "Description: {{text}}",
+    "connectedAs": "Connected as {{to}} instead of {{from}}",
+    "filesLeft_one": "{{count}} file couldn't be removed",
+    "filesLeft_other": "{{count}} files couldn't be removed",
+    "fromBackup": "From {{name}}",
     "items_one": "{{count}} item",
     "items_other": "{{count}} items",
     "snapshots_one": "{{count}} snapshot",

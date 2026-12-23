@@ -1,4 +1,5 @@
 import { api } from "@/api/client";
+import { letGo } from "@/data/picks";
 import { reloadSnapshots, type Snapshot } from "@/data/snapshots";
 import * as format from "@/format/format";
 import { startJob } from "@/panels/job/job";
@@ -25,6 +26,10 @@ function listed(rows: readonly PickedSnapshot[]): string {
   return rows.length > NAMED ? t("andMore", { first, count: rows.length - NAMED }) : first;
 }
 
+async function changePins(repo: string, params: Record<string, unknown>, label: string): Promise<void> {
+  if (await startJob("snapshot_pin", repo, params, label)) letGo(repo);
+}
+
 /** Retention never removes a pinned snapshot. */
 export async function pinSnapshots(rows: readonly PickedSnapshot[]): Promise<void> {
   const [first] = rows;
@@ -34,7 +39,7 @@ export async function pinSnapshots(rows: readonly PickedSnapshot[]): Promise<voi
     title: t("pin.ask", { count }), facts: [[t("facts.snapshots"), listed(rows)]], input: { label: t("pin.name"), value: PIN }, note: t("pin.note"), confirm: t("pin.confirm", { count }),
   });
   if (!answer) return;
-  await startJob("snapshot_pin", first.repo, { snapshot_ids: rows.map((r) => r.id), remove: false, pin_name: answer.value.trim() || PIN }, t("pin.job", { count }));
+  await changePins(first.repo, { snapshot_ids: rows.map((r) => r.id), remove: false, pin_name: answer.value.trim() || PIN }, t("pin.job", { count }));
 }
 
 export async function unpinSnapshots(rows: readonly PickedSnapshot[], pin: string): Promise<void> {
@@ -47,7 +52,7 @@ export async function unpinSnapshots(rows: readonly PickedSnapshot[], pin: strin
     note: t("unpin.note"), confirm: t("unpin.confirm", { count }), danger: true,
   });
   if (!answer) return;
-  await startJob("snapshot_pin", first.repo, { snapshot_ids: rows.map((r) => r.id), remove: true, pin_name: pin }, t("unpin.job", { count }));
+  await changePins(first.repo, { snapshot_ids: rows.map((r) => r.id), remove: true, pin_name: pin }, t("unpin.job", { count }));
 }
 
 export async function renamePin(rows: readonly PickedSnapshot[], pin: string): Promise<void> {
@@ -57,7 +62,7 @@ export async function renamePin(rows: readonly PickedSnapshot[], pin: string): P
   const answer = await ask({ title: t("rename.ask", { pin }), facts: [[t("rename.with"), String(pinned.length)]], input: { label: t("rename.name"), value: pin }, confirm: t("rename.confirm") });
   const name = answer?.value.trim();
   if (!name || name === pin) return;
-  await startJob("snapshot_pin", first.repo, { snapshot_ids: pinned.map((r) => r.id), pin_name: name, rename_from: pin }, t("rename.job", { count: pinned.length }));
+  await changePins(first.repo, { snapshot_ids: pinned.map((r) => r.id), pin_name: name, rename_from: pin }, t("rename.job", { count: pinned.length }));
 }
 
 /** kopia needs the repository's password for this; it is asked for only when kopia doesn't have it saved. */

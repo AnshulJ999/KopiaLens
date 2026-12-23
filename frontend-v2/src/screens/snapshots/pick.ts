@@ -1,10 +1,7 @@
-import { create } from "zustand";
+import { usePicks } from "@/data/picks";
 import type { Snapshot } from "@/data/snapshots";
 import { i18next } from "@/text/i18n";
 import { notify, notifyWarning } from "@/ui/notice";
-
-/** Rows the list should pick, by repository. A new object each time, so asking twice works twice. */
-export const usePicks = create<Readonly<Record<string, { ids: readonly string[] }>>>()(() => ({}));
 
 const t = i18next.getFixedT(null, "snapshots");
 

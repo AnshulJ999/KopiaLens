@@ -4,6 +4,7 @@ import { api } from "@/api/client";
 import { appKey } from "@/data/areas";
 import { Button } from "@/ui/Button";
 import { copyText } from "@/ui/copy";
+import { Loading } from "@/ui/Loading";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Section } from "@/ui/panel/parts";
@@ -21,11 +22,12 @@ function CloseButton() {
 
 function BackUp({ path, onClose }: { path: string; onClose: () => void }) {
   const { t } = useTranslation(["excluded", "common"]);
-  const { data = [], error } = useQuery(commandsQuery(path));
+  const { data = [], error, isPending } = useQuery(commandsQuery(path));
   return (
     <Panel id="back-up" size="medium" title={t("excluded:backUp.title")} subtitle={<span translate="no" className="font-mono">{path}</span>} onClose={onClose} footer={{ end: <CloseButton /> }}>
       <div className="space-y-3 p-4">
         <Note>{t("excluded:backUp.note")}</Note>
+        {isPending && <Loading />}
         {error && <p role="alert" className="text-xs text-danger">{error.message}</p>}
         {data.map(({ repo, name, command }) => (
           <Section key={repo} title={name} actions={<Button look="quiet" className="h-5.5" onClick={() => copyText(command)}>{t("common:copyCommand")}</Button>}>

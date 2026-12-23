@@ -1,6 +1,8 @@
 import { folderOf } from "@/data/owners";
+import * as format from "@/format/format";
 import { nameOf } from "@/format/paths";
 import { i18next } from "@/text/i18n";
+import { say } from "@/text/text";
 import type { AuditRecord } from "./data";
 
 const t = i18next.getFixedT(null, "logs");
@@ -31,9 +33,12 @@ export function eventOf(r: AuditRecord): string {
 const ACTIONS = [
   "remove-files", "remove-files-chunked", "remove-files-commands", "snapshot-delete", "snapshot-delete-commands", "remove-plan", "remove-bat", "prune-versions", "policy-write", "policy-set",
   "policy-delete", "policy-import", "policy-backup", "policy-restore", "snapshot-create", "snapshot-pin", "snapshot-verify", "snapshot-estimate", "write-mode", "encryption-level", "encryption-reset", "blob-stats", "repo-attach", "repo-remove", "repo-unlock",
+  "source-delete", "move-history", "snapshot-description", "mount", "unmount", "download", "approval", "approval-approve", "approval-deny", "token-create", "token-edit", "token-revoke", "engine-choice", "engine-pause", "engine-resume", "engine-pause-source",
+  "engine-resume-source", "client-scripts", "notification-profile", "notification-profile-delete", "repo-connect", "repo-create", "repo-reconnect", "repo-take-connection", "repo-readonly", "repo-set-client", "export", "import", "index_recovered",
 ] as const;
 export function actionOf(r: AuditRecord): string {
   if (r.action === "policy-write" && factsOf(r).then) return t("audit.excludeDelete");
+  if (r.action === "restore" && r.event === "config") return t("audit.restoreSettings");
   const known = ACTIONS.find((a) => a === r.action);
   return known ? t(`audit.action.${known}`) : capital(r.action.replace(/[-_]/g, " "));
 }
@@ -50,17 +55,84 @@ function listed(s: Facts): string {
   return Object.entries(s).filter(([name, value]) => !isEmpty(name, value)).map(([name, value]) => `${name.replace(/_/g, " ")}: ${text(value)}`).join(" · ");
 }
 
+const several = (value: unknown): unknown[] => (Array.isArray(value) ? value : value ? [value] : []);
+/** One source by its folder, several by their number. */
+const sourcesOf = (value: unknown): string => {
+  const sources = several(value);
+  return sources.length === 1 ? folderOf(text(sources[0])) : t("audit.sources", { count: sources.length });
+};
+/** What a plan, a script or a command is for. */
+const planned = (s: Facts): string => {
+  const items = t("audit.items", { count: number(s.items) });
+  return s.everywhere ? t("audit.itemsIn", { items, sources: t("audit.everySource") }) : several(s.sources).length ? t("audit.itemsIn", { items, sources: sourcesOf(s.sources) }) : items;
+};
+const snapshotOf = (id: unknown): string => t("audit.snapshotId", { id: text(id ?? "?").slice(0, 8) });
+const change = (s: Facts, nameIt: (value: unknown) => string = text): string => t("audit.change", { from: nameIt(s.from ?? "?"), to: nameIt(s.to ?? "?") });
+const pauseOf = (hours: unknown): string => (number(hours) ? t("audit.paused.hours", { count: number(hours) }) : t("audit.paused.open"));
+const ACCESS = ["read_only", "restores", "non_destructive", "full"] as const;
+const accessOf = (value: unknown): string => {
+  const known = ACCESS.find((id) => id === value);
+  return known ? say({ key: `actions:level.${known}` }) : text(value);
+};
+const ENCRYPTION = ["off", "index", "full"] as const;
+const encryptionOf = (value: unknown): string => {
+  const known = ENCRYPTION.find((id) => id === value);
+  return known ? t(`audit.encryption.${known}`) : text(value);
+};
+const tokenOf = (s: Facts): string =>
+  t(s.expires ? "audit.tokenUntil" : "audit.tokenOpen", { name: text(s.name ?? "?"), access: accessOf(s.mode), day: s.expires ? format.day(number(s.expires)) : "" });
+
+/** Actions with one plain line, by the name the server records. */
+const LINES: Partial<Record<string, (s: Facts, done: "done" | "would") => string>> = {
+  "source-delete": (s, done) => t(`audit.sourceDeleted.${s.policy ? "withPolicy" : "alone"}.${done}`, { source: folderOf(text(s.source ?? "?")) }),
+  "remove-plan": planned,
+  "remove-files-commands": (s) => t("audit.commandsFor", { what: planned(s) }),
+  "remove-bat": (s) => t("audit.scriptFor", { file: text(s.filename ?? "?"), what: planned(s) }),
+  "move-history": (s) => t("audit.merged", { from: text(s.src ?? "?"), to: text(s.dst ?? "?") }),
+  "snapshot-description": (s) => snapshotOf(s.snapshot),
+  mount: (s) => t("audit.mountedAt", { snapshot: snapshotOf(s.snapshot_id), place: text(s.mountpoint ?? "?") }),
+  download: (s) => text(s.path ?? "?"),
+  approval: (s) => text(s.label ?? s.route ?? "?"),
+  "approval-approve": (s) => t("audit.askedBy", { what: text(s.label ?? "?"), name: text(s.token ?? "?") }),
+  "approval-deny": (s) => t("audit.askedBy", { what: text(s.label ?? "?"), name: text(s.token ?? "?") }),
+  "token-create": tokenOf,
+  "token-edit": tokenOf,
+  "token-revoke": (s) => text(s.name ?? "?"),
+  "write-mode": (s) => change(s, accessOf),
+  "encryption-level": (s) => encryptionOf(s.level),
+  "engine-choice": (s) => t(s.choice === "kopialens" ? "audit.backups.kopialens" : "audit.backups.other"),
+  "engine-pause": (s) => pauseOf(s.hours),
+  "engine-pause-source": (s) => `${folderOf(text(s.source ?? "?"))}: ${pauseOf(s.hours)}`,
+  "engine-resume-source": (s) => folderOf(text(s.source ?? "?")),
+  "client-scripts": (s) => t(s.enable ? "audit.scripts.on" : "audit.scripts.off"),
+  "notification-profile": (s) => text(s.profile ?? "?"),
+  "notification-profile-delete": (s) => text(s.profile ?? "?"),
+  "repo-connect": (s) => text(s.config ?? "?"),
+  "repo-create": (s) => text(s.config ?? "?"),
+  "repo-attach": (s) => text(s.config ?? "?"),
+  "repo-unlock": () => "",
+  "repo-reconnect": () => "",
+  "repo-take-connection": (s) => change(s),
+  "repo-readonly": (s) => t(s.on ? "audit.readOnly.on" : "audit.readOnly.off"),
+  "repo-set-client": (s) => ("description" in s ? t("audit.description", { text: text(s.description ?? "") }) : t("audit.connectedAs", { to: text(s.to ?? "?"), from: text(s.from ?? "?") })),
+  "repo-remove": (s) => [text(s.name ?? "?"), ...(number(s.failed) ? [t("audit.filesLeft", { count: number(s.failed) })] : [])].join(" · "),
+  "policy-backup": (s) => text(s.file ?? ""),
+  "policy-restore": (s) => t("audit.fromBackup", { name: text(s.file ?? "?") }),
+  export: (s) => capital(several(s.groups).map(text).join(", ")),
+  import: (s) => several(s.files).map(text).join(", "),
+};
+
 function sentence(r: AuditRecord, s: Facts): string | null {
   const done = r.event === "executed" && s.dry !== true ? "done" : "would";
   switch (r.action) {
     case "prune-versions": return t(`audit.pruned.${done}`, { count: number(s.versions), name: nameOf(text(s.path ?? "")) || t("audit.aFile"), snapshots: t("audit.snapshots", { count: number(s.snapshots) }) });
     case "remove-files": case "remove-files-chunked": {
       const items = t("audit.items", { count: number(s.items ?? number(s.filenames) + number(s.object_ids)) });
-      const line = s.source ? t(`audit.removedFrom.${done}`, { items, source: folderOf(text(s.source)) }) : t(`audit.removed.${done}`, { items });
+      const line = several(s.source).length ? t(`audit.removedFrom.${done}`, { items, source: sourcesOf(s.source) }) : t(`audit.removed.${done}`, { items });
       return number(s.batches) > 1 ? `${line} ${t("audit.batches", { count: number(s.batches) })}` : line;
     }
     case "snapshot-delete": return t(`audit.deleted.${done}`, { snapshots: t("audit.snapshots", { count: number(s.snapshots ?? s.deleted ?? s.would_delete ?? s.ids) }) });
-    case "restore": return t(number(s.items) > 1 ? "audit.restoredMany" : "audit.restored", { target: text(s.target ?? "?"), items: t("audit.items", { count: number(s.items) }) });
+    case "restore": return r.event === "config" ? t("audit.fromBackup", { name: text(s.backup ?? "?") }) : t(number(s.items) > 1 ? "audit.restoredMany" : "audit.restored", { target: text(s.target ?? "?"), items: t("audit.items", { count: number(s.items) }) });
     case "maintenance": return t(s.full ? "audit.maintenance.full" : "audit.maintenance.quick") + (s.safety === "none" ? t("audit.maintenance.none") : "");
     case "policy-write": {
       const policies = t("audit.policies", { count: number(s.writes) });
@@ -79,9 +151,9 @@ function sentence(r: AuditRecord, s: Facts): string | null {
       return number(s.percent) ? t("audit.verifiedFiles", { checked, percent: number(s.percent) }) : t("audit.verified", { checked });
     }
     case "snapshot-estimate": return t("audit.estimated", { path: text(s.path ?? "?") });
-    case "snapshot-create": return t("audit.snapshotOf", { path: text(s.path ?? "?") });
+    case "snapshot-create": return t("audit.snapshotOf", { path: s.path ? text(s.path) : folderOf(text(s.source ?? "?")) });
     case "snapshot-pin": return t(s.remove ? "audit.unpinned" : "audit.pinned", { snapshots: t("audit.snapshots", { count: number(s.snapshots) }) });
-    default: return null;
+    default: return LINES[r.action]?.(s, done) ?? null;
   }
 }
 
@@ -90,5 +162,5 @@ export function lineOf(r: AuditRecord): string {
   const s = factsOf(r);
   const line = sentence(r, s);
   if (line === null) return listed(s);
-  return [line, ...(number(s.errors) ? [t("audit.errors", { count: number(s.errors) })] : []), ...(s.stopped ? [t("audit.stopped")] : [])].join(" · ");
+  return [...(line ? [line] : []), ...(number(s.errors) ? [t("audit.errors", { count: number(s.errors) })] : []), ...(s.stopped ? [t("audit.stopped")] : [])].join(" · ");
 }

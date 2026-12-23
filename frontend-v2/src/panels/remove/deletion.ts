@@ -23,4 +23,6 @@ export interface Deletion {
   command: string;
   /** The server no longer accepts what was worked out: works it out again. */
   again: () => void;
+  /** The delete has begun. */
+  started?: () => void;
 }

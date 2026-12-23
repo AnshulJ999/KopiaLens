@@ -127,6 +127,9 @@
     "chosen": "Pinned and retained snapshots are restore points you chose to keep.",
     "chosenToo": "Pinned and retained snapshots are restore points you chose to keep. Deleting removes them, and any pins with them.",
     "working": "Working out the exact space this frees…",
+    "atLeast": "At least {{size}}",
+    "notKnown": "Not known yet",
+    "low": "Snapshots newer than the index aren't counted yet. Update the index to see what they free.",
     "sum": "No analysis yet, so this adds up each snapshot's own figure. Analyze on the Snapshots tab gives the exact one.",
     "estimate": "Content shared between these sources isn't fully subtracted, so this is an estimate."
   },

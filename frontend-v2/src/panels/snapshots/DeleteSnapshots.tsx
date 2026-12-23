@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { PickedSnapshot } from "@/actions/snapshots";
 import { api } from "@/api/client";
 import { repoKey } from "@/data/areas";
+import { letGo } from "@/data/picks";
 import * as format from "@/format/format";
 import { DryRunBar } from "@/panels/dryRun/DryRun";
 import { type DeleteJob, useDryRun } from "@/panels/dryRun/useDryRun";
@@ -41,6 +42,10 @@ function useDeletion(repo: string, rows: readonly PickedSnapshot[]) {
   const { data: space, isPending } = useQuery(spaceQuery(repo, ids));
   const own = rows.reduce((sum, r) => sum + (r.reclaimable ?? 0), 0);
   const frees = isPending ? null : space?.reclaim ?? own;
+  // A snapshot newer than the index has no figure of its own, and what it holds is counted as nothing.
+  const uncounted = rows.filter((r) => r.reclaimable === null).length;
+  const isLow = !isPending && uncounted > 0 && (!frees || uncounted < count);
+  const freed = frees === null ? "…" : !isLow ? format.size(frees) : frees ? t("snapshots:delete.atLeast", { size: format.size(frees) }) : t("snapshots:delete.notKnown");
   const pinned = rows.filter((r) => r.pins?.length).length;
   const retained = rows.filter((r) => r.retention.length).length;
   const sources = [...new Map(rows.map((r) => [r.source, r.sourceName]))];
@@ -49,18 +54,18 @@ function useDeletion(repo: string, rows: readonly PickedSnapshot[]) {
   const span = newest && oldest ? t("remove:facts.span", { count, from: format.day(oldest.start_time), to: format.day(newest.start_time) }) : String(count);
   const job: DeleteJob = { kind: "snapshot_delete", params: { snapshot_ids: ids } };
   const deletion: Deletion = {
-    job, dry: useDryRun(repo, ids.join(" ")), sources: sources.map(([source]) => source), command: commands?.commands ?? "", again: () => void refetch(),
+    job, dry: useDryRun(repo, ids.join(" ")), sources: sources.map(([source]) => source), command: commands?.commands ?? "", again: () => void refetch(), started: () => letGo(repo),
     label: t("remove:snapshots", { count }), name: t("remove:snapshots", { count }),
     what: [t("remove:facts.snapshots"), span],
     facts: [
       [t("snapshots:facts.source", { count: sources.length }), sources.map(([, name]) => name).join(", ")],
-      [t("remove:reclaimable"), t("remove:afterMaintenance", { size: format.size(frees ?? own) })],
+      [t("remove:reclaimable"), isLow && !frees ? freed : t("remove:afterMaintenance", { size: isLow ? freed : format.size(frees ?? own) })],
       [t("remove:facts.kept"), t("remove:facts.keptAs", { pinned, retained })],
     ],
     callout: pinned || retained ? t("snapshots:delete.chosen") : "",
     note: t("snapshots:delete.others"),
   };
-  return { deletion, newestFirst, sources, pinned, retained, frees, isExact: space ? space.exact : null, isPending };
+  return { deletion, newestFirst, sources, pinned, retained, freed, isLow, isExact: space ? space.exact : null, isPending };
 }
 
 function BiggestFiles({ repo, ids }: { repo: string; ids: readonly string[] }) {
@@ -86,15 +91,15 @@ function BiggestFiles({ repo, ids }: { repo: string; ids: readonly string[] }) {
 function DeleteSnapshots({ repo, rows, onClose }: { repo: string; rows: readonly PickedSnapshot[]; onClose: () => void }) {
   const { t } = useTranslation(["remove", "snapshots"]);
   const count = rows.length;
-  const { deletion: d, newestFirst, sources, pinned, retained, frees, isExact, isPending } = useDeletion(repo, rows);
-  const spaceNote = isPending ? "working" : isExact === null ? "sum" : isExact ? null : "estimate";
+  const { deletion: d, newestFirst, sources, pinned, retained, freed, isLow, isExact, isPending } = useDeletion(repo, rows);
+  const spaceNote = isPending ? "working" : isLow ? "low" : isExact === null ? "sum" : isExact ? null : "estimate";
   return (
     <Panel id="delete-snapshots" size="large" title={t("remove:deleteSnapshots", { count })} help={t("snapshots:delete.help")} subtitle={<span translate="no">{sources.map(([, name]) => name).join(" · ")}</span>} onClose={onClose}
       footer={{ start: <Note className="phone:hidden">{t("remove:spaceLater")} {t("snapshots:delete.others")}</Note>, end: <Go repo={repo} d={d} title={t("remove:ask.snapshots", { count })} action={t("remove:deleteSnapshots", { count })} /> }}>
       <div className="space-y-4 p-4">
         <Cards>
           <Card field="snapshots" name={t("remove:cards.snapshots")} value={format.count(count)} />
-          <Card field="reclaimable" look="ok" name={t("remove:reclaimable")} tip={t("remove:reclaimableTip")} value={frees === null ? "…" : format.size(frees)} />
+          <Card field="reclaimable" look="ok" name={t("remove:reclaimable")} tip={t("remove:reclaimableTip")} value={freed} />
           <Card field="pinned" look={pinned ? "warn" : "plain"} name={t("remove:cards.pinned")} value={format.count(pinned)} />
           <Card field="retained" look={retained ? "warn" : "plain"} name={t("remove:cards.retained")} tip={t("remove:cards.retainedTip")} value={format.count(retained)} />
         </Cards>

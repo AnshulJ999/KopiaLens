@@ -5,6 +5,7 @@ import type { PickedSnapshot } from "@/actions/snapshots";
 import { appQuery, repoKind } from "@/data/app";
 import { EVERY_SOURCE, folderOf, useSourceName } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
+import { usePicks } from "@/data/picks";
 import { analysisQuery, analyze, snapshotListQuery } from "@/data/snapshots";
 import { useIsPhone } from "@/look/layout";
 import { useRetentionChips } from "@/look/retention";
@@ -18,7 +19,7 @@ import { Table } from "@/ui/table/Table";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
 import { useOwnerItem, useSourceChoices } from "./parts";
-import { usePicks } from "./pick";
+
 import { usePlace } from "./place";
 import { Simulate } from "./Simulate";
 import { snapshotsTable } from "./table";

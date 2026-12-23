@@ -36,6 +36,7 @@ export function Go({ repo, d, title, action }: Props) {
     const id = await startJob(d.job.kind, repo, d.job.params, d.label);
     setBusy(false);
     if (!id) return d.again();
+    d.started?.();
     close();
     closeThing();
   };
