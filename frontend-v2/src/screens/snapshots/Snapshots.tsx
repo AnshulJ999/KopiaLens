@@ -63,7 +63,7 @@ function List({ repo, place: { source, every, sources, owners, choose, show } }:
       // Cards can't be picked several at a time; each has Delete in its own menu.
       ...(phone ? [] : [{ id: "delete", end: true, button: t("deletePicked", { count: Math.max(1, picked.length) }), look: "danger-line" as const, off: picked.length ? null : t("pickFirst"), testId: "delete-picked", leaves: 5, run: () => showDeleteSnapshots(picked) }]),
     ]),
-    { id: "help", end: true, node: <Help>{t(server ? "helpServer" : "help")}</Help> },
+    { id: "help", end: true, node: <Help docs="snapshots">{t(server ? "helpServer" : "help")}</Help> },
   ];
   const { exportCsv, layout } = tableEntries(spec, rows, { name: t("shell:tabs.snapshots"), repo: here, about: every ? "" : folderOf(source), as: "snapshots" });
   const menu: MenuEntry[] = [

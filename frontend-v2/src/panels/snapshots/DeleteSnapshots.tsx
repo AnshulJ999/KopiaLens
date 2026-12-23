@@ -94,7 +94,7 @@ function DeleteSnapshots({ repo, rows, onClose }: { repo: string; rows: readonly
   const { deletion: d, newestFirst, sources, pinned, retained, freed, isLow, isExact, isPending } = useDeletion(repo, rows);
   const spaceNote = isPending ? "working" : isLow ? "low" : isExact === null ? "sum" : isExact ? null : "estimate";
   return (
-    <Panel id="delete-snapshots" size="large" title={t("remove:deleteSnapshots", { count })} help={t("snapshots:delete.help")} subtitle={<span translate="no">{sources.map(([, name]) => name).join(" · ")}</span>} onClose={onClose}
+    <Panel id="delete-snapshots" size="large" title={t("remove:deleteSnapshots", { count })} help={t("snapshots:delete.help")} docs="delete-snapshots" subtitle={<span translate="no">{sources.map(([, name]) => name).join(" · ")}</span>} onClose={onClose}
       footer={{ start: <Note className="phone:hidden">{t("remove:spaceLater")} {t("snapshots:delete.others")}</Note>, end: <Go repo={repo} d={d} title={t("remove:ask.snapshots", { count })} action={t("remove:deleteSnapshots", { count })} /> }}>
       <div className="space-y-4 p-4">
         <Cards>

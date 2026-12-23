@@ -23,7 +23,7 @@ function DeleteFolder({ repo, scope, onClose }: { repo: string; scope: Scope; on
   const { t } = useTranslation("remove");
   const d = useFolderDelete(repo, scope);
   return (
-    <Panel id="delete-folder" size="large" title={<span className="truncate">{d.title}</span>} help={t("help.folder")} subtitle={<ScopeLine d={d} />} onClose={onClose}
+    <Panel id="delete-folder" size="large" title={<span className="truncate">{d.title}</span>} help={t("help.folder")} docs="delete-files#delete-a-folder" subtitle={<ScopeLine d={d} />} onClose={onClose}
       footer={{ start: <Note className="phone:hidden">{t("spaceLater")}</Note>, end: <Go repo={repo} d={d} title={t("ask.files", { count: d.filesTotal })} action={d.action} /> }}>
       <FolderBody d={d} />
     </Panel>

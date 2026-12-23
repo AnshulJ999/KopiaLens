@@ -72,7 +72,7 @@ function useMayClose({ edited }: Exclusion): (aside: boolean) => boolean | Promi
 const JustExclude = ({ e, body, onClose }: FrameProps) => {
   const { t } = useTranslation("exclude");
   const mayClose = useMayClose(e);
-  return <Panel id="exclude" size="large" title={t("title")} help={t("help")} subtitle={<Line e={e} />} onClose={onClose} mayClose={mayClose} footer={{ start: <Note className="phone:hidden">{t("backupFirst")}</Note>, end: <ExcludeGo e={e} /> }}>{body}</Panel>;
+  return <Panel id="exclude" size="large" title={t("title")} help={t("help")} docs="exclude" subtitle={<Line e={e} />} onClose={onClose} mayClose={mayClose} footer={{ start: <Note className="phone:hidden">{t("backupFirst")}</Note>, end: <ExcludeGo e={e} /> }}>{body}</Panel>;
 };
 
 type Step = 1 | 2 | 3;
@@ -170,7 +170,7 @@ function Flow({ e, body, onClose, at, go, d, deleteBody, rows }: FrameProps & { 
     3: { start: <Note className="phone:hidden">{t("review.first")}</Note>, end: <ReviewGo e={e} d={d} onBack={() => go(2)} /> },
   }[at];
   return (
-    <Panel id="exclude-delete" size="large" title={t("both")} help={t("bothHelp")} place={String(at)} onClose={onClose} mayClose={mayClose} footer={footer}
+    <Panel id="exclude-delete" size="large" title={t("both")} help={t("bothHelp")} docs="delete-files#exclude-and-delete" place={String(at)} onClose={onClose} mayClose={mayClose} footer={footer}
       subtitle={<span className="flex items-center gap-2">{!e.already && <Steps at={at} />}<span className="min-w-0 truncate"><Line e={e} /></span></span>}>
       {at === 1 ? body : at === 2 ? deleteBody : <Review e={e} d={d} rows={rows} />}
     </Panel>

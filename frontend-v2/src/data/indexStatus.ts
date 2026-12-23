@@ -1,25 +1,18 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
+import type { Answer } from "@/api/schema";
 import { repoKey } from "./areas";
 import { queryClient } from "./client";
 import { freshnessQuery } from "./freshness";
 
 /** One repository's index: how much of it is read, and whether a run is going on. */
-export interface IndexStatus {
-  via_server?: boolean;
-  never_indexed?: boolean;
-  building?: boolean;
-  indexed_snapshots?: number;
-  snapshots?: number;
-  progress?: { pct?: number | null };
-  pct?: number | null;
-}
+export type IndexStatus = Answer<"/api/index/status", "get">;
 
 const WHILE_BUILDING = 3000;
 
 export const indexStatusQuery = (repo: string) => queryOptions({
   queryKey: repoKey("indexStatus", repo),
-  queryFn: ({ signal }) => api.get("/api/index/status", { query: { repo }, signal }) as Promise<IndexStatus>,
+  queryFn: ({ signal }) => api.get("/api/index/status", { query: { repo }, signal }),
   refetchInterval: ({ state }) => (state.data?.building ? WHILE_BUILDING : false),
 });
 

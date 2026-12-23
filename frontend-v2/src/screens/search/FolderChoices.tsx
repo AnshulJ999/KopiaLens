@@ -39,7 +39,7 @@ export function FolderChoices({ view, change, folders }: Props) {
       choices: FOLDER_MODES.map((id) => ({ id, label: t(`folders.${id}`), tip: t(`folders.${id}Tip`) })), onChoose: (mode) => void save({ group_depth_mode: mode }),
     },
     ...(folders.mode === "deepest" ? [{ id: "loose", check: t("folders.loose"), tip: t("folders.looseTip"), testId: "folders-loose", leaves: 1, on: folders.loose, set: (on: boolean) => void save({ group_loose: on }) }] : []),
-    { id: "help", node: <Help>{t("folders.help")}</Help> },
+    { id: "help", node: <Help docs="search#files-folders-or-both">{t("folders.help")}</Help> },
   ];
   if (phone) {
     return (

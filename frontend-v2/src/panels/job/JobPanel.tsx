@@ -176,7 +176,7 @@ function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string
       id="job"
       size="large"
       title={<><span className="truncate">{job.kind_label}</span>{job.dry && <span className="kl-pill">{t("dryRun")}</span>}{running && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>}
-      help={t("help")}
+      help={t("help")} docs="job-panel"
       subtitle={<span translate="no" className="font-mono">{[repoName, job.label, t("jobId", { id: job.job_id.slice(0, 6) })].filter(Boolean).join(" · ")}</span>}
       tools={<Tools job={job} repoName={repoName} />}
       closeButton={!running}

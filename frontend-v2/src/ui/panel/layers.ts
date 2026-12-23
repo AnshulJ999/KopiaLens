@@ -7,19 +7,22 @@ import { hold } from "@/data/held";
  */
 const open: object[] = [];
 
-/** `shown` is false as soon as it starts to close, so the next Escape already reaches what is under it. */
-export function useLayer(shown: boolean): { isTop: () => boolean } {
+/**
+ * `shown` is false as soon as it starts to close, so the next Escape already reaches what is under it.
+ * `still` is off for what stands beside the app: that goes on as if it weren't there.
+ */
+export function useLayer(shown: boolean, { still = true }: { still?: boolean } = {}): { isTop: () => boolean } {
   const self = useRef<object>({});
   useEffect(() => {
     if (!shown) return;
     const me = self.current;
     open.push(me);
-    const letGo = hold();
+    const letGo = still ? hold() : undefined;
     return () => {
       open.splice(open.indexOf(me), 1);
-      letGo();
+      letGo?.();
     };
-  }, [shown]);
+  }, [shown, still]);
   return { isTop: () => open.at(-1) === self.current };
 }
 

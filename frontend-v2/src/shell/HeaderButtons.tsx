@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { indexStatusQuery, percentDone, refreshRepo, startIndex } from "@/data/indexStatus";
 import { type Styles, useStyles } from "@/format/styles";
 import { setTheme, switchSide, type Theme, THEMES, useAppearance } from "@/look/appearance";
+import { showIndexing } from "@/panels/indexing/Indexing";
 import { savePrefs } from "@/state/prefs";
 import { cn } from "@/ui/cn";
 import { notifyFailure } from "@/ui/notice";
@@ -103,10 +104,10 @@ export function IndexLine({ repo }: { repo: string }) {
   const line = via_server ? t("age.browseOnly") : building ? [t("index.building", { done, all }), ...(pct === null ? [] : [`${pct}%`])].join(" · ")
     : never_indexed ? t("index.never") : t("index.line", { done, all });
   return (
-    <span title={via_server ? t("index.viaServer") : undefined} data-testid="index-line" className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2 text-xs whitespace-nowrap",
-      building ? "border-warn-bd bg-warn-bg text-warn" : "border-bd bg-surface2")}>
+    <button type="button" disabled={!!via_server} title={via_server ? t("index.viaServer") : t("index.details")} data-testid="index-line" onClick={() => showIndexing(repo)}
+      className={cn("tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2 text-xs whitespace-nowrap", building ? "border-warn-bd bg-warn-bg text-warn" : "border-bd bg-surface2 enabled:hover:bg-hover")}>
       {building && <span className="size-2 animate-pulse rounded-full bg-warn" />}{line}
-    </span>
+    </button>
   );
 }
 

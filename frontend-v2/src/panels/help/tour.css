@@ -1,0 +1,9 @@
+/* The tour's pop-up in the app's own look. */
+.driver-popover.kl-tour { max-width: 20rem; border: 1px solid var(--bd); border-radius: var(--r-lg); background: var(--surface); color: var(--fg); font-family: inherit; }
+.driver-popover.kl-tour .driver-popover-title { font-family: inherit; font-size: var(--fs-md); font-weight: 600; }
+.driver-popover.kl-tour .driver-popover-description { font-family: inherit; font-size: var(--fs-sm); }
+.driver-popover.kl-tour .driver-popover-progress-text { color: var(--muted); font-size: var(--fs-xs); }
+.driver-popover.kl-tour .driver-popover-footer-btn { padding: 3px 10px; border-color: var(--bd); border-radius: var(--r-md); background: var(--surface); color: var(--fg); font-family: inherit; text-shadow: none; }
+.driver-popover.kl-tour .driver-popover-footer-btn:is(:hover, :focus-visible) { background: var(--hover); }
+.driver-popover.kl-tour .driver-popover-close-btn { color: var(--muted); }
+.driver-popover.kl-tour .driver-popover-arrow { display: none; }

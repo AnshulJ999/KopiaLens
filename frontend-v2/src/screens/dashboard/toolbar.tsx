@@ -50,7 +50,7 @@ export function DashboardToolbar({ repo, spec, rows, total, owners, pageSize, re
       choices: [{ id: "all", label: t("owners.all") }, { id: "me", label: owners.mine ? t("owners.mine", { owner: owners.mine }) : t("owners.me") }, ...owners.others.map((o) => ({ id: o, label: o }))],
     }] : []),
     { id: "total", end: true, tip: t("holdsTip"), leaves: 1, text: `${t("holds")} ${format.size(total)}`, info: <>{t("holds")} <b className="font-medium text-fg">{format.size(total)}</b></> },
-    { id: "help", end: true, node: <Help>{t("help")}</Help> },
+    { id: "help", end: true, node: <Help docs="dashboard">{t("help")}</Help> },
     { id: "refresh", end: true, button: t("refreshLabel"), iconOnly: true, icon: ArrowClockwise, tip: t("refresh"), busy: refreshing, testId: "dashboard-refresh", run: onRefresh },
   ];
   const { exportCsv, layout } = tableEntries(spec, rows, { name: t("shell:tabs.dashboard"), repo: here });

@@ -1,0 +1,68 @@
+{
+  "title": {
+    "running": "Indexing {{repo}}",
+    "resting": "Index · {{repo}}"
+  },
+  "how": "How indexing works",
+  "starting": "Starting…",
+  "progress": "Indexing",
+  "steps": "Stages",
+  "log": "Worker log",
+  "logWaiting": "Waiting for the worker to say something…",
+  "noLog": "Couldn't read the worker log: {{reason}}",
+  "never": "Not indexed yet",
+  "counts": "{{done}} of {{all}} snapshots",
+  "indexed_one": "{{done}} of {{all}} snapshot indexed",
+  "indexed_other": "{{done}} of {{all}} snapshots indexed",
+  "left": "about {{time}} left",
+  "usually": "usually {{time}}",
+  "waiting": "Waiting for the repository since {{when}}",
+  "pieces": "Large files: {{done}} of {{all}}",
+  "folders_one": "{{shown}} folder read",
+  "folders_other": "{{shown}} folders read",
+  "foldersOf_one": "{{shown}} folder read of about {{low}}–{{high}}",
+  "foldersOf_other": "{{shown}} folders read of about {{low}}–{{high}}",
+  "oldCache": "Old cache: {{done}} of {{all}} folders",
+  "pace_one": "{{shown}} folder a minute",
+  "pace_other": "{{shown}} folders a minute",
+  "under": "under {{time}} left",
+  "between": "about {{from}}–{{to}} left",
+  "lastRead": {
+    "now": "Last read just now",
+    "ago": "Last read {{time}} ago"
+  },
+  "firstNote": "A first index can take hours. Closing this panel doesn't stop it.",
+  "firstNoteHelp": "If it stops, the next run continues from where it was.",
+  "closeNote": "Closing this panel doesn't stop indexing.",
+  "queued": "Next in the queue: {{repo}}",
+  "phases": {
+    "reading": "Reading folders from kopia",
+    "oldCache": "Reading the old cache",
+    "merging": "Combining the folder list",
+    "rebuilding": "Rebuilding sources",
+    "sizes": "Working out stored sizes",
+    "history": "Building file history",
+    "saving": "Saving the index"
+  },
+  "stages": {
+    "index": "Index snapshots",
+    "dashboard": "Dashboard numbers",
+    "analysis": "Snapshot analysis",
+    "churn": "Churn",
+    "folders": "Folder reclaimable space",
+    "policies": "Policies",
+    "policy_prices": "Policy sizes",
+    "ignore_files": "Ignore files",
+    "rank_paths": "Biggest files",
+    "next_snapshots": "Next snapshot times"
+  },
+  "stop": {
+    "title": "Stop indexing {{repo}}?",
+    "reading": "Progress is saved. The next run continues from here.",
+    "later": "The index is saved. The next run repeats the remaining steps.",
+    "confirm": "Stop indexing",
+    "saving": "Stopping. Saving what's read so far…",
+    "done": "Indexing stopped.",
+    "failed": "Couldn't stop: {{reason}}"
+  }
+}

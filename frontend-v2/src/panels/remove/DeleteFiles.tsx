@@ -16,7 +16,7 @@ function DeleteFiles({ repo, files, options, onClose }: { repo: string; files: r
   const d = useFilesDelete(repo, files, options);
   const title = d.method === "remove" ? t("ask.remove", { what: d.title }) : t("ask.snapshots", { count: d.snapshots?.snapshots.length ?? 0 });
   return (
-    <Panel id="delete-files" size="large" title={<span className="truncate">{t("title.files", { what: d.title })}</span>} help={t("help.files")} subtitle={<PathLine paths={files.map((f) => f.full_path)} />} onClose={onClose}
+    <Panel id="delete-files" size="large" title={<span className="truncate">{t("title.files", { what: d.title })}</span>} help={t("help.files")} docs="delete-files" subtitle={<PathLine paths={files.map((f) => f.full_path)} />} onClose={onClose}
       footer={{ start: <Note className="phone:hidden">{t("spaceLater")}</Note>, end: <Go repo={repo} d={d} title={title} action={d.action} /> }}>
       <FilesBody d={d} />
     </Panel>

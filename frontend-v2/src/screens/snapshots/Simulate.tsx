@@ -98,7 +98,7 @@ export function Simulate({ repo, place: { source, every, sources, choose, show }
         ))}
         <Button type="submit" look="primary" data-testid="simulate-run" disabled={running || !first}>{t(running ? "simulate:running" : "simulate:run")}</Button>
         <span className="flex-1" />
-        <span className="grid h-(--ctl-h) place-items-center"><Help>{t("simulate:help")}</Help></span>
+        <span className="grid h-(--ctl-h) place-items-center"><Help docs="simulate">{t("simulate:help")}</Help></span>
         <DropMenu align="end" entries={menu} button={<Button aria-label={t("common:more")} title={t("common:more")} className="w-(--ctl-h) px-0"><DotsThree size={18} weight="bold" /></Button>} />
       </form>
       {line && <p data-testid="simulate-line" className="shrink-0 text-sm">{line}</p>}

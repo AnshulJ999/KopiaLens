@@ -7,6 +7,8 @@ import "./index.css";
 import "./text/i18n";
 import { router } from "./address/router";
 import { queryClient } from "./data/client";
+import { askedDocs, DocsWindow } from "./panels/help/docs/Docs";
+import { startDesktop } from "./shell/desktop";
 
 // KopiaLens was updated under an open window: the parts it hasn't loaded yet are gone. Load the new
 // page, but only once, so a build with a missing file can't reload forever.
@@ -20,10 +22,13 @@ window.addEventListener("vite:preloadError", (event) => {
 
 
 
+startDesktop();
+const docs = askedDocs();
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      {docs ? <DocsWindow start={docs} /> : <RouterProvider router={router} />}
       <Toaster position="bottom-right" toastOptions={{ className: "!border-bd !bg-surface !text-fg" }} />
     </QueryClientProvider>
   </StrictMode>,

@@ -35,7 +35,7 @@ export function OldVersions({ repo, headerOnly, onBack }: { repo: string; header
     { id: "count", end: true, info: data ? t("old.count", { count: rows.length }) : "", text: "", leaves: 2 },
     { id: "again", end: true, button: t("old.again"), iconOnly: true, icon: ArrowClockwise, tip: t("old.again"), busy: isFetching, run: () => void refetch() },
     { id: "back", end: true, button: t("old.back"), testId: "search-back", run: onBack },
-    { id: "help", end: true, node: <Help>{t("old.help")}</Help> },
+    { id: "help", end: true, node: <Help docs="search">{t("old.help")}</Help> },
   ];
   const { exportCsv, layout } = tableEntries(oldVersionsTable, rows, { name: t("old.title"), repo: here, about: text.trim() });
   return (

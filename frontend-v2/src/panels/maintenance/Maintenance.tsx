@@ -59,7 +59,7 @@ function Maintenance({ repo, onClose }: { repo: string; onClose: () => void }) {
   const [safety, setSafety] = useState<Safety>("full");
   const { name, facts, next, owner, loading, error } = useMaintenance(repo, kind, safety);
   return (
-    <Panel id="maintenance" size="question" title={t("title")} help={t("help")} subtitle={name} onClose={onClose} footer={{ end: <Buttons repo={repo} kind={kind} safety={safety} facts={facts} off={loading || owner !== null} /> }}>
+    <Panel id="maintenance" size="question" title={t("title")} help={t("help")} docs="maintenance" subtitle={name} onClose={onClose} footer={{ end: <Buttons repo={repo} kind={kind} safety={safety} facts={facts} off={loading || owner !== null} /> }}>
       <div className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-4">
           <Named label={t("facts.type")}><Segments label={t("facts.type")} data-testid="maintenance-type" value={kind} onChoose={setKind} choices={[{ id: "quick", label: t("type.quick"), tip: t("type.quickTip") }, { id: "full", label: t("type.full"), tip: t("type.fullTip") }]} /></Named>

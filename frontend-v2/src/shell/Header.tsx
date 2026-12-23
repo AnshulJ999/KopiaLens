@@ -14,6 +14,7 @@ import { BackblazeIndexButton, BackblazeLine, BackblazeRefreshButton } from "./B
 import { NewsChip, NewsDot, RestChip, useHeaderNews } from "./chips/HeaderChips";
 import { planHeader } from "./chips/plan";
 import { IndexButton, IndexLine, RefreshButton, ThemeButton, TimesButton } from "./HeaderButtons";
+import { HelpMenu, UpdateButton } from "./HelpMenu";
 import { Logo } from "./Logo";
 import { Sidebar } from "./PhoneNav";
 import { RepoPicker } from "./RepoPicker";
@@ -107,6 +108,8 @@ function WideHeader({ repos, open }: Props) {
           {backblaze ? <><BackblazeIndexButton repo={open.id} /><BackblazeRefreshButton repo={open.id} /></> : <RefreshButton repo={open.id} />}
           <TimesButton />
           <ThemeButton />
+          <UpdateButton />
+          <HelpMenu />
         </div>
       </div>
       <FitParts>

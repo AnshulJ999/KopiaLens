@@ -82,7 +82,7 @@ export function Logs({ repo }: { repo: string }) {
       { id: "level", choice: t("logs:app.level"), testId: "logs-level", leaves: 3, value: at.level, choices: LEVELS.map((id) => ({ id, label: t(`logs:app.${id}`) })), onChoose: (level: string) => change({ level }) },
       ...(!hasDebug && at.file !== "debug" ? [] : [{ id: "file", choice: t("logs:app.file"), testId: "logs-file", leaves: 2, value: at.file, choices: (["app", "debug"] as const).map((id) => ({ id, label: t(`logs:app.files.${id}`) })), onChoose: (file: string) => change({ file }) }]),
     ] : []),
-    { id: "help", end: true, node: <Help>{t("logs:help")}</Help> },
+    { id: "help", end: true, node: <Help docs="logs">{t("logs:help")}</Help> },
     ...(view === "notices" ? [] : [{ id: "refresh", end: true, button: t("logs:refresh"), icon: ArrowClockwise, busy: asked && reading, testId: "logs-refresh", run: () => void refresh() }]),
   ];
   const show = <Row,>(spec: TableSpec<Row>, rows: readonly Row[], asking?: { error: Error | null; isPending: boolean }) => {

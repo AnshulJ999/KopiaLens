@@ -31,6 +31,9 @@ export const Field = ({ label, quiet, className, children }: { label: ReactNode;
 export const Input = ({ className, ...rest }: ComponentProps<"input">) => (
   <input autoComplete="off" {...rest} className={cn("h-[2.125rem] w-full rounded-md border border-bd bg-surface2 px-2 text-(length:--fs-md) text-fg phone:h-10 phone:text-base", className)} />
 );
+export const TextArea = ({ className, ...rest }: ComponentProps<"textarea">) => (
+  <textarea autoComplete="off" {...rest} className={cn("w-full resize-y rounded-md border border-bd bg-surface2 px-2 py-1.5 text-(length:--fs-md) font-normal text-fg phone:text-base", className)} />
+);
 /** An input that passes on what was typed once the typing stops, or it is left. */
 export function LateInput({ value, onCommit, wait = 350, ...rest }: Omit<ComponentProps<"input">, "value" | "onChange" | "onBlur"> & { value: string; onCommit: (text: string) => void; wait?: number }) {
   const [typed, setTyped] = useState<string | null>(null);

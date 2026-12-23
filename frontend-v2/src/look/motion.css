@@ -46,6 +46,10 @@ details[open]::details-content { height: auto; overflow: visible; opacity: 1; an
 .kl-from-left { transition: translate var(--kl-calm) var(--kl-out); }
 .kl-from-left[data-starting-style], .kl-from-left[data-ending-style] { translate: -100% 0; }
 
+/* What stands beside the app comes in from the right edge. */
+.kl-from-right { animation: kl-from-right var(--kl-calm) var(--kl-out); }
+@keyframes kl-from-right { from { translate: 100% 0; } }
+
 /* Panels and dialogs rise a little into place. On a phone, a panel comes up from the bottom edge. */
 .kl-panel { transition: opacity var(--kl-calm) var(--kl-out), scale var(--kl-calm) var(--kl-out), translate var(--kl-calm) var(--kl-out); }
 .kl-panel[data-ending-style] { opacity: 0; scale: 0.98; transition-duration: var(--kl-quick); }

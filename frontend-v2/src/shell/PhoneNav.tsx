@@ -13,6 +13,7 @@ import { cn } from "@/ui/cn";
 import { testId } from "@/ui/testids";
 import { BackblazeIndexButton, BackblazeRefreshButton } from "./BackblazeHeader";
 import { IndexButton, RefreshButton, ThemeButton, TimesButton } from "./HeaderButtons";
+import { HelpMenu } from "./HelpMenu";
 
 const ICONS: Record<string, Icon> = {
   dashboard: Gauge, snapshots: ClockCounterClockwise, tree: TreeStructure, search: MagnifyingGlass, churn: ChartLineUp, excluded: EyeSlash,
@@ -59,6 +60,7 @@ export function Sidebar({ tabs, repos, open }: Props) {
           <div className="mt-auto flex items-center gap-3 border-t border-bd-soft px-2 py-3">
             <TimesButton />
             <ThemeButton />
+            <HelpMenu onPick={close} />
             {kind === "backblaze" ? <BackblazeRefreshButton repo={open.id} /> : <RefreshButton repo={open.id} />}
             <span className="flex-1" />
             {kind === "backblaze" ? <BackblazeIndexButton repo={open.id} /> : !open.demo && <IndexButton repo={open.id} />}

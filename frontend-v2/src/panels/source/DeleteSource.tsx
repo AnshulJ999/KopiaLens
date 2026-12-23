@@ -61,7 +61,7 @@ export function DeleteSource({ onClose, ...props }: Props & { onClose: () => voi
   const [policyToo, setPolicyToo] = useState(false);
   const { data, error } = useQuery(sourceQuery(repo, source));
   return (
-    <Panel id="delete-source" size="question" title={<span className="truncate" translate="no">{t("delete.title", { folder: folderOf(source) })}</span>} help={t("delete.help")} onClose={onClose}
+    <Panel id="delete-source" size="question" title={<span className="truncate" translate="no">{t("delete.title", { folder: folderOf(source) })}</span>} help={t("delete.help")} docs="delete-snapshots#delete-a-source" onClose={onClose}
       footer={{ end: <Buttons {...props} policyToo={policyToo} /> }}>
       <div className="space-y-3 p-4">
         {error && <p role="alert" className="text-xs text-danger">{error.message}</p>}

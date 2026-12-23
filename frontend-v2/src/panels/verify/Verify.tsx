@@ -51,7 +51,7 @@ function Verify({ repo, onClose }: { repo: string; onClose: () => void }) {
   const { data: isBig = false } = useQuery({ ...statsQuery(repo), select: ({ parsed }) => parsed.index.file_versions > MANY_VERSIONS || (share !== "0" && (parsed.content?.total_bytes ?? 0) > MUCH_DATA) });
   const wanted: Wanted = { repo, every, source, share, isLong: isBig };
   return (
-    <Panel id="verify" size="question" title={t("title")} help={t("help")} onClose={onClose} footer={{ end: <Buttons {...wanted} /> }}>
+    <Panel id="verify" size="question" title={t("title")} help={t("help")} docs="backups#checking-backups" onClose={onClose} footer={{ end: <Buttons {...wanted} /> }}>
       <div className="space-y-3 p-4 text-xs">
         <Note>{t("what")}</Note>
         <Segments label={t("scope.label")} data-testid="verify-scope" value={every ? "every" : "one"} onChoose={(id) => setEvery(id === "every")} choices={[{ id: "every", label: t("scope.every") }, { id: "one", label: t("scope.one") }]} />

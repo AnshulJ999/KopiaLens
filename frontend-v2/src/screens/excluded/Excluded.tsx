@@ -100,7 +100,7 @@ export function Excluded({ repo }: { repo: string }) {
     { id: "show", choice: t("excluded:show.label"), beside: true, testId: "excluded-show", leaves: 2, value: show, choices: SHOWN.map((id) => ({ id, label: t(`excluded:show.${id}`) })), onChoose: (next) => change({ show: next }) },
     ...(phone ? [] : [{ id: "path", least: 13, node: path }]),
     { id: "line", end: true, leaves: 1, tip, text: line, info: line },
-    { id: "help", end: true, node: <Help>{t("excluded:help")}</Help> },
+    { id: "help", end: true, node: <Help docs="excluded">{t("excluded:help")}</Help> },
   ];
   const { exportCsv, layout } = tableEntries(spec, rows, { name: t("shell:tabs.excluded"), repo: here, about: folder, as: "excluded" });
   return (

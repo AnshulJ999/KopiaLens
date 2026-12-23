@@ -107,7 +107,7 @@ export function NewSnapshot({ repo, onClose }: { repo: string; onClose: () => vo
   const problem = error?.message ?? (data && !data.ok ? data.error : "");
   const look = (next: string) => { setTyped(next); setPath(next.trim()); };
   return (
-    <Panel id="new-snapshot" size="medium" title={t("new.title")} help={t("new.help")} onClose={onClose} footer={{
+    <Panel id="new-snapshot" size="medium" title={t("new.title")} help={t("new.help")} docs="new-snapshot" onClose={onClose} footer={{
       start: check && runsHere(engine) && <Note className="phone:hidden">{t("new.later")}</Note>,
       end: <Start repo={repo} source={check?.source ?? ""} path={check?.path ?? ""} description={description} />,
     }}>

@@ -75,7 +75,7 @@ export function TreeToolbar({ repo, ask, inPlace, oneSnapshot, snapshots, crumbs
     { id: "ext", field: t("apply"), label: t("extension"), tip: t("extensionTip"), hint: t("extensionHint"), testId: "tree-ext", width: "w-28", leaves: 3, end: true, value: ask.ext, set: (ext: string) => change({ ext }) },
     { id: "flat", button: t("flat"), tip: inPlace ? t("flatOff") : t("flatTip"), testId: "tree-flat", leaves: 2, end: true, on: ask.flat, off: inPlace ? t("flatOff") : null, run: () => change({ flat: !ask.flat }) },
     { id: "dedupe", button: t("dedupe"), tip: t("dedupeTip"), testId: "tree-dedupe", leaves: 1, end: true, on: ask.dedupe, run: () => void save({ tree_dedupe: !ask.dedupe }) },
-    { id: "help", end: true, node: <Help>{t("help")}</Help> },
+    { id: "help", end: true, node: <Help docs="tree">{t("help")}</Help> },
   ];
   const { exportCsv, layout } = tableEntries(treeTable, rows, { name: t("shell:tabs.tree"), repo: here, about: ask.folder || (every ? "" : folderOf(ask.source)) });
   const menu: MenuEntry[] = [

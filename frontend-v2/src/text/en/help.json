@@ -1,0 +1,136 @@
+{
+  "optional": "(optional)",
+  "readMore": "Read more",
+  "menu": {
+    "title": "Help",
+    "titleAccount": "Help and account",
+    "docs": "Documentation",
+    "tour": "Take the tour",
+    "discord": "Join our Discord",
+    "report": "Report a problem…",
+    "diagnostics": "Diagnostics bundle…",
+    "feedback": "Give feedback…",
+    "updates": "Check for updates",
+    "checking": "Checking for updates…",
+    "about": "About KopiaLens",
+    "browser": "Open in browser",
+    "signedIn": "Signed in as {{name}}",
+    "signOut": "Sign out"
+  },
+  "update": {
+    "available": "Update available",
+    "tip": "KopiaLens {{version}} is out"
+  },
+  "docs": {
+    "title": "Documentation",
+    "windowTitle": "KopiaLens documentation",
+    "search": "Search documentation",
+    "pages": "Documentation pages",
+    "page": "Documentation page",
+    "contents": "Contents",
+    "results_one": "{{count}} result",
+    "results_other": "{{count}} results",
+    "none": "No results for “{{search}}”",
+    "close": "close match",
+    "failed": "Couldn't load the documentation",
+    "newWindow": "Open in a new window",
+    "as": {
+      "side": "Show as a side panel",
+      "popup": "Show as a popup"
+    }
+  },
+  "report": {
+    "title": "Report a problem",
+    "what": "What happened?",
+    "expected": "What did you expect?",
+    "expectedInText": "What I expected:",
+    "attach": "Attach a diagnostics file",
+    "hidden": "(names hidden)",
+    "preview": "Preview",
+    "how": "How it works",
+    "steps": {
+      "saves": "KopiaLens saves the diagnostics bundle to Downloads.",
+      "issue": "A new GitHub issue opens with your text. It needs a free GitHub account.",
+      "issueAttach": "Drag the bundle into the issue, then submit it.",
+      "email": "Your email app opens a message to support with your text.",
+      "emailAttach": "Attach the bundle to the email, then send it."
+    },
+    "saved": "Saved {{file}} to Downloads.",
+    "issueNext": "Drag it into the issue.",
+    "emailNext": "Attach it to the email.",
+    "issueOpened": "Opened the issue.",
+    "emailOpened": "Opened the email.",
+    "openIssue": "Open the issue",
+    "noMail": "No email app opened? Write to",
+    "mailSubject": "KopiaLens problem",
+    "mailFile": "Diagnostics file {{id}} is attached.",
+    "issueFile": "Diagnostics file {{id}} (attached).",
+    "empty": "Describe what happened.",
+    "email": "Email support",
+    "issue": "Open a GitHub issue",
+    "preparing": "Preparing…"
+  },
+  "feedback": {
+    "title": "Give feedback",
+    "what": "What's on your mind?",
+    "sofar": "How's KopiaLens so far?",
+    "rating": "Rating",
+    "stars": "{{count}} of 5",
+    "email": "Email, if you'd like a reply",
+    "quote": "KopiaLens may quote this on its website, without your name",
+    "also": "Also sent: KopiaLens {{version}}, {{system}}.",
+    "on": "{{install}} on {{system}}",
+    "bug": "Found a bug?",
+    "report": "Report a problem instead",
+    "empty": "Write a message first.",
+    "badEmail": "Check the email address, or leave it empty.",
+    "send": "Send",
+    "sending": "Sending…",
+    "thanks": "Thanks, your feedback was sent."
+  },
+  "tour": {
+    "progress": "{{now}} of {{all}}",
+    "next": "Next",
+    "back": "Back",
+    "done": "Done",
+    "repositories": {
+      "title": "Your repositories",
+      "text": "Switch between repositories here, or add another one."
+    },
+    "tabs": {
+      "title": "Tabs",
+      "text": "Each tab shows the selected repository a different way: snapshots, folders, search, what changed and more."
+    },
+    "search": {
+      "title": "Search",
+      "text": "Find any file in every snapshot. Start typing to search."
+    },
+    "panels": {
+      "title": "File and folder panels",
+      "text": "Double-click a file or folder anywhere to open its panel: its versions, the space it takes and the snapshots that hold it."
+    },
+
+    "backups": {
+      "title": "Backups",
+      "text": "Which app takes your snapshots on schedule. Pause them from here when you need to."
+    },
+    "help": {
+      "title": "Help",
+      "text": "Documentation, Report a problem, and this tour again any time."
+    }
+  },
+  "zoom": {
+    "title": "Zoom",
+    "now": "Zoom {{percent}}%",
+    "in": "Zoom in (Ctrl +)",
+    "out": "Zoom out (Ctrl -)",
+    "reset": "Reset",
+    "resetTip": "Back to 100% (Ctrl 0)"
+  },
+  "download": {
+    "saved": "Saved {{name}} to {{folder}}",
+    "failed": "Couldn't save {{name}}",
+    "it": "the download",
+    "show": "Show in folder"
+  }
+}

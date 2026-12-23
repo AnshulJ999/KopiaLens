@@ -195,7 +195,7 @@ function Prune({ repo, path, source, folder, onClose }: { repo: string; path: st
   const [first, last] = [plan?.rows[0], plan?.rows.at(-1)];
   const problem = error?.message ?? (data?.found === false ? t("gone") : plan && plan.rows.length < 2 ? t(folder ? "onlySnapshot" : "onlyVersion") : p.error?.message);
   return (
-    <Panel id="prune" size="large" title={<span className="truncate">{t(folder ? "title.folder" : "title.file", { name: nameOf(path) })}</span>} help={t("help")} onClose={onClose}
+    <Panel id="prune" size="large" title={<span className="truncate">{t(folder ? "title.folder" : "title.file", { name: nameOf(path) })}</span>} help={t("help")} docs="prune" onClose={onClose}
       subtitle={<><span translate="no" className="font-mono">{path}</span>{first && last && ` · ${t("range", { what: t(folder ? "snapshots" : "versions", { count: plan?.rows.length ?? 0 }), from: format.day(first.first), to: format.day(last.last) })}`}</>}
       footer={{ start: <Note className="phone:hidden">{t("remove:spaceLater")}</Note>, end: <Go repo={repo} plan={plan} folder={folder} p={p} dry={p.dry} /> }}>
       <div className="space-y-4 p-4">

@@ -236,7 +236,7 @@ function Restore({ repo, items, label, onClose }: { repo: string; items: readonl
     { id: "custom", label: t("existing.custom"), tip: t("existing.customTip"), off: r.preset !== "custom" },
   ];
   return (
-    <Panel id="restore" size="large" title={<span className="truncate">{t("title", { what: label })}</span>} help={t("help")} onClose={onClose}
+    <Panel id="restore" size="large" title={<span className="truncate">{t("title", { what: label })}</span>} help={t("help")} docs="restore" onClose={onClose}
       subtitle={single && <><span translate="no" className="font-mono">{one.full_path}</span>{[one.type === "d" && t("files:count", { count: one.files, shown: format.count(one.files) }), format.size(one.size), one.snap_time && t("ofSnapshot", { when: format.moment(one.snap_time) })].filter(Boolean).map((x) => ` · ${x}`)}</>}
       footer={{ start: <Note className="phone:hidden">{t("noDryRun")}</Note>, end: <Buttons r={r} label={label} /> }}>
       <div className="space-y-4 p-4">

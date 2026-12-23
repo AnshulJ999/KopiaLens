@@ -4,11 +4,11 @@ import type { ReactNode } from "react";
  * The frame every panel and dialog shares: header, close button, scrolling body, footer. What goes
  * inside is each panel's own business, since they do different jobs.
  *
- * Five widths, in rem: a few choices, a question with its facts, a form, a panel with figures and
- * lists, and a file's or folder's own panel. On a phone every size fills the screen and the footer
- * stays at the bottom.
+ * Six widths, in rem: a few choices, a question with its facts, a form, a panel with figures and
+ * lists, a file's or folder's own panel, and pages to read with a list beside them. On a phone every
+ * size fills the screen and the footer stays at the bottom.
  */
-export const PANEL_WIDTH = { small: 28, question: 34, medium: 40, large: 54, wide: 62 } as const;
+export const PANEL_WIDTH = { small: 28, question: 34, medium: 40, large: 54, wide: 62, page: 72 } as const;
 export type PanelSize = keyof typeof PANEL_WIDTH;
 
 export interface PanelProps {
@@ -22,6 +22,10 @@ export interface PanelProps {
   above?: ReactNode;
   /** Behind a "?" beside the title: what this panel does. */
   help?: ReactNode;
+  /** The page of the documentation about it: "delete-files", or a part of one, "delete-files#delete-a-folder". */
+  docs?: string;
+  /** In the title's own row, after it: a search over what the panel holds, a way into the documentation. */
+  beside?: ReactNode;
   /** One line under the title: the path, the source, the date. */
   subtitle?: ReactNode;
   /** Opened from another panel: goes back to it, where closing would lose the place. */

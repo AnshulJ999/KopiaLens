@@ -18,7 +18,8 @@
   },
   "indexing": {
     "title": "Building the first index…",
-    "note": "You can keep using KopiaLens. The pages fill in when it finishes."
+    "note": "You can keep using KopiaLens. The pages fill in when it finishes.",
+    "show": "Show progress"
   },
   "notIndexed": {
     "title": "This repository isn't indexed yet",

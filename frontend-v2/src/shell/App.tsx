@@ -13,6 +13,7 @@ import { ThingHost } from "@/panels/thing/ThingPanel";
 import { ConfirmHost } from "@/ui/confirm/ConfirmHost";
 import { PanelHost } from "@/ui/panel/open";
 import { ProNotice } from "@/ui/pro";
+import { DocsHost } from "@/panels/help/docs/Docs";
 import { Banners } from "./Banners";
 import { Unlock } from "./Unlock";
 import { Header } from "./Header";
@@ -55,6 +56,7 @@ export function App() {
       <Unlock />
       <ConfirmHost />
       <ProNotice />
+      <DocsHost />
     </div>
   );
 }

@@ -48,6 +48,7 @@ interface View {
 interface Drawn {
   subtitle: ReactNode;
   help: string;
+  docs: string;
   cards: ReactNode;
   tabs: readonly Tab[];
   body: ReactNode;
@@ -90,7 +91,7 @@ function usePolicyTool(repo: string, source: string | null, path: string): ToolI
 }
 
 /** What both kinds of panel share around their content. */
-function Frame({ view: { repo, thing, tab, setTab, onePage }, drawn: { subtitle, help, cards, tabs, body, tools, problem } }: { view: View; drawn: Drawn }) {
+function Frame({ view: { repo, thing, tab, setTab, onePage }, drawn: { subtitle, help, docs, cards, tabs, body, tools, problem } }: { view: View; drawn: Drawn }) {
   const { t } = useTranslation(["thing", "common"]);
   const phone = useIsPhone();
   const { trail } = useOpenThing();
@@ -98,7 +99,7 @@ function Frame({ view: { repo, thing, tab, setTab, onePage }, drawn: { subtitle,
   // On a phone the figures scroll away, or there would be little room for what they are about.
   const fixed = !onePage && !phone && !problem;
   return (
-    <Panel id={PANEL} size="wide" tall title={<span translate="no" className="break-all">{thing.path}</span>} above={<Trail trail={trail} here={nameOf(thing.path)} />} help={help} subtitle={subtitle} onClose={closeThing}
+    <Panel id={PANEL} size="wide" tall title={<span translate="no" className="break-all">{thing.path}</span>} above={<Trail trail={trail} here={nameOf(thing.path)} />} help={help} docs={docs} subtitle={subtitle} onClose={closeThing}
       tools={<LayoutSwitch onePage={onePage} />} place={`${repo}|${thing.kind}|${thing.source}|${thing.path}|${onePage ? "" : tab}|${trail.length}`}
       top={(fixed || strip) && <>{fixed && <div className="px-4 pt-3 pb-2">{cards}</div>}{strip}</>}
       footer={{ bar: <Toolbar label={t("tools")} items={[...tools, { id: "close", end: true, node: <CloseButton /> }]} /> }}>
@@ -141,7 +142,7 @@ function FilePanel({ view, source }: { view: View; source: string }) {
   const body = !file.isLoading && FILE_TABS.filter(shows).map((id) => <div key={id} className="space-y-4">{parts[id]}</div>);
   return (
     <Frame view={view} drawn={{
-      help: t("help.file"), cards: <FileCards view={file} />, tabs: FILE_TABS, body: body || <Note aria-live="polite">{t("loading")}</Note>,
+      help: t("help.file"), docs: "file-panel", cards: <FileCards view={file} />, tabs: FILE_TABS, body: body || <Note aria-live="polite">{t("loading")}</Note>,
       subtitle: <><span translate="no" className="font-mono">{sourceName(source)}</span>{oldest && ` · ${t("since", { when: format.day(oldest.start_time) })} · ${t("versionCount", { count: versions.length, shown: format.count(versions.length) })}`}{copies > 0 && ` · ${t("copiesElsewhere", { count: copies, shown: format.count(copies) })}`}</>,
       problem: file.error ? <ViewError title={t("failed")} error={file.error} onRetry={file.retry} /> : file.isMissing && <Note>{t("missing")}</Note>,
       tools: [
@@ -188,7 +189,7 @@ function FolderPanel({ view }: { view: View }) {
   const page = <><FolderHistory at={at} view={folder} />{parts.backedby}{biggest}{inside ? parts.contents : <Button onClick={() => setInside(true)}>{t("folder.showInside")}</Button>}{ideas}</>;
   return (
     <Frame view={view} drawn={{
-      help: t("help.folder"), cards: <FolderCards view={folder} />, tabs: FOLDER_TABS, body: facts ? onePage ? page : parts[tab as (typeof FOLDER_TABS)[number]] : <Note aria-live="polite">{t("loading")}</Note>,
+      help: t("help.folder"), docs: "folder-panel", cards: <FolderCards view={folder} />, tabs: FOLDER_TABS, body: facts ? onePage ? page : parts[tab as (typeof FOLDER_TABS)[number]] : <Note aria-live="polite">{t("loading")}</Note>,
       subtitle: facts && `${t("folder.files", { files: t("files:count", { count: facts.files, shown: format.count(facts.files) }), deleted: format.count(facts.deleted_files) })}${facts.first_seen ? ` · ${t("since", { when: format.day(facts.first_seen) })}` : ""}`,
       problem: folder.error ? <ViewError title={t("failed")} error={folder.error} onRetry={folder.retry} /> : folder.isMissing && <Note>{t("missing")}</Note>,
       tools: [

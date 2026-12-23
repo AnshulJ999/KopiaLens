@@ -99,7 +99,7 @@ function SearchToolbar({ repo, asked, exports, total }: { repo: string; asked: A
       choices: KINDS.map((id) => ({ id, label: t(`kind.${id}`), off: everyRepo && id !== "files", ...(id !== "files" && { tip: everyRepo ? t("kind.oneRepo") : t(`kind.${id}Tip`) }) })),
       onChoose: (next) => { save({ search_kind: next }); change({}); },
     },
-    { id: "help", end: true, node: <Help>{t("help")}</Help> },
+    { id: "help", end: true, node: <Help docs="search">{t("help")}</Help> },
   ];
   // Every match, not only this page: the server writes that file itself.
   const exportAll = () => {

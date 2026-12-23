@@ -32,6 +32,7 @@ export const boot: Readonly<Boot> = {
 export const isWebDemo = window.KL_WEB_DEMO !== undefined;
 
 interface DesktopApp {
+  webview?: { getCurrentWebview: () => { label: string; setZoom: (level: number) => Promise<void> } };
   dialog?: { open: (options: { directory: boolean; defaultPath?: string | undefined }) => Promise<string | null> };
 }
 

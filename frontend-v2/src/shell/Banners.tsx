@@ -6,6 +6,7 @@ import { indexStatusQuery, startIndex } from "@/data/indexStatus";
 import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, useTrouble } from "@/data/notices";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
+import { showIndexing } from "@/panels/indexing/Indexing";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { notifyFailure } from "@/ui/notice";
@@ -18,7 +19,7 @@ function NeverIndexed({ repo }: { repo: string }) {
   const { data } = useQuery(indexStatusQuery(repo));
   const { data: kl } = useQuery({ ...appQuery, select: (s) => s.settings.kopialens });
   if (!data?.never_indexed) return null;
-  if (data.building) return <Banner title={t("indexing.title")} note={t("indexing.note")} />;
+  if (data.building) return <Banner title={t("indexing.title")} note={t("indexing.note")}><Button data-testid="show-index-progress" onClick={() => showIndexing(repo)}>{t("indexing.show")}</Button></Banner>;
   const mode = kl?.index_mode ?? "daily";
   const note = mode === "off" ? t("notIndexed.off") : mode === "interval" ? t("notIndexed.interval") : t("notIndexed.daily", { time: String(kl?.index_time ?? "23:00") });
   return <Banner title={t("notIndexed.title")} note={note}><Button look="primary" onClick={() => void startIndex(repo).catch(notifyFailure)}>{t("notIndexed.start")}</Button></Banner>;

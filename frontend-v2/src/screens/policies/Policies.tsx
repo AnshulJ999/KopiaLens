@@ -64,7 +64,7 @@ export function Policies({ repo }: { repo: string }) {
     { id: "several", button: t(picked ? "several.on" : "several.button"), end: true, leaves: 4, testId: "edit-several", on: picked !== null, run: several },
     { id: "refresh", button: t("refresh"), icon: ArrowClockwise, end: true, leaves: 2, busy: isFetching, run: () => void refetch() },
     { id: "backups", button: t("backups.button"), end: true, leaves: 3, testId: "policy-backups", run: () => showPolicyBackups(repo) },
-    { id: "help", end: true, node: <Help>{t("oneHelp")}</Help> },
+    { id: "help", end: true, node: <Help docs="policies">{t("oneHelp")}</Help> },
     { id: "layout", end: true, node: <LayoutSwitch /> },
     ...(countAll(drafts) ? [{ id: "drafts", end: true, node: <span className="flex shrink-0 gap-1.5"><DraftButtons repo={repo} /></span> }] : []),
   ];

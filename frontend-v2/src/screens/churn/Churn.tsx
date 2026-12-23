@@ -60,7 +60,7 @@ export function Churn({ repo }: { repo: string }) {
       id: "depth", choice: t("churn:depth.label"), before: t("churn:depth.label"), tip: t("churn:depth.tip"), testId: "churn-depth", leaves: 2, value: depth, choices: DEPTHS.map((id) => ({ id, label: id })), onChoose: (id: string) => save({ churn_depth: Number(id) }),
     }] : []),
     { id: "line", end: true, info: line, text: line, leaves: 1 },
-    { id: "help", end: true, node: <Help>{t("churn:help")}</Help> },
+    { id: "help", end: true, node: <Help docs="churn">{t("churn:help")}</Help> },
   ];
   const waiting = isPlaceholderData || recompute.isPending;
   const show = <Row,>(spec: TableSpec<Row>, rows: readonly Row[], seen?: (rows: Row[]) => void) => {

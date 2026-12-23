@@ -99,7 +99,7 @@ export function Tasks({ repo }: { repo: string }) {
     { id: "routine", check: t("tasks:hideRoutine"), tip: t("tasks:hideRoutineTip", { count: data.routine_seconds }), testId: "task-hide-routine", leaves: 5, on: hideRoutine, set: (on: boolean) => void savePrefs({ task_hide_routine: on }).catch(notifyFailure) },
     { id: "text", field: t("tasks:filter"), label: t("tasks:filterLabel"), hint: t("tasks:filterHint"), testId: "tasks-filter", width: "w-56", leaves: 2, value: view.q, set: (q: string) => change({ q }) },
     ...(kept ? [{ id: "kept", end: true, info: kept, text: kept, tip: t("tasks:keptTip"), leaves: 1 }] : []),
-    { id: "help", end: true, node: <Help>{t("tasks:help")}</Help> },
+    { id: "help", end: true, node: <Help docs="tasks">{t("tasks:help")}</Help> },
     { id: "refresh", end: true, button: t("tasks:refresh"), icon: ArrowClockwise, tip: t("tasks:refreshTip"), busy: asked && isFetching, testId: "tasks-refresh", run: () => void refresh() },
   ];
   const { exportCsv, layout } = tableEntries(tasksTable, rows, { name: t("shell:tabs.tasks"), repo: here });

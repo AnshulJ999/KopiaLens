@@ -53,7 +53,7 @@ function PolicyPanel({ repo, first, onClose }: { repo: string; first: string; on
     if (count) notifyInfo(t("keptForLater", { count }), { label: t("openPolicies"), run: () => { closePanels(); openTab(repo, "policies", { policy: target }); } });
   };
   return (
-    <Panel id="policy" size="wide" tall title={t("one")} help={t("oneHelp")} subtitle={repoName} tools={<Tools repo={repo} target={target} />} place={target} onClose={closed} mayClose={() => mayLeave(repo, target, onClose)}
+    <Panel id="policy" size="wide" tall title={t("one")} help={t("oneHelp")} docs="policies" subtitle={repoName} tools={<Tools repo={repo} target={target} />} place={target} onClose={closed} mayClose={() => mayLeave(repo, target, onClose)}
       // Once its changes are saved it closes by itself: the job shows how that goes.
       {...(hasChanges && { footer: { end: <DraftButtons repo={repo} onSaved={onClose} /> } })}>
       <div className="min-h-full bg-canvas p-3"><Editor e={e} /></div>

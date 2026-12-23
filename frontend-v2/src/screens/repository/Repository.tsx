@@ -216,7 +216,7 @@ export function Repository({ repo }: { repo: string }) {
   const updated = t("repository:updated", { when: when(data.computed_at) });
   const items: ToolItem[] = [
     { id: "title", node: <h1 className="shrink-0 text-sm font-medium">{t("shell:tabs.repository")}</h1> },
-    { id: "help", node: <Help>{t("repository:help")}</Help> },
+    { id: "help", node: <Help docs="repository">{t("repository:help")}</Help> },
     { id: "refresh", button: t("repository:refresh"), icon: ArrowClockwise, tip: t("repository:refreshTip"), busy: again.isPending, testId: "repository-refresh", run: () => again.mutate() },
     { id: "updated", info: updated, text: updated, leaves: 1 },
   ];
