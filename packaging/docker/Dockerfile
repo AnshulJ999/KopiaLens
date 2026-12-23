@@ -8,6 +8,13 @@
 ARG PYTHON_VERSION=3.14
 ARG DEBIAN=trixie
 
+# ---- the new UI (the same files for every processor, so it builds on the builder's own) --------
+FROM --platform=$BUILDPLATFORM node:24-slim AS ui
+WORKDIR /src
+COPY frontend frontend
+COPY frontend-v2 frontend-v2
+RUN cd frontend-v2 && npm ci --no-fund --no-audit && npm run build
+
 # ---- compile the server ------------------------------------------------------------------------
 FROM python:${PYTHON_VERSION}-slim-${DEBIAN} AS build
 RUN apt-get update \
@@ -17,6 +24,7 @@ WORKDIR /src
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt nuitka==4.2.2
 COPY . .
+COPY --from=ui /src/frontend-v2/dist frontend-v2/dist
 ARG KOPIALENS_BUILD_NOTES=/src/packaging/docker/devnotes
 # The commit shown in About (the build context has no git); the release pipeline passes it.
 ARG KOPIALENS_COMMIT=

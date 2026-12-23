@@ -1,0 +1,22 @@
+/**
+ * What only matters to this browser and may be lost at any time: which finished jobs were looked at,
+ * how a log is shown. Anything the user would miss is a preference and goes through state/prefs. The
+ * names are the classic page's, so both pages agree while both exist.
+ */
+type Kept = { "kl-jobseen": string[]; "kl-jobmode": "clean" | "raw" };
+
+export function recall<Name extends keyof Kept>(name: Name, fallback: Kept[Name]): Kept[Name] {
+  try {
+    const text = localStorage.getItem(name);
+    if (text === null) return fallback;
+    return (Array.isArray(fallback) ? JSON.parse(text) : text) as Kept[Name];
+  } catch {
+    return fallback;
+  }
+}
+
+export function remember<Name extends keyof Kept>(name: Name, value: Kept[Name]): void {
+  try {
+    localStorage.setItem(name, typeof value === "string" ? value : JSON.stringify(value));
+  } catch { /* storage is blocked: it is forgotten with the page */ }
+}

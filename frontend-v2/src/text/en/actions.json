@@ -1,0 +1,12 @@
+{
+  "level": {
+    "read_only": "Read-only",
+    "restores": "Restores allowed",
+    "non_destructive": "Non-destructive",
+    "full": "Full Access"
+  },
+  "off": {
+    "connectedReadOnly": "Connected read-only, so kopia refuses changes. Change it in Settings > Repositories.",
+    "mode": "{{mode}} mode. This needs {{needs}}. Change it in Settings > Permissions."
+  }
+}

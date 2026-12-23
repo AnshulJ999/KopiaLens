@@ -1,0 +1,38 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { appQuery } from "@/data/app";
+import { useOwnerFilter } from "@/data/owners";
+import { usePermissions } from "@/data/permissions";
+import { ViewError } from "@/ui/ViewError";
+import { notifyFailure } from "@/ui/notice";
+import { Table } from "@/ui/table/Table";
+import { askAnew, dashboardQuery } from "./data";
+import { useRows } from "./rows";
+import { dashboardTable } from "./table";
+import { DashboardToolbar } from "./toolbar";
+
+export function Dashboard({ repo }: { repo: string }) {
+  const { t } = useTranslation("dashboard");
+  const client = useQueryClient();
+  const query = dashboardQuery(repo);
+  const { data, error, refetch } = useQuery(query);
+  const refresh = useMutation({
+    mutationFn: () => askAnew(repo),
+    onSuccess: (fresh) => client.setQueryData(query.queryKey, fresh),
+    onError: notifyFailure,
+  });
+  const may = usePermissions(repo);
+  const owners = useOwnerFilter(repo);
+  const rows = useRows(repo, data?.rows, owners);
+  const { data: pageSize = "all" } = useQuery({ ...appQuery, select: (s) => String(s.settings.kopialens?.dashboard_page_size ?? "all") });
+  // A new description builds the table again, so it changes only with what it is made from.
+  const spec = useMemo(() => dashboardTable(repo, Number(pageSize) || undefined), [repo, pageSize]);
+  if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;
+  return (
+    <section className="flex h-full flex-col gap-2">
+      <DashboardToolbar repo={repo} spec={spec} rows={rows} total={data.union_total} owners={owners} pageSize={pageSize} refreshing={refresh.isPending} onRefresh={() => refresh.mutate()} />
+      <Table spec={spec} rows={rows} may={may} />
+    </section>
+  );
+}

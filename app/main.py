@@ -24,6 +24,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, RedirectResponse,
                                Response)
 from fastapi.staticfiles import StaticFiles
+
+from . import webui
 from starlette.middleware.gzip import GZipMiddleware
 
 from config import repo_record as config_repo_record
@@ -906,8 +908,7 @@ def shell_open(code: str = "", next: str = "/") -> Response:
     """The desktop app's window opens through here: a one-time code becomes the window cookie
     that the "This window only" access mode asks for."""
     token = netaccess.redeem(code)
-    target = next if next.startswith("/") and not next.startswith("//") else "/"
-    resp = RedirectResponse(basepath.url(target), status_code=303)
+    resp = RedirectResponse(basepath.url(basepath.own_path(next)), status_code=303)
     if token:
         resp.set_cookie(netaccess.WINDOW_COOKIE, token, httponly=True, samesite="strict", path="/",
                         secure=auth.request_secure())
@@ -1000,7 +1001,8 @@ async def _access(request: Request, call_next):
             auth._ACTOR.reset(token)
     if request.url.path.startswith("/api/"):
         return JSONResponse(status_code=401, content={"detail": "Not signed in.", "login": "/login"})
-    return HTMLResponse(_login_html(), status_code=401)
+    asked = path + (f"?{request.url.query}" if request.url.query else "")
+    return HTMLResponse(_login_html(back_to=asked if request.method == "GET" else "/"), status_code=401)
 
 
 async def _token_access(request: Request, call_next, secret: str, mode: str, client: str | None):
@@ -1026,7 +1028,7 @@ async def _token_access(request: Request, call_next, secret: str, mode: str, cli
         auth._ACTOR.reset(actor)
 
 
-def _login_html(error: str = "", username: str = "") -> str:
+def _login_html(error: str = "", username: str = "", back_to: str = "/") -> str:
     """The sign-in page; says it will unlock when the index is locked and the password is shared."""
     from .core import users
     from .index import crypto
@@ -1036,12 +1038,12 @@ def _login_html(error: str = "", username: str = "") -> str:
                        and crypto.configured() and not crypto.unlocked())
     except Exception:  # noqa: BLE001 - the sign-in page must always render
         unlocks = False
-    return auth.login_page(error, username=username, unlocks=unlocks)
+    return auth.login_page(error, username=username, unlocks=unlocks, back_to=back_to)
 
 
 @app.get("/login")
-def login_page() -> HTMLResponse:
-    return HTMLResponse(_login_html())
+def login_page(next: str = "/") -> HTMLResponse:
+    return HTMLResponse(_login_html(back_to=next))
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -1056,22 +1058,23 @@ async def auth_login(request: Request):
     form = await _form(request)
     username = str(form.get("username") or "").strip()
     password = str(form.get("password") or "")
+    back_to = basepath.own_path(str(form.get("next") or "/"))
     persist = bool(form.get("remember"))
     address = request.client.host if request.client else "?"
     wait = auth.login_delay(address)                      # Increasing wait, never a lockout
     if wait:
-        return HTMLResponse(_login_html(f"Too many attempts. Try again in {int(wait)} s.", username),
+        return HTMLResponse(_login_html(f"Too many attempts. Try again in {int(wait)} s.", username, back_to),
                             status_code=429, headers={"Retry-After": str(int(wait) + 1)})
     from starlette.concurrency import run_in_threadpool   # password hashing is slow on purpose
     user = await run_in_threadpool(auth.authenticate, username, password)
     if user is None:
         auth.record_login_failure(address)
         log.warning("failed login attempt from %s", address)
-        return HTMLResponse(_login_html("Wrong username or password.", username), status_code=401)
+        return HTMLResponse(_login_html("Wrong username or password.", username, back_to), status_code=401)
     auth.record_login_success(address)
     from .api.account import unlock_if_linked
     await run_in_threadpool(unlock_if_linked, user, password)
-    resp = RedirectResponse(basepath.url("/"), status_code=303)
+    resp = RedirectResponse(basepath.url(back_to), status_code=303)
     resp.set_cookie(auth.COOKIE_NAME, auth.issue_session(user, persist), **auth.cookie_kwargs(persist))
     return resp
 
@@ -1286,6 +1289,8 @@ async def _http_exception_handler(request: Request, exc: StarletteHTTPException)
         log.error("%s %s -> %s: %s\n%s", request.method, request.url.path, exc.status_code,
                   cause or exc.detail,
                   "".join(traceback.format_exception(cause)) if cause else "")
+    if exc.status_code == 404 and (page := webui.address(request)) is not None:
+        return page     # no route answers it: one of the new UI's own addresses
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail},
                         headers=getattr(exc, "headers", None))
 
@@ -1475,34 +1480,19 @@ def _compose_html(client_host: str | None = None) -> str:
     """Render index.html with its ``{% include %}`` partials resolved. The appearance values
     are stamped onto <html> so the page paints in the saved theme before any JS runs, and this
     computer's own formats so the first table already follows them."""
-    from .core import host as _host
-    info = _host.info(client_host)["formats"]
-    os_formats = json.dumps(info).replace("</", "<\\/")
-    kl = load_settings().get("kopialens", {})
-    _THEMES = ("daylight", "parchment", "slate", "lilac", "kopia", "sky", "teal", "ember",
-               "midnight", "obsidian", "lens", "graphite", "ink")
-    _DENSITY = ("comfortable", "normal", "compact", "dense", "custom")
-    _FONTS = ("inter", "geist", "plex", "system")
-    _FILE_ICONS = ("material", "filled", "outline", "fluent", "emoji")
-    theme = "lens" if kl.get("theme") == "pine" else kl.get("theme")   # Pine was removed
-    try:
-        pct = min(115, max(80, int(kl.get("density_pct", 100))))
-    except (TypeError, ValueError):
-        pct = 100
     base = basepath.current()
-    html = _JINJA.get_template("index.html").render(
+    return _finish_page(_JINJA.get_template("index.html").render(
         base=base,
         base_json=json.dumps(base),
         ha_json=json.dumps(basepath.from_ingress(client_host)),
         asset_v=_asset_version(),
-        theme=theme if theme in _THEMES else "system",
-        density=kl.get("density") if kl.get("density") in _DENSITY else "normal",
-        density_pct=pct,
-        font=kl.get("font") if kl.get("font") in _FONTS else "inter",
-        sortarrows="all" if kl.get("sort_arrows") == "all" else "sorted",
-        fileicons=kl.get("file_icons") if kl.get("file_icons") in _FILE_ICONS else "material",
-        os_formats=os_formats,
-    )
+        os_formats=webui.script_json(webui.formats(client_host)),
+        **webui.appearance(),
+    ))
+
+
+def _finish_page(html: str) -> str:
+    """What both pages carry besides their own markup: dev add-ons, and the demo's clock."""
     extra = "\n".join(devaddons.HTML) if devaddons.HTML else devnotes.markup()
     if extra:
         html = html.replace("</body>", extra + "\n</body>", 1)
@@ -1551,8 +1541,16 @@ def missing_partials() -> list[str]:
     return sorted(missing)
 
 
+webui.register(app, _finish_page)
+
+
 @app.get("/")
 def index(request: Request) -> Response:
+    return webui.response(request) if webui.at_root() else classic(request)
+
+
+@app.get("/classic", include_in_schema=False)
+def classic(request: Request) -> Response:
     # no-store on the shell itself: a cached index.html would keep pointing at the old asset
     # stamp, which is exactly how stale JS survived a reload before.
     try:

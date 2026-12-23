@@ -1,0 +1,86 @@
+import { CaretDown, DotsThree, type Icon } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Button, type ButtonLook } from "@/ui/Button";
+import { cn } from "@/ui/cn";
+import { FitParts } from "@/ui/fit/FitParts";
+import { useFit } from "@/ui/fit/useFit";
+import { DropMenu } from "@/ui/menu/DropMenu";
+import type { MenuEntry } from "@/ui/menu/entries";
+import { planToolbar } from "./plan";
+
+interface Common {
+  id: string;
+  /** Order of leaving into "…" when the row gets tight, the lowest first. Left out, it always stays. */
+  leaves?: number;
+  /** At the end of the row rather than its start. */
+  end?: boolean;
+  tip?: string | undefined;
+  testId?: string;
+}
+
+/** One thing in a toolbar. Described rather than drawn, because it also has to work as a menu entry. */
+export type ToolItem = Common & (
+  | { button: string; icon?: Icon; iconOnly?: boolean; look?: ButtonLook; busy?: boolean; off?: string | null; on?: boolean; run: () => void }
+  | { menu: string; tone?: "warn" | "danger" | undefined; entries: MenuEntry[] }
+  /** One of a few: shows the one that is on. */
+  | { choice: string; value: string; choices: readonly { id: string; label: string }[]; onChoose: (id: string) => void }
+  /** A figure. In the menu it stands as a line of text. */
+  | { info: ReactNode; text: string }
+  /** Anything else, such as a search box or a "?". It never leaves. */
+  | { node: ReactNode }
+);
+
+const TONE = { warn: "border-warn-bd text-warn", danger: "border-danger text-danger" } as const;
+const choicesOf = (item: Extract<ToolItem, { choice: string }>): MenuEntry[] =>
+  item.choices.map(({ id, label }) => ({ id, label, checked: id === item.value, run: () => item.onChoose(id) }));
+
+/** An item as it stands in the row. `copy`: for measuring, so without what it opens. */
+function Item({ item, copy }: { item: ToolItem; copy?: boolean }): ReactNode {
+  if ("node" in item) return item.node;
+  if ("info" in item) return <span title={item.tip} className="shrink-0 text-xs whitespace-nowrap text-muted">{item.info}</span>;
+  const named = copy ? {} : { "data-testid": item.testId, title: item.tip };
+  if ("button" in item) {
+    const { button, icon, iconOnly, look, busy, off, on, run } = item;
+    return (
+      <Button {...named} title={off ?? item.tip} look={look ?? "normal"} disabled={!!off || !!busy} aria-pressed={on} aria-label={iconOnly ? button : undefined} onClick={run}
+        className={cn(iconOnly && "w-(--ctl-h) px-0", on && "border-fg bg-sel", busy && "[&_svg]:animate-spin")} {...(icon && { icon })}>
+        {!iconOnly && button}
+      </Button>
+    );
+  }
+  const face = "menu" in item
+    ? <Button {...named} className={cn(item.tone && TONE[item.tone])}><span className="max-w-64 truncate">{item.menu}</span><CaretDown size={12} className="text-muted" /></Button>
+    : <Button {...named} aria-label={item.choice}><span className="max-w-56 truncate">{item.choices.find((c) => c.id === item.value)?.label ?? item.value}</span><CaretDown size={12} className="text-muted" /></Button>;
+  return copy ? face : <DropMenu button={face} entries={"menu" in item ? item.entries : choicesOf(item)} />;
+}
+
+const asEntry = (item: ToolItem): MenuEntry[] => {
+  if ("button" in item) return [{ id: item.id, label: item.button, icon: item.icon, off: item.off, testId: item.testId, run: item.run, ...(item.on !== undefined && { checked: item.on }) }];
+  if ("menu" in item) return [{ id: item.id, label: item.menu, more: item.entries, testId: item.testId }];
+  if ("choice" in item) return [{ id: item.id, label: item.choice, more: choicesOf(item), testId: item.testId }];
+  return "info" in item ? [{ id: item.id, label: item.text, off: item.tip ?? item.text, run: () => { /* only says something */ } }] : [];
+};
+
+/** The row above a table. It is always one row: what doesn't fit moves into "…", in the order `leaves` gives. */
+export function Toolbar({ items, menu = [], label }: { items: readonly ToolItem[]; menu?: readonly MenuEntry[]; label: string }) {
+  const { t } = useTranslation("common");
+  const [fit, row] = useFit();
+  const folded = planToolbar(fit, items, menu.length > 0);
+  const shown = items.filter(({ id }) => !folded.has(id));
+  const entries: MenuEntry[] = [...items.filter(({ id }) => folded.has(id)).flatMap(asEntry), "line", ...menu];
+  const more = <Button aria-label={t("more")} title={t("more")} className="w-(--ctl-h) px-0"><DotsThree size={18} weight="bold" /></Button>;
+  const draw = (at: "start" | "end") => shown.filter((i) => !!i.end === (at === "end")).map((item) => <Item key={item.id} item={item} />);
+  return (
+    <div ref={row} role="toolbar" aria-label={label} className={cn("relative flex min-h-(--ctl-h) shrink-0 items-center gap-1.5", !fit.room && "invisible")}>
+      {draw("start")}
+      <span className="flex-1" />
+      {draw("end")}
+      {(menu.length > 0 || folded.size > 0) && <DropMenu align="end" entries={entries} button={more} />}
+      <FitParts>
+        {items.map((item) => <span key={item.id} data-fit={`item:${item.id}`} className="inline-flex"><Item item={item} copy /></span>)}
+        <span data-fit="more">{more}</span>
+      </FitParts>
+    </div>
+  );
+}

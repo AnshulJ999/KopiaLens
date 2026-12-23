@@ -1,0 +1,158 @@
+{
+  "starting": "Loading KopiaLens…",
+  "cantStart": {
+    "title": "KopiaLens couldn't load",
+    "unreachable": "KopiaLens didn't answer. It may be restarting."
+  },
+  "noRepos": "No repositories yet.",
+  "header": {
+    "home": "Go to the first tab",
+    "licensedTo": "licensed to {{name}}",
+    "beta": "You have {{version}}, a test version",
+    "menu": "Menu",
+    "news_one": "{{count}} thing going on",
+    "news_other": "{{count}} things going on",
+    "mainTabs": "Main tabs",
+    "repositories": "Repositories",
+    "switchRepo": "Switch repository",
+    "permissions": "Permissions: {{mode}}",
+    "search": "Search",
+    "searchTip": "Matches anywhere in the path. Use * as a wildcard.",
+    "searchNeedsIndex": "Search needs the index, and a kopia server connection has none",
+    "searchFiles": "Search files across all snapshots...",
+    "searchBackblaze": "Search Backblaze files…",
+    "searchOff": "Search needs the index",
+    "refresh": "Refresh this view and the snapshot list",
+    "times": "Times: {{now}}. Click to switch. Right-click for more.",
+    "theme": "Switch between your light and dark theme. Right-click to pick a theme."
+  },
+  "jobs": {
+    "title": "Jobs",
+    "running": "Running: {{what}}.",
+    "failed": "Failed: {{what}}.",
+    "errors": "Finished with errors: {{what}}.",
+    "open": "Click to open.",
+    "countRunning_one": "{{count}} running",
+    "countRunning_other": "{{count}} running",
+    "countFailed_one": "{{count}} failed",
+    "countFailed_other": "{{count}} failed",
+    "countErrors_one": "{{count}} with errors",
+    "countErrors_other": "{{count}} with errors",
+    "shortFailed": "Failed",
+    "shortErrors": "Errors"
+  },
+  "pending": {
+    "title": "Index updates",
+    "first": "First index queued",
+    "firstTip": "Starts as soon as the index running now finishes. One repository indexes at a time.",
+    "in": "Index update in {{time}}",
+    "starting": "Index update starting…",
+    "tip": "Deletes finished. The index updates once no delete has run for the quiet period (Settings, Indexing).",
+    "now": "Update now",
+    "queued": "Index update queued: {{reason}}.",
+    "several_one": "{{count}} index update waiting",
+    "several_other": "{{count}} index updates waiting"
+  },
+  "updated": {
+    "line": "Index updated",
+    "reload": "Reload"
+  },
+  "times": {
+    "auto": "Automatic",
+    "relative": "How long ago",
+    "absolute": "Dates"
+  },
+  "timesNow": {
+    "auto": "automatic (how long ago for recent activity, dates for history)",
+    "relative": "how long ago",
+    "absolute": "dates"
+  },
+  "themes": {
+    "daylight": "Daylight",
+    "parchment": "Parchment",
+    "slate": "Slate",
+    "lilac": "Lilac",
+    "kopia": "Kopia Blue",
+    "sky": "Sky Blue",
+    "teal": "Teal",
+    "ember": "Ember",
+    "midnight": "Midnight",
+    "obsidian": "Obsidian",
+    "lens": "Lens",
+    "graphite": "Graphite",
+    "ink": "Ink",
+    "system": "System"
+  },
+  "index": {
+    "line": "Index {{done}}/{{all}}",
+    "building": "Indexing {{done}}/{{all}}",
+    "never": "Not indexed yet",
+    "viaServer": "Reached through a kopia server: snapshots, folders, restore and policies work; the index can't be built.",
+    "update": "Index",
+    "updateTip": "Update index (incremental)",
+    "first": "Index now",
+    "firstTip": "Build the first index for this repo"
+  },
+  "storage": {
+    "filesystem": "Folder",
+    "sftp": "SFTP",
+    "s3": "S3",
+    "b2": "Backblaze B2",
+    "gcs": "Google Cloud Storage",
+    "azureBlob": "Azure",
+    "webdav": "WebDAV",
+    "rclone": "Rclone",
+    "gdrive": "Google Drive",
+    "server": "Kopia server",
+    "backblaze": "Backblaze",
+    "unknown": "Unknown storage"
+  },
+  "age": {
+    "browseOnly": "browse-only",
+    "indexing": "indexing now",
+    "waiting": "waiting for first scan",
+    "never": "never",
+    "minutes": "{{n}}m ago",
+    "hours": "{{n}}h ago",
+    "days": "{{n}}d ago"
+  },
+  "chip": {
+    "error": "{{name}} · error",
+    "indexingPaused": "Indexing paused",
+    "backupsPaused": "Backups paused",
+    "backupsPausedTip": "Scheduled backups and maintenance by KopiaLens wait until you resume.",
+    "backupsPausedUntil": "Scheduled backups and maintenance by KopiaLens wait until {{when}}.",
+    "backupsResumed": "Backups resumed",
+    "resume": "Resume",
+    "more": "More",
+    "rest_one": "+{{count}} repo",
+    "rest_other": "+{{count}} repos",
+    "repos_one": "{{count}} repo",
+    "repos_other": "{{count}} repos",
+    "problems_one": "{{count}} problem",
+    "problems_other": "{{count}} problems"
+  },
+  "status": {
+    "indexed": "Indexed {{when}}",
+    "queued": "queued",
+    "indexNow": "Index now",
+    "started": "Index update started for {{name}}",
+    "switch": "Switch to this repository"
+  },
+  "tabs": {
+    "dashboard": "Dashboard",
+    "snapshots": "Snapshots",
+    "tree": "Tree",
+    "search": "Search",
+    "churn": "Churn",
+    "excluded": "Excluded",
+    "repository": "Repository",
+    "policies": "Policies",
+    "tasks": "Tasks",
+    "logs": "Logs",
+    "exclusions": "Exclusions",
+    "queue": "Queue",
+    "sessions": "Sessions",
+    "health": "Health"
+  }
+}

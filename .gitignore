@@ -28,3 +28,7 @@ shell/src-tauri/gen/
 shell/src-tauri/release-stage/
 shell/disk-scanner/target/
 shell/cli-launcher/target/
+
+# The new UI (frontend-v2): built where it is needed, never committed
+frontend-v2/dist/
+*.gen.d.ts

@@ -1,0 +1,15 @@
+{
+  "justNow": "just now",
+  "soon": "in a moment",
+  "none": "—",
+  "pending": "…",
+  "notYet": "not yet",
+  "elapsed": {
+    "seconds": "{{s}}s",
+    "minutes": "{{m}}m {{s}}s",
+    "hours": "{{h}}h {{m}}m"
+  },
+  "seconds": "{{s}} s",
+  "minutes": "{{m}} m {{s}} s",
+  "hours": "{{h}} h {{m}} m"
+}

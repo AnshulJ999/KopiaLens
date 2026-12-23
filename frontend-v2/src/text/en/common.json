@@ -1,0 +1,18 @@
+{
+  "retry": "Retry",
+  "back": "Back",
+  "cancel": "Cancel",
+  "dismiss": "Dismiss",
+  "dontAsk": "Don't ask again",
+  "typeToConfirm": "Type <b>{{word}}</b> to confirm",
+  "copyCommand": "Copy command",
+  "copy": "Copy",
+  "done": "Done",
+  "help": "Help",
+  "more": "More",
+  "copied": "Copied",
+  "cantCopy": "Couldn't copy.",
+  "close": "Close",
+  "reload": "Reload",
+  "moreActions": "More actions"
+}

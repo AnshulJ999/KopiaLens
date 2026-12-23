@@ -17,6 +17,16 @@ KopiaLens looks for kopia on `PATH`, in the usual install locations, and in the 
 
 To reset the sign-in password: `python main.py --reset-password`.
 
+## The new UI
+
+A new UI is being built in `frontend-v2`. It needs [Node.js](https://nodejs.org) 22 or newer:
+
+```
+python packaging/build_ui.py
+```
+
+Then open `http://127.0.0.1:7123/next`. Without it, KopiaLens works as before with the current page. How it is put together: `frontend-v2/README.md`.
+
 ## Tests
 
 ```

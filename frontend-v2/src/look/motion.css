@@ -1,0 +1,42 @@
+/*
+ * How things arrive and leave. Motion says where something came from; it is short, and off for people
+ * who ask their system for less of it (index.css).
+ */
+:root {
+  --kl-quick: 120ms;
+  --kl-calm: 200ms;
+  --kl-out: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Menus and other small pop-ups grow out of the place that opened them. */
+.kl-pop { transform-origin: var(--transform-origin); transition: opacity var(--kl-quick) ease-out, scale var(--kl-quick) ease-out; }
+.kl-pop[data-starting-style], .kl-pop[data-ending-style] { opacity: 0; scale: 0.96; }
+
+/* The page behind a dialog. */
+.kl-dim { transition: opacity var(--kl-calm) ease-out; }
+.kl-dim[data-starting-style], .kl-dim[data-ending-style] { opacity: 0; }
+
+/* A phone's sidebar comes in from the left edge. */
+.kl-from-left { transition: translate var(--kl-calm) var(--kl-out); }
+.kl-from-left[data-starting-style], .kl-from-left[data-ending-style] { translate: -100% 0; }
+
+/* Panels and dialogs rise a little into place. On a phone, a panel comes up from the bottom edge. */
+.kl-panel { transition: opacity var(--kl-calm) var(--kl-out), scale var(--kl-calm) var(--kl-out), translate var(--kl-calm) var(--kl-out); }
+.kl-panel[data-ending-style] { opacity: 0; scale: 0.98; transition-duration: var(--kl-quick); }
+.kl-dim[data-ending-style] { transition-duration: var(--kl-quick); }
+@starting-style {
+  .kl-panel { opacity: 0; scale: 0.98; translate: 0 0.5rem; }
+  .kl-dim { opacity: 0; }
+}
+@media (width < 40rem), ((pointer: coarse) and (height < 30rem)) {
+  .kl-panel[data-testid^="panel-"][data-ending-style] { scale: 1; translate: 0 100%; transition-duration: var(--kl-calm); }
+  @starting-style { .kl-panel[data-testid^="panel-"] { scale: 1; translate: 0 100%; } }
+}
+
+/* Something that wasn't on the page a moment ago: a banner, a chip. */
+.kl-arrive { transition: opacity var(--kl-calm) ease-out, translate var(--kl-calm) var(--kl-out); }
+@starting-style { .kl-arrive { opacity: 0; translate: 0 -0.25rem; } }
+
+/* Busy, with no way to say how far. */
+.kl-busy { animation: kl-busy 1.4s ease-in-out infinite; }
+@keyframes kl-busy { from { translate: -100% 0; } to { translate: 340% 0; } }

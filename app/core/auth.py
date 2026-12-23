@@ -390,6 +390,7 @@ LOGIN_PAGE = """<!doctype html>
  code{font-family:ui-monospace,Consolas,monospace;font-size:12px}
 </style></head><body>
 <form method="post" action="__BASE__/api/auth/login">
+  <input type="hidden" name="next" value="__NEXT__">
   <div class="brand">__LOGO__KopiaLens</div>
   <h1>Sign in</h1>
   __LOCK__
@@ -423,14 +424,16 @@ def _days_label(days: int) -> str:
             180: "6 months", 365: "1 year"}.get(days, f"{days} days")
 
 
-def login_page(error: str = "", username: str = "", unlocks: bool = False) -> str:
-    """The sign-in form. ``unlocks``: the index is locked and signing in will unlock it."""
+def login_page(error: str = "", username: str = "", unlocks: bool = False, back_to: str = "/") -> str:
+    """The sign-in form. ``unlocks``: the index is locked and signing in will unlock it.
+    ``back_to``: the app path to open afterwards."""
     from html import escape
     lock = ('<div class="lock">The index is locked since KopiaLens restarted. '
             'Signing in unlocks it.</div>') if unlocks else ""
     note = (f"Stays signed in for {_days_label(session_days())} on this browser. "
             "Unticked: until you close the browser.")
     return (LOGIN_PAGE.replace("__LOCK__", lock)
+            .replace("__NEXT__", escape(basepath.own_path(back_to), quote=True))
             .replace("__USER__", escape(username, quote=True))
             .replace("__FOCUS_USER__", "" if username else "autofocus")
             .replace("__FOCUS_PW__", "autofocus" if username else "")

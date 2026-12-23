@@ -27,6 +27,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "byte_units": "decimal",     # decimal (GB, kopia's default) | binary (GiB)
         "date_style": "system",      # system | dmy (9 Oct 2026) | mdy (Oct 9, 2026) | iso (2026-10-09)
         "clock": "system",           # system (this computer's own clock) | 12 | 24
+        "ui": "classic",             # classic | new - the page "/" opens (/next and /classic open either)
+        "page_address": True,        # new UI: the browser's address follows the page
         # ---- appearance (themes + density) ---------------------------------------------------
         # data-theme/data-density are stamped into the rendered page so it paints correctly
         # before any JS runs. light_theme/dark_theme are the two slots the nav quick switch
@@ -136,6 +138,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "logo": "k3g",               # header logo: k3g | k6s | k3a | tile | none
         "tray_icon": "k3g",          # desktop app tray icon (api/shell.PREFS lists the choices)
         "ask_snapshot_now": True,    # confirm before Snapshot now
+        "snapshot_progress": "panel",   # panel|button - where Snapshot now shows how it goes (new UI)
         "task_view": "popup",        # Tasks: details as a full-size popup or a small panel
         "retention_chips": "kopiaui",  # Snapshots retention chips: kopiaui | uniform | custom
         "retention_chip_color": "#2563eb",  # the custom chip colour
