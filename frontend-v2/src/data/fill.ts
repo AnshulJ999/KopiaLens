@@ -1,6 +1,7 @@
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { isAbort } from "@/api/client";
+import { queryClient } from "@/data/client";
 import { useTabOpen } from "@/shell/tabOpen";
 import { FAILED, PENDING } from "@/ui/table/columns";
 
@@ -17,6 +18,10 @@ interface Fill<Row, V> {
   /** Values by id; a row left out counts as failed. Must use `api.fill`. */
   ask: (rows: Row[], signal: AbortSignal) => Promise<Record<string, V>>;
 }
+
+/** Drops one value kept under a key that starts like this, so it is worked out again. */
+export const forgetFilled = (key: QueryKey, id: string): void =>
+  void queryClient.setQueriesData<Record<string, unknown>>({ queryKey: key }, (all) => all && Object.fromEntries(Object.entries(all).filter(([other]) => other !== id)));
 
 /**
  * Column values that take a while: worked out for the rows on screen, top first, and kept. It stops
@@ -54,14 +59,14 @@ export function useFill<Row, V>({ key, idOf, needs, batch, ask }: Fill<Row, V>):
   const open = useTabOpen();
   const about = JSON.stringify(key);
   const [looks, setLooks] = useState(0);
-  const isEmpty = Object.keys(values).length === 0; // a new index cleared them
+  const known = Object.keys(values).length; // fewer after a new index cleared them, or one was forgotten
   // What is still being asked for is dropped when the tab is left or the question changes.
   useEffect(() => () => {
     work.current?.abort();
     work.current = null;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [open, about]);
-  useEffect(() => { if (open) void run(`${about} ${looks} ${isEmpty}`); }, [open, about, looks, isEmpty]);
+  useEffect(() => { if (open) void run(`${about} ${looks} ${known}`); }, [open, about, looks, known]);
 
   const onVisible = (rows: readonly Row[]) => {
     seen.current = rows;

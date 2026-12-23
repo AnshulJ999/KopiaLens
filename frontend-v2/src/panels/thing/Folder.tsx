@@ -122,7 +122,7 @@ export function FolderTypes({ at, folder }: { at: FolderAt; folder: FolderFacts 
   );
 }
 
-export function FolderBackedUpBy({ at, view: { folder, main }, policyButton }: { at: FolderAt; view: FolderView; policyButton?: (source: string) => ReactNode }) {
+export function FolderBackedUpBy({ at, view: { folder, main }, policyButton }: { at: FolderAt; view: FolderView; policyButton: (source: string) => ReactNode }) {
   const { t } = useTranslation(["thing", "files"]);
   const sourceName = useSourceName(at.repo);
   const { data: policy } = useQuery(folderPolicyQuery(at.repo, main, at.path));
@@ -139,7 +139,7 @@ export function FolderBackedUpBy({ at, view: { folder, main }, policyButton }: {
               <Note>{s.policy ? t("folder.policy", { schedule: s.policy.schedule, retention: s.policy.retention }) : t("folder.noPolicy")}</Note>
             </div>
             <Note className="shrink-0 text-right tabular-nums">{format.size(s.physical)}<br />{t("files:count", { count: s.files, shown: format.count(s.files) })}</Note>
-            {policyButton?.(s.source)}
+            {policyButton(s.source)}
           </li>
         ))}
       </ul>

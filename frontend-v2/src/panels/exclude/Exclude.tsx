@@ -63,9 +63,16 @@ function ExcludeGo({ e }: { e: Exclusion }) {
   );
 }
 
+/** Escape and a click outside happen by accident, and would throw away a rule that took some work. */
+function useMayClose({ edited }: Exclusion): (aside: boolean) => boolean | Promise<boolean> {
+  const { t } = useTranslation(["exclude", "common"]);
+  return (aside) => !aside || !edited || ask({ title: t("leave.ask"), note: t("leave.note"), confirm: t("common:close"), danger: true }).then(Boolean);
+}
+
 const JustExclude = ({ e, body, onClose }: FrameProps) => {
   const { t } = useTranslation("exclude");
-  return <Panel id="exclude" size="large" title={t("title")} help={t("help")} subtitle={<Line e={e} />} onClose={onClose} footer={{ start: <Note className="phone:hidden">{t("backupFirst")}</Note>, end: <ExcludeGo e={e} /> }}>{body}</Panel>;
+  const mayClose = useMayClose(e);
+  return <Panel id="exclude" size="large" title={t("title")} help={t("help")} subtitle={<Line e={e} />} onClose={onClose} mayClose={mayClose} footer={{ start: <Note className="phone:hidden">{t("backupFirst")}</Note>, end: <ExcludeGo e={e} /> }}>{body}</Panel>;
 };
 
 type Step = 1 | 2 | 3;
@@ -122,7 +129,7 @@ function ReviewGo({ e, d, onBack }: { e: Exclusion; d: Deletion; onBack: () => v
     });
     if (!yes) return;
     setBusy(true);
-    const id = await startJob("policy_write", e.repo, { writes: e.writes, then: d.job }, d.label);
+    const id = await startJob("policy_write", e.repo, { writes: e.writes, then: d.job }, d.name);
     setBusy(false);
     if (!id) return d.again();
     // A rule that fails keeps the delete back; the job then offers to run it anyway.
@@ -156,13 +163,14 @@ function FirstGo({ e, onNext }: { e: Exclusion; onNext: () => void }) {
 
 function Flow({ e, body, onClose, at, go, d, deleteBody, rows }: FrameProps & { at: Step; go: (at: Step) => void; d: Deletion; deleteBody: ReactNode; rows: ReactNode }) {
   const { t } = useTranslation(["exclude", "remove", "common"]);
+  const mayClose = useMayClose(e);
   const footer = {
     1: { start: !e.already && <Note className="phone:hidden">{t("backupFirst")}</Note>, end: <FirstGo e={e} onNext={() => go(2)} /> },
     2: { start: <Note className="phone:hidden">{t("remove:spaceLater")}</Note>, end: <><Button onClick={() => go(1)}>{t("common:back")}</Button><Button look="primary" data-testid="flow-review" disabled={!d.job} onClick={() => go(3)}>{t("nextReview")}</Button></> },
     3: { start: <Note className="phone:hidden">{t("review.first")}</Note>, end: <ReviewGo e={e} d={d} onBack={() => go(2)} /> },
   }[at];
   return (
-    <Panel id="exclude-delete" size="large" title={t("both")} help={t("bothHelp")} place={String(at)} onClose={onClose} footer={footer}
+    <Panel id="exclude-delete" size="large" title={t("both")} help={t("bothHelp")} place={String(at)} onClose={onClose} mayClose={mayClose} footer={footer}
       subtitle={<span className="flex items-center gap-2">{!e.already && <Steps at={at} />}<span className="min-w-0 truncate"><Line e={e} /></span></span>}>
       {at === 1 ? body : at === 2 ? deleteBody : <Review e={e} d={d} rows={rows} />}
     </Panel>

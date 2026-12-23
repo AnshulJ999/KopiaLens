@@ -19,6 +19,13 @@ interface PathProps {
   deleted?: boolean;
 }
 
+/** Which retention rules keep a snapshot. A long list is cut, with all of it in the tooltip. */
+export function KeptFor({ rules }: { rules: readonly string[] }) {
+  const { t } = useTranslation("remove");
+  const text = t("keptFor", { rules: rules.join(", ") });
+  return <span title={text} className="kl-pill kl-warn min-w-0"><span className="block truncate">{text}</span></span>;
+}
+
 /** A file in the list of what a delete takes: its path, which backups have it, and its size. */
 export function PathRow({ repo, path, source, sources = [], size, mark, deleted }: PathProps) {
   const { t } = useTranslation("remove");

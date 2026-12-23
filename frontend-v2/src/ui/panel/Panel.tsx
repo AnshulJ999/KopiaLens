@@ -23,13 +23,13 @@ export function Panel({ id, size, tall, title, above, help, subtitle, onBack, on
   const body = useRef<HTMLDivElement>(null);
   const left = useRef(new Map<string, number>());
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = left.current.get(place) ?? 0; }, [place]);
-  const close = async () => {
-    if (!mayClose || await mayClose()) setOpen(false);
+  const close = async (aside = false) => {
+    if (!mayClose || await mayClose(aside)) setOpen(false);
   };
   return (
     <Dialog.Root
       open={open}
-      onOpenChange={(next, { event }) => { if (!next && isTop() && !isOnNotice(event)) void close(); }}
+      onOpenChange={(next, { event }) => { if (!next && isTop() && !isOnNotice(event)) void close(true); }}
       onOpenChangeComplete={(now) => { if (!now) onClose(); }}
     >
       <Dialog.Portal>

@@ -5,8 +5,9 @@ import type { Fact } from "./parts";
 export interface Deletion {
   /** Null until it is known what it takes, or while there is nothing to take. */
   job: DeleteJob | null;
-  /** What the job is called in the job list. */
+  /** What the job is called in the job list, and its shorter name as one step of another job. */
   label: string;
+  name: string;
   /** The first line of the question before it runs: what is deleted. */
   what: Fact;
   facts: readonly Fact[];

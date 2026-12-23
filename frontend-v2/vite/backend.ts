@@ -34,7 +34,7 @@ const ON_A_REPO = new Set([
   "/api/actions/snapshot-delete", "/api/actions/remove-files", "/api/actions/remove-bat",
   "/api/actions/remove-files-dry-run", "/api/actions/remove-plan-dry-run", "/api/actions/snapshot-delete-dry-run",
   "/api/engine/snapshot", "/api/engine/snapshot-description", "/api/snapshots/pin",
-  "/api/policies/save", "/api/policies/restore", "/api/index/build", "/api/index/stop",
+  "/api/policies/save", "/api/policies/restore", "/api/policies/backup", "/api/client/scripts", "/api/index/build", "/api/index/stop",
 ]);
 
 const PAGE_PARTS = /^\/(api|login|static|shell|devnotes|assets|src|node_modules|vite|@)/;

@@ -1,4 +1,5 @@
-import { ArrowSquareOut } from "@phosphor-icons/react";
+import { filesText } from "@/format/amounts";
+import { ArrowClockwise, ArrowSquareOut } from "@phosphor-icons/react";
 import { type Action, actionFor } from "@/actions/action";
 import { exclude, excludeDelete, prune, remove, restore } from "@/actions/changes";
 import { copyPath, copySource, details, download, inSearch, inSnapshots, inTree, itsFiles, mount, openDetails } from "@/actions/files";
@@ -9,9 +10,9 @@ import { folderKey } from "@/data/owners";
 import { shortNameNow } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { say } from "@/text/text";
-import { type Column, later, NOTHING, type Pill, type TableSpec } from "@/ui/table/columns";
+import { type Column, FAILED, later, NOTHING, type Pill, type TableSpec } from "@/ui/table/columns";
 import type { FolderMode, OldVersion } from "./data";
-import type { FolderRow, SearchRow } from "./rows";
+import { againFor, type FolderRow, type SearchRow } from "./rows";
 
 const itemOf = (row: { item: Item }): Item => row.item;
 /** A folder that was found is deleted, excluded and pruned in every backup that has it, not only the one named in its row. */
@@ -32,6 +33,12 @@ const here = (action: Action<Item>): Action<SearchRow> => {
   const own = actionFor<SearchRow, Item>(action, itemOf);
   return { ...own, applies: (rows) => rows.every((r) => !r.elsewhere) && own.applies?.(rows) !== false };
 };
+
+/** For a folder whose figures couldn't be worked out. */
+const again = <Row extends { item: Item; loose: boolean }>(failed: (row: Row) => boolean): Action<Row> => ({
+  id: "work-out-again", icon: ArrowClockwise, label: () => ({ key: "search:folders.again" }), applies: ([row, ...others]) => !!row && !others.length && row.item.folder && failed(row),
+  run: ([row]) => { if (row) againFor(row.item.repo, { path: row.item.path, loose: row.loose }); },
+});
 
 /** "own files": the row leaves out the subfolders, which is worth saying where the others don't. */
 const ownFiles = (mode: FolderMode) => ({ loose }: { loose: boolean }): Pill | null => (loose && mode !== "own"
@@ -75,7 +82,7 @@ export function filesTable(everyRepo: boolean, mode: FolderMode): TableSpec<Sear
     select: everyRepo ? "one" : "many",
     empty: "search:none",
     open: ({ item, elsewhere: away }) => (away ? openElsewhere(item) : void openDetails(item)),
-    actions: [elsewhere, here(details), here(itsFiles), here(inTree), here(inSnapshots), null, here(everywhere(restore)), here(download), here(mount), here(everywhere(exclude)), here(everywhere(prune)), null, here(everywhere(remove)), here(everywhere(excludeDelete)), null, actionFor(copyPath, itemOf), here(copySource)],
+    actions: [elsewhere, here(details), here(itsFiles), again<SearchRow>((r) => r.frees === FAILED), here(inTree), here(inSnapshots), null, here(everywhere(restore)), here(download), here(mount), here(everywhere(exclude)), here(everywhere(prune)), null, here(everywhere(remove)), here(everywhere(excludeDelete)), null, actionFor(copyPath, itemOf), here(copySource)],
     columns,
   };
 }
@@ -88,7 +95,7 @@ export const foldersTable = (mode: FolderMode): TableSpec<FolderRow> => ({
   select: "many",
   empty: "search:noFolders",
   open: ({ item }) => void openDetails(item),
-  actions: [details, itsFiles, null, everywhere(restore), everywhere(exclude), everywhere(prune), null, everywhere(remove), everywhere(excludeDelete), null, copyPath].map((a) => a && actionFor(a, itemOf)),
+  actions: [actionFor(details, itemOf), actionFor(itsFiles, itemOf), again<FolderRow>((r) => r.reclaimable === FAILED), ...[null, everywhere(restore), everywhere(exclude), everywhere(prune), null, everywhere(remove), everywhere(excludeDelete), null, copyPath].map((a) => a && actionFor<FolderRow, Item>(a, itemOf))],
   columns: [
     { id: "repo", title: "search:columns.repo", optional: true, sort: false, cell: { kind: "text", value: (r) => r.repoName } },
     { id: "folder", title: "search:columns.folder", card: "title", grows: true, min: 18, max: 70, cell: { kind: "name", value: (r) => r.item.path, folder: () => true, pill: ownFiles(mode) } },
@@ -96,7 +103,7 @@ export const foldersTable = (mode: FolderMode): TableSpec<FolderRow> => ({
     { id: "physical_all", title: "search:columns.physicalAll", tip: "search:tips.physicalAllShown", min: 5.5, cell: { kind: "size", value: (r) => later(r.physicalAll) } },
     { id: "logical", title: "search:columns.size", tip: "search:tips.size", min: 5.5, cell: { kind: "size", value: (r) => r.size } },
     { id: "sources", title: "search:columns.sources", tip: "search:tips.folderSources", cell: { kind: "count", value: (r) => r.sources || 1, tone: (r) => warnAbove1(r.sources), tip: (r) => heldBy(r.sources) } },
-    { id: "files", title: "search:columns.files", card: "note", cell: { kind: "count", value: (r) => r.files } },
+    { id: "files", title: "search:columns.files", card: "note", cardText: (r) => filesText(r.files), cell: { kind: "count", value: (r) => r.files } },
     { id: "folder_versions", title: "search:columns.versions", tip: "search:tips.folderVersions", cell: { kind: "count", value: (r) => later(r.versions) } },
     { id: "deleted_files", title: "search:columns.deleted", cell: { kind: "count", value: (r) => r.deleted } },
     { id: "deleted_pct", title: "search:columns.deletedShare", cell: { kind: "percent", value: (r) => (r.files ? (r.deleted / r.files) * 100 : null) } },

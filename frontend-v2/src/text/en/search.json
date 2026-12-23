@@ -81,6 +81,8 @@
     "maxDepth": "Max depth",
     "minGb": "Min GB",
     "minFiles": "Min files",
+    "again": "Work out reclaimable space again",
+    "options": "Folder options",
     "mode": "Which folders to list",
     "deepest": "Deepest folders",
     "deepestTip": "Folders at Max depth, each with everything inside it",

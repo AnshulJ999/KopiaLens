@@ -29,6 +29,8 @@
   "policy": {
     "name": "Policy",
     "own": "This folder's own policy",
+    "edit": "Edit its policy…",
+    "giveOwn": "Give it its own policy…",
     "global": "Global policy",
     "inherited": "Inherited from {{folder}}",
     "schedule": "Schedule",

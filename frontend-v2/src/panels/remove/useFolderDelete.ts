@@ -80,7 +80,7 @@ export function useFolderDelete(repo: string, scope: Scope, on = true) {
   const extra = (byName ? plan?.filename_extra_count : plan?.content_extra_count) ?? 0;
   const files = (plan?.file_count ?? 0) + extra;
   const folders = parts?.filter((p) => p.folder).length ?? 0;
-  const picked = [folders && t("folders", { count: folders }), parts && parts.length > folders && t("files", { count: parts.length - folders })].filter(Boolean).join(` ${t("and")} `);
+  const picked = [folders && t("folders", { count: folders, shown: format.count(folders) }), parts && parts.length > folders && t("files", { count: parts.length - folders })].filter(Boolean).join(` ${t("and")} `);
   const name = parts ? picked : prefix === undefined ? t("what.search", { text: filters?.query || "" }).trim()
     : t(source ? "what.folderIn" : "what.folderAll", { path: prefix, source: source ? sourceName(source) : "" });
   const filesLine = extra
@@ -91,7 +91,7 @@ export function useFolderDelete(repo: string, scope: Scope, on = true) {
 
   const deletion: Deletion = {
     job: settled && plan.file_count > 0 ? { kind: "remove_files", params: { ...body, form: "plan", plan_token: plan.plan_token } } : null,
-    dry, sources: plan?.sources_scope ?? [], command: plan?.commit ?? "", feature: "remove", label: name,
+    dry, sources: plan?.sources_scope ?? [], command: plan?.commit ?? "", feature: "remove", label: name, name,
     what: [t("facts.what"), name],
     facts: [
       [t("facts.files"), [filesLine, t(everyVersion ? "everyVersion" : "newestOnly"), share !== null && t("shareOfMatch", { percent: share })].filter(Boolean).join(" · ")],

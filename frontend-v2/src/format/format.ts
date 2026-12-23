@@ -59,6 +59,9 @@ export function moment(time: string | number): string {
   return dateFormats(`${dates ?? ""}|moment|${hour12}`).format(d);
 }
 
+/** A time of day alone. */
+export const clock = (d: Date): string => dateFormats(`|clock|${styles().hour12}`).format(d);
+
 /** A date alone. */
 export function day(time: string | number): string {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(time)) ? new Date(`${time}T00:00:00`) : toDate(time);

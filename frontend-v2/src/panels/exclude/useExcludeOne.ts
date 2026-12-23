@@ -86,7 +86,7 @@ export function useExcludeOne(repo: string, thing: Thing, opened: number, given?
 
   const change = (part: Partial<Rule>) => setChosen({ ...rule, shape, level: 0, where: "any", ...part });
   const exclusion: Exclusion = {
-    repo, writes, already, still: still.map((s) => s.source), shape, label: nameOf(thing.path),
+    repo, writes, already, still: still.map((s) => s.source), shape, label: nameOf(thing.path), edited: chosen !== (given ?? null) || byHand !== null,
     items: [{ ...thing, source: thing.source ?? sources[0]?.source ?? null }],
     loading: query.isFetching,
     ready: settled && plan.length > 0 && !pricing && prices.every((p) => p.data && !p.data.error),

@@ -8,7 +8,7 @@ import { Card, Cards, List, ListRow, Pill, Section } from "@/ui/panel/parts";
 import { Callout, Check, Named, Note, Segments } from "@/ui/parts";
 import { cn } from "@/ui/cn";
 import type { TableSpec } from "@/ui/table/columns";
-import { PathRow } from "./parts";
+import { KeptFor, PathRow } from "./parts";
 import { allMatches, type FilesDelete, type FilesPlan, type SnapshotsPlan } from "./useFilesDelete";
 
 interface MatchRow { full_path: string; tag: string; sources: string; deleted: string; size: number | null }
@@ -74,7 +74,7 @@ export function SnapshotRows({ repo, snapshots }: { repo: string; snapshots: Sna
         <ListRow key={s.snapshot_id || `${s.source}|${s.start_time}`} className="phone:flex-wrap">
           <span className="w-38 shrink-0 tabular-nums">{format.time(s.start_time).shown}</span><span translate="no" className="min-w-0 flex-1 font-mono break-all">{sourceName(s.source)}</span>
           {s.pinned && <Pill tone="warn">{t("pinned")}</Pill>}
-          {s.retention.length > 0 && <Pill tone="warn">{t("keptFor", { rules: s.retention.join(", ") })}</Pill>}
+          {s.retention.length > 0 && <KeptFor rules={s.retention} />}
           {s.paths.length > 1 && <Note className="shrink-0">{t("paths", { count: s.paths.length })}</Note>}
           {s.snapshot_id && <Note className="shrink-0 font-mono">{s.snapshot_id.slice(0, 8)}</Note>}
         </ListRow>

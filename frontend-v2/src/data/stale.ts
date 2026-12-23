@@ -27,12 +27,14 @@ export function isStaleAfter(event: DataEvent, key: QueryKey): boolean {
  * place; a view opened later loads when it is opened.
  *
  * `hold`: rows are selected or a panel is open, so nothing on screen may move. Returns true when the
- * open view now shows older data, which is when the "Index updated · Reload" chip appears.
+ * open view now shows older data, which is when the "Index updated · Reload" chip appears. Policies
+ * don't wait: the user has just changed one and looks at what shows it.
  */
 export function markStale(client: QueryClient, event: DataEvent, hold = false): boolean {
+  const waits = hold && event.type !== "policies-changed";
   const predicate = ({ queryKey }: { queryKey: QueryKey }) => isStaleAfter(event, queryKey);
-  const held = hold && client.getQueryCache().findAll({ type: "active", predicate }).length > 0;
-  void client.invalidateQueries({ predicate, refetchType: hold ? "none" : "active" });
+  const held = waits && client.getQueryCache().findAll({ type: "active", predicate }).length > 0;
+  void client.invalidateQueries({ predicate, refetchType: waits ? "none" : "active" });
   return held;
 }
 

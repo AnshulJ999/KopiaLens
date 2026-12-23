@@ -1,12 +1,12 @@
-import { ClockCounterClockwise, Copy, Pause, Play, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Copy, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
 import { openTab } from "@/address/view";
 import type { Action } from "@/actions/action";
 import { pauseChoices, pauseOne, resumeOne, snapshotNow, stopBackup } from "@/actions/backups";
-
 import { api } from "@/api/client";
 import { runsHere } from "@/data/backups";
 import { folderKey, folderOf, ownerOf } from "@/data/owners";
 import * as format from "@/format/format";
+import { showPolicy } from "@/panels/policy/PolicyPanel";
 import { DeleteSource } from "@/panels/source/DeleteSource";
 import { say, type Text } from "@/text/text";
 import { copyText } from "@/ui/copy";
@@ -14,8 +14,6 @@ import { notifyFailure } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import type { Pill, TableSpec } from "@/ui/table/columns";
 import type { SourceRow } from "./rows";
-
-
 
 const uploading = ({ live, job }: SourceRow) => live?.status === "UPLOADING" || !!job;
 const paused = ({ live }: SourceRow) => live?.paused ?? null;
@@ -94,6 +92,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
     id: "resume", icon: Play, label: () => ({ key: "dashboard:actions.resume" }),
     applies: ([row]) => !!row && !!paused(row), run: one((row) => resumeOne(repo, row.source)),
   };
+  const openPolicy: Action<SourceRow> = { id: "open-policy", icon: SlidersHorizontal, label: () => ({ key: "dashboard:actions.openPolicy" }), run: one((row) => showPolicy(repo, row.source)) };
   const copySource: Action<SourceRow> = {
     id: "copy-source", icon: Copy, label: () => ({ key: "dashboard:actions.copySource" }), run: (rows) => copyText(rows.map((r) => r.source).join("\n")),
   };
@@ -105,6 +104,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
   // The same actions with the short words that fit in a row, and only the ones that make sense there now.
   const inRow: Action<SourceRow>[] = [
     { ...now, label: ([row]) => ({ key: row?.starting ? "dashboard:actions.starting" : "dashboard:actions.now" }), applies: ([row]) => !!row && !status(row) },
+    { ...openPolicy, label: () => ({ key: "dashboard:actions.policy" }), applies: ([row]) => !!row && !status(row) },
     { ...resume, label: () => ({ key: "dashboard:actions.resumeShort" }) },
     {
       id: "stop-backup", icon: Stop, label: () => ({ key: "dashboard:actions.stop" }), applies: ([row]) => !!row && uploading(row),
@@ -120,7 +120,7 @@ export function dashboardTable(repo: string, pageSize: number | undefined): Tabl
     open: (row) => openTab(repo, "snapshots", { source: row.source }),
     empty: "dashboard:empty",
     ...(pageSize && { pageSize }),
-    actions: [showSnapshots, showInTree, null, now, pause, resume, null, copySource, null, deleteSource],
+    actions: [showSnapshots, showInTree, null, now, pause, resume, openPolicy, null, copySource, null, deleteSource],
     columns: [
       { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
         cell: { kind: "path", value: (r) => folderOf(r.source) }, sort: { by: "value", key: (r) => folderKey(r.source) } },

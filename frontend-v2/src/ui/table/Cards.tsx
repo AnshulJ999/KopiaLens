@@ -1,9 +1,11 @@
 import { ArrowUp, DotsThree } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { separatorOf } from "@/format/paths";
 import { say } from "@/text/text";
 import { cn } from "@/ui/cn";
 import { ItemIcon } from "@/ui/icons/fileIcon";
+import { Loading } from "@/ui/Loading";
 import { ActionMenu } from "@/ui/menu/ActionMenu";
 import { testId } from "@/ui/testids";
 import { cellText, inOrder, withChoices } from "./cells";
@@ -18,9 +20,17 @@ const REST = 150;
 const newsOf = <Row,>(columns: readonly Column<Row>[], row: Row): Pill[] =>
   columns.flatMap(({ cell }) => (cell.kind === "actions" ? cell.status?.(row) : cell.kind === "time" ? cell.mark?.(row) : cell.kind === "name" ? cell.pill?.(row) : null) ?? []);
 
+/** The name of a row. A long path gives up its middle, and keeps the last folder that tells it from others. */
 function Title<Row>({ column: { cell }, row }: { column: Column<Row>; row: Row }): ReactNode {
   const text = cellText(cell, row);
-  return cell.kind === "name" ? <><ItemIcon path={text} folder={cell.folder(row)} /> <span className="truncate">{text}</span></> : <span className="truncate">{text}</span>;
+  const at = text.lastIndexOf(separatorOf(text));
+  const isPath = at > 0 && at < text.length - 1;
+  return (
+    <>
+      {cell.kind === "name" && <ItemIcon path={text} folder={cell.folder(row)} />}
+      <span className="flex min-w-0">{isPath && <span className="shrink-[1000] truncate">{text.slice(0, at)}</span>}<span className="truncate">{isPath ? text.slice(at) : text}</span></span>
+    </>
+  );
 }
 
 /** Says which rows are on screen, once scrolling rests. */
@@ -58,6 +68,7 @@ export function Cards<Row>({ spec, rows, may, onVisible, sort: given, empty, wai
   return (
     <div ref={box} className={cn("min-h-0 flex-1 overflow-auto", waiting && "kl-waiting")} data-testid={testId.table(spec.id)}>
       {rows.every((row) => spec.plain?.(row)) && !waiting && <div className="mt-10 text-center text-sm text-muted">{empty ?? say({ key: spec.empty })}</div>}
+      {!rows.length && waiting && <Loading />}
       <ul className="flex flex-col gap-2 pb-2">
         {shown.map((row) => {
           const id = spec.rowId(row);
@@ -77,7 +88,7 @@ export function Cards<Row>({ spec, rows, may, onVisible, sort: given, empty, wai
                 <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium" translate="no">{place("title").map((c) => <Title key={c.id} column={c} row={row} />)}</span>
                 <span className="text-sm tabular-nums">{place("value").map((c) => cellText(c.cell, row)).join(" ")}</span>
                 <span className="col-span-2 truncate text-xs text-muted">
-                  {place("note").map((c) => cellText(c.cell, row)).filter(Boolean).join(" · ")}
+                  {place("note").map((c) => c.cardText?.(row) ?? cellText(c.cell, row)).filter(Boolean).join(" · ")}
                   {newsOf(columns, row).map((n) => <span key={n.label} className={TONE[n.tone]}> · {n.label}</span>)}
                 </span>
               </button>

@@ -1,4 +1,4 @@
-import { ArrowLeft, Rows, Tabs as TabsIcon } from "@phosphor-icons/react";
+import { ArrowLeft, Cards as CardsIcon, Rows } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +14,7 @@ import { usePermissions } from "@/data/permissions";
 import * as format from "@/format/format";
 import { nameOf } from "@/format/paths";
 import { useIsPhone } from "@/look/layout";
+import { showPolicy, showPolicyFor } from "@/panels/policy/PolicyPanel";
 import { showDeleteFiles } from "@/panels/remove/DeleteFiles";
 import { savePrefs, usePref } from "@/state/prefs";
 import { Button, IconButton } from "@/ui/Button";
@@ -74,12 +75,17 @@ function Trail({ trail, here }: { trail: readonly OpenThing[]; here: string }) {
 
 function LayoutSwitch({ onePage }: { onePage: boolean }) {
   const { t } = useTranslation("thing");
-  return <IconButton icon={onePage ? TabsIcon : Rows} label={t(onePage ? "layout.toTabs" : "layout.toPage")} data-testid="layout-switch" onClick={() => void savePrefs({ panel_layout: onePage ? "tabbed" : "classic" }).catch(notifyFailure)} />;
+  return <IconButton icon={onePage ? CardsIcon : Rows} label={t(onePage ? "layout.toTabs" : "layout.toPage")} data-testid="layout-switch" onClick={() => void savePrefs({ panel_layout: onePage ? "tabbed" : "classic" }).catch(notifyFailure)} />;
 }
 
 function CloseButton() {
   const { t } = useTranslation("common");
   return <Button onClick={useClosePanel()}>{t("close")}</Button>;
+}
+
+function usePolicyTool(repo: string, source: string | null, path: string): ToolItem {
+  const { t } = useTranslation("policy");
+  return { id: "policy", button: t("open"), look: "quiet", tip: t("openTip"), leaves: 2, testId: "action-policy", run: () => void showPolicyFor(repo, source, path) };
 }
 
 /** What both kinds of panel share around their content. */
@@ -119,6 +125,7 @@ function FilePanel({ view, source }: { view: View; source: string }) {
   const { data: host } = useQuery(hostQuery);
   const item: Item = { repo, path, folder: false, source };
   const { exclude, remove, both } = useChangeTools(item);
+  const policy = usePolicyTool(repo, source, path);
   const { versions, copies } = file;
   const oldest = versions.at(-1);
   const shows = (id: Tab) => onePage || tab === id;
@@ -141,14 +148,14 @@ function FilePanel({ view, source }: { view: View; source: string }) {
         { id: "restore", button: t("restore"), leaves: 8, testId: "action-restore", run: () => restoreItems([item]) },
         { id: "download", button: t("download"), tip: t("downloadTip"), leaves: 3, testId: "action-download", run: () => void downloadItem(item) },
         { id: "copy", button: t("files:copyPath"), look: "quiet", leaves: 1, testId: "action-copy-path", run: () => copyText(path) },
-        exclude, remove, both,
+        policy, exclude, remove, both,
       ],
     }} />
   );
 }
 
 function FolderPanel({ view }: { view: View }) {
-  const { t } = useTranslation(["thing", "files"]);
+  const { t } = useTranslation(["thing", "files", "policy"]);
   const { repo, thing: { path, source }, tab, onePage } = view;
   const at = { repo, source, path };
   const folder = useFolder(at);
@@ -158,13 +165,16 @@ function FolderPanel({ view }: { view: View }) {
   const item: Item = { repo, path, folder: true, source };
   const { exclude, remove, both } = useChangeTools(item);
   const { markedFeatures } = usePermissions(repo);
+  const policyTool = usePolicyTool(repo, source ?? (main || null), path);
+  const sourceName = useSourceName(repo);
+  const policyOf = (of: string) => <Button look="quiet" className="h-5.5 shrink-0" title={t("policy:openOf", { source: sourceName(of) })} onClick={() => showPolicy(repo, of)}>{t("policy:open")}</Button>;
   const prune = () => void pruneItem(item);
   const pruneButton = <Button onClick={prune}>{t("files:pruneSnapshots")} <ProMark feature="prune" repo={repo} /></Button>;
   const ideas = <RuleIdeas repo={repo} thing={{ path, folder: true, source }} rules={policy?.ignore} />;
   const biggest = <div className="grid gap-4 @2xl:grid-cols-2"><FolderBiggest at={at} folder={facts} /><FolderTypes at={at} folder={facts} /></div>;
   const parts = {
     overview: <><FolderHistory at={at} view={folder} />{biggest}</>,
-    backedby: <FolderBackedUpBy at={at} view={folder} />,
+    backedby: <FolderBackedUpBy at={at} view={folder} policyButton={policyOf} />,
     contents: <FolderContents at={at} />,
     actions: (
       <>
@@ -181,10 +191,10 @@ function FolderPanel({ view }: { view: View }) {
       subtitle: facts && `${t("folder.files", { files: t("files:count", { count: facts.files, shown: format.count(facts.files) }), deleted: format.count(facts.deleted_files) })}${facts.first_seen ? ` · ${t("since", { when: format.day(facts.first_seen) })}` : ""}`,
       problem: folder.error ? <ViewError title={t("failed")} error={folder.error} onRetry={folder.retry} /> : folder.isMissing && <Note>{t("missing")}</Note>,
       tools: [
-        { id: "files", button: t("files:showFilesShort"), leaves: 3, testId: "action-show-files", run: () => { closeThing(); showInSearch(item); } },
+        { id: "files", button: t("files:showFilesShort"), leaves: 3, testId: "action-show-files", run: () => showInSearch(item) },
         { id: "restore", button: t("restore"), leaves: 8, testId: "action-restore", run: () => restoreItems([item]) },
         { id: "copy", button: t("files:copyPath"), look: "quiet", leaves: 1, testId: "action-copy-path", run: () => copyText(path) },
-        exclude,
+        policyTool, exclude,
         { id: "prune", button: t("files:pruneSnapshots"), end: true, leaves: 2, testId: "action-prune", pro: markedFeatures.has("prune"), run: prune },
         remove, both,
       ],

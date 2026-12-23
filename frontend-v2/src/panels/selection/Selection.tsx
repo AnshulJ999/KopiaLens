@@ -40,7 +40,7 @@ function Selection({ items, filters, onClose }: { items: readonly Item[]; filter
   const added = (of: "size" | "physical") => (items.every((i) => i[of] !== null && i[of] !== undefined) ? items.reduce((sum, i) => sum + (i[of] ?? 0), 0) : null);
   const size = (value: number | null | undefined) => (isFetching ? "…" : value === null || value === undefined ? "—" : format.size(value));
   const sources = new Set(items.flatMap((i) => i.source ?? [])).size;
-  const line = [files && t("remove:files", { count: files }), folders && t("remove:folders", { count: folders })].filter(Boolean).join(", ") + (sources ? ` · ${t("sources", { count: sources })}` : "");
+  const line = [files && t("remove:files", { count: files }), folders && t("remove:folders", { count: folders, shown: format.count(folders) })].filter(Boolean).join(", ") + (sources ? ` · ${t("sources", { count: sources })}` : "");
   return (
     <Panel id="selection" size="wide" title={t("remove:items", { count: items.length })} subtitle={line} onClose={onClose} footer={{
       bar: <Toolbar label={t("tools")} items={[

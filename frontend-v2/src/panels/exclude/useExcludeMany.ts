@@ -49,7 +49,7 @@ export function useExcludeMany(repo: string, things: readonly Thing[], opened: n
   const coverage = settled ? t("many.coverage", { done: on.filter((i) => i.found && !i.still.length).length, count: on.length }) : "";
 
   const exclusion: Exclusion = {
-    repo, writes, shape, loading, label: t("items", { count: on.length }),
+    repo, writes, shape, loading, label: t("items", { count: on.length }), edited: shape !== "exact" || off.size > 0,
     items: on.map((i) => ({ ...i.thing, source: i.thing.source ?? i.sources[0]?.source ?? null })),
     ready: settled && !pricing && writes.length > 0 && prices.every((p) => p.data && !p.data.error),
     already: settled && on.length > 0 && on.every((i) => i.sources.length > 0 && !i.targets.length && !i.still.length),

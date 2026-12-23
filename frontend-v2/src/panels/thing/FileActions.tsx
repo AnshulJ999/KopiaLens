@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useSourceName } from "@/data/owners";
 import * as format from "@/format/format";
 import { showDeleteFiles } from "@/panels/remove/DeleteFiles";
+import { KeptFor } from "@/panels/remove/parts";
 import type { MatchBy } from "@/panels/remove/useFilesDelete";
 import { Button } from "@/ui/Button";
 import { List, ListRow, Pill, Section } from "@/ui/panel/parts";
@@ -43,8 +44,8 @@ export function HoldingSnapshots({ at }: { at: FileAt }) {
       <List>
         {snapshots.map((s) => (
           <ListRow key={s.id || s.start_time} title={s.command || undefined}>
-            <span className="w-38 shrink-0 tabular-nums">{format.time(s.start_time).shown}</span><Note className="min-w-0 flex-1 truncate font-mono">{s.id}</Note>
-            {s.pinned ? <Pill tone="warn">{t("remove:pinned")}</Pill> : s.retention.length > 0 && <Pill tone="warn">{t("remove:keptFor", { rules: s.retention.join(", ") })}</Pill>}
+            <span className="w-38 shrink-0 tabular-nums">{format.time(s.start_time).shown}</span><Note className="min-w-0 flex-1 truncate font-mono phone:hidden">{s.id}</Note>
+            {s.pinned ? <Pill tone="warn">{t("remove:pinned")}</Pill> : s.retention.length > 0 && <KeptFor rules={s.retention} />}
           </ListRow>
         ))}
       </List>

@@ -18,6 +18,9 @@ export function showPanel(draw: Open["draw"]): void {
   usePanels.setState(({ open }) => ({ open: [...open, { key, draw }] }));
 }
 
+/** Takes every one of them away at once, for going somewhere else. */
+export const closePanels = (): void => usePanels.setState({ open: [] });
+
 export function PanelHost() {
   const open = usePanels((s) => s.open);
   return open.map(({ key, draw }) => (

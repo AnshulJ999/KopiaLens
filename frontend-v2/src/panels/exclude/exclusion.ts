@@ -15,6 +15,8 @@ export interface Exclusion {
   /** Sources that still back it up afterwards. */
   still: readonly string[];
   shape: Shape;
+  /** The user set something up here, as opposed to what was suggested. */
+  edited: boolean;
   /** What the job is called in the job list. */
   label: string;
   question: () => Question;

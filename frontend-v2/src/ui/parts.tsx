@@ -9,7 +9,7 @@ export const Facts = ({ rows, className }: { rows: readonly (readonly [name: str
   <dl className={cn("overflow-hidden rounded-md border border-bd text-xs", className)}>
     {rows.map(([name, value]) => (
       <div key={name} className="flex gap-3 border-b border-bd px-2.5 py-1.5 last:border-b-0 odd:bg-surface2">
-        <dt className="w-32 shrink-0 text-muted phone:w-24">{name}</dt><dd className="min-w-0 flex-1 break-words tabular-nums">{value}</dd>
+        <dt className="w-32 shrink-0 break-words text-muted phone:w-24">{name}</dt><dd className="min-w-0 flex-1 break-words tabular-nums">{value}</dd>
       </div>
     ))}
   </dl>

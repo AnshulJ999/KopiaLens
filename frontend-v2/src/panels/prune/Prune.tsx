@@ -77,7 +77,7 @@ function Go({ repo, plan, folder, p, dry }: { repo: string; plan: PrunePlan | un
       ...(whole ? [[t("facts.whole"), t("facts.wholeAre", { count: whole })] as const] : []),
       ...(elsewhere ? [[t("facts.also"), t("facts.alsoAt", { count: elsewhere })] as const] : []),
       [t("remove:reclaimable"), t("remove:afterMaintenance", { size: format.size(p.price.frees) })],
-      [t("remove:facts.sources"), plan.holders.map(sourceName).join(", ")],
+      [t("facts.source", { count: plan.holders.length }), plan.holders.map(sourceName).join(", ")],
     ];
     const yes = await ask({
       title: t(folder ? "ask.folder" : "ask.file", { count, name: nameOf(plan.full_path) }), facts, callout: t(folder ? "forever.folder" : "forever.file"),

@@ -6,6 +6,7 @@ import { hold } from "@/data/held";
 import { useIsPhone } from "@/look/layout";
 import { say } from "@/text/text";
 import { cn } from "@/ui/cn";
+import { Loading } from "@/ui/Loading";
 import { ActionMenu } from "@/ui/menu/ActionMenu";
 import { testId } from "@/ui/testids";
 import { Cards } from "./Cards";
@@ -128,6 +129,7 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, cleared = 0, onVisib
       {rows.every((row) => spec.plain?.(row)) && !waiting && (
         <div className="pointer-events-none absolute inset-x-0 top-20 text-center text-sm text-muted *:pointer-events-auto">{empty ?? say({ key: spec.empty })}</div>
       )}
+      {!rows.length && waiting && <Loading className="pointer-events-none absolute inset-x-0 top-20" />}
       <ColumnMenu
         at={columnMenu?.at ?? null}
         column={spec.columns.find((c) => c.id === columnMenu?.column)}

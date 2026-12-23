@@ -1,3 +1,4 @@
+import { filesText } from "@/format/amounts";
 import { FolderOpen } from "@phosphor-icons/react";
 import { type Action, actionFor } from "@/actions/action";
 import { deleteItems, exclude, excludeDelete, prune, remove, restore } from "@/actions/changes";
@@ -39,7 +40,7 @@ export const treeTable: TableSpec<TreeRow> = {
     { id: "physical_all", title: "tree:columns.physicalAll", tip: "tree:tips.physicalAll", sort: false, min: 5.5, cell: { kind: "size", value: (r) => later(r.physicalAll) } },
     { id: "reclaim", title: "tree:columns.reclaimable", tip: "tree:tips.reclaimable", sort: false, min: 5.5, cell: { kind: "size", value: (r) => later(r.reclaimable), tone: () => "ok" } },
     { id: "pct", title: "tree:columns.share", tip: "tree:tips.share", cell: { kind: "bar", value: (r) => r.share } },
-    { id: "files", title: "tree:columns.files", card: "note", cell: { kind: "count", value: (r) => r.files } },
+    { id: "files", title: "tree:columns.files", card: "note", cardText: (r) => filesText(r.files), cell: { kind: "count", value: (r) => r.files } },
     { id: "versions", title: "tree:columns.versions", tip: "tree:tips.versions", cell: { kind: "count", value: (r) => later(r.versions) } },
     { id: "modified", title: "tree:columns.modified", card: "note", cell: { kind: "time", value: (r) => r.modified } },
     { id: "last_seen", title: "tree:columns.lastSeen", tip: "tree:tips.lastSeen", cell: { kind: "time", value: (r) => r.lastSeen } },

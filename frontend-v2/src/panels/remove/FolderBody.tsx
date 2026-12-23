@@ -59,7 +59,7 @@ function Goes({ d, plan }: { d: FolderDelete; plan: FolderPlan }) {
   const { folders, types, folder_count: allFolders } = plan.breakdown;
   const listed = plan.preview.slice(0, shown);
   const total = t("files", { count: plan.file_count });
-  const count = view === "folders" ? (allFolders > folders.length ? t("view.biggestFolders", { shown: format.count(folders.length), total: format.count(allFolders) }) : t("folders", { count: folders.length }))
+  const count = view === "folders" ? (allFolders > folders.length ? t("view.biggestFolders", { shown: format.count(folders.length), total: format.count(allFolders) }) : t("folders", { count: folders.length, shown: format.count(folders.length) }))
     : view === "types" ? t("view.typeCount", { count: types.length })
       : listed.length < plan.file_count ? t("view.someFirst", { shown: format.count(listed.length), total }) : t("view.allFirst", { total });
   const save = async () => {

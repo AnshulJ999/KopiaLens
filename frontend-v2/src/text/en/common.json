@@ -1,5 +1,6 @@
 {
   "retry": "Retry",
+  "loading": "Loading…",
   "blinkdiskDraft": "{{folder}} (BlinkDisk draft)",
   "repoNumber": "Repo {{id}}",
   "back": "Back",

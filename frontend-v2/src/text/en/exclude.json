@@ -4,6 +4,10 @@
   "help": "What the rule matches and where it goes",
   "bothHelp": "Exclude first, then remove from old snapshots",
   "global": "Global",
+  "leave": {
+    "ask": "Close without adding the rule?",
+    "note": "The exclusion you set up was not added to any backup."
+  },
   "backupFirst": "A policy backup is taken first.",
   "items_one": "{{count}} item",
   "items_other": "{{count}} items",

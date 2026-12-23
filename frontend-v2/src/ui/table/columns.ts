@@ -100,6 +100,8 @@ export interface Column<Row> {
   optional?: boolean;
   /** Its place on a phone's card; columns without one are left out there. */
   card?: "title" | "value" | "note";
+  /** How a card writes it, where the value alone doesn't say what it is: a card has no column titles. */
+  cardText?: (row: Row) => string | undefined;
 }
 
 export interface Sort {

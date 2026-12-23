@@ -109,7 +109,7 @@ export function useFilesDelete(repo: string, files: readonly PickedFile[], optio
   const deletion: Deletion = {
     job, dry, sources: scope, facts: facts(), callout: callout(), command: plan?.command ?? "", feature: method === "snapshots" ? "purge" : "remove",
     what: [t("facts.file", { count: files.length }), single ? one.full_path : t("facts.picked", { count: files.length })],
-    label: `${label} · ${action.toLowerCase()}`, again: () => void query.refetch(),
+    label: `${label} · ${action.toLowerCase()}`, name: label, again: () => void query.refetch(),
   };
   return {
     ...deletion, repo, files, method, by, copies, every, candidates, plan, removal, snapshots, stats: stats.data, statsWorking: stats.isFetching, action, title: label, choice,

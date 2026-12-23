@@ -12,7 +12,7 @@ export interface Crumb {
 }
 
 const BETWEEN = 14;
-const CRUMB = "max-w-full shrink-0 truncate rounded-sm hover:underline";
+const CRUMB = "max-w-full shrink-0 truncate rounded-sm hover:underline touch:py-2.5";
 
 /** Which steps show: the first, and as many of the last ones as there is room for. */
 function visible({ room, widths }: Fit, crumbs: readonly Crumb[]): number {

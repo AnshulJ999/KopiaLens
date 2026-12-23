@@ -81,6 +81,8 @@
     "pause": "Pause backups",
     "resume": "Resume backups",
     "resumeShort": "Resume",
+    "openPolicy": "Open policy",
+    "policy": "Policy",
     "delete": "Delete this source…",
     "copySource": "Copy source"
   }

@@ -1,7 +1,7 @@
 import type { Item } from "@/actions/holders";
 import { api } from "@/api/client";
 import { repoKey } from "@/data/areas";
-import { type Filled, useFill } from "@/data/fill";
+import { type Filled, forgetFilled, useFill } from "@/data/fill";
 import { folderKey, folderOf, ownerOf } from "@/data/owners";
 import { useFolderVersions } from "@/screens/tree/extras";
 import { NOT_YET, NOTHING, type Value } from "@/ui/table/columns";
@@ -52,11 +52,17 @@ const folderFilters = (view: SearchView) => ({
 const isFolder = (hit: MixedHit | FileHit): hit is Extract<MixedHit, { kind: "folder" }> => "kind" in hit && hit.kind === "folder";
 
 /** The figures of folder rows that weren't saved overnight: worked out for those on screen, one at a time. */
+const idOfFolder = ({ path, loose }: { path: string; loose: boolean }) => (loose ? `loose:${path}` : path);
+const FOLDERS = "search-folders";
+
+/** Works a folder's figures out again, for when they couldn't be the first time. */
+export const againFor = (repo: string, folder: { path: string; loose: boolean }): void => forgetFilled(repoKey("rowValues", repo, FOLDERS), idOfFolder(folder));
+
 export function useFolderValues<Row>(repo: string, view: SearchView, folderIn: (row: Row) => { path: string; loose: boolean } | null) {
-  const id = ({ path, loose }: { path: string; loose: boolean }) => (loose ? `loose:${path}` : path);
+  const id = idOfFolder;
   const filters = folderFilters(view);
   const fill = useFill<Row, FolderValues>({
-    key: repoKey("rowValues", repo, "search-folders", filters),
+    key: repoKey("rowValues", repo, FOLDERS, filters),
     idOf: (row) => { const folder = folderIn(row); return folder ? id(folder) : ""; },
     needs: (row) => folderIn(row) !== null,
     batch: 1,

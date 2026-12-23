@@ -29,9 +29,10 @@ export interface PanelProps {
   onClose: () => void;
   /**
    * Asked before closing by the button, Escape or a click outside. Resolve false to stay open; this
-   * is where unsaved changes are offered to be saved, kept or discarded.
+   * is where unsaved changes are offered to be saved, kept or discarded. `aside`: it was Escape or a
+   * click outside, which can happen by accident.
    */
-  mayClose?: () => boolean | Promise<boolean>;
+  mayClose?: (aside: boolean) => boolean | Promise<boolean>;
   /** Buttons beside the title: what can be done while something runs. */
   tools?: ReactNode;
   /** Off when `tools` has a clearer way to leave. Escape and a click outside still work. */

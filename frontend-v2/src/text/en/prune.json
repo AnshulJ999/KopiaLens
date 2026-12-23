@@ -104,6 +104,8 @@
     "whole": "Whole snapshots",
     "wholeAre_one": "{{count}} snapshot where the folder is the whole backup",
     "wholeAre_other": "{{count}} snapshots where the folder is the whole backup",
+    "source_one": "Source",
+    "source_other": "Sources",
     "also": "Also",
     "alsoAt_one": "{{count}} version identical at another path in those snapshots",
     "alsoAt_other": "{{count}} versions identical at another path in those snapshots"

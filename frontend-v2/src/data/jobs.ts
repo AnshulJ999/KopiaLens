@@ -5,6 +5,7 @@ import { recall, remember } from "@/state/browser";
 import { appKey } from "./areas";
 import { queryClient } from "./client";
 import { isHeld, newDataWaits } from "./held";
+import type { FieldChange } from "./policies";
 import { type DataEvent, markStale } from "./stale";
 
 /** Something long that KopiaLens runs with kopia: a delete, a restore, maintenance, a dry run. */
@@ -26,11 +27,17 @@ export interface Job {
   finished?: number | null;
 }
 
+/** What came of one policy that a job wrote. */
 export interface JobResult {
   target: string;
   ok: boolean;
   matches?: boolean;
   error?: string;
+  /** Its rules before, as they were meant to be, and as kopia has them now. */
+  before?: string[];
+  after?: string[];
+  stored?: string[];
+  fields?: FieldChange[];
 }
 
 export interface JobStatus extends Job {

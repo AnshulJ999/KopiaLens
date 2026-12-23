@@ -27,9 +27,8 @@ html:not([data-sortarrows="all"]) .kl-table .tabulator-col.tabulator-sortable[ar
 
 .kl-path { display: flex; min-width: 0; }
 .kl-path > span { flex: none; white-space: pre; }
-.kl-path > .kl-gives { flex: 0 1 auto; min-width: 2rem; overflow: hidden; text-overflow: ellipsis; }
+.kl-path > .kl-gives { flex: 0 1000 auto; min-width: 2rem; overflow: hidden; text-overflow: ellipsis; }
 .kl-path > b { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: inherit; }
-.kl-path > b:not(:empty) { flex-shrink: 0.001; }
 .kl-none { color: var(--faint); }
 .kl-failed { color: var(--danger); }
 .kl-is-ok { color: var(--ok); }
