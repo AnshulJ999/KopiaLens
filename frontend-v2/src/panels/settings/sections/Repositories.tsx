@@ -12,7 +12,7 @@ import { writeModeQuery } from "@/data/permissions";
 import { addBackblaze, foundBackblazeQuery, kopiaProgramQuery, reloadRepos, savePassword, saveRepo, storageName, whereOf } from "@/data/repoAdmin";
 import { isDeveloperCopy } from "@/boot";
 import * as format from "@/format/format";
-import { showEditRepository, showAddRepository, showRemoveRepository } from "@/panels/repository/Repository";
+import { showEditRepository, showAddRepository, showRemoveRepository } from "@/panels/repository/open";
 import { useSample } from "@/panels/repository/useSample";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { savePrefs } from "@/state/prefs";

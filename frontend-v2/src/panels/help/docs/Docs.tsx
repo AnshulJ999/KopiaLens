@@ -8,7 +8,7 @@ import { IconButton } from "@/ui/Button";
 import { notifyFailure } from "@/ui/notice";
 import { useLayer } from "@/ui/panel/layers";
 import { Panel } from "@/ui/panel/Panel";
-import { closeDocs, CONTENTS, type OpenPage, showDocs, useOpenDocs } from "../openDocs";
+import { closeDocs, type OpenPage, showDocs, useOpenDocs } from "../openDocs";
 import { DocsSearch, Reader } from "./Reader";
 import "./docs.css";
 
@@ -65,24 +65,15 @@ function Popup({ at, search, onSearch }: Shown) {
   );
 }
 
-function Docs({ at }: { at: OpenPage }) {
+/** The documentation over the app. */
+export function Docs({ at }: { at: OpenPage }) {
   const [search, setSearch] = useState("");
   const phone = useIsPhone();
   const side = usePref("docs_view") === "side" && !phone;
   return side ? <Side at={at} search={search} onSearch={setSearch} /> : <Popup at={at} search={search} onSearch={setSearch} />;
 }
 
-/** The documentation over the app, while a page of it is open. */
-export function DocsHost() {
-  const open = useOpenDocs((s) => s.open);
-  return open && <Docs at={open} />;
-}
 
-/** The page an address asks for as `?docs=<page>#<section>`; null for the app itself. */
-export function askedDocs(): OpenPage | null {
-  const page = new URLSearchParams(location.search).get("docs");
-  return page === null ? null : { page: page || CONTENTS, section: decodeURIComponent(location.hash.slice(1)) };
-}
 
 /** The documentation in a window of its own. */
 export function DocsWindow({ start }: { start: OpenPage }) {

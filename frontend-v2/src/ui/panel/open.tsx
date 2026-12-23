@@ -1,5 +1,6 @@
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { create } from "zustand";
+import { SafePanel } from "./SafePanel";
 
 interface Open {
   key: number;
@@ -23,7 +24,8 @@ export const closePanels = (): void => usePanels.setState({ open: [] });
 
 export function PanelHost() {
   const open = usePanels((s) => s.open);
-  return open.map(({ key, draw }) => (
-    <Fragment key={key}>{draw(() => usePanels.setState((s) => ({ open: s.open.filter((p) => p.key !== key) })))}</Fragment>
-  ));
+  return open.map(({ key, draw }) => {
+    const close = () => usePanels.setState((s) => ({ open: s.open.filter((p) => p.key !== key) }));
+    return <SafePanel key={key} onClose={close}>{draw(close)}</SafePanel>;
+  });
 }

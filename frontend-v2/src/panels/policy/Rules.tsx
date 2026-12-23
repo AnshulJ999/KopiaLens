@@ -58,7 +58,7 @@ export function Folding({ id, title, children, className }: { id: string; title:
   const fold = () => savePrefs({ policy_folded: isFolded ? folded.filter((f) => f !== id) : [...folded, id] }).catch(notifyFailure);
   return (
     <>
-      <button type="button" aria-expanded={!isFolded} onClick={() => void fold()} className={cn("flex w-full items-center gap-1 text-left font-medium touch:min-h-11", className)}><Caret size={12} className="text-muted" />{title}</button>
+      <button type="button" aria-expanded={!isFolded} onClick={() => void fold()} className={cn("flex w-full items-center gap-1 text-left font-medium touch:min-h-11", className)}><Caret size={14} className="text-muted" />{title}</button>
       <Fold open={!isFolded}><div className="pt-2">{children}</div></Fold>
     </>
   );

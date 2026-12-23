@@ -1,6 +1,10 @@
 {
   "retry": "Retry",
   "loading": "Loading…",
+  "fault": {
+    "title": "Something went wrong",
+    "window": "This window couldn't be shown"
+  },
   "blinkdiskDraft": "{{folder}} (BlinkDisk draft)",
   "repoNumber": "Repo {{id}}",
   "back": "Back",

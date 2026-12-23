@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "tw-animate-css";
+
 /* The themes and densities, shared with the classic page while both exist. */
 @import "../../frontend/css/tokens.css";
 @import "tabulator-tables/dist/css/tabulator_simple.min.css" layer(components);

@@ -20,6 +20,7 @@ import { LogView } from "@/ui/LogView";
 import { notifyFailure } from "@/ui/notice";
 import { closePanels } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
+import { SafePanel } from "@/ui/panel/SafePanel";
 import { Bar, Callout, Note, Segments } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
 import { Counters } from "./Counters";
@@ -211,5 +212,5 @@ function Loaded({ job, repoName, canOpen }: { job: FollowedJob; repoName: string
 
 export function JobPanelHost() {
   const id = useOpenJob((s) => s.id);
-  return id && <JobPanel key={id} id={id} />;
+  return id && <SafePanel key={id} onClose={closeJob}><JobPanel id={id} /></SafePanel>;
 }

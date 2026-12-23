@@ -1,7 +1,9 @@
 import { create } from "zustand";
+import { later } from "@/ui/later";
 import { showPanel } from "@/ui/panel/open";
 import type { SectionId } from "./fields";
-import { Settings } from "./Settings";
+
+const Settings = later(() => import("./Settings").then((m) => ({ default: m.Settings })));
 
 /** The section that is open, kept for the next time. `null`: a phone's list of sections. */
 export const useSettingsAt = create<{ at: SectionId | null; isOpen: boolean }>()(() => ({ at: null, isOpen: false }));

@@ -12,17 +12,18 @@ import * as format from "@/format/format";
 import { openSettings } from "@/panels/settings/openSettings";
 import { Button } from "@/ui/Button";
 import { notify, notifyWarning } from "@/ui/notice";
-import { showPanel } from "@/ui/panel/open";
+
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Check, Facts, Field, Input, Note } from "@/ui/parts";
 import { Connect } from "./Connect";
+import { showMoveConnection } from "./open";
 
 const Cancel = ({ word = "cancel" }: { word?: "cancel" | "close" }) => {
   const { t } = useTranslation("common");
   return <Button onClick={useClosePanel()}>{t(word)}</Button>;
 };
 
-function AddRepository({ onClose }: { onClose: () => void }) {
+export function AddRepository({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(["repos", "common"]);
   const [added, setAdded] = useState<readonly Repo[]>([]);
   const { data: hadNone } = useQuery({ ...appQuery, select: (s) => s.repos.length === added.length });
@@ -44,10 +45,10 @@ const CloseAdd = ({ done }: { done: boolean }) => {
   const { t } = useTranslation("common");
   return <Button look="primary" onClick={useClosePanel()}>{t(done ? "done" : "close")}</Button>;
 };
-export const showAddRepository = (): void => showPanel((close) => <AddRepository onClose={close} />);
+
 
 /** Its names, and what is seldom needed about its connection. */
-function EditRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {
+export function EditRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {
   const { t } = useTranslation(["repos", "common"]);
   const [name, setName] = useState(repo.name);
   const [short, setShort] = useState(repo.short_name ?? "");
@@ -79,10 +80,10 @@ function EditRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) 
     </Panel>
   );
 }
-export const showEditRepository = (repo: Repo): void => showPanel((close) => <EditRepository repo={repo} onClose={close} />);
+
 
 /** Moves or copies the file kopia keeps the connection in to KopiaLens's own folder. */
-function MoveConnection({ repo, onClose }: { repo: Repo; onClose: () => void }) {
+export function MoveConnection({ repo, onClose }: { repo: Repo; onClose: () => void }) {
   const { t } = useTranslation(["repos", "connect"]);
   const at = { path: { repo: repo.id } };
   const { data, error } = useQuery({ queryKey: appKey("take-connection", repo.id), queryFn: ({ signal }) => api.get("/api/setup/repos/{repo}/take-connection", { ...at, signal }), staleTime: 0, retry: false });
@@ -113,10 +114,10 @@ function MoveConnection({ repo, onClose }: { repo: Repo; onClose: () => void }) 
     </Panel>
   );
 }
-export const showMoveConnection = (repo: Repo): void => showPanel((close) => <MoveConnection repo={repo} onClose={close} />);
+
 
 /** Takes a repository out of KopiaLens. The backups in it stay. */
-function RemoveRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {
+export function RemoveRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {
   const { t } = useTranslation("repos");
   const { repo: open } = useOpenPlace();
   const [withFile, setWithFile] = useState(false);
@@ -151,4 +152,4 @@ function RemoveRepository({ repo, onClose }: { repo: Repo; onClose: () => void }
     </Panel>
   );
 }
-export const showRemoveRepository = (repo: Repo): void => showPanel((close) => <RemoveRepository repo={repo} onClose={close} />);
+

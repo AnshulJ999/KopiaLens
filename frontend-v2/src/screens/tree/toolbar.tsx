@@ -67,7 +67,7 @@ export function TreeToolbar({ repo, ask, inPlace, oneSnapshot, snapshots, crumbs
     }] : []),
     ...(oneSnapshot && snapshots.length ? [{
       id: "snapshot", choice: t("snapshot"), tip: t("snapshot"), testId: "tree-snapshot", leaves: 7, value: ask.snapshot,
-      choices: snapshots.toReversed().map((s) => ({ id: s.id, label: format.moment(s.start_time) })), onChoose: (snapshot: string) => change({ snapshot, folder: "" }),
+      choices: snapshots.toReversed().map((s) => ({ id: s.id, label: format.time(s.start_time).shown })), onChoose: (snapshot: string) => change({ snapshot, folder: "" }),
     }] : []),
     ...(phone ? [] : [{ id: "path", least: 13, node: path }]),
     { id: "deleted", check: t("deleted"), tip: t("deletedTip"), testId: "tree-deleted", leaves: 5, end: true, on: ask.deleted, off: oneSnapshot ? t("deletedTip") : null, set: (deleted: boolean) => change({ deleted }) },

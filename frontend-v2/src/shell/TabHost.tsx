@@ -1,10 +1,13 @@
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Place, Tab } from "@/address/places";
 import { useRepoLabel } from "@/data/repoNames";
 import { useDesign } from "@/look/design";
 import { cn } from "@/ui/cn";
+import { Contained } from "@/ui/Contained";
+import { Loading } from "@/ui/Loading";
 import { StillLoading } from "@/ui/stillLoading";
+import { ViewError } from "@/ui/ViewError";
 import { Screen } from "./Screen";
 import { TabOpen } from "./tabOpen";
 
@@ -101,7 +104,9 @@ export function TabHost({ open, tabs }: { open: Place; tabs: readonly Tab[] }) {
               // The browser keeps what it drew of a tab kept ready but does no work for it until it shows again.
               !isSeen && !isUnder && (isOpen ? "invisible" : "invisible [content-visibility:hidden]"))}
           >
-            <TabOpen value={isOpen}><Page name={at} onReady={markReady}><Screen place={place} /></Page></TabOpen>
+            <TabOpen value={isOpen}><Page name={at} onReady={markReady}>
+              <Contained renderFault={(error, retry) => <ViewError title={t("tabFault")} error={error} onRetry={retry} />}><Suspense fallback={<Loading />}><Screen place={place} /></Suspense></Contained>
+            </Page></TabOpen>
           </div>
         );
       })}

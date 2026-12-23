@@ -843,9 +843,10 @@ if DEMO_INSTANCE:
                         media_type=response.media_type)
 
 
-class _ApiGZip:
-    """Compress API replies over 1 KB for browsers on another machine; same-PC browsers and file
-    downloads pass through untouched (on loopback compression only costs time)."""
+class _GZip:
+    """Compress API replies over 1 KB, and the new page's scripts and styles, for browsers on another
+    machine; same-PC browsers and file downloads pass through untouched (on loopback compression only
+    costs time)."""
 
     _SKIP = ("/api/restore/download",)
 
@@ -857,7 +858,9 @@ class _ApiGZip:
         path = scope.get("path", "") if scope["type"] == "http" else ""
         host = (scope.get("client") or ("",))[0] or ""
         local = host == "::1" or host.startswith("127.")
-        if path.startswith("/api/") and not path.startswith(self._SKIP) and not local:
+        # The rest under /assets/ are fonts, which are compressed already.
+        page = path.startswith("/assets/") and path.endswith((".js", ".css"))
+        if not local and (page or (path.startswith("/api/") and not path.startswith(self._SKIP))):
             await self.gzip(scope, receive, send)
         else:
             await self.app(scope, receive, send)
@@ -878,7 +881,7 @@ async def demo_repo_disk_middleware(request: Request, call_next):
         disklookup.end_demo_request(token)
 
 
-app.add_middleware(_ApiGZip)
+app.add_middleware(_GZip)
 
 
 _SECURITY_HEADERS = {

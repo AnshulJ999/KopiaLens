@@ -26,6 +26,7 @@ import { Note } from "@/ui/parts";
 import { ProMark } from "@/ui/pro";
 import { Settling } from "@/ui/Settling";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
+import { SafePanel } from "@/ui/panel/SafePanel";
 import { ViewError } from "@/ui/ViewError";
 import { folderPolicyQuery } from "./data";
 import { FileBreakdown, FileCards, FileChunks, FileCopies, FileHistory, FileHolders, FileVersions, useFile, VersionSizes } from "./File";
@@ -219,5 +220,5 @@ function Open({ repo, thing }: { repo: string; thing: OpenThing }) {
 export function ThingHost() {
   const { thing } = useOpenThing();
   const { repo } = useOpenPlace();
-  return thing && repo && <Open repo={repo} thing={thing} />;
+  return thing && repo && <SafePanel at={keyOf(thing)} onClose={closeThing}><Open repo={repo} thing={thing} /></SafePanel>;
 }

@@ -10,6 +10,7 @@
     "connect": "Connect a repository"
   },
   "loadingRepo": "Loading {{name}}…",
+  "tabFault": "This tab couldn't be shown",
   "header": {
     "home": "Go to the first tab",
     "licensedTo": "licensed to {{name}}",

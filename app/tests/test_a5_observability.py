@@ -141,15 +141,17 @@ def test_the_timing_header_follows_the_debug_log_switch(debug, monkeypatch):
     assert ("db;dur=" in resp.headers.get("server-timing", "")) is debug
 
 
-# ---- compressed API replies ---------------------------------------------------------------------
+# ---- compressed replies -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path, size, gzipped", [
     ("/api/snapshots", 50_000, True),
     ("/api/repos", 200, False),                     # small replies are not worth compressing
     ("/api/restore/download", 50_000, False),       # file downloads pass through untouched
     ("/static/app.js", 50_000, False),
+    ("/assets/index-Ab1.js", 50_000, True),         # the new page: a phone loads it from here
+    ("/assets/Inter-Ab1.woff2", 50_000, False),
 ])
-def test_only_large_api_replies_are_compressed(path, size, gzipped):
+def test_only_large_replies_and_the_page_are_compressed(path, size, gzipped):
     from starlette.applications import Starlette
     from starlette.responses import Response
     from starlette.routing import Route
@@ -160,7 +162,7 @@ def test_only_large_api_replies_are_compressed(path, size, gzipped):
         return Response("x" * size, media_type="application/json")
 
     inner = Starlette(routes=[Route(path, body)])
-    client = TestClient(m._ApiGZip(inner))
+    client = TestClient(m._GZip(inner))
     resp = client.get(path, headers={"Accept-Encoding": "gzip"})
     assert resp.status_code == 200 and len(resp.text) == size
     assert (resp.headers.get("content-encoding") == "gzip") is gzipped
@@ -178,6 +180,6 @@ def test_replies_to_a_browser_on_the_same_pc_are_not_compressed(client, gzipped)
         return Response("x" * 50_000, media_type="application/json")
 
     inner = Starlette(routes=[Route("/api/snapshots", body)])
-    resp = TestClient(m._ApiGZip(inner), client=(client, 50000)).get(
+    resp = TestClient(m._GZip(inner), client=(client, 50000)).get(
         "/api/snapshots", headers={"Accept-Encoding": "gzip"})
     assert (resp.headers.get("content-encoding") == "gzip") is gzipped

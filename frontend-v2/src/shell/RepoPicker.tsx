@@ -6,7 +6,7 @@ import { openRepo } from "@/address/view";
 import { type Repo, repoKind } from "@/data/app";
 import { writeModeQuery } from "@/data/permissions";
 import { useDesign } from "@/look/design";
-import { showAddRepository, showMoveConnection } from "@/panels/repository/Repository";
+import { showAddRepository, showMoveConnection } from "@/panels/repository/open";
 import { openSettings } from "@/panels/settings/openSettings";
 import { MenuEntries, type MenuEntry } from "@/ui/menu/entries";
 

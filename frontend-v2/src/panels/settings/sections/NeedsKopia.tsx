@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
-import { showAddRepository } from "@/panels/repository/Repository";
+import { showAddRepository } from "@/panels/repository/open";
 import { Button } from "@/ui/Button";
 import { Callout } from "@/ui/parts";
 import { Between } from "../Row";

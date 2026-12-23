@@ -9,7 +9,7 @@ import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { ApprovalBanner } from "@/panels/approvals/Approvals";
 import { showIndexing } from "@/panels/indexing/Indexing";
-import { showAddRepository } from "@/panels/repository/Repository";
+import { showAddRepository } from "@/panels/repository/open";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { openSettings } from "@/panels/settings/openSettings";
 import { Banner } from "@/ui/Banner";

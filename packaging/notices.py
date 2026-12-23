@@ -8,7 +8,8 @@
 (the release's own THIRD-PARTY-NOTICES.txt, covering every platform).
 
 Python packages are read from the interpreter that compiles the server (the build venv): every
-package requirements.txt pulls in, plus Python itself and Nuitka's runtime. Rust crates come from
+package requirements.txt pulls in, plus Python itself and Nuitka's runtime. The new UI's build lists
+the npm packages it contains, so it has to be built first. Rust crates come from
 `cargo metadata` (normal dependencies for the target; build tools and proc-macros are not shipped).
 Identical licence texts are printed once, with every component that uses them.
 """
@@ -23,6 +24,8 @@ import sys
 
 KL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR = os.path.join(KL_ROOT, "frontend", "vendor")
+# Written by the new UI's build: the npm packages that are in it (frontend-v2/vite.config.ts).
+UI_LICENCES = os.path.join(KL_ROOT, "frontend-v2", "dist", "licences.json")
 RULE = "=" * 78
 LICENSE_NAME = re.compile(r"^(licen[cs]e|copying|notice|unlicense)", re.I)
 
@@ -186,6 +189,18 @@ def add_web(n: Notices) -> None:
     n.section("Web interface (scripts, styles, fonts, icons)", lines)
 
 
+def add_ui(n: Notices) -> None:
+    if not os.path.isfile(UI_LICENCES):
+        raise SystemExit("notices: the new UI isn't built. Run: python packaging/build_ui.py")
+    lines = []
+    for p in sorted(json.loads(_read(UI_LICENCES)), key=lambda p: p["name"]):
+        label = f"{p['name']} {p['version']}"
+        text = p.get("text") or ""
+        lines.append(f"{label} - {p.get('identifier') or 'see package'}" + ("" if text else " (no licence file in the package)"))
+        n.add(label, [text])
+    n.section("Web interface (npm packages)", lines)
+
+
 def add_programs(n: Notices, kopia_license: str | None, es_license: str | None) -> None:
     lines = []
     if kopia_license:
@@ -296,6 +311,7 @@ def main(argv: list[str] | None = None) -> None:
     add_programs(n, args.kopia_license, args.es_license)
     add_python(n, args.python)
     add_web(n)
+    add_ui(n)
     metas = [_cargo_metadata(m, args.target) for m in args.cargo]
     for path in args.cargo_metadata:
         with open(path, encoding="utf-8") as fh:

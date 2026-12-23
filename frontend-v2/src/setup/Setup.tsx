@@ -8,6 +8,7 @@ import { type Repo, setupQuery } from "@/data/app";
 import { freshnessQuery } from "@/data/freshness";
 import { queryClient } from "@/data/client";
 import { showDocs } from "@/panels/help/openDocs";
+import { showReport } from "@/panels/help/Report";
 import { Connect, removeAdded } from "@/panels/repository/Connect";
 import { useSample } from "@/panels/repository/useSample";
 import { Logo } from "@/shell/Logo";
@@ -183,7 +184,8 @@ export default function Setup() {
         </main>
         {about && !needsCode && (
           <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
-            <span>{t("setup:help.need")} <button type="button" className={link} onClick={() => showDocs("getting-started")}>{t("setup:help.started")}</button></span>
+            {step === "welcome" && <span>{t("setup:help.need")} <button type="button" className={link} onClick={() => showDocs("getting-started")}>{t("setup:help.started")}</button></span>}
+            <span>{t("setup:help.trouble")} <button type="button" className={link} data-testid="setup-report" onClick={showReport}>{t("setup:help.report")}</button></span>
             {step !== "welcome" && step !== "key" && !about.rerun && <button type="button" className={link} data-testid="setup-later" onClick={later}>{t("setup:skip.laterLink")}</button>}
           </footer>
         )}

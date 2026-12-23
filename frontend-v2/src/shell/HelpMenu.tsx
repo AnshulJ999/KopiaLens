@@ -12,7 +12,7 @@ import { showDiagnostics } from "@/panels/help/Diagnostics";
 import { showFeedback } from "@/panels/help/Feedback";
 import { showDocs } from "@/panels/help/openDocs";
 import { showReport } from "@/panels/help/Report";
-import { startTour } from "@/panels/help/tour";
+import { startTour } from "@/panels/help/startTour";
 import { useUpdateCheck } from "@/panels/help/Update";
 import { openSettings } from "@/panels/settings/openSettings";
 import { Button, IconButton } from "@/ui/Button";

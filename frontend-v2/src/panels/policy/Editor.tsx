@@ -105,7 +105,7 @@ export function Editor({ e }: { e: Editing }) {
           </button>
         ))}
       </div>
-      {onePage ? SECTIONS.map((id) => <section key={id} id={idOf(id)} className="scroll-mt-12 rounded-md border border-bd bg-surface p-3"><Folding id={id} title={t(`section.${id}`)}><SectionBody section={id} e={e} /></Folding></section>)
+      {onePage ? SECTIONS.map((id) => <section key={id} id={idOf(id)} className="scroll-mt-12 rounded-md border border-bd bg-surface p-3"><Folding id={id} title={t(`section.${id}`)} className="text-sm"><SectionBody section={id} e={e} /></Folding></section>)
         : <div role="tabpanel" className="rounded-md border border-bd bg-surface p-3"><Settling id={section}><SectionBody section={section} e={e} /></Settling></div>}
     </div>
   );

@@ -48,7 +48,7 @@ export function PolicyList({ repo, overview, filter, open, onOpen, picked, onPic
           return (
             <li key={target} className="border-b border-bd-soft">
               <button type="button" data-row={target} aria-current={!picked && open === target ? "true" : undefined} aria-pressed={picked ? isPicked : undefined} disabled={!!picked && isGlobal} title={isGlobal ? t("list.globalTip") : target}
-                onClick={() => (picked ? onPick(target) : onOpen(target))} className={cn("flex w-full items-center gap-1.5 px-2 py-2.25 text-left text-xs disabled:opacity-50 touch:min-h-11", !picked && open === target ? "bg-sel" : "hover:bg-hover")}>
+                onClick={() => (picked ? onPick(target) : onOpen(target))} className={cn("flex w-full items-center gap-1.5 px-2 py-1.75 text-left text-xs disabled:opacity-50 touch:min-h-11", !picked && open === target ? "bg-sel" : "hover:bg-hover")}>
                 {picked ? <input type="checkbox" checked={isPicked} readOnly tabIndex={-1} aria-hidden className="pointer-events-none" /> : <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", draft && "bg-warn")} />}
                 <span translate="no" className={cn("min-w-0 flex-1 truncate", isGlobal && "font-medium")} style={{ paddingLeft: depth * INDENT }}>{name}</span>
                 {!picked && draft && <Pill tone="warn" tip={t("list.unsavedTip")}>{countOf(draft)}</Pill>}{rules !== null && <Pill>{t("rules.count", { count: rules })}</Pill>}

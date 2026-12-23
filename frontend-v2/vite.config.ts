@@ -25,7 +25,8 @@ export default defineConfig({
     backend({ target, writable }),
   ],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
-  build: { chunkSizeWarningLimit: 1200 },
+  // The licences of what is in the build, for packaging/notices.py.
+  build: { chunkSizeWarningLimit: 1200, license: { fileName: "licences.json" } },
   server: { host: "127.0.0.1", port: 7131, strictPort: true, proxy, fs: { allow: [".."] } },
   preview: { host: "127.0.0.1", port: 7130, strictPort: true, proxy },
 });

@@ -1,6 +1,6 @@
 import type { Place } from "@/address/places";
 import { Foundation } from "@/dev/Foundation";
-import { Backblaze } from "@/screens/backblaze/Backblaze";
+
 import { Churn } from "@/screens/churn/Churn";
 import { Dashboard } from "@/screens/dashboard/Dashboard";
 import { Excluded } from "@/screens/excluded/Excluded";
@@ -11,6 +11,9 @@ import { Search } from "@/screens/search/Search";
 import { Snapshots } from "@/screens/snapshots/Snapshots";
 import { Tasks } from "@/screens/tasks/Tasks";
 import { Tree } from "@/screens/tree/Tree";
+import { later } from "@/ui/later";
+
+const Backblaze = later(() => import("@/screens/backblaze/Backblaze").then((m) => ({ default: m.Backblaze })));
 
 /** The screen of a tab. */
 export function Screen({ place: { repo, tab } }: { place: Place }) {

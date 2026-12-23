@@ -19,7 +19,9 @@
   },
   "help": {
     "need": "Need help?",
-    "started": "Getting started"
+    "started": "Getting started",
+    "trouble": "Having trouble?",
+    "report": "Report a problem"
   },
   "code": {
     "title": "Enter the setup code",
