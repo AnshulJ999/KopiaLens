@@ -144,7 +144,7 @@ function Indexing({ repo: asked, onClose }: { repo: string; onClose: () => void 
       size="large"
       title={<><span className="truncate">{t(running ? "title.running" : "title.resting", { repo: label(repo) })}</span>{running && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>}
       beside={<HelpButton label={t("how")} onClick={() => showDocs("indexing")} />}
-      subtitle={<span className="whitespace-normal">{words.detail || (running ? t("starting") : "")}</span>}
+      subtitle={status ? <span className="whitespace-normal">{words.detail || (running ? t("starting") : "")}</span> : <span className="kl-late whitespace-normal">{t("noAnswer")}</span>}
       tools={running && <Tools repo={repo} status={status} />}
       closeButton={!running}
       onClose={onClose}

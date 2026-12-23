@@ -5,6 +5,7 @@
   },
   "how": "How indexing works",
   "starting": "Starting…",
+  "noAnswer": "Waiting for the repository to answer. It may be busy, for example with maintenance.",
   "progress": "Indexing",
   "steps": "Stages",
   "log": "Worker log",
