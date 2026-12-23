@@ -126,7 +126,8 @@ export function SettingsButton({ onOpen }: { onOpen?: () => void }) {
 export function IndexLine({ repo }: { repo: string }) {
   const { t } = useTranslation("shell");
   const { data } = useQuery(indexStatusQuery(repo));
-  if (!data) return null;
+  // kopia can be slow to answer, for example while it cleans up. The window it opens says more.
+  if (!data) return <button type="button" title={t("index.details")} data-testid="index-line" onClick={() => showIndexing(repo)} className="kl-late tap inline-flex h-8 shrink-0 items-center rounded border border-bd bg-surface2 px-2 text-xs whitespace-nowrap hover:bg-hover">{t("index.unknown")}</button>;
   const { building, never_indexed, via_server, indexed_snapshots: done = 0, snapshots } = data;
   const all = snapshots ?? "?";
   const pct = percentDone(data);
@@ -145,12 +146,12 @@ export function IndexButton({ repo }: { repo: string }) {
   const { t } = useTranslation("shell");
   const { data } = useQuery(indexStatusQuery(repo));
   const start = useMutation({ mutationFn: () => startIndex(repo), onError: notifyFailure });
-  if (!data || data.via_server) return null;
+  if (data?.via_server) return null;
   return (
-    <button type="button" disabled={!!data.building || start.isPending} onClick={() => start.mutate()} data-testid="index-button"
-      title={data.never_indexed ? t("index.firstTip") : t("index.updateTip")}
-      className="tap h-8 shrink-0 rounded bg-primary px-3 text-xs font-medium whitespace-nowrap text-primary-fg disabled:opacity-50">
-      {data.never_indexed ? t("index.first") : t("index.update")}
+    <button type="button" disabled={!!data?.building || start.isPending} onClick={() => start.mutate()} data-testid="index-button"
+      title={data?.never_indexed ? t("index.firstTip") : t("index.updateTip")}
+      className={cn("tap h-8 shrink-0 rounded bg-primary px-3 text-xs font-medium whitespace-nowrap text-primary-fg disabled:opacity-50", !data && "kl-late")}>
+      {data?.never_indexed ? t("index.first") : t("index.update")}
     </button>
   );
 }

@@ -221,6 +221,8 @@
     "open": "click one to open it"
   },
   "folder": {
+    "mountTip": "Mount the latest snapshot of this folder",
+    "mountOpenTip": "Mount the latest snapshot of this folder and open it in {{app}}",
     "stale": "These figures are from {{when}}. A fresh number is being computed in the background.",
     "newest": "newest versions: {{size}}",
     "working": "working…",

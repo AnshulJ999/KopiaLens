@@ -119,6 +119,7 @@ function IgnoreFiles({ e: { repo, target, isNew } }: { e: Editing }) {
     <div>
       <Folding id="ignore" className="text-xs" title={<>{t("ignore.title")} <span className="font-normal text-muted">{t("ignore.found", { count: data.files.length })}</span></>}>
         {!data.stored ? <Note>{t("ignore.notChecked")}</Note> : !data.files.length && <Note>{t("ignore.none")}</Note>}
+        {!!data.stopped_early?.length && <Note className="mb-1 text-warn">{t("ignore.stoppedEarly", { folders: data.stopped_early.map(folderOf).join(", ") })}</Note>}
         {data.files.length > 0 && (
           <List className="max-h-65">
             {data.files.map((f) => (

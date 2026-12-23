@@ -629,6 +629,32 @@ def _server_estimate(repo: str, path: str, cli_cmd: list[str]):
     return run
 
 
+_SETTLING = 5          # seconds before the rate says anything about the time left
+
+
+def _time_left(seconds: float) -> str:
+    minutes, secs = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes}m" if hours else f"{minutes}m {secs}s" if minutes else f"{secs}s"
+
+
+def _server_progress(counters: dict, seconds: float) -> tuple[float | None, str]:
+    """Percent done and time left of a backup that kopia's server runs. It reports counters only, so
+    both come from its own estimate, which it makes while the backup goes on: never quite 100%."""
+    def value(name: str) -> int:
+        return (counters.get(name) or {}).get("value") or 0
+
+    total = value("Estimated Bytes")
+    done = value("Processed Bytes") or value("Hashed Bytes") + value("Cached Bytes")
+    if not total or not done:
+        return None, ""
+    share = min(1.0, done / total)
+    pct = min(99, int(share * 100))
+    if seconds <= _SETTLING or share >= 1:
+        return pct, f"{pct}%"
+    return pct, f"{pct}% · {_time_left(seconds * (1 - share) / share)} left"
+
+
 def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
     """Snapshot now through KopiaLens's own kopia server: trigger it, find the server's task (the
     trigger returns no id) and follow it - counters, log lines, Stop. Tasks lists the server's task,
@@ -659,7 +685,7 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
             log.warning("server snapshot for %s: %s - using the command line", source, exc)
             return _stream_one(job, cli_cmd, lf)
         job["server_task"] = job["detail"]["server_task"] = f"engine:{repo}:{srv.tag}.{tid}"
-        cancelled, t, seen = False, {}, []
+        cancelled, t, seen, began = False, {}, [], time.time()
         while True:
             if job["stop_requested"] and not cancelled:
                 cancelled = True
@@ -674,6 +700,7 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
                 return 1, f"KopiaLens's kopia server stopped answering: {exc}"
             job["counters"] = {k: {"value": int(v.get("value") or 0), "units": v.get("units") or "",
                                    "level": v.get("level") or ""} for k, v in (t.get("counters") or {}).items()}
+            job["progress_pct"], job["progress_text"] = _server_progress(job["counters"], time.time() - began)
             new, gap = engine._new_log_entries(seen, entries)   # kopia keeps the newest 1000 lines
             seen = entries
             lines = (["… kopia dropped some log lines before KopiaLens could read them"] if gap else []) + \
@@ -688,6 +715,9 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
                 break
             time.sleep(1)
         ok = (t.get("status") or "").upper() == "SUCCESS"
+        job["progress_text"] = ""
+        if ok:
+            job["progress_pct"] = 100.0
         return (0, "") if ok else (1, t.get("errorMessage") or "The snapshot was cancelled.")
     return run
 

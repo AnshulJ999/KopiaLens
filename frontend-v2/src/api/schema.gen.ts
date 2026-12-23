@@ -7487,6 +7487,7 @@ export interface components {
             files: components["schemas"]["IgnoreFile"][];
             detail?: string;
             budget_hit?: boolean;
+            stopped_early?: string[];
         };
         IncludeCommand: {
             repo: string;

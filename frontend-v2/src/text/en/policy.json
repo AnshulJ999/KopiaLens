@@ -244,6 +244,7 @@
     "found_other": "{{count}} found, read-only",
     "notChecked": "Not checked yet. The nightly index looks for them.",
     "none": "No ignore files in the folders this policy covers.",
+    "stoppedEarly": "The last search of the disk took too long and stopped early, so some files may be missing here: {{folders}}",
     "keepsOut": "{{rules}} · keeps out {{files}} · {{size}}",
     "notUsed": "not in effect",
     "notUsedTip": "Kopia does not read this file here.",

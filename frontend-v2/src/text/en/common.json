@@ -1,6 +1,7 @@
 {
   "retry": "Retry",
   "loading": "Loading…",
+  "loadingLong": "This is taking longer than usual. The repository may be busy, for example with maintenance.",
   "fault": {
     "title": "Something went wrong",
     "window": "This window couldn't be shown"

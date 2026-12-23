@@ -305,6 +305,7 @@ class IgnoreFiles(TypedDict):
     files: list[IgnoreFile]
     detail: NotRequired[str]
     budget_hit: NotRequired[bool]
+    stopped_early: NotRequired[list[str]]
 
 
 # ---- Exclusion dialog ----------------------------------------------------------------------

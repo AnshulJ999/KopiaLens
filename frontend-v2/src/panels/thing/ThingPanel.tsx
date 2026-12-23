@@ -164,6 +164,7 @@ function FolderPanel({ view }: { view: View }) {
   const folder = useFolder(at);
   const { folder: facts, main } = folder;
   const { data: policy } = useQuery(folderPolicyQuery(repo, main, path));
+  const { data: host } = useQuery(hostQuery);
   const [inside, setInside] = useState(false);
   const item: Item = { repo, path, folder: true, source };
   const { exclude, remove, both } = useChangeTools(item);
@@ -195,6 +196,7 @@ function FolderPanel({ view }: { view: View }) {
       problem: folder.error ? <ViewError title={t("failed")} error={folder.error} onRetry={folder.retry} /> : folder.isMissing && <Note>{t("missing")}</Note>,
       tools: [
         { id: "files", button: t("files:showFilesShort"), leaves: 3, testId: "action-show-files", run: () => showInSearch(item) },
+        { id: "mount", button: t(host?.can_open ? "mountOpen" : "mount"), tip: host?.can_open ? t("folder.mountOpenTip", { app: host.file_manager ?? "" }) : t("folder.mountTip"), leaves: 2, testId: "action-mount", run: () => void mountItem(item) },
         { id: "restore", button: t("restore"), leaves: 8, testId: "action-restore", run: () => restoreItems([item]) },
         { id: "copy", button: t("files:copyPath"), look: "quiet", leaves: 1, testId: "action-copy-path", run: () => copyText(path) },
         policyTool, exclude,

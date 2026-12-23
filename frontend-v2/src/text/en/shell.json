@@ -101,6 +101,7 @@
     "line": "Index {{done}}/{{all}}",
     "building": "Indexing {{done}}/{{all}}",
     "never": "Not indexed yet",
+    "unknown": "Index: unknown",
     "details": "Show how indexing is going",
     "viaServer": "Reached through a kopia server: snapshots, folders, restore and policies work; the index can't be built.",
     "update": "Index",
