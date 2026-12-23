@@ -9,7 +9,7 @@
           {{ logo_mark("tile", 'x-show="logo === \'tile\'" x-cloak') }}
           Kopia<span class="text-ok">Lens</span></button>
         <span x-show="lic.state === 'active' && showProBadge" x-cloak class="pro-mark" :title="lic.plan + (lic.name ? ', licensed to ' + lic.name : '')">Pro</span>
-        <span x-show="update().beta" x-cloak class="pro-mark beta-mark" :title="'You have ' + versionLabel() + ', a test version'" data-testid="beta-mark">Beta</span>
+        <span x-show="update().beta" x-cloak class="beta-mark" :title="'You have ' + versionLabel() + ', a test version'" data-testid="beta-mark">Beta</span>
       </div>
       <div class="relative shrink-0" @click.outside="repoMenu = false">
         <button type="button" @click="repoMenu = !repoMenu" class="fld border border-bd bg-surface flex items-center gap-2 max-w-[16rem]" data-tour="repo"

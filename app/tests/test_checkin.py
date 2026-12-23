@@ -21,6 +21,8 @@ def sent(monkeypatch, tmp_path):
     monkeypatch.setattr(checkin, "DEMO_INSTANCE", False)
     monkeypatch.setattr(checkin, "_tier", lambda: "free")
     monkeypatch.setattr(checkin, "stats_ready", lambda: True)
+    # No channel chosen, whatever this machine's own settings say.
+    monkeypatch.setattr("app.settings.raw_kopialens_settings", lambda: {})
     monkeypatch.delenv("KOPIALENS_NO_UPDATE_CHECK", raising=False)
     monkeypatch.delenv("KOPIALENS_NO_USAGE_STATS", raising=False)
     out = []
