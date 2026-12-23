@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouteContext } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense } from "react";
 import { tabsOf } from "@/address/places";
 import { appQuery, repoKind, setupQuery } from "@/data/app";
 
@@ -12,10 +12,10 @@ import { useSettled } from "@/look/settled";
 import { JobPanelHost } from "@/panels/job/JobPanel";
 import { openSettings } from "@/panels/settings/openSettings";
 import { ThingHost } from "@/panels/thing/ThingPanel";
-import { takeNote } from "@/state/browser";
+
 import { usePref } from "@/state/prefs";
 import { ConfirmHost } from "@/ui/confirm/ConfirmHost";
-import { notify } from "@/ui/notice";
+
 import { PanelHost } from "@/ui/panel/open";
 import { ProNotice } from "@/ui/pro";
 import { Banners } from "./Banners";
@@ -24,6 +24,7 @@ import { Header } from "./Header";
 import { NoRepository } from "./NoRepository";
 import { BottomBar } from "./PhoneNav";
 import { Starting } from "./Starting";
+import { useStartNotes } from "./startNotes";
 import { TabStrip } from "./strip/TabStrip";
 import { TabHost } from "./TabHost";
 
@@ -42,7 +43,7 @@ export function App() {
   const look = useSettled(useAppearance(({ density, densityPct, densitySpace, font }) => `${density} ${densityPct} ${densitySpace} ${font}`));
   const rowHeight = useDesign("rowheight", "30");
   const icons = `${useDesign("fileicons", "setting")} ${String(usePref("file_icons"))}`;
-  useEffect(() => { const left = takeNote(); if (left) notify(left); }, []);
+  useStartNotes();
   if (setup?.needed) return <Suspense fallback={<Starting />}><Setup /></Suspense>;
   if (!data) return <Starting />;
   const repo = data.repos.find((r) => r.id === open);

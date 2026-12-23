@@ -152,6 +152,12 @@
     "started": "Index update started for {{name}}",
     "switch": "Switch to this repository"
   },
+  "start": {
+    "noVolume": "The data folder isn't on a Docker volume. The index and settings are lost when the container is recreated.",
+    "kopiaTooOld": "kopia {{version}} is older than KopiaLens supports ({{minimum}} or newer). Policies and notifications won't work. Update kopia, or pick another kopia in Settings → Repositories.",
+    "kopiaOlder": "kopia {{version}} is older than the version KopiaLens was tested with ({{tested}}). If something doesn't work, report it from Help.",
+    "kopiaNewer": "kopia {{version}} is newer than the version KopiaLens was tested with ({{tested}}). If something doesn't work, report it from Help."
+  },
   "repoMenu": {
     "permissions": "Permissions: {{level}}…",
     "add": "Add repository…",

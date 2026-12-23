@@ -8,6 +8,7 @@ import * as format from "@/format/format";
 import { useIsPhone } from "@/look/layout";
 import { useTabOpen } from "@/shell/tabOpen";
 import { Breadcrumbs } from "@/ui/Breadcrumbs";
+import { openSettings } from "@/panels/settings/openSettings";
 import { Button } from "@/ui/Button";
 import { Help } from "@/ui/Help";
 import { Loading } from "@/ui/Loading";
@@ -19,6 +20,8 @@ import { crumbsOf, type DiskLookup, type Drives, drivesQuery, EXCLUDED, leaveSca
 import { asText, driveRow, entryRow, excludedTable, shows } from "./table";
 
 const EVERYTHING = "https://www.voidtools.com/downloads/";
+
+const DiskSettings = () => { const { t } = useTranslation("excluded"); return <Button onClick={() => openSettings("diskscan")}>{t("diskSettings")}</Button>; };
 
 /** Why nothing can be compared with the disk here, and what to do about it. */
 function useAdvice({ mode, everything: { supported, installed, es_found: hasTool }, note }: DiskLookup): string {
@@ -38,6 +41,7 @@ function NoDisk({ disk }: { disk: DiskLookup }) {
     <div data-testid="disk-help" className="flex shrink-0 flex-wrap items-center gap-3 rounded border border-bd p-3 text-sm">
       <p>{advice}</p>
       {supported && !installed && disk.mode !== "off" && <Button onClick={() => window.open(EVERYTHING, "_blank", "noopener")}>{t("getEverything")}</Button>}
+      <DiskSettings />
     </div>
   );
 }
@@ -108,7 +112,7 @@ export function Excluded({ repo }: { repo: string }) {
       <Toolbar items={items} menu={canRead ? [exportCsv, layout] : []} label={t("shell:tabs.excluded")} />
       {phone && path}
       {!canRead && <NoDisk disk={top.data.disk_lookup} />}
-      {answer?.not_indexed && <p data-testid="not-indexed" className="shrink-0 rounded border border-bd p-3 text-sm">{t("excluded:notIndexed")}</p>}
+      {answer?.not_indexed && <div data-testid="not-indexed" className="flex shrink-0 flex-wrap items-center gap-3 rounded border border-bd p-3 text-sm"><p>{t("excluded:notIndexed")}</p><DiskSettings /></div>}
       {scans.map((scan) => <Counting key={scan.id} repo={repo} scan={scan} />)}
       {canRead && <Table spec={spec} rows={rows} may={may} about={folder} waiting={asked.isPlaceholderData || asked.isPending} />}
     </section>

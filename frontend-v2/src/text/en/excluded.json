@@ -5,6 +5,7 @@
   "help": "Not backed up means on disk but in no latest snapshot of any repository. Shows this computer's drives and the places added in Settings > Disk scanning.",
   "getEverything": "Get Everything",
   "notIndexed": "Everything doesn't index this location.",
+  "diskSettings": "Disk scanning settings",
   "notADrive": "Open a folder first. A whole drive can't be excluded.",
   "as": "backed up as {{path}}",
   "asOn": "backed up as {{path}} on {{computer}}",
