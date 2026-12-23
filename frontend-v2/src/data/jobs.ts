@@ -46,6 +46,13 @@ export interface JobStatus extends Job {
   results?: JobResult[];
   commands_text?: string;
   target?: string;
+  rc?: number | null;
+  /** Where all of its output is, also what isn't sent here. */
+  log_path?: string;
+  /** Lines that were gone before they were asked for. */
+  skipped?: number;
+  /** What kopia said a dry run would do. */
+  summary?: { entries?: number; snapshots?: number; final_line?: string };
 }
 
 /** A job with all the output read so far, but for the `early` lines that were let go. */

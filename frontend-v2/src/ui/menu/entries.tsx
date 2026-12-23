@@ -2,8 +2,9 @@ import { Menu } from "@base-ui/react/menu";
 import { CaretRight, Check, type Icon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { cn } from "@/ui/cn";
+import { ProTag } from "@/ui/pro";
 
-export const MENU_POPUP = "kl-pop max-h-(--available-height) min-w-48 overflow-auto rounded-lg border border-bd bg-surface py-1 text-sm shadow-lg outline-none";
+export const MENU_POPUP = "kl-pop max-h-(--available-height) max-w-[min(28rem,var(--available-width))] min-w-48 overflow-auto rounded-lg border border-bd bg-surface py-1 text-sm shadow-lg outline-none";
 export const MENU_ITEM = "flex cursor-default items-center gap-2 px-3 py-1.5 outline-none select-none data-disabled:opacity-50 data-highlighted:bg-hover data-popup-open:bg-hover touch:py-2.5";
 
 /** A menu as data, so the same entries can stand in a toolbar's "…", a right-click menu or a button's list. */
@@ -18,6 +19,8 @@ export type MenuEntry =
     /** One of a set of choices, or something that is on or off. */
     checked?: boolean | undefined;
     testId?: string | undefined;
+    /** It is part of Pro, which this licence isn't. */
+    pro?: boolean | undefined;
     run: () => void;
   }
   | { more: MenuEntry[]; id: string; label: string; icon?: Icon | undefined; off?: string | null | undefined; testId?: string | undefined }
@@ -58,6 +61,6 @@ export function MenuEntries({ entries }: { entries: readonly MenuEntry[] }) {
         </Menu.CheckboxItem>
       );
     }
-    return <Menu.Item key={id} {...common} onClick={entry.run} className={cn(MENU_ITEM, entry.danger && "text-danger")}><Pictured icon={icon}>{label}</Pictured></Menu.Item>;
+    return <Menu.Item key={id} {...common} onClick={entry.run} className={cn(MENU_ITEM, entry.danger && "text-danger")}><Pictured icon={icon}>{label}</Pictured>{entry.pro && <ProTag />}</Menu.Item>;
   });
 }

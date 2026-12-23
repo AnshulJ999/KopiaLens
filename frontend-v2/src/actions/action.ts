@@ -14,6 +14,8 @@ export interface Permissions {
   connectedReadOnly: boolean;
   /** Pro features this licence doesn't include. */
   lockedFeatures: ReadonlySet<string>;
+  /** The ones that carry the Pro mark: sample data runs them all, and still says which are Pro. */
+  markedFeatures: ReadonlySet<string>;
 }
 
 /**
@@ -24,6 +26,8 @@ export interface Permissions {
 export interface Action<Thing> {
   id: string;
   label: (things: readonly Thing[]) => Text;
+  /** Its name in the bar that shows while rows are picked, which has said how many already. Left out, it isn't there. */
+  short?: Text;
   icon: Icon;
   /** Red, and its confirm is only ever clicked, never answered with Enter. */
   danger?: boolean;
@@ -42,6 +46,19 @@ export interface Action<Thing> {
   /** `choice` is the id of the one that was picked, where there are choices. */
   run: (things: readonly Thing[], choice?: string) => void | Promise<void>;
 }
+
+/** The same action for other things that stand for these, such as a table's rows for files. */
+export const actionFor = <Row, Thing>(action: Action<Thing>, thingOf: (row: Row) => Thing): Action<Row> => {
+  const { label, applies, blocked, run, ...rest } = action;
+  const all = (rows: readonly Row[]) => rows.map(thingOf);
+  return {
+    ...rest,
+    label: (rows) => label(all(rows)),
+    run: (rows, choice) => run(all(rows), choice),
+    ...(applies && { applies: (rows: readonly Row[]) => applies(all(rows)) }),
+    ...(blocked && { blocked: (rows: readonly Row[]) => blocked(all(rows)) }),
+  };
+};
 
 export type ActionState =
   | { shown: false }
@@ -63,7 +80,7 @@ export function whyOff(needs: Exclude<Level, "read_only">, may: Permissions): st
 export function stateOf<Thing>(action: Action<Thing>, things: readonly Thing[], may: Permissions): ActionState {
   if (action.repoKinds && !action.repoKinds.includes(may.repoKind)) return { shown: false };
   if (things.length === 0 || action.applies?.(things) === false) return { shown: false };
-  const pro = !!action.feature && may.lockedFeatures.has(action.feature);
+  const pro = !!action.feature && may.markedFeatures.has(action.feature);
   const blocked = action.blocked?.(things);
   return { shown: true, reason: blocked ? say(blocked) : action.needs ? whyOff(action.needs, may) : null, pro };
 }

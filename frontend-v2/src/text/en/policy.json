@@ -1,0 +1,13 @@
+{
+  "diff": {
+    "show": "What to show",
+    "counts_one": "+{{added}} −{{removed}} · {{count}} rule",
+    "counts_other": "+{{added}} −{{removed}} · {{count}} rules",
+    "changes": "Changes only",
+    "changesTip": "Added and removed rules",
+    "full": "Full list",
+    "fullTip": "The whole list, in kopia's order",
+    "moved": "Moved - order matters with ! rules",
+    "none": "No changes"
+  }
+}

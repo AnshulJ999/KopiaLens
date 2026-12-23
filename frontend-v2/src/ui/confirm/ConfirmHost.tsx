@@ -57,12 +57,12 @@ function Confirm({ question: q, at, id, resolve }: Asked) {
               {q.facts && <Facts rows={q.facts} />}
               {q.callout && <Callout danger={!!q.calloutDanger}>{q.callout}</Callout>}
               {q.input && (
-                <Field label={q.input.label}>
+                <Field quiet label={q.input.label}>
                   <Input value={value} onChange={(e) => setValue(e.target.value)} type={q.input.type ?? "text"} min={q.input.min} placeholder={q.input.placeholder} />
                 </Field>
               )}
               {q.typed && (
-                <Field label={<span><Trans t={t} i18nKey="typeToConfirm" values={{ word: q.typed }} components={{ b: <b className="text-fg" /> }} /></span>}>
+                <Field quiet label={<span><Trans t={t} i18nKey="typeToConfirm" values={{ word: q.typed }} components={{ b: <b className="text-fg" /> }} /></span>}>
                   <Input value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} data-testid="confirm-typed" />
                 </Field>
               )}

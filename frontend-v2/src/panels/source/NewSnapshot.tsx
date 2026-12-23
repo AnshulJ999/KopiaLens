@@ -105,7 +105,7 @@ export function NewSnapshot({ repo, onClose }: { repo: string; onClose: () => vo
   const problem = error?.message ?? (data && !data.ok ? data.error : "");
   const look = (next: string) => { setTyped(next); setPath(next.trim()); };
   return (
-    <Panel id="new-snapshot" size="medium" title={t("new.title")} onClose={onClose} footer={{
+    <Panel id="new-snapshot" size="medium" title={t("new.title")} help={t("new.help")} onClose={onClose} footer={{
       start: check && runsHere(engine) && <Note className="phone:hidden">{t("new.later")}</Note>,
       end: <Start repo={repo} source={check?.source ?? ""} path={check?.path ?? ""} description={description} />,
     }}>
@@ -115,7 +115,7 @@ export function NewSnapshot({ repo, onClose }: { repo: string; onClose: () => vo
             <Input value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={() => look(typed)} list="new-snapshot-paths" data-testid="new-snapshot-path"
               placeholder={t(host?.os === "windows" ? "new.hintWindows" : "new.hint")} spellCheck={false} className="font-mono" />
           </Field>
-          <Button className="h-[2.125rem] phone:h-10" onClick={() => void pickFolder(typed).then((chosen) => { if (chosen) look(chosen); })}>{t("folders:browse")}</Button>
+          <Button className="h-[2.125rem] font-medium phone:h-10" onClick={() => void pickFolder(typed).then((chosen) => { if (chosen) look(chosen); })}>{t("folders:browse")}</Button>
           <datalist id="new-snapshot-paths">{sources.map((s) => <option key={s} value={folderOf(s)}>{folderOf(s)}</option>)}</datalist>
         </form>
         {isFetching && !data && <Note>{t("new.checking")}</Note>}

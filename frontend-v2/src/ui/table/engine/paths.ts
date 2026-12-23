@@ -4,6 +4,7 @@
  * width of the letters that do. The whole path stays in the page, for copying and for its tooltip.
  */
 const FEWEST = 3; // letters worth showing before the "…"
+const BESIDE = 6; // pixels between a path and what stands beside it
 
 /** How many letters of `text` fit with a "…" behind them. */
 function fitting(text: string, room: number, measure: (text: string) => number): number {
@@ -24,11 +25,17 @@ export function cutPaths(cells: readonly HTMLElement[], measure: (text: string) 
   const [first] = cells;
   if (!first) return;
   const { paddingLeft, paddingRight } = getComputedStyle(first);
-  const room = first.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
-  if (room <= 0) return;
-  for (const cell of cells) {
-    const path = cell.firstElementChild;
-    const [start, end] = path?.children ?? [];
+  const inside = first.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+  if (inside <= 0) return;
+  // What stands beside a path in its cell, its icon or a mark, takes room of its own.
+  const found = cells.flatMap((cell) => {
+    const path = cell.querySelector<HTMLElement>(".kl-path");
+    if (!path) return [];
+    const beside = path.parentElement === cell ? 0 : [...path.parentElement?.children ?? []].reduce((sum, e) => (e === path || !(e instanceof HTMLElement) ? sum : sum + e.offsetWidth + BESIDE), 0);
+    return [{ path, room: inside - beside }];
+  });
+  for (const { path, room } of found) {
+    const [start, end] = path.children;
     if (!(path instanceof HTMLElement) || !(start instanceof HTMLElement) || !start.classList.contains("kl-gives")) continue;
     if (path.dataset.cut === String(room)) continue;
     path.dataset.cut = String(room);

@@ -9,7 +9,14 @@ import type { TextKey } from "@/text/text";
 /** A value that isn't there yet: still being worked out, or never worked out for this row. */
 export const PENDING = Symbol("pending");
 export const NOT_YET = Symbol("not yet");
-type Value<T> = T | null | undefined | typeof PENDING | typeof NOT_YET;
+/** It doesn't have one and never will: a folder's copies. The cell stays empty. */
+export const NOTHING = Symbol("nothing");
+/** Asked for, and it didn't work. */
+export const FAILED = Symbol("failed");
+export type Value<T> = T | null | undefined | typeof PENDING | typeof NOT_YET | typeof FAILED | typeof NOTHING;
+
+/** A value worked out once its row comes into view: until it is asked for, it is on its way. */
+export const later = <T>(value: Value<T>): Value<T> => (value === undefined ? PENDING : value);
 
 type Read<Row, T> = (row: Row) => Value<T>;
 
@@ -21,25 +28,50 @@ export interface Pill {
   label: string;
   tone: Tone;
   tip?: string;
+  /** Something is running: a small circle that fills to this many percent, or turns while nobody can say. */
+  progress?: number | null;
+}
+
+/** A row that isn't a thing: "Up to Photos", "Show 300 more". Only its text shows, and it can't be picked. */
+export interface PlainRow {
+  text: string;
+  icon?: "up";
+  /** Stays in view above the rows. */
+  fixed?: boolean;
+  /** What a click on it does. */
+  run?: () => void;
+}
+
+/** Whether a row's children show: it has none (null, which keeps the caret's room), they are hidden, shown, or on their way. */
+export type Branch = "closed" | "open" | "loading" | null;
+
+interface Look<Row> {
+  /** The figure the whole table is about. */
+  strong?: boolean;
+  tone?: (row: Row) => Tone | undefined;
+  tip?: (row: Row) => string | null | undefined;
 }
 
 /** One column's own way of writing times, over the app-wide choice. */
 export type TimeAs = "relative" | "absolute" | "both";
 
 export type Cell<Row> =
-  | { kind: "text"; value: Read<Row, string> }
+  | { kind: "text"; value: Read<Row, string> } & Look<Row>
   /** A path keeps its end when it is cut, and is never translated. */
   | { kind: "path"; value: Read<Row, string> }
-  /** A file or folder with its icon. */
-  | { kind: "name"; value: Read<Row, string>; folder: (row: Row) => boolean; note?: Read<Row, string> }
-  | { kind: "size"; value: Read<Row, number>; tone?: (row: Row) => Tone }
-  | { kind: "count"; value: Read<Row, number> }
+  /** A file or folder with its icon. In a tree, `level` moves it in and `branch` opens what is under it. */
+  | {
+    kind: "name"; value: Read<Row, string>; folder: (row: Row) => boolean; note?: (row: Row) => string | null; pill?: (row: Row) => Pill | null;
+    level?: (row: Row) => number; branch?: (row: Row) => Branch | undefined; toggle?: (row: Row) => void;
+  }
+  | { kind: "size"; value: Read<Row, number> } & Look<Row>
+  | { kind: "count"; value: Read<Row, number> } & Look<Row>
   | { kind: "ratio"; value: Read<Row, number>; digits?: number }
-  | { kind: "percent"; value: Read<Row, number> }
+  | { kind: "percent"; value: Read<Row, number> } & Look<Row>
   /** A share of the whole, drawn as a bar behind the number. */
   | { kind: "bar"; value: Read<Row, number> }
   /** `fresh`: the time says how recent something is, so the automatic format counts back from now. */
-  | { kind: "time"; value: Read<Row, string | number>; fresh?: boolean; as?: TimeAs; mark?: (row: Row) => Pill | null; tip?: (row: Row) => string | null }
+  | { kind: "time"; value: Read<Row, string | number>; fresh?: boolean; as?: TimeAs; /** The date alone. */ day?: boolean; mark?: (row: Row) => Pill | null; tip?: (row: Row) => string | null }
   | { kind: "duration"; value: Read<Row, number> }
   | { kind: "pills"; value: Read<Row, readonly Pill[]> }
   /** Text that does something when clicked, such as opening the source. */
@@ -87,6 +119,10 @@ export interface TableSpec<Row> {
   actions: readonly (Action<Row> | null)[];
   /** Double-click, Enter, or a tap on a phone's card. */
   open?: (row: Row) => void;
+  /** The rows come in their order already, and a click on a title only asks for another one. */
+  order?: "given";
+  /** Rows that aren't things (see PlainRow); null for all others. */
+  plain?: (row: Row) => PlainRow | null;
   /** Rows per page; every row in one scrolling list when left out. */
   pageSize?: number;
   empty: TextKey;

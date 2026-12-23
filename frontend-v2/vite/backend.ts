@@ -25,6 +25,7 @@ const HARMLESS = new Set([
   "/api/policies/multi-plan", "/api/policies/exclusion-targets", "/api/policies/exclusion-variants",
   "/api/simulate", "/api/simulate/all",
   "/api/restore/plan", "/api/disk-lookup/count",
+  "/api/actions/mount-open", "/api/actions/unmount", "/api/actions/unmount-all", "/api/actions/mount-browse",
 ]);
 
 // Requests that act on the repository they name, dry runs included.

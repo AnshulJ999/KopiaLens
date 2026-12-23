@@ -4,6 +4,10 @@ import { queryClient } from "@/data/client";
 import { jobsQuery } from "@/data/jobs";
 import { notifyWarning } from "@/ui/notice";
 
+/** Deletes that wait for rules to be added first, by the job that adds them. */
+export const useHeldDeletes = create<{ held: Readonly<Record<string, { kind: string; params: Record<string, unknown> }>> }>()(() => ({ held: {} }));
+export const rememberHeld = (id: string, job: { kind: string; params: Record<string, unknown> }): void => useHeldDeletes.setState(({ held }) => ({ held: { ...held, [id]: job } }));
+
 export const useOpenJob = create<{ id: string | null }>()(() => ({ id: null }));
 
 /** Shows a job's progress, output and result. */

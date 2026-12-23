@@ -1,11 +1,11 @@
 import { Menu } from "@base-ui/react/menu";
 import { CaretDown, Check, Eye, Lock } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { openRepo } from "@/address/view";
 import { type Repo, repoKind } from "@/data/app";
 import { writeModeQuery } from "@/data/permissions";
-import { saveLastRepo } from "@/state/prefs";
+
 
 const STORAGE = ["filesystem", "sftp", "s3", "b2", "gcs", "azureBlob", "webdav", "rclone", "gdrive", "server"] as const;
 
@@ -23,7 +23,6 @@ function useKindName(): (repo: Repo) => string {
 /** The open repository, and the way to another one. */
 export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo }) {
   const { t } = useTranslation(["shell", "actions"]);
-  const navigate = useNavigate();
   const kindName = useKindName();
   const { data: modes } = useQuery(writeModeQuery);
   // A mark only where KopiaLens may do less than everything.
@@ -34,10 +33,7 @@ export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo
     const Icon = mode === "read_only" ? Eye : Lock;
     return <span title={title} className="text-warn"><Icon size={14} aria-label={title} /></span>;
   };
-  const choose = (id: string) => {
-    void saveLastRepo(id);
-    void navigate({ to: "/$repo", params: { repo: id } });
-  };
+  const choose = openRepo;
   return (
     <Menu.Root>
       <Menu.Trigger title={t("header.switchRepo")} data-testid="repo-picker"

@@ -1,6 +1,7 @@
 import { ArrowLeft, MagnifyingGlass } from "@phosphor-icons/react";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { useState } from "react";
+import { openTab } from "@/address/view";
 import { useTranslation } from "react-i18next";
 import type { Tab } from "@/address/places";
 import { type Repo, repoKind } from "@/data/app";
@@ -8,6 +9,7 @@ import { useIsPhone } from "@/look/layout";
 import { useSearchText } from "@/state/searchText";
 import { FitParts } from "@/ui/fit/FitParts";
 import { useFit } from "@/ui/fit/useFit";
+import { LateInput } from "@/ui/parts";
 import { NewsChip, NewsDot, RestChip, useHeaderNews } from "./chips/HeaderChips";
 import { planHeader } from "./chips/plan";
 import { IndexButton, IndexLine, RefreshButton, ThemeButton, TimesButton } from "./HeaderButtons";
@@ -25,17 +27,16 @@ interface Props {
 /** Typing here opens the Search tab with it. Clicking into it changes nothing yet. */
 function SearchBox({ open, focused }: { open: Repo; focused?: boolean }) {
   const { t } = useTranslation("shell");
-  const navigate = useNavigate();
   const { tab } = useParams({ strict: false });
-  const { text, setText } = useSearchText();
+  const [text, search] = useSearchText(open.id);
   const kind = repoKind(open);
   return (
     <label className="relative max-w-[clamp(14rem,30vw,30rem)] min-w-36 flex-1 phone:max-w-none">
       <MagnifyingGlass size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
-      <input
+      <LateInput
+        key={open.id}
         type="search"
         name="kl-search"
-        autoComplete="off"
         // Only where pressing the search button is what brought the box up.
         ref={(box) => { if (focused) box?.focus(); }}
         value={text}
@@ -43,11 +44,10 @@ function SearchBox({ open, focused }: { open: Repo; focused?: boolean }) {
         aria-label={t("header.search")}
         title={kind === "server" ? t("header.searchNeedsIndex") : t("header.searchTip")}
         placeholder={kind === "backblaze" ? t("header.searchBackblaze") : kind === "server" ? t("header.searchOff") : t("header.searchFiles")}
-        onChange={(e) => {
-          setText(e.target.value);
-          if (tab !== "search") void navigate({ to: "/$repo/$tab", params: { repo: open.id, tab: "search" } });
-        }}
-        className="h-[2.125rem] w-full rounded-md border border-bd bg-surface2 pr-2 pl-9 text-(length:--fs-md) text-ellipsis disabled:opacity-60 phone:h-10 phone:text-base"
+        wait={300}
+        onInput={() => { if (tab !== "search") openTab(open.id, "search"); }}
+        onCommit={search}
+        className="pr-2 pl-9 text-ellipsis disabled:opacity-60"
       />
     </label>
   );

@@ -1,0 +1,111 @@
+{
+  "title": {
+    "file": "Prune versions of {{name}}",
+    "folder": "Prune snapshots of {{name}}"
+  },
+  "help": "Keep the versions you want and remove the rest",
+  "reading": "Reading every snapshot that holds it…",
+  "gone": "No snapshot holds this path any more.",
+  "onlyVersion": "There is only one version. Nothing to prune.",
+  "onlySnapshot": "There is only one snapshot. Nothing to prune.",
+  "range": "{{what}}, {{from}} to {{to}}",
+  "span_one": "{{from}} to {{to}} · {{count}}",
+  "span_other": "{{from}} to {{to}} · {{count}}",
+  "versions_one": "{{count}} version",
+  "versions_other": "{{count}} versions",
+  "snapshots_one": "{{count}} snapshot",
+  "snapshots_other": "{{count}} snapshots",
+  "bars": {
+    "version": "Size per version",
+    "snapshot": "Size per snapshot",
+    "key": "oldest to newest · green kept, red removed",
+    "tip": "{{when}} · {{size}} · reclaimable {{frees}}"
+  },
+  "keep": {
+    "label": "Keep",
+    "firstLast": "First and last",
+    "newest": "Newest",
+    "monthly": "One per month",
+    "pinned": "Pinned snapshots",
+    "pinnedTip": "Pinned snapshots stay whatever else is picked",
+    "howMany": "How many of the newest to keep"
+  },
+  "take": {
+    "label": "Remove",
+    "biggest": "Biggest savers",
+    "tip": "The versions that free the most on their own",
+    "tipFolder": "The snapshots that free the most on their own",
+    "howMany": "How many to remove",
+    "clear": "Clear ticks"
+  },
+  "list": {
+    "versions": "Versions",
+    "snapshots": "Snapshots",
+    "ticked_one": "{{count}} of {{all}} ticked to remove",
+    "ticked_other": "{{count}} of {{all}} ticked to remove"
+  },
+  "kept": "Keep",
+  "removed": "Remove",
+  "sinceIndex": "(pieces newer than the last index are not counted yet)",
+  "mark": {
+    "newest": "newest",
+    "first": "first",
+    "saver": "biggest saver",
+    "elsewhere": "also elsewhere",
+    "elsewhereTip": "Identical content sits at another path too.",
+    "whole": "whole snapshot",
+    "wholeTip": "The folder is this source's whole backup: removing it deletes the snapshot",
+    "unreadable": "couldn't read"
+  },
+  "cards": {
+    "keep": "Keep",
+    "remove": "Remove",
+    "stays": "Stays stored"
+  },
+  "note": {
+    "elsewhere_one": "{{count}} ticked version also sits at another path in the same snapshots. It is removed there too.",
+    "elsewhere_other": "{{count}} ticked versions also sit at another path in the same snapshots. They are removed there too.",
+    "holders_one": "Backed up by {{count}} source.",
+    "holders_other": "Backed up by {{count}} sources. Removal covers all of them.",
+    "others_one": "Only this computer's backups. {{count}} source on another computer stays as it is.",
+    "others_other": "Only this computer's backups. {{count}} sources on other computers stay as they are.",
+    "uncertain": "Some snapshots could not be read, so these numbers may be off."
+  },
+  "why": {
+    "tickVersions": "Tick the versions to remove",
+    "tickSnapshots": "Tick the snapshots to remove",
+    "keepVersion": "Keep at least one version, or use Delete…",
+    "keepSnapshot": "Keep at least one snapshot, or use Delete…"
+  },
+  "action": {
+    "file_one": "Remove {{count}} version",
+    "file_other": "Remove {{count}} versions",
+    "folder_one": "Remove from {{count}} snapshot",
+    "folder_other": "Remove from {{count}} snapshots"
+  },
+  "ask": {
+    "file_one": "Remove {{count}} version of {{name}}?",
+    "file_other": "Remove {{count}} versions of {{name}}?",
+    "folder_one": "Remove {{name}} from {{count}} snapshot?",
+    "folder_other": "Remove {{name}} from {{count}} snapshots?"
+  },
+  "forever": {
+    "file": "This can't be undone. The removed versions can't be restored afterwards.",
+    "folder": "This can't be undone. The removed snapshots can't be restored afterwards."
+  },
+  "facts": {
+    "file": "File",
+    "folder": "Folder",
+    "keeps": "Keeps",
+    "keepsAll": "{{what}}: {{days}}",
+    "keepsMore": "{{what}}: {{days}} and {{more}} more",
+    "removes": "Removes",
+    "from": "{{what}} from {{snapshots}}",
+    "whole": "Whole snapshots",
+    "wholeAre_one": "{{count}} snapshot where the folder is the whole backup",
+    "wholeAre_other": "{{count}} snapshots where the folder is the whole backup",
+    "also": "Also",
+    "alsoAt_one": "{{count}} version identical at another path in those snapshots",
+    "alsoAt_other": "{{count}} versions identical at another path in those snapshots"
+  }
+}

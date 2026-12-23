@@ -89,7 +89,12 @@ html[data-font="system"] { --kl-font: ui-sans-serif, system-ui, -apple-system, "
   body { @apply bg-canvas font-sans text-fg; margin: 0; overflow: hidden; }
   button:not(:disabled), a { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+  /* The browser's own arrow on a box with suggestions looks like a menu, and they come up while typing. */
+  input[list]::-webkit-calendar-picker-indicator { display: none !important; }
 }
+
+/* What is shown is still the answer to the question before. */
+.kl-waiting { opacity: 0.5; transition: opacity 150ms ease-out 120ms; }
 
 /* On a touch screen, a small control answers to a finger's width around it and looks the same. */
 @utility tap {

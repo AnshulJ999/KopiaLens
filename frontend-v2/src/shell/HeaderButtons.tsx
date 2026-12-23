@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { ArrowClockwise, Check, Clock, ClockClockwise, type Icon, Moon, Sun, Timer } from "@phosphor-icons/react";
+import { ArrowClockwise, CalendarDots, Check, Clock, type Icon, Moon, Sun, Timer } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,7 +30,7 @@ function WithChoices<T extends string>({ title, value, choices, onChoose, childr
     <span ref={box} className="relative" onContextMenu={(e) => { e.preventDefault(); setOpen(true); }}>
       {children}
       <button type="button" tabIndex={-1} aria-label={title} data-testid={`choices-${title.toLowerCase()}`} onClick={() => setOpen(true)}
-        className="kl-corner absolute right-0 bottom-0 grid size-3 place-items-end p-0.5 opacity-45 hover:opacity-100 touch:size-5"><i className="border-4 border-t-0 border-l-0 border-transparent border-b-current" /></button>
+        className="kl-corner absolute right-0 bottom-0 grid size-3 place-items-end p-0.5 opacity-45 hover:opacity-100 touch:size-5"><i className="border-4 border-t-0 border-r-0 border-transparent border-b-current" /></button>
       <Menu.Root open={open} onOpenChange={setOpen}>
         <Menu.Portal>
           <Menu.Positioner anchor={box} side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
@@ -58,7 +58,7 @@ export function RefreshButton({ repo }: { repo: string }) {
 }
 
 const TIMES = ["auto", "relative", "absolute"] as const;
-const TIME_ICON: Record<Styles["times"], Icon> = { auto: ClockClockwise, relative: Timer, absolute: Clock };
+const TIME_ICON: Record<Styles["times"], Icon> = { auto: CalendarDots, relative: Timer, absolute: Clock };
 
 export function TimesButton() {
   const { t } = useTranslation("shell");
