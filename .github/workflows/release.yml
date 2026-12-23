@@ -1,13 +1,13 @@
 # KopiaLens release builds.
 #
-# Started by hand or by the release script only: Actions > "Release builds" > Run workflow, on main.
-# Nothing here runs on a push, a pull request or a schedule. It builds the commit of the tag given
-# (or the "commit" input) and, when asked, attaches the files to a DRAFT release in this repository.
+# Started by hand (Actions > "Release builds" > Run workflow, on main), by the release script, or by
+# scheduled-build.yml, which publishes nothing. It never runs on a push or a pull request. It builds the
+# commit of the tag given (or the "commit" input) and, when asked, attaches the files to a DRAFT release here.
 # Publishing, Docker's moving tags and the update service are handled outside this workflow.
 # A beta has a plain version like any other release; the "beta" input marks its draft pre-release.
 #
 # Most of a build is compiling, so the compiled Python and Rust are kept between runs. GitHub deletes
-# a cache nobody used for 7 days; the build after that starts from nothing and takes longer.
+# a cache nobody used for 7 days, so scheduled-build.yml uses them twice a week.
 #
 # Secrets (Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   the updater signing key

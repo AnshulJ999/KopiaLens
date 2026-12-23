@@ -1,0 +1,52 @@
+# Builds everything from the beta branch twice a week and publishes nothing.
+#
+# It shows early when a release would no longer build, and keeps the compiled code that release.yml
+# reuses: GitHub deletes a cache nobody used for 7 days. By hand: Actions > "Scheduled build" > Run workflow.
+
+name: Scheduled build
+
+on:
+  schedule:
+    - cron: "17 3 * * 1,4"   # Monday and Thursday, UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scheduled-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Start the build and wait for it
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: write   # starts release.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start
+        id: start
+        run: |
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          commit=$(gh api "repos/$GH_REPO/commits/beta" --jq .sha)
+          # The tag only names the build; the code is beta's.
+          gh workflow run release.yml --ref main -f tag="$tag" -f commit="$commit" \
+            -f windows=true -f linux_x64=true -f linux_arm=true -f macos=true -f macos_intel=true \
+            -f docker=true -f home_assistant=false -f images=both -f push_images=false -f publish=none | tee started.txt
+          run=$(grep -oE 'actions/runs/[0-9]+' started.txt | grep -oE '[0-9]+$' || true)
+          [ -n "$run" ] || { echo "::error::GitHub didn't say which run it started"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Building beta ($commit): https://github.com/$GH_REPO/actions/runs/$run" >> "$GITHUB_STEP_SUMMARY"
+      - name: Wait for the result
+        env:
+          RUN: ${{ steps.start.outputs.run }}
+        run: |
+          until [ "$(gh run view "$RUN" --json status --jq .status)" = completed ]; do sleep 60; done
+          gh run view "$RUN" --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"' | tee -a "$GITHUB_STEP_SUMMARY"
+          # GitHub drops a job it has no machine for; only a build that really failed counts.
+          failed=$(gh run view "$RUN" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')
+          [ -z "$failed" ] || { echo "::error::failed: $failed (https://github.com/$GH_REPO/actions/runs/$RUN)"; exit 1; }
