@@ -1,0 +1,80 @@
+{
+  "title": "Licence",
+  "active": "Pro is active.",
+  "plan": "Plan",
+  "to": "Licensed to",
+  "status": "Status",
+  "endsLabel": "Ends",
+  "never": "Never",
+  "ends": "ends {{day}}",
+  "neverEnds": "never ends",
+  "ended": "ended {{day}}",
+  "renews": "Renews",
+  "patron": "Automatically while you're a patron",
+  "automatically": "renews automatically",
+  "pill": {
+    "none": "Free",
+    "active": "Active",
+    "expired": "Ended",
+    "invalid": "Not valid",
+    "banned": "Withdrawn",
+    "not_covered": "Older version"
+  },
+  "demo": "Demo: every Pro feature is unlocked to try.",
+  "free": "Everything you can see is free. Pro adds removing files from snapshots, deleting the snapshots that hold a file, smart exclude rules and exclude & delete.",
+  "problem": {
+    "expired": "Pro ended on {{day}}. Everything free still works.",
+    "invalid": "This licence couldn't be verified. KopiaLens runs as Free.",
+    "banned": "This licence was withdrawn. KopiaLens runs as Free.",
+    "not_covered": "This licence covers an older version of KopiaLens. It runs as Free here."
+  },
+  "others": "Also on this computer",
+  "other": {
+    "none": "free",
+    "invalid": "not valid",
+    "banned": "withdrawn",
+    "not_covered": "older version"
+  },
+  "lifetime": "Lifetime licence",
+  "supported": "{{now}} of {{of}}",
+  "lifetimeNote": "At {{of}} of support you get Pro for life.",
+  "key": {
+    "label": "Licence key",
+    "another": "Another licence key",
+    "new": "New licence key",
+    "hint": "Paste your licence key or licence",
+    "go": "Activate",
+    "busy": "Activating…",
+    "empty": "Enter your licence key."
+  },
+  "or": "or",
+  "import": "Import licence file…",
+  "patreon": {
+    "button": "Sign in with Patreon",
+    "waiting": "Finish signing in in your browser…",
+    "late": "The Patreon sign-in timed out. Try again."
+  },
+  "offline": "No internet on this computer? On another device, open <url>{{url}}</url>, enter your key, then import the file here.",
+  "pending": "A removed licence still counts this computer. KopiaLens frees it the next time it reaches the licence service.",
+  "renewNow": "Renew now",
+  "renewing": "Renewing…",
+  "renewed": "Licence renewed.",
+  "addAnother": "Add another licence…",
+  "remove": {
+    "button": "Remove…",
+    "this": "Remove licence…",
+    "title": "Remove the licence from this computer?",
+    "other": "Remove this licence from this computer?",
+    "next": "Your {{plan}} licence takes over.",
+    "free": "KopiaLens runs as Free until you add it again.",
+    "confirm": "Remove licence",
+    "done": "Licence removed."
+  },
+  "origin": {
+    "env": "Set by {{name}}. Change it there.",
+    "shared": "From the shared licence folder (.licensekit in your home folder).",
+    "renewed": "Renewed copies are kept in KopiaLens's data folder."
+  },
+  "checked": "KopiaLens checks this licence with {{host}} once a week.",
+  "lastCheck": "Last check: {{when}}."
+}

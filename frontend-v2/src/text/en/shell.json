@@ -4,7 +4,11 @@
     "title": "KopiaLens couldn't load",
     "unreachable": "KopiaLens didn't answer. It may be restarting."
   },
-  "noRepos": "No repositories yet.",
+  "noRepos": {
+    "name": "No repository",
+    "title": "No repositories yet.",
+    "connect": "Connect a repository"
+  },
   "loadingRepo": "Loading {{name}}…",
   "header": {
     "home": "Go to the first tab",
@@ -25,7 +29,8 @@
     "searchOff": "Search needs the index",
     "refresh": "Refresh this view and the snapshot list",
     "times": "Times: {{now}}. Click to switch. Right-click or use the corner arrow for more.",
-    "theme": "Switch between your light and dark theme. Right-click or use the corner arrow to pick a theme."
+    "theme": "Switch between your light and dark theme. Right-click or use the corner arrow to pick a theme.",
+    "settings": "Settings"
   },
   "jobs": {
     "title": "Jobs",
@@ -62,7 +67,11 @@
     "title": "Times",
     "auto": "Automatic",
     "relative": "How long ago",
-    "absolute": "Dates"
+    "absolute": "Dates",
+    "own": "Columns with their own choice",
+    "none": "None. Right-click a time column's header to pick one.",
+    "forget": "{{column}}: follow the button again",
+    "all": "Use this button's choice everywhere"
   },
   "timesNow": {
     "auto": "automatic (how long ago for recent activity, dates for history)",
@@ -71,6 +80,7 @@
   },
   "themes": {
     "title": "Theme",
+    "more": "More in Settings…",
     "daylight": "Daylight",
     "parchment": "Parchment",
     "slate": "Slate",
@@ -142,6 +152,46 @@
     "indexNow": "Index now",
     "started": "Index update started for {{name}}",
     "switch": "Switch to this repository"
+  },
+  "start": {
+    "noVolume": "The data folder isn't on a Docker volume. The index and settings are lost when the container is recreated.",
+    "kopiaTooOld": "kopia {{version}} is older than KopiaLens supports ({{minimum}} or newer). Policies and notifications won't work. Update kopia, or pick another kopia in Settings → Repositories.",
+    "kopiaOlder": "kopia {{version}} is older than the version KopiaLens was tested with ({{tested}}). If something doesn't work, report it from Help.",
+    "kopiaNewer": "kopia {{version}} is newer than the version KopiaLens was tested with ({{tested}}). If something doesn't work, report it from Help."
+  },
+  "repoMenu": {
+    "permissions": "Permissions: {{level}}…",
+    "add": "Add repository…",
+    "move": "Move connection into KopiaLens…",
+    "manage": "Manage repositories…"
+  },
+  "mounts": {
+    "chip_one": "{{count}} mounted",
+    "chip_other": "{{count}} mounted",
+    "tip": "Mounted snapshots",
+    "show_one": "{{count}} mounted · Show in Tasks",
+    "show_other": "{{count}} mounted · Show in Tasks"
+  },
+  "newer": {
+    "chip": "Update available",
+    "tip": "KopiaLens {{version}} is out"
+  },
+  "tabOrder": {
+    "drag": "Drag a tab to move it",
+    "reset": "Reset tab order",
+    "done": "Tab order reset"
+  },
+  "tabTips": {
+    "dashboard": "Every backup source in this repo",
+    "snapshots": "Every snapshot of a source",
+    "tree": "Browse backed-up snapshots",
+    "search": "Find files across your backups",
+    "churn": "How much new data each source adds",
+    "excluded": "Browse excluded files and folders",
+    "repository": "Storage, maintenance and health",
+    "policies": "Backup rules and schedules",
+    "tasks": "Backups and jobs, running and finished",
+    "logs": "Audit trail, activity and app logs"
   },
   "tabs": {
     "dashboard": "Dashboard",

@@ -10,6 +10,8 @@
   "typeToConfirm": "Type <b>{{word}}</b> to confirm",
   "copyCommand": "Copy command",
   "copy": "Copy",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
   "done": "Done",
   "help": "Help",
   "more": "More",
@@ -34,6 +36,7 @@
     "line": "{{what}} The preview stays free.",
     "needed": "This needs Pro.",
     "plans": "See plans",
+    "enter": "Enter licence…",
     "renew": "Renew",
     "demoTip": "Pro feature. Free to try in the demo."
   }

@@ -55,6 +55,8 @@
   "stopButton": "Stop",
   "background": "Run in background",
   "openFolder": "Open folder",
+  "details": "Details",
+  "detailsTip": "This job in Tasks, with kopia's full log",
   "repo": "Repo",
   "running": "Running",
   "restoringTo": "Restoring to",

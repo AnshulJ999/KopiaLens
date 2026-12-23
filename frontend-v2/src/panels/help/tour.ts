@@ -6,7 +6,7 @@ import "./tour.css";
 // Every stop, with where it points. The one without a place stands in the middle.
 const STOPS = [
   { id: "repositories", at: ["[data-testid=repo-picker]"] },
-  { id: "tabs", at: ["nav:has(> [data-testid^=tab-])"] },
+  { id: "tabs", at: ["nav > div:has(> [data-testid^=tab-])", "nav:has(> [data-testid^=tab-])"] },
   { id: "search", at: ["label:has(> [name=kl-search])", "[data-testid=search-button]"] },
   { id: "panels", at: [] },
   { id: "backups", at: ["[data-testid=backups-chip]"] },

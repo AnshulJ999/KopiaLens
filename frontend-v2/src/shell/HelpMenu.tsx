@@ -7,13 +7,14 @@ import { api } from "@/api/client";
 import { appUrl, boot, inDesktopApp } from "@/boot";
 import { accountQuery } from "@/data/account";
 import { queryClient } from "@/data/client";
-import { helpQuery, versionName } from "@/data/help";
+import { helpQuery } from "@/data/help";
 import { showDiagnostics } from "@/panels/help/Diagnostics";
 import { showFeedback } from "@/panels/help/Feedback";
 import { showDocs } from "@/panels/help/openDocs";
 import { showReport } from "@/panels/help/Report";
 import { startTour } from "@/panels/help/tour";
-import { showUpdate, useUpdateCheck } from "@/panels/help/Update";
+import { useUpdateCheck } from "@/panels/help/Update";
+import { openSettings } from "@/panels/settings/openSettings";
 import { Button, IconButton } from "@/ui/Button";
 import { MENU_POPUP, MenuEntries, type MenuEntry } from "@/ui/menu/entries";
 import { openInBrowser, resetZoom, stepZoom, useZoom } from "./desktop";
@@ -45,7 +46,7 @@ const after = (first: (() => void) | undefined, entries: MenuEntry[]): MenuEntry
   (first ? entries.map((e) => (typeof e === "object" && "run" in e ? { ...e, run: () => { first(); e.run(); } } : e)) : entries);
 
 /** Everything about KopiaLens itself: how it works, who to ask, its version, and who is signed in. `onPick`: what it stands in closes. */
-export function HelpMenu({ onAbout, onPick }: { onAbout?: () => void; onPick?: () => void }) {
+export function HelpMenu({ onPick }: { onPick?: () => void }) {
   const { t } = useTranslation("help");
   const [open, setOpen] = useState(false);
   const { data: help } = useQuery(helpQuery);
@@ -64,7 +65,7 @@ export function HelpMenu({ onAbout, onPick }: { onAbout?: () => void; onPick?: (
     { id: "feedback", label: t("menu.feedback"), testId: "help-feedback", run: showFeedback },
     "line",
     { id: "updates", label: t(isChecking ? "menu.checking" : "menu.updates"), off: isChecking ? t("menu.checking") : null, run: check },
-    ...(onAbout ? [{ id: "about", label: t("menu.about"), run: onAbout }] : []),
+    { id: "about", label: t("menu.about"), run: () => openSettings("about") },
   ];
   const last: MenuEntry[] = [
     ...(inDesktopApp && help?.access !== "window" ? [{ id: "browser", label: t("menu.browser"), run: openInBrowser }] : []),
@@ -89,16 +90,5 @@ export function HelpMenu({ onAbout, onPick }: { onAbout?: () => void; onPick?: (
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
-  );
-}
-
-/** Shown while a newer version is out. */
-export function UpdateButton() {
-  const { t } = useTranslation("help");
-  const { data } = useQuery({ ...helpQuery, select: (h) => h.update });
-  if (!data?.available) return null;
-  return (
-    <button type="button" data-testid="update-button" onClick={showUpdate} title={t("update.tip", { version: versionName({ version: data.latest ?? "", beta: data.latest_beta }) })}
-      className="tap h-8 shrink-0 rounded border border-ok-bd bg-ok-bg px-2 text-xs whitespace-nowrap text-ok">{t("update.available")}</button>
   );
 }

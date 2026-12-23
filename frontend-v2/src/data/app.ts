@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
+import type { Answer } from "@/api/schema";
 import { appKey } from "./areas";
 
 export type RepoKind = "kopia" | "server" | "backblaze";
@@ -23,11 +24,7 @@ export interface AppState {
   settings: { last_repo?: string; kopialens?: Record<string, unknown>; backblaze?: { collapse_prefixes?: string[] } };
 }
 
-export interface SetupState {
-  needed: boolean;
-  setup_unlocked: boolean;
-  setup_skipped: boolean;
-}
+
 
 export const repoKind = (repo: Repo): RepoKind =>
   repo.kind === "backblaze" ? "backblaze" : repo.via_server ? "server" : "kopia";
@@ -35,7 +32,7 @@ export const repoKind = (repo: Repo): RepoKind =>
 /** Asked before anything else: while setup is needed, nothing else loads. */
 export const setupQuery = queryOptions({
   queryKey: appKey("setup"),
-  queryFn: ({ signal }) => api.get("/api/onboarding/state", { signal }) as Promise<SetupState>,
+  queryFn: ({ signal }): Promise<Answer<"/api/onboarding/state", "get">> => api.get("/api/onboarding/state", { signal }),
   staleTime: Infinity,
 });
 

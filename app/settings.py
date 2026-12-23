@@ -35,7 +35,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         # flips between. Values are validated against the known lists before use.
         "theme": "system",           # daylight|parchment|slate|lilac|kopia|sky|teal|ember|midnight|obsidian|lens|graphite|ink|system
         "density": "normal",         # comfortable|normal|compact|dense|custom
-        "density_pct": 100,          # density="custom": root text size in percent (80-115)
+        "density_pct": 100,          # density="custom": root text size in percent (70-140; the classic UI shows 80-115)
+        "density_space": 100,        # density="custom", new UI: the space around things in percent (40-160)
         "font": "inter",             # inter|geist|plex|system (bundled in frontend/vendor/fonts)
         "sort_arrows": "sorted",     # sorted|all - table header sort arrows
         "file_icons": "material",    # material|filled|outline|fluent|emoji - icons before file and folder names
@@ -139,6 +140,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "tray_icon": "k3g",          # desktop app tray icon (api/shell.PREFS lists the choices)
         "ask_snapshot_now": True,    # confirm before Snapshot now
         "snapshot_progress": "panel",   # panel|button - where Snapshot now shows how it goes (new UI)
+        "repo_status": "auto",       # auto|one|top - where each repository's index state shows (new UI)
+        "repo_chip_click": "card",   # card|switch - what a click on a repository's state does (new UI)
         "task_view": "popup",        # Tasks: details as a full-size popup or a small panel
         "retention_chips": "kopiaui",  # Snapshots retention chips: kopiaui | uniform | custom
         "retention_chip_color": "#2563eb",  # the custom chip colour

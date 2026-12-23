@@ -154,6 +154,8 @@ export interface SavedLayout {
   /** Every column as wide as what it holds, instead of one taking the spare room. */
   fit?: true | undefined;
   times?: Record<string, TimeAs>;
+  /** What those columns are called, for the list behind the header's time button. */
+  timeNames?: Record<string, string>;
   /** Columns that stay in view when the table scrolls sideways. */
   pinned?: string[];
   sort?: Sort;

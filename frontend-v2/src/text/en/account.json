@@ -1,0 +1,227 @@
+{
+  "signIn": "Sign-in",
+  "openToAll": "{{off}} Anyone who can reach this address can browse and act on the repositories.",
+  "isOff": "Off.",
+  "isOffShort": "Off",
+  "createButton": "Create account…",
+  "requirePassword": "Require a password to open KopiaLens",
+  "username": "Username",
+  "password": "Password",
+  "change": "Change…",
+  "changePassword": "Change password…",
+  "both": "Also unlocks encryption. One password for both.",
+  "separate": "Separate from the encryption password.",
+  "thisBrowser": "This browser",
+  "signOut": "Sign out",
+  "otherDevices": "Other devices",
+  "advanced": "Advanced",
+  "staySignedIn": "Stay signed in for",
+  "saved": "Saved",
+  "signInOn": "Sign-in is on",
+  "signInOff": "Sign-in is off",
+  "staySignedInNote": "Applies when \"Keep me signed in\" is ticked; unticked, sign-in ends when the browser closes. A shorter time also signs out browsers that signed in longer ago.",
+  "days": {
+    "1": "1 day",
+    "7": "1 week",
+    "14": "2 weeks",
+    "30": "30 days",
+    "90": "3 months",
+    "180": "6 months",
+    "365": "1 year"
+  },
+  "daysCount": "{{count}} days",
+  "off": {
+    "title": "Turn off sign-in?",
+    "callout": "Anyone who can reach this address will be able to browse and act on the repositories.",
+    "note": "Your account is kept. Turning sign-in back on needs no new password.",
+    "confirm": "Turn off sign-in"
+  },
+  "yourOwnPassword": "Your password",
+  "all": {
+    "button": "Sign out all devices…",
+    "note": "Signs out every browser, including this one.",
+    "title": "Sign out every browser?",
+    "body": "Every browser signed in to KopiaLens is signed out, including this one.",
+    "confirm": "Sign out all devices"
+  },
+  "encryption": "Encryption",
+  "level": "Level",
+  "recommended": "(recommended)",
+  "changeLevel": "Change level…",
+  "turnOn": "Turn on…",
+  "onUnlocked": "On · unlocked",
+  "onLocked": "On · locked",
+  "pending": "Not yet rewritten at this level: {{what}}.",
+  "otherFiles": "settings and history files",
+  "levels": {
+    "off": {
+      "name": "Off",
+      "note": "The index is stored as plain files."
+    },
+    "index": {
+      "name": "Index",
+      "note": "File and folder names in the index are encrypted."
+    },
+    "full": {
+      "name": "Full",
+      "note": "The index, history, logs, policy backups and Backblaze data are encrypted."
+    }
+  },
+  "unlockItself": "Unlock automatically",
+  "onThisComputer": "On this computer",
+  "remember": "Unlock automatically on this computer",
+  "rememberOff": "Off: someone enters the password after every restart.",
+  "unlocksItself": "Unlocks automatically on this computer",
+  "asksEachTime": "Asks for the password after every restart",
+  "keychain": {
+    "waitingShort": "Waiting for this computer's keychain",
+    "waiting": "Waiting for this computer's keychain. If it asks for a password, answer it there.",
+    "refused": "This computer's keychain didn't accept the key, so someone enters the password after every restart. Tick the box to try again."
+  },
+  "sameAsSignIn": "Same as your sign-in password.",
+  "separateFromSignIn": "Separate from your sign-in password.",
+  "useSeparate": "Use a separate password…",
+  "useSignIn": "Use my sign-in password…",
+  "recoveryKey": "Recovery key",
+  "newRecovery": "New recovery key…",
+  "createRecovery": "Create recovery key…",
+  "hasRecovery": "Unlocks the index if the password is lost.",
+  "noRecovery": "None. Without one, a lost password means starting over.",
+  "lock": {
+    "name": "Lock now",
+    "button": "Lock",
+    "title": "Lock the index?",
+    "note": "KopiaLens shows no data until someone enters the password."
+  },
+  "none": "None",
+  "aside_one": "{{size}} of old encrypted files in {{folders}}. Delete the folder when you no longer need it.",
+  "aside_other": "{{size}} of old encrypted files in {{folders}}. Delete these folders when you no longer need them.",
+  "currentPassword": "Current password",
+  "signInPassword": "Sign-in password",
+  "currentEncryption": "Current encryption password",
+  "encryptionPassword": "Encryption password",
+  "newEncryption": "New encryption password",
+  "newPassword": "New password",
+  "yourPassword": "Your KopiaLens password",
+  "useMine": "Use my KopiaLens password",
+  "confirm": "Confirm",
+  "code": "Setup code",
+  "codeNote": "Setup was open for 30 minutes after KopiaLens started. The code is in the KopiaLens log.",
+  "changes": {
+    "title": "This changes:",
+    "signIn": "Your sign-in password",
+    "encryption": "Your encryption password (they're the same)",
+    "others": "Every other browser is signed out"
+  },
+  "forms": {
+    "create": {
+      "title": "Create an account",
+      "go": "Create account"
+    },
+    "username": {
+      "title": "Change username",
+      "go": "Change username"
+    },
+    "password": {
+      "title": "Change your password?",
+      "go": "Change password"
+    },
+    "split": {
+      "title": "Use a separate encryption password?",
+      "go": "Use separate passwords"
+    },
+    "join": {
+      "title": "Use one password for both?",
+      "go": "Use one password"
+    },
+    "encryptionPassword": {
+      "title": "Change the encryption password",
+      "go": "Change password"
+    },
+    "encrypt": {
+      "title": "Turn on encryption",
+      "go": "Turn on encryption"
+    },
+    "level": {
+      "title": "Change the encryption level",
+      "go": "Change level"
+    },
+    "recovery": {
+      "title": "Create a new recovery key?",
+      "go": "Create recovery key"
+    },
+    "startOver": {
+      "title": "Start over without the password?",
+      "go": "Start over"
+    }
+  },
+  "busy": {
+    "save": "Saving…",
+    "encrypt": "Turning on…",
+    "startOver": "Starting over…"
+  },
+  "errors": {
+    "name": "Enter a username.",
+    "current": "Enter your current password.",
+    "lower": "Enter the encryption password to lower encryption.",
+    "password": "Enter a password.",
+    "short": "Use a password of at least {{count}} characters.",
+    "differ": "The passwords don't match.",
+    "code": "Enter the setup code.",
+    "files": "Choose what happens to the old files."
+  },
+  "done": {
+    "create": "Account created. Sign-in is on.",
+    "username": "Username changed",
+    "password": "Password changed",
+    "passwordBoth": "Password changed for sign-in and encryption",
+    "split": "Encryption now has its own password",
+    "join": "One password now does both",
+    "encryptionPassword": "Encryption password changed",
+    "level": "Changing encryption to {{level}}. Progress is in the jobs panel."
+  },
+  "notes": {
+    "create": "Sign-in turns on. This browser stays signed in.",
+    "split": "Your sign-in password stays the same.",
+    "join": "Encryption switches to your sign-in password. Changing it later changes both.",
+    "encrypt": "A recovery key is shown next. The data is then encrypted in the background; progress shows in the jobs panel.",
+    "level": "The data is rewritten in the background. Progress shows in the jobs panel.",
+    "recovery": "The old recovery key stops working.",
+    "recoveryWorks": "Your recovery key still works.",
+    "separate": "Use separate passwords instead"
+  },
+  "notRewriting": "Encryption is set up, but rewriting the data didn't start: {{reason}}. Choose the level again in Settings to retry.",
+  "notSignIn": "That wasn't your sign-in password, so encryption uses it as a separate password.",
+  "key": {
+    "title": "Save your recovery key",
+    "label": "Recovery key",
+    "download": "Download",
+    "keep": "Store it somewhere safe, away from this computer. It unlocks the index if the password is lost, and it won't be shown again.",
+    "file": "KopiaLens recovery key\n\n{{key}}\n\nIt unlocks the KopiaLens index if the password is lost. Keep it somewhere safe, away from this computer.\n"
+  },
+  "startOver": {
+    "name": "Start over",
+    "button": "Start over…",
+    "note": "For a lost password and recovery key. Turns encryption off and re-indexes from kopia; encrypted history can't be recovered.",
+    "only": "Only if both the password and the recovery key are lost. Encryption is turned off and the index is rebuilt from kopia.",
+    "files": "Encrypted files",
+    "reindexed": "Re-indexed",
+    "lost": "History lost",
+    "lostFiles_one": "1 encrypted history file",
+    "lostFiles_other": "{{count}} encrypted history files",
+    "repositories": "Kopia repositories",
+    "untouched": "Not touched",
+    "which": "The encrypted files",
+    "delete": "Delete them permanently",
+    "deleteNote": "The disk space is freed now.",
+    "aside": "Move them aside",
+    "asideNote": "Only if you might still find the password. They go into a new encryption-reset folder in {{folder}}, and you delete it when you no longer need it.",
+    "dataFolder": "the data folder",
+    "moved": "Started over. The old files are in {{folder}}.",
+    "deleted": "Started over. The old files were deleted.",
+    "notMoved_one": "1 file couldn't be moved; see the log.",
+    "notMoved_other": "{{count}} files couldn't be moved; see the log.",
+    "notDeleted_one": "1 file couldn't be deleted; see the log.",
+    "notDeleted_other": "{{count}} files couldn't be deleted; see the log."
+  }
+}

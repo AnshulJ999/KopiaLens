@@ -3,9 +3,9 @@
 devnotes/
 settings-link.json
 repos-link.json
-settings.json
+/settings.json
 settings.json.tmp
-repos.json
+/repos.json
 users.json
 .env
 .env.*

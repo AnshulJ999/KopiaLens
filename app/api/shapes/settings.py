@@ -22,6 +22,7 @@ class KopiaLensSettings(TypedDict):
     theme: str
     density: Literal["comfortable", "normal", "compact", "dense", "custom"]
     density_pct: int
+    density_space: int
     font: Literal["inter", "geist", "plex", "system"]
     sort_arrows: Literal["sorted", "all"]
     file_icons: Literal["material", "filled", "outline", "fluent", "emoji"]
@@ -53,6 +54,8 @@ class KopiaLensSettings(TypedDict):
     hide_overdue: bool
     ask_snapshot_now: bool
     snapshot_progress: Literal["panel", "button"]
+    repo_status: Literal["auto", "one", "top"]
+    repo_chip_click: Literal["card", "switch"]
     # What each tab was left on
     churn_days: str | int
     churn_depth: int

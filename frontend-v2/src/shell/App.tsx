@@ -1,40 +1,57 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouteContext } from "@tanstack/react-router";
-import { useTranslation } from "react-i18next";
+import { lazy, Suspense, useEffect } from "react";
 import { tabsOf } from "@/address/places";
-import { appQuery, repoKind } from "@/data/app";
-import { SetupNeeded } from "@/dev/Foundation";
+import { appQuery, repoKind, setupQuery } from "@/data/app";
 import { useStyles } from "@/format/styles";
 import { useAppearance } from "@/look/appearance";
 import { useDesign } from "@/look/design";
 import { useIsPhone } from "@/look/layout";
+import { useSettled } from "@/look/settled";
+import { DocsHost } from "@/panels/help/docs/Docs";
+import { startTour } from "@/panels/help/tour";
 import { JobPanelHost } from "@/panels/job/JobPanel";
+import { openSettings } from "@/panels/settings/openSettings";
 import { ThingHost } from "@/panels/thing/ThingPanel";
+import { takeAfterSetup } from "@/setup/after";
+import { usePref } from "@/state/prefs";
 import { ConfirmHost } from "@/ui/confirm/ConfirmHost";
 import { PanelHost } from "@/ui/panel/open";
 import { ProNotice } from "@/ui/pro";
-import { DocsHost } from "@/panels/help/docs/Docs";
 import { Banners } from "./Banners";
 import { Unlock } from "./Unlock";
 import { Header } from "./Header";
+import { NoRepository } from "./NoRepository";
 import { BottomBar } from "./PhoneNav";
+import { Starting } from "./Starting";
+import { useStartNotes } from "./startNotes";
 import { TabStrip } from "./strip/TabStrip";
 import { TabHost } from "./TabHost";
 
+// Seen once, so it is loaded when it is needed.
+const Setup = lazy(() => import("@/setup/Setup"));
+const enterLicence = () => openSettings("licence");
+/** The first page has to stand before the tour points at its parts. */
+const TOUR_AFTER = 800;
+
 export function App() {
-  const { t } = useTranslation("shell");
   const { app } = useRouteContext({ from: "__root__" });
   const { data } = useQuery({ ...appQuery, enabled: app !== null });
+  const { data: setup } = useQuery(setupQuery);
   const { repo: open, tab } = useParams({ strict: false });
   const styles = useStyles();
   const phone = useIsPhone();
   // Tables measure their text and rows once, so what changes those builds them again.
-  const look = useAppearance(({ density, densityPct, font }) => `${density} ${densityPct} ${font}`);
+  const look = useSettled(useAppearance(({ density, densityPct, densitySpace, font }) => `${density} ${densityPct} ${densitySpace} ${font}`));
   const rowHeight = useDesign("rowheight", "30");
-  const icons = useDesign("fileicons", "setting");
-  if (!data) return <SetupNeeded />;
+  const icons = `${useDesign("fileicons", "setting")} ${String(usePref("file_icons"))}`;
+  useStartNotes();
+  const isShown = !setup?.needed && !!data?.repos.some((r) => r.id === open);
+  useEffect(() => { if (isShown && takeAfterSetup() === "tour") setTimeout(startTour, TOUR_AFTER); }, [isShown]);
+  if (setup?.needed) return <><Suspense fallback={<Starting />}><Setup /></Suspense><DocsHost /></>;
+  if (!data) return <Starting />;
   const repo = data.repos.find((r) => r.id === open);
-  if (!repo) return <p className="grid h-full place-items-center text-sm text-muted">{t("noRepos")}</p>;
+  if (!repo) return <div className="flex h-full flex-col"><NoRepository /><PanelHost /><JobPanelHost /><ConfirmHost /><ProNotice onEnter={enterLicence} /><DocsHost /></div>;
   const saved = data.settings.kopialens?.tab_order;
   const tabs = tabsOf(repoKind(repo), Array.isArray(saved) ? saved.map(String) : []);
   return (
@@ -55,7 +72,7 @@ export function App() {
       <JobPanelHost />
       <Unlock />
       <ConfirmHost />
-      <ProNotice />
+      <ProNotice onEnter={enterLicence} />
       <DocsHost />
     </div>
   );

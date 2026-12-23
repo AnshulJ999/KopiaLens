@@ -2,6 +2,7 @@ import { ArrowsIn, ArrowsOut } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openTab } from "@/address/view";
 import { api } from "@/api/client";
 import { hostQuery } from "@/data/host";
 import { type FollowedJob, jobQuery, type JobResult } from "@/data/jobs";
@@ -17,6 +18,7 @@ import { copyText } from "@/ui/copy";
 import { Button, IconButton } from "@/ui/Button";
 import { LogView } from "@/ui/LogView";
 import { notifyFailure } from "@/ui/notice";
+import { closePanels } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Bar, Callout, Note, Segments } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
@@ -126,7 +128,9 @@ const ASKED_BEFORE_STOP = ["maintenance", "restore"] as const;
 function Tools({ job, repoName }: { job: FollowedJob; repoName: string }) {
   const { t } = useTranslation("jobs");
   const close = useClosePanel();
-  if (job.state !== "running") return null;
+  const showTask = () => { closeJob(); closePanels(); openTab(job.repo, "tasks", { task: `job:${job.job_id}` }); };
+  const details = !job.dry && <Button look="quiet" title={t("detailsTip")} data-testid="job-details" onClick={showTask}>{t("details")}</Button>;
+  if (job.state !== "running") return details;
   const stop = async () => {
     const kind = ASKED_BEFORE_STOP.find((k) => k === job.kind);
     if (kind) {
@@ -140,6 +144,7 @@ function Tools({ job, repoName }: { job: FollowedJob; repoName: string }) {
   };
   return (
     <>
+      {details}
       <Button look="danger" data-testid="job-stop" onClick={() => void stop()}>{t("stopButton")}</Button>
       <Button look="quiet" onClick={close}>{t("background")}</Button>
     </>

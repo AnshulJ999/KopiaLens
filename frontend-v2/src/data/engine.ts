@@ -59,6 +59,7 @@ export const engineQuery = queryOptions({
     const before = queryClient.getQueryData<EngineState>(queryKey);
     const now = await api.get("/api/engine/status", { signal }) as EngineState;
     if (!before) return now;
+    if ((before.approvals_waiting ?? 0) !== (now.approvals_waiting ?? 0)) void queryClient.invalidateQueries({ queryKey: appKey("approvals") });
     const seen = before.alert_seq ?? 0;
     if ((now.alert_seq ?? 0) > seen && !inDesktopApp) void showAlerts(seen).catch(() => { /* they stay in Logs */ });
     for (const { repo, done_seq = 0 } of now.repos) {

@@ -28,6 +28,8 @@ const HARMLESS = new Set([
   // KopiaLens's own copy of Backblaze's lists, which are only ever read.
   "/api/backblaze/refresh", "/api/backblaze/exclusions/generate",
   "/api/actions/mount-open", "/api/actions/unmount", "/api/actions/unmount-all", "/api/actions/mount-browse",
+  // KopiaLens's own indexing, copies of its settings, and looking for a newer version.
+  "/api/index/pause", "/api/index/resume", "/api/index/backups/copy", "/api/config-backups", "/api/help/check-updates", "/api/setup/probe",
 ]);
 
 // Requests that act on the repository they name, dry runs included.

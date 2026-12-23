@@ -35,6 +35,7 @@
     "notRunning": "KopiaLens's backups aren't running right now"
   },
   "empty": "Nothing to show",
+  "noBackups": "No backups here yet. Click New snapshot… to make the first one.",
   "failed": "Couldn't load the Dashboard",
   "columns": {
     "source": "Source",

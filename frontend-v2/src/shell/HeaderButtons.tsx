@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { ArrowClockwise, CalendarDots, Check, Clock, type Icon, Moon, Sun, Timer } from "@phosphor-icons/react";
+import { ArrowClockwise, CalendarDots, Check, Clock, GearSix, type Icon, Moon, Sun, Timer, X } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,9 +7,11 @@ import { indexStatusQuery, percentDone, refreshRepo, startIndex } from "@/data/i
 import { type Styles, useStyles } from "@/format/styles";
 import { setTheme, switchSide, type Theme, THEMES, useAppearance } from "@/look/appearance";
 import { showIndexing } from "@/panels/indexing/Indexing";
+import { openSettings } from "@/panels/settings/openSettings";
 import { savePrefs } from "@/state/prefs";
 import { cn } from "@/ui/cn";
 import { notifyFailure } from "@/ui/notice";
+import { forgetTimes, useOwnTimes } from "@/ui/table/layouts";
 
 const SQUARE = "tap grid size-8 shrink-0 place-items-center rounded border border-bd bg-surface hover:bg-hover disabled:opacity-50";
 const ITEM = "flex w-full cursor-default items-center gap-2 px-3 py-1.5 outline-none data-highlighted:bg-hover touch:py-2.5";
@@ -22,8 +24,8 @@ export const IconButton = ({ icon: Icon, label, spin, ...rest }: ComponentProps<
  * A button that also has choices. They open with a right-click, a long press, or a click on the corner
  * mark, which is there for people who would never try the other two.
  */
-function WithChoices<T extends string>({ title, value, choices, onChoose, children }: {
-  title: string; value: T; choices: readonly { id: T; label: ReactNode }[]; onChoose: (id: T) => void; children: ReactNode;
+function WithChoices<T extends string>({ title, value, choices, onChoose, children, more }: {
+  title: string; value: T; choices: readonly { id: T; label: ReactNode }[]; onChoose: (id: T) => void; children: ReactNode; /** Under the choices. */ more?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
@@ -44,6 +46,7 @@ function WithChoices<T extends string>({ title, value, choices, onChoose, childr
                   </Menu.RadioItem>
                 ))}
               </Menu.RadioGroup>
+              {more}
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
@@ -61,6 +64,26 @@ export function RefreshButton({ repo }: { repo: string }) {
 const TIMES = ["auto", "relative", "absolute"] as const;
 const TIME_ICON: Record<Styles["times"], Icon> = { auto: CalendarDots, relative: Timer, absolute: Clock };
 
+/** The columns that keep their own way of writing times, each with the way back. */
+function OwnTimes() {
+  const { t } = useTranslation(["shell", "table"]);
+  const own = useOwnTimes();
+  const tabOf = (table: string) => { const slug = table.replace(/^bz-/, "").split("-")[0] ?? ""; return t(`shell:tabs.${slug}` as "shell:tabs.tree", { defaultValue: "" }); };
+  return (
+    <>
+      <Menu.Separator className="my-1 h-px bg-bd-soft" />
+      <p className="px-3 pt-1 pb-1.5 text-(length:--fs-xs) text-muted">{t("shell:times.own")}</p>
+      {!own.length && <p className="max-w-64 px-3 py-1.5 text-muted">{t("shell:times.none")}</p>}
+      {own.map((o) => {
+        const column = [tabOf(o.table), o.name].filter(Boolean).join(" › ");
+        return <Menu.Item key={o.table + o.column} closeOnClick={false} title={t("shell:times.forget", { column })} className={ITEM} onClick={() => forgetTimes([o])}><span className="flex-1">{column}</span><span className="text-muted">{t(`table:timesAs.${o.as}`)}</span><X size={12} className="text-muted" /></Menu.Item>;
+      })}
+      <Menu.Separator className="my-1 h-px bg-bd-soft" />
+      <Menu.Item disabled={!own.length} className={cn(ITEM, "data-disabled:opacity-50")} onClick={() => forgetTimes(own)}>{t("shell:times.all")}</Menu.Item>
+    </>
+  );
+}
+
 export function TimesButton() {
   const { t } = useTranslation("shell");
   const times = useStyles((s) => s.times);
@@ -69,7 +92,7 @@ export function TimesButton() {
     savePrefs({ time_format: next }).catch(notifyFailure);
   };
   return (
-    <WithChoices title={t("times.title")} value={times} choices={TIMES.map((id) => ({ id, label: t(`times.${id}`) }))} onChoose={choose}>
+    <WithChoices title={t("times.title")} value={times} choices={TIMES.map((id) => ({ id, label: t(`times.${id}`) }))} onChoose={choose} more={<OwnTimes />}>
       <IconButton icon={TIME_ICON[times]} label={t("header.times", { now: t(`timesNow.${times}`) })} data-testid="time-button"
         onClick={() => choose(TIMES[(TIMES.indexOf(times) + 1) % TIMES.length] ?? "auto")} />
     </WithChoices>
@@ -87,10 +110,16 @@ export function ThemeButton() {
     id, label: <><span className="size-3.5 shrink-0 rounded-full border border-bd" style={{ background: swatch }} />{t(`themes.${id}`)}</>,
   }));
   return (
-    <WithChoices title={t("themes.title")} value={theme} choices={choices} onChoose={(id) => void setTheme(id).catch(notifyFailure)}>
+    <WithChoices title={t("themes.title")} value={theme} choices={choices} onChoose={(id) => void setTheme(id).catch(notifyFailure)}
+      more={<><Menu.Separator className="my-1 h-px bg-bd-soft" /><Menu.Item className={ITEM} onClick={() => openSettings("appearance")}>{t("themes.more")}</Menu.Item></>}>
       <IconButton icon={dark ? Sun : Moon} label={t("header.theme")} data-testid="theme-button" onClick={() => void switchSide().catch(notifyFailure)} />
     </WithChoices>
   );
+}
+
+export function SettingsButton({ onOpen }: { onOpen?: () => void }) {
+  const { t } = useTranslation("shell");
+  return <IconButton icon={GearSix} label={t("header.settings")} data-testid="settings-button" onClick={() => { onOpen?.(); openSettings(); }} />;
 }
 
 /** How much of the repository is indexed. */

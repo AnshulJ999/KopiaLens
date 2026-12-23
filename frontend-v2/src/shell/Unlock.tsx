@@ -1,26 +1,17 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { appUrl } from "@/boot";
-import { appKey } from "@/data/areas";
+import { accountQuery, encryptionQuery } from "@/data/account";
 import { queryClient } from "@/data/client";
 import { useTrouble } from "@/data/notices";
+import { StartOver } from "@/panels/account/AccountForm";
 import { Button } from "@/ui/Button";
 import { Check, Field, Input } from "@/ui/parts";
 
-interface Encryption { enabled?: boolean; unlocked?: boolean; remembered?: boolean }
-interface Account { unlocks_encryption?: boolean; sign_in_on?: boolean; username?: string }
 
-const encryptionQuery = queryOptions({
-  queryKey: appKey("encryption"),
-  queryFn: ({ signal }) => api.get("/api/encryption/status", { signal }) as Promise<Encryption>,
-});
-const accountQuery = queryOptions({
-  queryKey: appKey("account"),
-  queryFn: ({ signal }) => api.get("/api/account", { signal }) as Promise<Account>,
-});
 
 const LINK = "tap text-link hover:underline";
 const focus = (field: HTMLInputElement | null) => field?.focus();
@@ -33,6 +24,7 @@ function UnlockBox({ remembered }: { remembered: boolean }) {
   const [always, setAlways] = useState(false);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [startsOver, setStartsOver] = useState(false);
   const shared = !!account?.unlocks_encryption;
   const who = account?.sign_in_on ? account.username : "";
 
@@ -57,6 +49,7 @@ function UnlockBox({ remembered }: { remembered: boolean }) {
   };
   const signOut = () => api.post("/api/auth/logout").catch(() => { /* the sign-in page is next either way */ }).then(() => { location.href = appUrl("/login"); });
 
+  if (startsOver) return <StartOver onClose={() => setStartsOver(false)} />;
   return (
     <Dialog.Root open disablePointerDismissal onOpenChange={() => { /* nothing behind it has data until it is unlocked */ }}>
       <Dialog.Portal>
@@ -76,6 +69,7 @@ function UnlockBox({ remembered }: { remembered: boolean }) {
               <Button type="submit" look="primary" disabled={busy}>{t(busy ? "unlocking" : "unlock")}</Button>
               <div className="flex justify-between gap-3 text-xs">
                 <button type="button" className={LINK} onClick={() => { setByKey(!byKey); setSecret(""); setProblem(""); }}>{t(byKey ? "usePassword" : "useKey")}</button>
+                {byKey && <button type="button" className={LINK} data-testid="unlock-start-over" onClick={() => setStartsOver(true)}>{t("startOver")}</button>}
                 {who && <button type="button" className={LINK} onClick={() => void signOut()}>{t("signOut")}</button>}
               </div>
             </form>

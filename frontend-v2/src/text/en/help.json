@@ -17,10 +17,6 @@
     "signedIn": "Signed in as {{name}}",
     "signOut": "Sign out"
   },
-  "update": {
-    "available": "Update available",
-    "tip": "KopiaLens {{version}} is out"
-  },
   "docs": {
     "title": "Documentation",
     "windowTitle": "KopiaLens documentation",

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { Tab } from "@/address/places";
 import { type Repo, repoKind } from "@/data/app";
 import { useIsPhone } from "@/look/layout";
+import { usePref } from "@/state/prefs";
 import { useSearchText } from "@/state/searchText";
 import { FitParts } from "@/ui/fit/FitParts";
 import { useFit } from "@/ui/fit/useFit";
@@ -13,8 +14,8 @@ import { LateInput } from "@/ui/parts";
 import { BackblazeIndexButton, BackblazeLine, BackblazeRefreshButton } from "./BackblazeHeader";
 import { NewsChip, NewsDot, RestChip, useHeaderNews } from "./chips/HeaderChips";
 import { planHeader } from "./chips/plan";
-import { IndexButton, IndexLine, RefreshButton, ThemeButton, TimesButton } from "./HeaderButtons";
-import { HelpMenu, UpdateButton } from "./HelpMenu";
+import { IndexButton, IndexLine, RefreshButton, SettingsButton, ThemeButton, TimesButton } from "./HeaderButtons";
+import { HelpMenu } from "./HelpMenu";
 import { Logo } from "./Logo";
 import { Sidebar } from "./PhoneNav";
 import { RepoPicker } from "./RepoPicker";
@@ -94,22 +95,24 @@ function WideHeader({ repos, open }: Props) {
   const indexed = !backblaze && !open.demo;
   const line = backblaze ? <BackblazeLine repo={open.id} /> : indexed && <IndexLine repo={open.id} />;
   const plan = planHeader(fit, news.ids, !!line);
+  const status = usePref("repo_status");
   return (
     <header ref={row} className="@container relative flex h-14 shrink-0 items-center gap-3 border-b border-bd bg-chrome px-4">
       <div data-fixed="logo" className="shrink-0"><Logo /></div>
-      <div data-fixed="picker" className="shrink-0"><RepoPicker repos={repos} open={open} /></div>
+      <div data-fixed="picker" className="shrink-0 @max-[46rem]:max-w-36"><RepoPicker repos={repos} open={open} /></div>
       <SearchBox open={open} />
       <div className="ml-auto flex shrink-0 items-center gap-2 touch:gap-3">
         {plan.chips.map((id) => <span key={id} className="kl-arrive"><NewsChip id={id} news={news} /></span>)}
         {plan.rest.length > 0 && <RestChip ids={plan.rest} news={news} />}
         {plan.indexLine && line}
         <div data-fixed="buttons" className="flex shrink-0 items-center gap-2 touch:gap-3">
+          {status === "top" && <AllReposChip repos={repos} open={open.id} />}
           {indexed && <IndexButton repo={open.id} />}
           {backblaze ? <><BackblazeIndexButton repo={open.id} /><BackblazeRefreshButton repo={open.id} /></> : <RefreshButton repo={open.id} />}
           <TimesButton />
           <ThemeButton />
-          <UpdateButton />
           <HelpMenu />
+          <SettingsButton />
         </div>
       </div>
       <FitParts>

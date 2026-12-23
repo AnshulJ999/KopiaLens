@@ -1,0 +1,173 @@
+{
+  "docs": "Open help: {{about}}",
+  "continue": "Continue",
+  "change": "Change",
+  "changeMore": "Change…",
+  "optional": "optional",
+  "on": "On",
+  "off": "Off",
+  "unchanged": "Unchanged",
+  "inSettings": "Change in Settings",
+  "close": "Close setup",
+  "steps": {
+    "label": "Setup steps",
+    "welcome": "Welcome",
+    "connect": "Connect",
+    "protect": "Protect",
+    "start": "Index",
+    "summary": "Summary"
+  },
+  "help": {
+    "need": "Need help?",
+    "started": "Getting started"
+  },
+  "code": {
+    "title": "Enter the setup code",
+    "lead": "Setup was open for 30 minutes after KopiaLens started. To continue, enter the setup code from the KopiaLens log, or restart KopiaLens to reopen setup.",
+    "docker": "In Docker: <code>docker logs</code> followed by the container name.",
+    "busy": "Checking…"
+  },
+  "welcome": {
+    "title": "Welcome to KopiaLens",
+    "lead": "Browse, search and clean up your kopia backups, and run them on a schedule.",
+    "beside": "Works alongside however you use kopia today: KopiaUI, BlinkDisk or the command line.",
+    "nothing": "Nothing in your backups changes unless you choose to.",
+    "used": "Have you used kopia before?",
+    "yes": "Yes, I already have kopia backups",
+    "yesNote": "Connect the repositories you use.",
+    "no": "No, I'm new to kopia",
+    "noNote": "Create a repository for your first backup.",
+    "next": "Next",
+    "connect": "Connect your repositories",
+    "protect": "Protect KopiaLens",
+    "index": "Choose when the index updates",
+    "summary": "Check the summary and start",
+    "go": "Start setup"
+  },
+  "skip": {
+    "now": "Skip setup",
+    "title": "Skip setup?",
+    "laterTitle": "Finish setup later?",
+    "later": "Finish later",
+    "laterLink": "Finish setup later",
+    "note": "Finish setup any time from the banner at the top.",
+    "noRepos": "None connected",
+    "index": {
+      "none": "Not built",
+      "building": "Building",
+      "built": "Built"
+    }
+  },
+  "openToAll": "Anyone who can reach this address can open KopiaLens and act on your repositories.",
+  "openHome": "The Home Assistant sidebar still asks for Home Assistant's sign-in. If you give KopiaLens its own port, anyone who can reach that port can open it.",
+  "connect": {
+    "title": "Connect a repository",
+    "about": "Connect your repositories",
+    "lead": "Pick the kopia repositories you already use, or add one.",
+    "newcomer": "Create a repository for your first backup."
+  },
+  "kopia": {
+    "missing": "KopiaLens couldn't find kopia on this computer. Enter where kopia is installed.",
+    "use": "Use this kopia"
+  },
+  "sample": {
+    "try": "Try with sample data",
+    "tip": "An invented repository, made on this computer, to look around first",
+    "busy": "Making sample data…",
+    "done": "Sample data added",
+    "still": "The sample data is still here.",
+    "remove": "Remove sample data"
+  },
+  "protect": {
+    "title": "Protect KopiaLens",
+    "about": "Sign-in and encryption",
+    "lead": "Who can open KopiaLens, and how its index is stored.",
+    "password": "KopiaLens password",
+    "same": "Use my KopiaLens password for encryption too",
+    "encryptionShort": "Use an encryption password of at least {{count}} characters.",
+    "encryptionDiffer": "The encryption passwords don't match.",
+    "docker": "In Docker, the index stays locked after each restart until someone enters the password, and the nightly index waits until then. To unlock on start, give Docker the password in a key file (see the Docker help).",
+    "rememberTip": "On: KopiaLens unlocks the index by itself after a restart. Off: someone types the password after every restart.",
+    "keyNext": "Next, you get a recovery key to save. It's the only way back in if you forget the password.",
+    "remote": "Remote access",
+    "hosts": "Domain names you open KopiaLens from",
+    "hostsNote": "Not needed for an IP address or localhost. Separate several with commas.",
+    "skip": "Skip protection",
+    "busy": "Setting up…",
+    "noKey": "If you didn't save your recovery key, create a new one in Settings → Encryption.",
+    "later": "You can also change these any time in Settings."
+  },
+  "levelTips": {
+    "off": "Anyone who can open KopiaLens's data folder can read the file names in the index.",
+    "index": "The same protection kopia gives your backups: file names in the index need the password.",
+    "full": "Stricter than kopia: also history, logs and policy backups need the password."
+  },
+  "skipProtect": {
+    "title": "Continue without a password?",
+    "note": "You can add a password any time in Settings → Account.",
+    "confirm": "Continue without a password"
+  },
+  "keySaved": "I've saved my recovery key",
+  "start": {
+    "title": "Build the index",
+    "lead": "KopiaLens reads your snapshots once to build its index. After that it only reads what changed.",
+    "backblaze": "KopiaLens reads Backblaze's file lists to build its index, and updates it when they change.",
+    "sample": "Ready to look around",
+    "sampleLead": "The sample data is ready. Connect your own repository any time from the repository menu.",
+    "time": "Estimated time",
+    "timeTip": "A rough guess from the number of snapshots and files in them. Later updates read only new snapshots, so they're much faster.",
+    "size": "Index size",
+    "keepUsing": "You can keep using KopiaLens while it runs. With several repositories, they're indexed one after another."
+  },
+  "backups": {
+    "title": "Backups",
+    "docs": "Who runs your backups",
+    "tip": "The app that takes snapshots on schedule. One app per repository should do it.",
+    "by": "run by {{app}}",
+    "note": "Who takes snapshots on schedule. Change it any time from the Dashboard's Backups button.",
+    "checking": "Checking…",
+    "unknown": "Couldn't check",
+    "nothing": "Nothing yet"
+  },
+  "updates": {
+    "title": "Keep the index up to date",
+    "daily": "Update automatically every day",
+    "interval": "Update automatically at the interval set in Settings",
+    "time": "Update at",
+    "note": "Only new snapshots are read. Change this any time in Settings → Indexing."
+  },
+  "summary": {
+    "title": "Summary",
+    "lead": "Check what you chose. Change anything before you start.",
+    "repositories": "Repositories",
+    "browseOnly": "{{name}} (browse-only, not indexed)",
+    "updates": "Updates the index",
+    "daily": "Every day at {{time}}",
+    "interval": "At the interval set in Settings",
+    "time": "Estimated index time",
+    "itself": "unlocks automatically",
+    "waiting": "waiting for this computer's keychain",
+    "refused": "password needed after a restart (this computer's keychain didn't accept the key)"
+  },
+  "next": {
+    "title": "Where to start",
+    "first": "Set up your first backup",
+    "dashboard": "See your backups on the Dashboard",
+    "space": "Find what takes the most space",
+    "read": "Read Getting started"
+  },
+  "skipIndex": {
+    "title": "Skip indexing for now?",
+    "body": "Pages stay empty until the index is built.",
+    "starts": "Indexing starts {{when}} because automatic updates are on. You can start it any time with Index in the top bar.",
+    "never": "Automatic updates are off, so nothing runs until you start it with Index in the top bar.",
+    "today": "at {{time}} today",
+    "tomorrow": "at {{time}} tomorrow",
+    "within": "within the update interval set in Settings",
+    "confirm": "Skip for now"
+  },
+  "startIndexing": "Start indexing",
+  "starting": "Starting…",
+  "open": "Open KopiaLens",
+  "opening": "Opening…"
+}

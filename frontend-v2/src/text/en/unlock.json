@@ -15,6 +15,7 @@
   "unlock": "Unlock",
   "unlocking": "Unlocking…",
   "useKey": "Use recovery key",
+  "startOver": "Lost the key too? Start over…",
   "usePassword": "Use password",
   "signOut": "Sign out"
 }

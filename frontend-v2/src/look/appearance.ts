@@ -32,7 +32,9 @@ interface Appearance {
   lightTheme: ThemeId;
   darkTheme: ThemeId;
   density: Density;
+  /** A custom density: the size of text, and of the space around things, in percent. */
   densityPct: number;
+  densitySpace: number;
   font: Font;
 }
 
@@ -51,16 +53,19 @@ export const useAppearance = create<Appearance>()(() => ({
   darkTheme: "lens",
   density: oneOf(DENSITIES, page.dataset.density, "normal"),
   densityPct: Number(page.style.getPropertyValue("--kl-density-pct")) || 100,
+  densitySpace: Number(page.style.getPropertyValue("--kl-density-space")) || 100,
   font: oneOf(FONTS, page.dataset.font, "inter"),
 }));
 
-function paint({ theme, lightTheme, darkTheme, density, densityPct, font }: Appearance): void {
+function paint({ theme, lightTheme, darkTheme, density, densityPct, densitySpace, font }: Appearance): void {
   const shown = theme === "system" ? (osDark.matches ? darkTheme : lightTheme) : theme;
   page.dataset.theme = shown;
   page.classList.toggle("dark", isDark(shown));
   page.dataset.density = density;
-  if (density === "custom") page.style.setProperty("--kl-density-pct", String(densityPct));
-  else page.style.removeProperty("--kl-density-pct");
+  for (const [name, percent] of [["--kl-density-pct", densityPct], ["--kl-density-space", densitySpace]] as const) {
+    if (density === "custom") page.style.setProperty(name, String(percent));
+    else page.style.removeProperty(name);
+  }
   page.dataset.font = font;
 }
 
@@ -73,6 +78,8 @@ export function startAppearance(saved: Record<string, unknown>): void {
   useAppearance.setState({
     lightTheme: oneOf(themeIds, saved.light_theme, "daylight"),
     darkTheme: oneOf(themeIds, saved.dark_theme, "lens"),
+    densityPct: Number(saved.density_pct) || 100,
+    densitySpace: Number(saved.density_space) || 100,
   });
   useStyles.setState(stylesFrom(saved));
   paint(useAppearance.getState());
@@ -100,6 +107,9 @@ export function setDensity(density: Density): Promise<void> {
   useAppearance.setState({ density });
   return savePrefs({ density });
 }
+
+/** Shows a custom density's sizes while they are being chosen. Saving them is for later. */
+export const setSizes = (sizes: Partial<Pick<Appearance, "densityPct" | "densitySpace">>): void => useAppearance.setState(sizes);
 
 export function setFont(font: Font): Promise<void> {
   useAppearance.setState({ font });

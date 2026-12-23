@@ -1,0 +1,154 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { openRepo } from "@/address/view";
+import { useOpenPlace } from "@/address/place";
+import { api } from "@/api/client";
+import { appQuery, type Repo } from "@/data/app";
+import { appKey } from "@/data/areas";
+import { queryClient } from "@/data/client";
+import { forgetRepo, reloadRepos, saveRepo } from "@/data/repoAdmin";
+import * as format from "@/format/format";
+import { openSettings } from "@/panels/settings/openSettings";
+import { Button } from "@/ui/Button";
+import { notify, notifyWarning } from "@/ui/notice";
+import { showPanel } from "@/ui/panel/open";
+import { Panel, useClosePanel } from "@/ui/panel/Panel";
+import { Callout, Check, Facts, Field, Input, Note } from "@/ui/parts";
+import { Connect } from "./Connect";
+
+const Cancel = ({ word = "cancel" }: { word?: "cancel" | "close" }) => {
+  const { t } = useTranslation("common");
+  return <Button onClick={useClosePanel()}>{t(word)}</Button>;
+};
+
+function AddRepository({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation(["repos", "common"]);
+  const [added, setAdded] = useState<readonly Repo[]>([]);
+  const { data: hadNone } = useQuery({ ...appQuery, select: (s) => s.repos.length === added.length });
+  const close = () => {
+    onClose();
+    if (!added.length) return;
+    // The page that was open had nothing to show.
+    if (hadNone) return location.reload();
+    notify(added.length === 1 ? t("repos:add.one", { name: added[0]?.name ?? "" }) : t("repos:add.several", { count: added.length }));
+  };
+  return (
+    <Panel id="add-repository" size="medium" title={t("repos:add.title")} onClose={close} mayClose={(aside) => !aside || !added.length}
+      footer={{ start: added.length > 0 && <Note>{t("repos:add.indexed")}</Note>, end: <CloseAdd done={added.length > 0} /> }}>
+      <div className="p-4"><Connect added={added} onAdded={(repo) => setAdded((all) => [...all, repo])} onRemoved={(repo) => setAdded((all) => all.filter((r) => r.id !== repo.id))} /></div>
+    </Panel>
+  );
+}
+const CloseAdd = ({ done }: { done: boolean }) => {
+  const { t } = useTranslation("common");
+  return <Button look="primary" onClick={useClosePanel()}>{t(done ? "done" : "close")}</Button>;
+};
+export const showAddRepository = (): void => showPanel((close) => <AddRepository onClose={close} />);
+
+/** Its names, and what is seldom needed about its connection. */
+function EditRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {
+  const { t } = useTranslation(["repos", "common"]);
+  const [name, setName] = useState(repo.name);
+  const [short, setShort] = useState(repo.short_name ?? "");
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!name.trim()) throw new Error(t("repos:edit.needsName"));
+      await saveRepo(repo.id, { name: name.trim(), short_name: short.trim() });
+    },
+    onSuccess: () => { notify(t("repos:edit.saved")); onClose(); },
+  });
+  const isBackblaze = repo.kind === "backblaze";
+  return (
+    <Panel id="edit-repository" size="small" title={t("repos:edit.title")} onClose={onClose}
+      footer={{ end: <><Cancel /><Button look="primary" disabled={save.isPending} onClick={() => save.mutate()}>{t(save.isPending ? "repos:edit.saving" : "repos:edit.save")}</Button></> }}>
+      <form className="space-y-4 p-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <div className="grid grid-cols-[1fr_9rem] gap-2">
+          <Field label={t("repos:edit.name")}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t("repos:edit.short")}><Input value={short} maxLength={12} onChange={(e) => setShort(e.target.value)} /></Field>
+        </div>
+        {!repo.demo && (
+          <div className="flex items-center gap-3 border-t border-bd-soft pt-3">
+            <Note className="flex-1">{t(isBackblaze ? "repos:edit.backblaze" : "repos:edit.connection")}</Note>
+            <Button onClick={() => { onClose(); if (isBackblaze) openSettings("backblaze"); else showMoveConnection(repo); }}>{t(isBackblaze ? "repos:edit.toBackblaze" : "repos:move.button")}</Button>
+          </div>
+        )}
+        {save.error && <p role="alert" className="text-xs text-danger">{save.error.message}</p>}
+        <button type="submit" hidden>{t("repos:edit.save")}</button>
+      </form>
+    </Panel>
+  );
+}
+export const showEditRepository = (repo: Repo): void => showPanel((close) => <EditRepository repo={repo} onClose={close} />);
+
+/** Moves or copies the file kopia keeps the connection in to KopiaLens's own folder. */
+function MoveConnection({ repo, onClose }: { repo: Repo; onClose: () => void }) {
+  const { t } = useTranslation(["repos", "connect"]);
+  const at = { path: { repo: repo.id } };
+  const { data, error } = useQuery({ queryKey: appKey("take-connection", repo.id), queryFn: ({ signal }) => api.get("/api/setup/repos/{repo}/take-connection", { ...at, signal }), staleTime: 0, retry: false });
+  const [password, setPassword] = useState("");
+  const go = useMutation({
+    mutationFn: (mode: "move" | "copy") => api.post("/api/setup/repos/{repo}/take-connection", { mode, password }, at),
+    onSuccess: (_, mode) => { void reloadRepos(); notify(t(mode === "move" ? "repos:move.moved" : "repos:move.copied")); onClose(); },
+  });
+  const warnings = data && !data.ours ? [
+    ...(data.used_by.length ? [t("repos:move.usedBy", { apps: data.used_by.join(t("repos:and")) })] : []), ...(data.default ? [t("repos:move.default")] : []),
+  ] : [];
+  const offered = data && !data.ours;
+  const failed = go.error?.message ?? error?.message;
+  return (
+    <Panel id="move-connection" size="question" title={t("repos:move.title")} onClose={onClose} footer={{
+      end: <><Cancel />{offered && (
+        <><Button disabled={!password || go.isPending} onClick={() => go.mutate("copy")}>{t(go.isPending && go.variables === "copy" ? "repos:move.copying" : "repos:move.copy")}</Button>
+          <Button look="primary" disabled={!password || go.isPending} onClick={() => go.mutate("move")}>{t(go.isPending && go.variables === "move" ? "repos:move.moving" : "repos:move.go")}</Button></>
+      )}</>,
+    }}>
+      <form className="space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); if (password) go.mutate("move"); }}>
+        {data && <Facts rows={[[t("repos:repository"), repo.name], [t("repos:move.from"), <span key="from" className="break-all">{data.from}</span>], ...(data.ours ? [] : [[t("repos:move.to"), <span key="to" className="break-all">{data.to}</span>] as const])]} />}
+        {data?.ours && <Note>{t("repos:move.ours")}</Note>}
+        {warnings.map((w) => <Callout key={w}>{w}</Callout>)}
+        {offered && <><Field label={t("connect:password")}><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field><Note>{t("repos:move.note")}</Note></>}
+        {failed && <p role="alert" className="text-xs break-words text-danger">{failed}</p>}
+      </form>
+    </Panel>
+  );
+}
+export const showMoveConnection = (repo: Repo): void => showPanel((close) => <MoveConnection repo={repo} onClose={close} />);
+
+/** Takes a repository out of KopiaLens. The backups in it stay. */
+function RemoveRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {
+  const { t } = useTranslation("repos");
+  const { repo: open } = useOpenPlace();
+  const [withFile, setWithFile] = useState(false);
+  const { data, error } = useQuery({ queryKey: appKey("remove-preview", repo.id), queryFn: ({ signal }) => api.get("/api/setup/repos/{repo}/remove-preview", { path: { repo: repo.id }, signal }), staleTime: 0, retry: false });
+  const go = useMutation({
+    mutationFn: () => forgetRepo(repo.id, withFile),
+    onSuccess: ({ failed }) => {
+      const left = queryClient.getQueryData(appQuery.queryKey)?.repos.filter((r) => r.id !== repo.id) ?? [];
+      if (!left.length) return location.reload();
+      if (failed.length) notifyWarning(t("remove.someLeft", { name: repo.name, count: failed.length })); else notify(t("remove.done", { name: repo.name }));
+      if (open === repo.id) openRepo((left.find((r) => r.kind !== "backblaze") ?? left[0])?.id ?? "");
+      void reloadRepos();
+      onClose();
+    },
+  });
+  const isBackblaze = repo.kind === "backblaze";
+  const facts = data && (isBackblaze ? [["Backblaze", t("remove.untouched")], [t("remove.read"), t("remove.kept")]] as const : [
+    [t("remove.data"), data.files.length ? t("remove.dataSize", { size: format.size(data.bytes), count: data.files.length }) : t("remove.noData")],
+    [t("remove.repository"), t("remove.untouched")],
+    [t("remove.file"), <span key="file" className="break-all">{data.managed_config ? data.config_file : t(data.config_file ? "remove.fileKept" : "remove.fileDefault")}</span>],
+  ] as const);
+  const failed = go.error?.message ?? error?.message;
+  return (
+    <Panel id="remove-repository" size="question" title={t("remove.title", { name: repo.name })} onClose={onClose}
+      footer={{ end: <><Cancel /><Button look="danger" data-testid="remove-go" disabled={!data || go.isPending} onClick={() => go.mutate()}>{t(go.isPending ? "remove.busy" : "remove.confirm")}</Button></> }}>
+      <div className="space-y-3 p-4">
+        {facts && <Facts rows={facts} />}
+        {!isBackblaze && <Note>{t("remove.note")}</Note>}
+        {data?.managed_config && <Check checked={withFile} onChange={(e) => setWithFile(e.target.checked)} className="items-start [&>input]:mt-0.5"><span>{t("remove.withFile")}<span className="block text-muted">{t("remove.withFileNote")}</span></span></Check>}
+        {failed && <p role="alert" className="text-xs break-words text-danger">{failed}</p>}
+      </div>
+    </Panel>
+  );
+}
+export const showRemoveRepository = (repo: Repo): void => showPanel((close) => <RemoveRepository repo={repo} onClose={close} />);

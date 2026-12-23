@@ -12,7 +12,7 @@ import { type Repo, repoKind } from "@/data/app";
 import { cn } from "@/ui/cn";
 import { testId } from "@/ui/testids";
 import { BackblazeIndexButton, BackblazeRefreshButton } from "./BackblazeHeader";
-import { IndexButton, RefreshButton, ThemeButton, TimesButton } from "./HeaderButtons";
+import { IndexButton, RefreshButton, SettingsButton, ThemeButton, TimesButton } from "./HeaderButtons";
 import { HelpMenu } from "./HelpMenu";
 
 const ICONS: Record<string, Icon> = {
@@ -61,6 +61,7 @@ export function Sidebar({ tabs, repos, open }: Props) {
             <TimesButton />
             <ThemeButton />
             <HelpMenu onPick={close} />
+            <SettingsButton onOpen={close} />
             {kind === "backblaze" ? <BackblazeRefreshButton repo={open.id} /> : <RefreshButton repo={open.id} />}
             <span className="flex-1" />
             {kind === "backblaze" ? <BackblazeIndexButton repo={open.id} /> : !open.demo && <IndexButton repo={open.id} />}

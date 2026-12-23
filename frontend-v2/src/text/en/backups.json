@@ -1,4 +1,5 @@
 {
+  "whoRuns": "Who runs backups…",
   "folder": "Folder",
   "source": "Source",
   "repository": "Repository",
@@ -31,6 +32,8 @@
       "168": "1 week",
       "custom": "Custom…"
     },
+    "repo": "Pause this repository's backups",
+    "pausedRepo": "Backups paused for this repository",
     "allHeading": "Pause all backups",
     "all": "Pause all backups",
     "one": "Pause backups of {{folder}}",

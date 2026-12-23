@@ -3,7 +3,7 @@ import { api } from "@/api/client";
 import { appQuery } from "@/data/app";
 import { appKey } from "@/data/areas";
 import { queryClient } from "@/data/client";
-import type { SavedLayout } from "./columns";
+import type { SavedLayout, TimeAs } from "./columns";
 
 // The classic page saves its own layouts, in the table library's format, under the plain names.
 const nameOf = (table: string) => `new:${table}`;
@@ -46,20 +46,35 @@ export function resetLayout(table: string): void {
   void api.post("/api/settings/table", { id: name, config: null });
 }
 
-export function useLayout(table: string): [SavedLayout, (change: Partial<SavedLayout>) => void] {
+function changeLayout(table: string, part: Partial<SavedLayout>): void {
   const name = nameOf(table);
+  const next: SavedLayout = { ...layoutNow(table), ...part };
+  keep(name, next);
+  clearTimeout(saving.get(name));
+  // A drag reports every step; what counts is where it ends.
+  saving.set(name, setTimeout(() => {
+    windows.postMessage({ name, layout: next });
+    void api.post("/api/settings/table", { id: name, config: next });
+  }, 400));
+}
+
+export function useLayout(table: string): [SavedLayout, (change: Partial<SavedLayout>) => void] {
   const { data } = useQuery(layoutsQuery);
-  const saved = data?.[name];
-  const layout = saved?.version === 1 ? saved : NONE;
-  const change = (part: Partial<SavedLayout>) => {
-    const next: SavedLayout = { ...layoutNow(table), ...part };
-    keep(name, next);
-    clearTimeout(saving.get(name));
-    // A drag reports every step; what counts is where it ends.
-    saving.set(name, setTimeout(() => {
-      windows.postMessage({ name, layout: next });
-      void api.post("/api/settings/table", { id: name, config: next });
-    }, 400));
-  };
-  return [layout, change];
+  const saved = data?.[nameOf(table)];
+  return [saved?.version === 1 ? saved : NONE, (part) => changeLayout(table, part)];
+}
+
+export interface OwnTimes { table: string; column: string; name: string; as: TimeAs }
+/** Every column, of all tables, that writes its times its own way. */
+export function useOwnTimes(): OwnTimes[] {
+  const { data } = useQuery(layoutsQuery);
+  return Object.entries(data ?? {}).flatMap(([key, layout]) => (key.startsWith(nameOf("")) && layout?.version === 1
+    ? Object.entries(layout.times ?? {}).map(([column, as]) => ({ table: key.slice(nameOf("").length), column, name: layout.timeNames?.[column] ?? column, as })) : []));
+}
+/** Lets columns follow the app's way again. */
+export function forgetTimes(those: readonly OwnTimes[]): void {
+  for (const table of new Set(those.map((o) => o.table))) {
+    const gone = new Set(those.filter((o) => o.table === table).map((o) => o.column));
+    changeLayout(table, { times: Object.fromEntries(Object.entries(layoutNow(table).times ?? {}).filter(([column]) => !gone.has(column))) });
+  }
 }

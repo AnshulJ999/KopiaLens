@@ -33,7 +33,7 @@ export function Dashboard({ repo }: { repo: string }) {
   return (
     <section className="flex h-full flex-col gap-2">
       <DashboardToolbar repo={repo} spec={spec} rows={rows} total={data.union_total} owners={owners} pageSize={pageSize} refreshing={refresh.isPending} onRefresh={() => refresh.mutate()} />
-      <Table spec={spec} rows={rows} may={may} />
+      <Table spec={spec} rows={rows} may={may} {...(!data.rows.length && { empty: t("noBackups") })} />
     </section>
   );
 }

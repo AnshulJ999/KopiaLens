@@ -49,14 +49,17 @@ def appearance() -> dict:
     def pick(key: str, known: tuple, fallback: str) -> str:
         return kl.get(key) if kl.get(key) in known else fallback
 
-    try:
-        pct = min(115, max(80, int(kl.get("density_pct", 100))))
-    except (TypeError, ValueError):
-        pct = 100
+    def percent(key: str, low: int, high: int) -> int:
+        try:
+            return min(high, max(low, int(kl.get(key, 100))))
+        except (TypeError, ValueError):
+            return 100
+
     return {
         "theme": "lens" if kl.get("theme") == "pine" else pick("theme", _THEMES, "system"),   # Pine was removed
         "density": pick("density", _DENSITY, "normal"),
-        "density_pct": pct,
+        "density_pct": percent("density_pct", 70, 140),
+        "density_space": percent("density_space", 40, 160),
         "font": pick("font", _FONTS, "inter"),
         "sortarrows": "all" if kl.get("sort_arrows") == "all" else "sorted",
         "fileicons": pick("file_icons", _FILE_ICONS, "material"),
@@ -83,7 +86,7 @@ def render(client_host: str | None, at: str = "") -> str:
     base = basepath.current()
     attrs = "".join(f' data-{k}="{look[k]}"' for k in ("theme", "density", "font", "sortarrows", "fileicons"))
     if look["density"] == "custom":
-        attrs += f' style="--kl-density-pct:{look["density_pct"]}"'
+        attrs += f' style="--kl-density-pct:{look["density_pct"]};--kl-density-space:{look["density_space"]}"'
     boot = {"base": base, "page": base + at, "homeAssistant": basepath.from_ingress(client_host),
             "addresses": _kl().get("page_address") is not False, "formats": formats(client_host)}
     page = (DIST / "index.html").read_text(encoding="utf-8")

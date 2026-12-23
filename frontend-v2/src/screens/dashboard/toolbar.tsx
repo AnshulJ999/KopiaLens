@@ -8,6 +8,7 @@ import { engineQuery, resumeBackups } from "@/data/engine";
 import type { OwnerFilter } from "@/data/owners";
 import * as format from "@/format/format";
 import { showCommand } from "@/panels/command/CommandPanel";
+import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { NewSnapshot } from "@/panels/source/NewSnapshot";
 import { savePrefs } from "@/state/prefs";
 import { say } from "@/text/text";
@@ -44,7 +45,7 @@ export function DashboardToolbar({ repo, spec, rows, total, owners, pageSize, re
     : [{ heading: t("backups:pause.allHeading") }, ...pauseChoices.map(({ id, label }) => ({ id, label: say(label), run: () => void pauseAll(id) }))];
   const items: ToolItem[] = [
     ...(demo ? [] : [{ id: "new", button: t("sources:new.open"), testId: "new-snapshot", leaves: 4, run: () => showPanel((close) => <NewSnapshot repo={repo} onClose={close} />) }]),
-    ...(demo || !line ? [] : [{ id: "backups", menu: line.text, tip: line.tip, tone: line.tone, testId: "backups-chip", leaves: 2, entries: pauses }]),
+    ...(demo || !line ? [] : [{ id: "backups", menu: line.text, tip: line.tip, tone: line.tone, testId: "backups-chip", leaves: 2, entries: [{ id: "who-runs", label: t("backups:whoRuns"), testId: "who-runs", run: () => showWhoRuns(repo) }, "line" as const, ...pauses] }]),
     ...(owners.offered ? [{
       id: "owner", choice: t("owners.label"), tip: t("owners.label"), testId: "owner-filter", leaves: 3, value: owners.value, onChoose: owners.choose,
       choices: [{ id: "all", label: t("owners.all") }, { id: "me", label: owners.mine ? t("owners.mine", { owner: owners.mine }) : t("owners.me") }, ...owners.others.map((o) => ({ id: o, label: o }))],
