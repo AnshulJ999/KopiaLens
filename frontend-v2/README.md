@@ -43,5 +43,6 @@ Add `?lang=stretched` in development to see every text a third longer, the way a
 - **Messages:** what a click did goes through `ui/notice`; a lasting problem is a banner (`shell/Banners.tsx`); a view that couldn't load says so in its own place (`ui/ViewError.tsx`).
 - **Texts** live in the text files, as whole sentences with plural forms (`_one`, `_other`). A wrong key or a missing value fails `npm run check`.
 - **Preferences** are saved with `savePrefs`, only what changed.
+- **Motion** (`look/motion.css`): a tab waits for its first content before it takes the place of the one before, so what stands in for something still loading is `Loading`, or calls `useStillLoading`. A choice inside a page or panel goes in `Settling`, what folds in `Fold` or a plain `<details>`. Nothing that a table has to be laid out again for is animated.
 - **Names for tests** are in `ui/testids.ts`.
 - **Two layouts:** `phone:` for the phone layout, `touch:` for larger hit areas and anything that would otherwise need a right-click or a hover.

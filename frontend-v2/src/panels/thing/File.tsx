@@ -226,7 +226,8 @@ export function FileCopies({ at, view: { file, copies }, action }: { at: FileAt;
   const { t } = useTranslation("thing");
   const sourceName = useSourceName(at.repo);
   if (!file || !copies) return null;
-  const listed = file.other_paths;
+  // A copy that several backups hold has its rows together.
+  const listed = file.other_paths.toSorted((a, b) => a.full_path.localeCompare(b.full_path) || a.source.localeCompare(b.source));
   const all = () => showFullList({
     title: t("copies.title"), spec: copiesTable, name: "identical-copies", about: nameOf(at.path),
     load: async () => {

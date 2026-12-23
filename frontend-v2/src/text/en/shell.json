@@ -5,6 +5,7 @@
     "unreachable": "KopiaLens didn't answer. It may be restarting."
   },
   "noRepos": "No repositories yet.",
+  "loadingRepo": "Loading {{name}}…",
   "header": {
     "home": "Go to the first tab",
     "licensedTo": "licensed to {{name}}",

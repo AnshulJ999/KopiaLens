@@ -24,6 +24,7 @@ import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { PanelTabs, Section } from "@/ui/panel/parts";
 import { Note } from "@/ui/parts";
 import { ProMark } from "@/ui/pro";
+import { Settling } from "@/ui/Settling";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
 import { folderPolicyQuery } from "./data";
@@ -101,7 +102,7 @@ function Frame({ view: { repo, thing, tab, setTab, onePage }, drawn: { subtitle,
       tools={<LayoutSwitch onePage={onePage} />} place={`${repo}|${thing.kind}|${thing.source}|${thing.path}|${onePage ? "" : tab}|${trail.length}`}
       top={(fixed || strip) && <>{fixed && <div className="px-4 pt-3 pb-2">{cards}</div>}{strip}</>}
       footer={{ bar: <Toolbar label={t("tools")} items={[...tools, { id: "close", end: true, node: <CloseButton /> }]} /> }}>
-      <div className="space-y-4 p-4">{problem || <>{!fixed && cards}{body}</>}</div>
+      <div className="space-y-4 p-4">{problem || <>{!fixed && cards}<Settling id={`${keyOf(thing)}|${tab}`} className="space-y-4">{body}</Settling></>}</div>
     </Panel>
   );
 }

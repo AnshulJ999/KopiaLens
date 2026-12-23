@@ -16,6 +16,7 @@ import { Help } from "@/ui/Help";
 import type { MenuEntry } from "@/ui/menu/entries";
 import { notifyFailure, useNotices } from "@/ui/notice";
 import { Note } from "@/ui/parts";
+import { Settling } from "@/ui/Settling";
 import type { TableSpec } from "@/ui/table/columns";
 import { tableEntries } from "@/ui/table/menu";
 import { Table } from "@/ui/table/Table";
@@ -97,8 +98,10 @@ export function Logs({ repo }: { repo: string }) {
   return (
     <section className={cn("flex h-full flex-col gap-2", small && "kl-small-table")}>
       <Toolbar items={items} menu={menu} label={t("shell:tabs.logs")} />
-      <Note className="shrink-0">{t(`logs:notes.${view}`)}</Note>
-      {body}
+      <Settling id={view} className="flex min-h-0 flex-1 flex-col gap-2">
+        <Note className="shrink-0">{t(`logs:notes.${view}`)}</Note>
+        {body}
+      </Settling>
     </section>
   );
 }

@@ -18,6 +18,7 @@ import { Loading } from "@/ui/Loading";
 import { notifyWarning } from "@/ui/notice";
 import { Pill } from "@/ui/panel/parts";
 import { Input } from "@/ui/parts";
+import { Settling } from "@/ui/Settling";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
 import { PolicyList, useListWidth } from "./PolicyList";
@@ -84,7 +85,7 @@ export function Policies({ repo }: { repo: string }) {
           <nav aria-label={t("title")} data-testid="policy-list" className="shrink-0 overflow-auto rounded-md border border-bd bg-surface py-1" style={{ width }}>{list}</nav>
           {handle}
           {/* A policy opens at its top, not where the one before was left. */}
-          <div key={picked ? "several" : open} className="min-w-0 flex-1 overflow-auto">{editor}</div>
+          <Settling id={picked ? "several" : open ?? ""} className="min-w-0 flex-1 overflow-auto">{editor}</Settling>
         </div>
       )}
     </section>
