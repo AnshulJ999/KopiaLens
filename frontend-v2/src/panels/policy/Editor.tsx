@@ -10,6 +10,7 @@ import { cn } from "@/ui/cn";
 import { notifyFailure } from "@/ui/notice";
 import { Pill } from "@/ui/panel/parts";
 import { Callout, Note } from "@/ui/parts";
+import { Settling } from "@/ui/Settling";
 import { changeDraft, countOf, openSection, type Section, SECTIONS, useSection } from "./drafts";
 import { Folding } from "./Rules";
 import { SectionBody } from "./Sections";
@@ -105,7 +106,7 @@ export function Editor({ e }: { e: Editing }) {
         ))}
       </div>
       {onePage ? SECTIONS.map((id) => <section key={id} id={idOf(id)} className="scroll-mt-12 rounded-md border border-bd bg-surface p-3"><Folding id={id} title={t(`section.${id}`)}><SectionBody section={id} e={e} /></Folding></section>)
-        : <div role="tabpanel" className="rounded-md border border-bd bg-surface p-3"><SectionBody section={section} e={e} /></div>}
+        : <div role="tabpanel" className="rounded-md border border-bd bg-surface p-3"><Settling id={section}><SectionBody section={section} e={e} /></Settling></div>}
     </div>
   );
 }

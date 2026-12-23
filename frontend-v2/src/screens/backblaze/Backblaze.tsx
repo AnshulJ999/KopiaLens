@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { type BzStatus, bzStatusQuery, isReading, readAgain } from "@/data/backblaze";
 import { Button } from "@/ui/Button";
+import { Loading } from "@/ui/Loading";
 import { notifyFailure } from "@/ui/notice";
 import { Bar } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
@@ -59,7 +60,7 @@ function NotIndexed({ repo, error }: { repo: string; error: string | null }) {
 export function Backblaze({ repo, tab }: { repo: string; tab: string }) {
   const { t } = useTranslation("backblaze");
   const { data: status, error, refetch } = useQuery(bzStatusQuery(repo));
-  if (!status) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;
+  if (!status) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;
   if (status.folder_change_pending || (!status.built && isReading(status))) return <Reading status={status} />;
   if (!status.built && status.waiting_for_scan) {
     return (

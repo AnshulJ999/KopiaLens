@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { type Action, type Permissions, stateOf } from "@/actions/action";
 import { say } from "@/text/text";
 import { Button } from "@/ui/Button";
+import { useLeaving } from "@/ui/leaving";
 import { entriesOf } from "@/ui/menu/ActionMenu";
 import { DropMenu } from "@/ui/menu/DropMenu";
 import { testId } from "@/ui/testids";
@@ -16,14 +17,17 @@ interface Props<Row> {
 }
 
 /** What can be done to the picked rows. It floats over the end of the table, so picking a row moves nothing. */
-export function SelectionBar<Row>({ rows, actions, may, onClear }: Props<Row>) {
+export function SelectionBar<Row>({ rows: picked, actions, may, onClear }: Props<Row>) {
   const { t } = useTranslation("common");
-  if (!rows.length) return null;
+  const { shown: rows, leaving, gone } = useLeaving(picked.length ? picked : null);
+  if (!rows) return null;
   const offered = actions.filter((a): a is Action<Row> => !!a && (!!a.short || !!a.danger));
   const deletes = entriesOf(offered.filter((a) => a.danger), rows, may);
   return (
-    <div role="toolbar" aria-label={t("selected", { count: rows.length })} data-testid="selection-bar"
-      className="kl-arrive absolute bottom-5 left-1/2 z-10 flex max-w-full -translate-x-1/2 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--link)_35%,var(--bd))] bg-[color-mix(in_srgb,var(--link)_10%,var(--surface))] py-1 pr-1.5 pl-3 shadow-xl">
+    <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center">
+    <div role="toolbar" aria-label={t("selected", { count: rows.length })} data-testid={leaving ? undefined : "selection-bar"} inert={leaving} data-from="below" data-leaving={leaving || undefined}
+      onTransitionEnd={(e) => { if (leaving && e.target === e.currentTarget) gone(); }}
+      className="kl-arrive pointer-events-auto flex max-w-full items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--link)_35%,var(--bd))] bg-[color-mix(in_srgb,var(--link)_10%,var(--surface))] py-1 pr-1.5 pl-3 shadow-xl">
       <b className="mr-1 text-(length:--fs-sm) font-semibold whitespace-nowrap">{t("selected", { count: rows.length })}</b>
       {offered.filter((a) => !a.danger).map((a) => {
         const state = stateOf(a, rows, may);
@@ -33,6 +37,7 @@ export function SelectionBar<Row>({ rows, actions, may, onClear }: Props<Row>) {
       })}
       {deletes.length > 0 && <DropMenu entries={deletes} align="end" button={<Button look="danger-line" data-testid="bar-delete">{t("delete")}<CaretDown size={12} /></Button>} />}
       <Button look="quiet" title={t("clearTip")} onClick={onClear}>{t("clear")}</Button>
+    </div>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { usePolicyName } from "@/panels/exclude/names";
 import { savePrefs, usePref } from "@/state/prefs";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
+import { Fold } from "@/ui/Fold";
 import { notifyFailure } from "@/ui/notice";
 import { List, ListRow, Pill } from "@/ui/panel/parts";
 import { Callout, Input, Note } from "@/ui/parts";
@@ -57,8 +58,8 @@ export function Folding({ id, title, children, className }: { id: string; title:
   const fold = () => savePrefs({ policy_folded: isFolded ? folded.filter((f) => f !== id) : [...folded, id] }).catch(notifyFailure);
   return (
     <>
-      <button type="button" aria-expanded={!isFolded} onClick={() => void fold()} className={cn("flex w-full items-center gap-1 text-left font-medium touch:min-h-11", !isFolded && "mb-2", className)}><Caret size={12} className="text-muted" />{title}</button>
-      {!isFolded && children}
+      <button type="button" aria-expanded={!isFolded} onClick={() => void fold()} className={cn("flex w-full items-center gap-1 text-left font-medium touch:min-h-11", className)}><Caret size={12} className="text-muted" />{title}</button>
+      <Fold open={!isFolded}><div className="pt-2">{children}</div></Fold>
     </>
   );
 }
