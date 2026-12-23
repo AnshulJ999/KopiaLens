@@ -4,9 +4,9 @@ import { cn } from "./cn";
 const TIMED = /^(\d\d:\d\d:\d\d) (.*)$/s;
 const AT_THE_END = 24;
 
-/** Counts of nothing ("0 errors") are taken out first, so only a real problem is coloured. */
+/** Counts of nothing ("0 errors", "errors=0") are taken out first, so only a real problem is coloured. */
 const isProblem = (line: string): boolean =>
-  /\b(error|warn|unable|failed|cannot|abort|timed out|traceback)/i.test(line.replace(/\b(0|no)\s+(failed|failures|errors?|warnings?)\b/gi, ""));
+  /\b(error|warn|unable|failed|cannot|abort|timed out|traceback)/i.test(line.replace(/\b(0|no)\s+(failed|failures|errors?|warnings?)\b|\b(errors?|warnings?|failed)\s*[=:]\s*0\b/gi, ""));
 
 /** One line: its time, if it has one, and its words. With `details`, what comes after a tab is kopia's small print. */
 function Line({ line, details }: { line: string; details: boolean }) {

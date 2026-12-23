@@ -8,7 +8,7 @@ import type { Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { loadWaiting, useHeld } from "@/data/held";
 import { freshnessQuery } from "@/data/freshness";
-import { type Job, jobsQuery, type PendingIndex, pendingQuery, useSeenJobs, worthShowing } from "@/data/jobs";
+import { type Job, jobsQuery, type PendingIndex, pendingQuery, percentOf, useSeenJobs, worthShowing } from "@/data/jobs";
 import { helpQuery, versionName } from "@/data/help";
 import { mountsQuery } from "@/data/mounts";
 import { useRepoLabel } from "@/data/repoNames";
@@ -61,7 +61,7 @@ const CHIP = "tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded border p
 const Chip = ({ tone, className, ...rest }: ComponentProps<"button"> & { tone: Tone }) => <button type="button" {...rest} className={cn(CHIP, TONE[tone], className)} />;
 const Pulse = ({ on }: { on: boolean }) => <span className={cn("size-1.5 shrink-0 rounded-full", on ? "animate-pulse bg-warn" : "bg-danger")} />;
 
-const share = ({ total, done }: Job): string => (total ? `${Math.round((done / total) * 100)}%` : "");
+const share = (job: Job): string => { const percent = percentOf(job); return percent === null ? "" : `${percent}%`; };
 
 function useNewsWords({ jobs, open }: HeaderNews) {
   const { t } = useTranslation("shell");

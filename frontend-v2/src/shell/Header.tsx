@@ -18,7 +18,7 @@ import { IndexButton, IndexLine, RefreshButton, SettingsButton, ThemeButton, Tim
 import { HelpMenu } from "./HelpMenu";
 import { Logo } from "./Logo";
 import { Sidebar } from "./PhoneNav";
-import { RepoPicker } from "./RepoPicker";
+import { RepoPicker, RepoPickerSize } from "./RepoPicker";
 import { AllReposChip } from "./strip/RepoStatus";
 
 interface Props {
@@ -99,7 +99,8 @@ function WideHeader({ repos, open }: Props) {
   return (
     <header ref={row} className="@container relative flex h-14 shrink-0 items-center gap-3 border-b border-bd bg-chrome px-4">
       <div data-fixed="logo" className="shrink-0"><Logo /></div>
-      <div data-fixed="picker" className="shrink-0 @max-[46rem]:max-w-36"><RepoPicker repos={repos} open={open} /></div>
+      {/* Its name gives way last, once the search box is as small as it gets. */}
+      <div className="min-w-28"><RepoPicker repos={repos} open={open} /></div>
       <SearchBox open={open} />
       <div className="ml-auto flex shrink-0 items-center gap-2 touch:gap-3">
         {plan.chips.map((id) => <span key={id} className="kl-arrive"><NewsChip id={id} news={news} /></span>)}
@@ -116,6 +117,7 @@ function WideHeader({ repos, open }: Props) {
         </div>
       </div>
       <FitParts>
+        <span data-fit="picker"><RepoPickerSize open={open} /></span>
         {news.ids.map((id) => <span key={id} data-fit={`chip:${id}`}><NewsChip id={id} news={news} /></span>)}
         <span data-fit="chip:rest"><RestChip ids={news.ids} news={news} /></span>
         {line && <span data-fit="index-line" className="inline-flex">{line}</span>}

@@ -21,10 +21,19 @@ export interface Job {
   done: number;
   total: number;
   errors: number;
+  /** How far a step is that can say so by itself, such as a backup. */
+  progress_pct?: number | null;
   /** A rule couldn't be added, so the delete that was to follow it didn't run. */
   held?: boolean;
   created?: number;
   finished?: number | null;
+}
+
+/** The percent that is done. Null while nobody can say: one step that reports nothing about itself. */
+export function percentOf({ state, progress_pct, total, done }: Pick<Job, "state" | "progress_pct" | "total" | "done">): number | null {
+  if (progress_pct !== null && progress_pct !== undefined) return Math.round(progress_pct);
+  if (state === "running" && total <= 1) return null;
+  return total ? Math.min(100, Math.round((done / total) * 100)) : 0;
 }
 
 /** What came of one policy that a job wrote. */
@@ -46,7 +55,6 @@ export interface JobStatus extends Job {
   line_count: number;
   lines?: string[];
   cursor: number;
-  progress_pct?: number | null;
   progress_text?: string;
   counters?: Record<string, { value?: number; level?: string; units?: string } | null>;
   freed?: { freed: number; after: number } | null;

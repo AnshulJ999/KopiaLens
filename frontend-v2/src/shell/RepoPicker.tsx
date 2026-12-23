@@ -8,8 +8,8 @@ import { writeModeQuery } from "@/data/permissions";
 import { useDesign } from "@/look/design";
 import { showAddRepository, showMoveConnection } from "@/panels/repository/open";
 import { openSettings } from "@/panels/settings/openSettings";
+import { cn } from "@/ui/cn";
 import { MenuEntries, type MenuEntry } from "@/ui/menu/entries";
-
 
 const STORAGE = ["filesystem", "sftp", "s3", "b2", "gcs", "azureBlob", "webdav", "rclone", "gdrive", "server"] as const;
 
@@ -24,19 +24,28 @@ function useKindName(): (repo: Repo) => string {
   };
 }
 
+/** A mark only where KopiaLens may do less than everything. */
+function Mark({ repo }: { repo: Repo }) {
+  const { t } = useTranslation(["shell", "actions"]);
+  const { data: modes } = useQuery(writeModeQuery);
+  const mode = repo.kind === "backblaze" ? undefined : modes?.repos[repo.id]?.mode;
+  if (!mode || mode === "full") return null;
+  const title = t("header.permissions", { mode: t(`actions:level.${mode}`) });
+  const Icon = mode === "read_only" ? Eye : Lock;
+  return <span title={title} className="shrink-0 text-warn"><Icon size={14} aria-label={title} /></span>;
+}
+
+const BOX = "flex h-[2.125rem] min-w-0 items-center gap-2 rounded-md border border-bd bg-surface px-2 text-(length:--fs-md)";
+const Face = ({ open }: { open: Repo }) => <><span className="truncate" translate="no">{open.name}</span><Mark repo={open} /><CaretDown size={14} className="shrink-0 text-muted" /></>;
+
+/** As wide as the picker wants to be, for the row that shares out its room. */
+export const RepoPickerSize = ({ open }: { open: Repo }) => <span className={cn(BOX, "max-w-64")}><Face open={open} /></span>;
+
 /** The open repository, and the way to another one. */
 export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo }) {
   const { t } = useTranslation(["shell", "actions"]);
   const kindName = useKindName();
   const { data: modes } = useQuery(writeModeQuery);
-  // A mark only where KopiaLens may do less than everything.
-  const mark = (repo: Repo) => {
-    const mode = repo.kind === "backblaze" ? undefined : modes?.repos[repo.id]?.mode;
-    if (!mode || mode === "full") return null;
-    const title = t("header.permissions", { mode: t(`actions:level.${mode}`) });
-    const Icon = mode === "read_only" ? Eye : Lock;
-    return <span title={title} className="text-warn"><Icon size={14} aria-label={title} /></span>;
-  };
   const short = useDesign<"today" | "short">("repomenu", "today") === "short";
   const mode = modes?.repos[open.id]?.mode;
   const kopia = repoKind(open) === "kopia";
@@ -49,8 +58,8 @@ export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo
   return (
     <Menu.Root>
       <Menu.Trigger title={t("header.switchRepo")} data-testid="repo-picker"
-        className="tap flex h-[2.125rem] max-w-[min(16rem,100%)] min-w-0 items-center gap-2 rounded-md border border-bd bg-surface px-2 text-(length:--fs-md) hover:bg-hover">
-        <span className="truncate" translate="no">{open.name}</span>{mark(open)}<CaretDown size={14} className="shrink-0 text-muted" />
+        className={cn(BOX, "tap max-w-[min(16rem,100%)] hover:bg-hover")}>
+        <Face open={open} />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
@@ -59,7 +68,7 @@ export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo
               {repos.map((repo) => (
                 <Menu.RadioItem key={repo.id} value={repo.id} closeOnClick className="flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-highlighted:bg-hover touch:py-2.5">
                   <span className="grid w-4 place-items-center text-ok"><Menu.RadioItemIndicator><Check size={14} /></Menu.RadioItemIndicator></span>
-                  <span className="flex-1 truncate" translate="no">{repo.name}</span>{mark(repo)}
+                  <span className="flex-1 truncate" translate="no">{repo.name}</span><Mark repo={repo} />
                   <span className="text-(length:--fs-xs) text-muted">{kindName(repo)}</span>
                 </Menu.RadioItem>
               ))}

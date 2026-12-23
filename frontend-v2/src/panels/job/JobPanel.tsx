@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { openTab } from "@/address/view";
 import { api } from "@/api/client";
 import { hostQuery } from "@/data/host";
-import { type FollowedJob, jobQuery, type JobResult } from "@/data/jobs";
+import { type FollowedJob, jobQuery, type JobResult, percentOf } from "@/data/jobs";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { showMaintenance } from "@/panels/maintenance/Maintenance";
@@ -33,19 +33,14 @@ const PER_FILE = /^(\d\d:\d\d:\d\d )?will remove file /i;
 
 const deletes = (j: FollowedJob) => DELETES.includes(j.kind) || (j.kind === "policy_write" && j.kind_label === DELETES_TOO);
 
-/** Null while nobody can say: one step that reports nothing about itself. */
-function percent({ state, progress_pct, total, done }: FollowedJob): number | null {
-  if (progress_pct !== null && progress_pct !== undefined) return Math.round(progress_pct);
-  if (state === "running" && total <= 1) return null;
-  return total ? Math.min(100, Math.round((done / total) * 100)) : 0;
-}
+
 
 function useWords(job: FollowedJob) {
   const { t } = useTranslation("jobs");
   const { state, errors, total, done, kind, dry } = job;
   const failed = errors ? [t("failedCount", { count: errors })] : [];
   const progress = () => {
-    if (total > 1) return [t(kind === "policy_write" ? "steps" : "batches", { done, count: total }), `${percent(job)}%`, ...failed].join(" · ");
+    if (total > 1) return [t(kind === "policy_write" ? "steps" : "batches", { done, count: total }), `${percentOf(job)}%`, ...failed].join(" · ");
     return state === "running" ? job.progress_text || t("working") : "";
   };
   const outcome = () => {
@@ -53,12 +48,7 @@ function useWords(job: FollowedJob) {
     if (state === "failed") return t("failed");
     return [t(state === "stopped" ? "stopped" : "finished"), ...failed].join(" · ");
   };
-  const about = () => {
-    if (deletes(job)) return !dry && state === "done" && !job.held ? "" : t("about.delete");
-    if (kind === "maintenance") return t("about.maintenance");
-    if (kind === "restore") return job.target ? t("about.restore", { folder: job.target }) : "";
-    return kind === "policy_write" ? t("about.policy") : "";
-  };
+
   // kopia's last line, said plainly.
   const verified = () => {
     if (kind !== "snapshot_verify" || state !== "done") return "";
@@ -66,7 +56,7 @@ function useWords(job: FollowedJob) {
       ?.match(/Finished processing ([\d,]+) objects \(([^)]*)\)\. Read ([\d,]+) files \(([^)]*)\)/);
     return found ? t("verified", { objects: found[1] ?? "", size: found[2] ?? "", files: found[3] ?? "", read: found[4] ?? "" }) : "";
   };
-  return { progress: progress(), outcome: outcome(), about: about(), verified: verified() };
+  return { progress: progress(), outcome: outcome(), verified: verified() };
 }
 
 /** What a policy was and is now. */
@@ -156,18 +146,14 @@ const JobTitle = ({ job }: { job: FollowedJob }) => {
   const { t } = useTranslation("jobs");
   return <><span className="truncate">{job.kind_label}</span>{job.dry && <span className="kl-pill">{t("dryRun")}</span>}{job.state === "running" && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>;
 };
-const About = ({ job }: { job: FollowedJob }) => <Note>{useWords(job).about}</Note>;
-
-function Actions({ job }: { job: FollowedJob }) {
-  const { t } = useTranslation(["jobs", "common"]);
-  const { data: host } = useQuery(hostQuery);
-  const restored = host?.can_open && job.kind === "restore" && job.state === "done" ? job.target : undefined;
-  return (
-    <>
-      {restored && <Button onClick={() => void api.post("/api/restore/open", { path: restored }).catch(notifyFailure)}>{t("jobs:openFolder")}</Button>}
-      {job.commands_text && <Button look="quiet" onClick={() => copyText(job.commands_text ?? "")}>{t("common:copyCommand")}</Button>}
-    </>
-  );
+/** What is worth knowing about this kind of job. */
+function useAbout(job: FollowedJob | undefined): string {
+  const { t } = useTranslation("jobs");
+  if (!job) return "";
+  if (deletes(job)) return !job.dry && job.state === "done" && !job.held ? "" : t("about.delete");
+  if (job.kind === "maintenance") return t("about.maintenance");
+  if (job.kind === "restore") return job.target ? t("about.restore", { folder: job.target }) : "";
+  return job.kind === "policy_write" ? t("about.policy") : "";
 }
 
 function Body({ job }: { job: FollowedJob }) {
@@ -178,7 +164,7 @@ function Body({ job }: { job: FollowedJob }) {
   return (
     <>
       <div className="flex flex-col gap-1.5 border-b border-bd px-4 py-3">
-        <Bar value={percent(job)} label={job.kind_label} />
+        <Bar value={percentOf(job)} label={job.kind_label} />
         <div className="flex items-center gap-2 text-xs text-muted">
           <span className="min-w-0 flex-1 truncate">{words.progress}</span>
           <span data-field="outcome" className={cn(bad ? "text-danger" : running || job.state === "stopped" ? "text-warn" : "text-ok")}>{words.outcome}</span>
@@ -199,24 +185,38 @@ function Body({ job }: { job: FollowedJob }) {
 }
 
 function JobPanel({ id }: { id: string }) {
-  const { t } = useTranslation("jobs");
+  const { t } = useTranslation(["jobs", "common"]);
   const { data: job, error, refetch } = useQuery(jobQuery(id));
+  const { data: host } = useQuery(hostQuery);
   const label = useRepoLabel();
+  const about = useAbout(job);
+  const command = job?.commands_text;
+  const restored = host?.can_open && job?.kind === "restore" && job.state === "done" ? job.target : undefined;
   // One frame from the first moment on, so closing it while the job is still on its way holds.
   return (
     <Panel
       id="job"
       size="large"
-      title={job ? <JobTitle job={job} /> : t("job")}
+      title={job ? <JobTitle job={job} /> : t("jobs:job")}
       onClose={closeJob}
       {...(job && {
-        help: t("help"), docs: "job-panel",
-        subtitle: <span translate="no" className="font-mono">{[label(job.repo), job.label, t("jobId", { id: job.job_id.slice(0, 6) })].filter(Boolean).join(" · ")}</span>,
+        help: t("jobs:help"), docs: "job-panel",
+        subtitle: <span translate="no" className="font-mono">{[label(job.repo), job.label, t("jobs:jobId", { id: job.job_id.slice(0, 6) })].filter(Boolean).join(" · ")}</span>,
         tools: <Tools job={job} repoName={label(job.repo)} />, closeButton: job.state !== "running",
-        footer: { start: <About job={job} />, end: <Actions job={job} /> },
+      })}
+      {...((about || command || restored) && {
+        footer: {
+          start: <Note>{about}</Note>,
+          end: (
+            <>
+              {restored && <Button onClick={() => void api.post("/api/restore/open", { path: restored }).catch(notifyFailure)}>{t("jobs:openFolder")}</Button>}
+              {command && <Button look="quiet" onClick={() => copyText(command)}>{t("common:copyCommand")}</Button>}
+            </>
+          ),
+        },
       })}
     >
-      {job ? <Body job={job} /> : error ? <div className="pb-16"><ViewError title={t("cantOpen")} error={error} onRetry={() => void refetch()} /></div> : <div className="h-64" />}
+      {job ? <Body job={job} /> : error ? <div className="pb-16"><ViewError title={t("jobs:cantOpen")} error={error} onRetry={() => void refetch()} /></div> : <div className="h-64" />}
     </Panel>
   );
 }
