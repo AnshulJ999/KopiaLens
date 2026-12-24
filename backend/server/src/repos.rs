@@ -28,6 +28,9 @@ pub struct Repo {
     /// The file with kopia's connection. `None`: kopia's usual one.
     #[serde(default)]
     pub config_file: Option<String>,
+    /// Everything the list says about it.
+    #[serde(skip)]
+    pub record: serde_json::Value,
 }
 
 impl Repo {
@@ -107,7 +110,14 @@ fn parse(text: &[u8]) -> serde_json::Result<Listed> {
         repos: Vec<serde_json::Value>,
     }
     let file: File = serde_json::from_slice(text)?;
-    let all: Vec<Repo> = file.repos.into_iter().filter_map(|r| serde_json::from_value(r).inspect_err(|e| tracing::warn!("a repository record was skipped: {e}")).ok()).collect();
+    let all: Vec<Repo> = file
+        .repos
+        .into_iter()
+        .filter_map(|r| {
+            let read: serde_json::Result<Repo> = serde_json::from_value(r.clone());
+            read.map(|repo| Repo { record: r, ..repo }).inspect_err(|e| tracing::warn!("a repository record was skipped: {e}")).ok()
+        })
+        .collect();
     let rules = all.iter().flat_map(|r| r.path_overrides.clone()).collect();
     Ok(Listed { all, rules })
 }

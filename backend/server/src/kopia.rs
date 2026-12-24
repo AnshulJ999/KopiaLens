@@ -50,11 +50,13 @@ fn usual_folder() -> Option<PathBuf> {
 }
 
 /// What a connection's file says about the connection itself. The file also holds credentials, which are left alone.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Connection {
     pub is_read_only: bool,
     /// It goes through a kopia server, which gives out less than the storage itself.
     pub is_through_server: bool,
+    /// That server's address.
+    pub server: String,
 }
 
 impl Kopia {
@@ -63,7 +65,11 @@ impl Kopia {
         let file = repo.config_file.as_deref().filter(|f| !f.is_empty()).map(PathBuf::from).or_else(|| Some(usual_folder()?.join("repository.config")));
         let Some(file) = file.filter(|_| !repo.demo && repo.kind == "kopia") else { return Connection::default() };
         let all = std::fs::read(file).ok().and_then(|t| kopialens_state::document::read_json(&t)).unwrap_or_default();
-        Connection { is_read_only: all["readonly"] == true, is_through_server: all["apiServer"].is_object() }
+        Connection {
+            is_read_only: all["readonly"] == true,
+            is_through_server: all["apiServer"].is_object(),
+            server: all["apiServer"]["url"].as_str().unwrap_or_default().to_owned(),
+        }
     }
 
     pub fn new(data: &Path) -> Self {

@@ -21,12 +21,14 @@ mod kopia;
 mod layers;
 mod listing;
 mod logging;
+mod overview;
 mod own;
 mod pages;
 mod panels;
 mod policies;
 mod policy;
 mod policy_fields;
+mod programs;
 mod pruning;
 mod refusal;
 mod repos;
@@ -87,6 +89,7 @@ pub struct App {
     listings: Listings,
     pub own: Own,
     pub imports: Imports,
+    pub programs: programs::Finder,
     pub plans: Plans,
     pub policies: Policies,
     pub checks: restoring::Checks,
@@ -314,6 +317,12 @@ fn routes() -> Router<Shared> {
         .route("/api/config-backups/{backup_id}/restore", write(keeping::restore))
         .route("/api/config-backups/notices/{notice_id}/dismiss", write(keeping::dismiss))
         .route("/api/app/host", read(host::about))
+        .route("/api/app/about", read(overview::about))
+        .route("/api/repos", read(overview::repos))
+        .route("/api/onboarding/state", read(overview::setup))
+        .route("/api/index/freshness", read(overview::freshness))
+        .route("/api/index/status", read(overview::index_status))
+        .route("/api/encryption/status", read(overview::encryption))
         .route("/api/actions/batch-detail", write(panels::batch_detail))
         .route("/api/actions/remove-detail", write(deletes::remove_detail))
         .route("/api/actions/remove-plan", for_jobs(deletes::remove_plan))
@@ -427,12 +436,17 @@ async fn serve() -> std::io::Result<()> {
         listings: Listings::default(),
         own,
         imports: Imports::default(),
+        programs: programs::Finder::default(),
         plans: Plans::default(),
         policies: Policies::default(),
         checks: restoring::Checks::default(),
         stand_in,
     });
 
+    if !app.is_demo {
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || app.programs.ask_version(&app.own.settings));
+    }
     let taking = indexes.clone();
     tokio::task::spawn_blocking(move || taking.take_over());
 

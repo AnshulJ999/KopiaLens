@@ -41,7 +41,7 @@ pub async fn runs(app: Shared, asked: Asked) -> Answer {
 
 // ---- pausing the indexing
 
-fn pause_state(app: &App) -> Value {
+pub fn pause_state(app: &App) -> Value {
     let kept = app.own.vault.read_json(&app.own.data.join("index_pause.json")).unwrap_or_default();
     let (since, until) = (kept["since"].as_f64().filter(|s| *s != 0.0), kept["until"].as_f64());
     let is_over = until.is_some_and(|until| app.now() >= until);
@@ -177,7 +177,7 @@ pub async fn log(app: Shared, asked: Asked) -> Answer {
 
 static STEPS: LazyLock<[Value; 4]> = LazyLock::new(|| ["connect", "protect", "start", "summary"].map(Value::from));
 
-fn is_setup_needed(app: &App) -> bool {
+pub fn is_setup_needed(app: &App) -> bool {
     let chosen = |name: &str| app.own.settings.chosen(name);
     match chosen("onboarded") {
         Some(Value::Bool(false)) => true,

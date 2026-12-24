@@ -22,6 +22,7 @@ mimalloc = { version = "0.1", default-features = false }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.6", default-features = false, features = ["compression-gzip"] }
 tracing = "0.1"
