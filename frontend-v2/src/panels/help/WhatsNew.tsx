@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { queryClient } from "@/data/client";
 import { changesQuery, helpQuery, versionName } from "@/data/help";
+import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { recall, remember } from "@/state/browser";
 import { Button } from "@/ui/Button";
@@ -29,7 +30,8 @@ function CloseButton() {
 function WhatsNew({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation("update");
   const { data: help } = useQuery(helpQuery);
-  const { isSuccess } = useQuery(changesQuery("installed"));
+  const { data: changes, isSuccess } = useQuery(changesQuery("installed"));
+  const date = changes?.versions.length === 1 ? changes.versions[0]?.date : null;
   // Shown once after an update: seen as soon as the list stands, in every browser.
   const isNews = !!help?.changes_unseen && isSuccess;
   useEffect(() => {
@@ -39,7 +41,7 @@ function WhatsNew({ onClose }: { onClose: () => void }) {
   }, [isNews]);
   if (!help) return null;
   return (
-    <Panel id="whats-new" size="medium" title={t("whatsNew", { version: versionName(help.update) })} onClose={onClose}
+    <Panel id="whats-new" size="medium" title={t("whatsNew", { version: versionName(help.update) })} subtitle={date && format.day(Date.parse(date) / 1000)} onClose={onClose}
       footer={{ start: <a href={`${help.links.repo}/releases`} target="_blank" rel="noopener noreferrer" className="text-xs text-muted underline underline-offset-2 hover:text-fg">{t("allReleases")}</a>, end: <CloseButton /> }}>
       <div className="p-4"><ChangeList of="installed" /></div>
     </Panel>

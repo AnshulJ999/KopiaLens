@@ -1,10 +1,11 @@
 import { useQuery, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query";
 import { inBackground } from "@/api/client";
 import { type TabUse, useTabUse } from "@/shell/tabOpen";
+import { isHeld } from "./held";
 
 const AWAY = 5 * 60_000;
 /** Back at a window that was hidden for a while: what it shows is asked for again. A quick look elsewhere costs nothing. */
-const whenBack: UseQueryOptions["refetchOnWindowFocus"] = ({ state }) => Date.now() - state.dataUpdatedAt > AWAY;
+const whenBack: UseQueryOptions["refetchOnWindowFocus"] = ({ state }) => !isHeld() && Date.now() - state.dataUpdatedAt > AWAY;
 
 function fitted(options: UseQueryOptions, tab: TabUse): UseQueryOptions {
   if (tab === "open") return { refetchOnWindowFocus: whenBack, ...options };

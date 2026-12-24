@@ -127,8 +127,8 @@ export function RemoveRepository({ repo, onClose }: { repo: Repo; onClose: () =>
     mutationFn: () => forgetRepo(repo.id, withFile),
     onSuccess: ({ failed }) => {
       const left = queryClient.getQueryData(appQuery.queryKey)?.repos.filter((r) => r.id !== repo.id) ?? [];
-      if (!left.length) return location.reload();
       dropRepository(repo.id);
+      if (!left.length) return location.reload();
       if (failed.length) notifyWarning(t("remove.someLeft", { name: repo.name, count: failed.length })); else notify(t("remove.done", { name: repo.name }));
       if (open === repo.id) openRepo((left.find((r) => r.kind !== "backblaze") ?? left[0])?.id ?? "");
       void reloadRepos();

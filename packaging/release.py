@@ -579,6 +579,9 @@ def step_check() -> None:
         log(f"  WARNING: building {version}, but the newest kopialens/v* tag here is {newest}")
     if v["cargo"] != version or v["tauri"] != version:
         log(f"  note: Cargo.toml {v['cargo']} / tauri.conf.json {v['tauri']}; the build is stamped {version}")
+    with open(os.path.join(KL_ROOT, "CHANGELOG.md"), encoding="utf-8") as fh:
+        if f"\n## [{version}]" not in fh.read():
+            log(f"  WARNING: CHANGELOG.md has no section for {version}, so the update window and What's new have nothing to show. A beta needs its own")
     sandbox = sandbox_licensing()
     if sandbox and "-" not in version and not _ctx["testing"] and not _ctx["update_endpoint"]:
         msg = f"a final version ({version}) still uses the sandbox licence service: {sandbox}"
