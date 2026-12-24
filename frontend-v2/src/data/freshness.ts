@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
-import { appKey } from "./areas";
+import { appKey, repoKey } from "./areas";
 import { queryClient } from "./client";
 import { isHeld, newDataWaits } from "./held";
 import { markStale } from "./stale";
@@ -34,8 +34,10 @@ export const freshnessQuery = queryOptions({
   queryFn: async ({ signal, queryKey }) => {
     const before = queryClient.getQueryData<Answer>(queryKey);
     const now = await api.get("/api/index/freshness", { signal }) as Answer;
-    for (const { repo, kind, last_index } of now.repos) {
+    for (const { repo, kind, last_index, running } of now.repos) {
       const old = before?.repos.find((r) => r.repo === repo);
+      // The header says how far an index is, also of a run that the server started by itself.
+      if (old && (old.running !== running || old.last_index !== last_index)) void queryClient.invalidateQueries({ queryKey: repoKey("indexStatus", repo) });
       if (!old || old.last_index === last_index) continue;
       if (markStale(queryClient, { type: kind === "backblaze" ? "backblaze-refreshed" : "index-published", repo }, isHeld())) newDataWaits();
     }
