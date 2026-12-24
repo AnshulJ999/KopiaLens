@@ -17,7 +17,16 @@ pub struct Repo {
     #[serde(default)]
     pub demo: bool,
     #[serde(default)]
+    short_name: Option<String>,
+    #[serde(default)]
     pub path_overrides: HashMap<String, PathRules>,
+}
+
+impl Repo {
+    /// How the repository is called where there is little room.
+    pub fn label(&self) -> String {
+        self.short_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| if self.kind == "backblaze" { "BZ".into() } else { format!("Repo {}", self.id) })
+    }
 }
 
 fn kopia() -> String {

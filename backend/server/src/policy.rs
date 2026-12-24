@@ -155,7 +155,7 @@ pub fn texts(policy: &Value, path: &str) -> Vec<String> {
     list(policy, path).iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
 }
 
-fn whole(policy: &Value, path: &str) -> i64 {
+pub fn whole(policy: &Value, path: &str) -> i64 {
     get(policy, path).and_then(Value::as_i64).unwrap_or(0)
 }
 
@@ -372,10 +372,12 @@ pub fn summary(policy: &Value) -> Value {
 
 /// The counts for deciding which snapshots stay. `None`: none are set, and kopia keeps everything.
 pub fn counts(policy: &Value) -> Option<retention::Policy> {
+    Some(all_counts(policy)).filter(|c| !c.keeps_all())
+}
+
+pub fn all_counts(policy: &Value) -> retention::Policy {
     let n = |field: &str| whole(policy, &format!("retention.{field}"));
-    let out =
-        retention::Policy { latest: n("keepLatest"), hourly: n("keepHourly"), daily: n("keepDaily"), weekly: n("keepWeekly"), monthly: n("keepMonthly"), annual: n("keepAnnual") };
-    (!out.keeps_all()).then_some(out)
+    retention::Policy { latest: n("keepLatest"), hourly: n("keepHourly"), daily: n("keepDaily"), weekly: n("keepWeekly"), monthly: n("keepMonthly"), annual: n("keepAnnual") }
 }
 
 // ---- editing

@@ -14,6 +14,7 @@ pub mod index;
 pub mod matching;
 pub mod merged;
 pub mod model;
+pub mod outliers;
 pub mod panel;
 pub mod price;
 pub mod prune;

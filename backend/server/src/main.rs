@@ -6,7 +6,10 @@
 mod asked;
 mod churn;
 mod cron;
+mod dashboard;
 mod deletes;
+mod exports;
+mod here;
 mod indexes;
 mod kopia;
 mod layers;
@@ -18,6 +21,7 @@ mod policy_fields;
 mod pruning;
 mod refusal;
 mod repos;
+mod restoring;
 mod retention;
 mod search;
 mod settings;
@@ -74,6 +78,7 @@ pub struct App {
     pub settings: Settings,
     pub plans: Plans,
     pub policies: Policies,
+    pub checks: restoring::Checks,
     data: PathBuf,
     stand_in: Option<StandIn>,
 }
@@ -233,6 +238,20 @@ fn routes() -> Router<Shared> {
         .route("/api/folder/summary", read(panels::folder_summary))
         .route("/api/delete/plan", write(deletes::plan))
         .route("/api/delete/stats", write(deletes::stats))
+        .route("/api/dashboard", read(dashboard::dashboard))
+        .route("/api/sources", read(dashboard::sources))
+        .route("/api/validate", read(snapshots::validate))
+        .route("/api/simulate/all", write(snapshots::simulate_every_source))
+        .route("/api/snapshots/diff", read(snapshots::difference))
+        .route("/api/prune/outliers", read(pruning::suggestions))
+        .route("/api/restore/plan", write(restoring::plan))
+        .route("/api/restore/check", write(restoring::start_check))
+        .route("/api/restore/check/{id}", read(restoring::check))
+        .route("/api/restore/check/{id}/stop", write(restoring::stop_check))
+        .route("/api/search/export", read(search::export))
+        .route("/api/path/disk", read(here::on_disk))
+        .route("/api/newsnap/check", read(here::new_snapshot))
+        .route("/api/newsnap/source", read(here::source_facts))
         .route("/api/prune/plan", for_jobs(pruning::plan))
         .route("/api/prune/price", for_jobs(pruning::price))
         .route("/api/folder/contents", read(panels::folder_contents))
@@ -304,6 +323,7 @@ async fn serve() -> std::io::Result<()> {
         settings: Settings::new(&data),
         plans: Plans::default(),
         policies: Policies::default(),
+        checks: restoring::Checks::default(),
         data: data.clone(),
         stand_in,
     });

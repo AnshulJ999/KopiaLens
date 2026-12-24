@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 form_urlencoded = "1"
+gethostname = "1"
+http-body = "1"
 http-body-util = "0.1"
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 jiff = "1"

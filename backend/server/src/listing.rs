@@ -33,6 +33,9 @@ pub struct Snapshot {
     pub description: String,
     /// The source's folder in this snapshot.
     pub root: Option<String>,
+    /// The size and the time kopia wrote for that folder.
+    pub root_size: u64,
+    pub root_changed: String,
     /// Why it was cut short, or empty.
     pub incomplete: String,
 }
@@ -131,12 +134,14 @@ fn parse(text: &str) -> serde_json::Result<Listing> {
     struct Summary {
         files: u64,
         dirs: u64,
+        size: u64,
     }
     #[derive(Deserialize, Default)]
     #[serde(default)]
     struct Root {
         obj: Option<String>,
         summ: Option<Summary>,
+        mtime: Option<String>,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -182,6 +187,8 @@ fn parse(text: &str) -> serde_json::Result<Listing> {
             retention: e.retention_reason.unwrap_or_default(),
             description: e.description.unwrap_or_default(),
             root: e.root_entry.obj.filter(|o| !o.is_empty()),
+            root_size: about.size,
+            root_changed: e.root_entry.mtime.unwrap_or_default(),
             incomplete: e.incomplete.unwrap_or_default(),
         });
     }

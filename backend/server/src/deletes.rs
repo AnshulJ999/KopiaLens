@@ -469,11 +469,12 @@ fn targets_in(index: &Index, asks: &PlanAsks, source: Option<&String>, prefix: O
     let scope = prefix.map_or_else(|| Scope::top(index), |p| Scope::path(index, p));
     let mut files = matching(index, &scope, &Test::new(index, &filter), stop)?;
     let (total, total_size, total_packed) = (files.len(), files.iter().map(|f| f.size).sum(), files.iter().map(|f| f.packed).sum());
+    // Only the sources of files in the plan: a removal reaches every source it names
+    files.truncate(most);
     let mut found = vec![false; index.sources.len()];
     files.iter().flat_map(|f| &f.rows).for_each(|r| found[index.rows.source.get(*r) as usize] = true);
     let mut sources: Vec<String> = found.iter().enumerate().filter(|(_, f)| **f).map(|(s, _)| index.sources[s].key.clone()).collect();
     sources.sort_unstable();
-    files.truncate(most);
     Ok(Targets { files, total, total_size, total_packed, sources })
 }
 

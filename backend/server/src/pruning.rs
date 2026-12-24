@@ -6,8 +6,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use kopialens_index::browse::per_source;
 use kopialens_index::column::NONE;
+use kopialens_index::history::IdTexts;
 use kopialens_index::holding::{Held, names_below};
 use kopialens_index::index::Index;
+use kopialens_index::outliers::outliers;
 use kopialens_index::panel::Whole;
 use kopialens_index::prune::{Part, Plan};
 use kopialens_index::scope::Scope;
@@ -17,9 +19,36 @@ use crate::asked::Asked;
 use crate::listing::{Listing, Snapshot, in_index};
 use crate::refusal::Refusal;
 use crate::snapshots::{Holder, holding, sources_with_file};
-use crate::{Answer, Shared, sent};
+use crate::{Answer, Shared, sent, times};
 
 const KEPT_PLANS: usize = 8;
+
+/// Old versions of big files that would give back the most.
+pub async fn suggestions(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    let limit = q.count("limit", 100).min(1000);
+    q.checked()?;
+    let rows = app
+        .ask(&repo, move |index, stop| {
+            let mut ids = IdTexts::contents(index)?;
+            let mut out = vec![];
+            for o in outliers(index, limit, stop)? {
+                out.push(json!({
+                    "source": index.sources[index.rows.source.get(o.row) as usize].key,
+                    "full_path": index.file_path(o.folder, index.rows.name[o.row]),
+                    "obj": ids.get(o.object)?,
+                    "first": times::plain(o.first),
+                    "size": o.size,
+                    "versions": o.versions,
+                    "frees": o.freed,
+                }));
+            }
+            Ok(out)
+        })
+        .await?;
+    sent(json!({"ready": true, "rows": rows}))
+}
 
 /// Plans shown lately, so that ticks are priced against what is on screen.
 #[derive(Default)]

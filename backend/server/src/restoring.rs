@@ -1,0 +1,571 @@
+//! What a restore would write: where each thing lands on this computer, and how that compares with what is
+//! there already. Nothing here restores anything.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{MAIN_SEPARATOR, Path};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use kopialens_index::browse::{Listed, What, listing, time_of};
+use kopialens_index::column::NONE;
+use kopialens_index::history::IdTexts;
+use kopialens_index::holding::{Held, about_folder, names_below};
+use kopialens_index::index::Index;
+use kopialens_index::panel::versions;
+use kopialens_index::source::Source;
+use serde_json::{Value, json};
+
+use crate::asked::Asked;
+use crate::listing::{Listing, in_index};
+use crate::refusal::Refusal;
+use crate::snapshots::holding;
+use crate::{Answer, App, Shared, sent, times};
+
+/// Files compared for one preview. A full check has no limit.
+const COMPARED: usize = 100_000;
+const PATHS_SHOWN: usize = 200;
+const PATHS_LISTED: usize = 5000;
+const CHECKS_KEPT: usize = 10;
+const ARCHIVES: [&str; 4] = [".zip", ".tar", ".tar.gz", ".tgz"];
+
+struct Item {
+    source: String,
+    path: String,
+    snapshot: Option<String>,
+    content: Option<String>,
+    /// The version the snapshot holds.
+    is_version: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Target {
+    Folder,
+    Original,
+    Beside,
+}
+
+struct Plan {
+    items: Vec<Item>,
+    target: Target,
+    mode: String,
+    folder: String,
+    delete_extra: bool,
+    is_compared: bool,
+    shown: usize,
+}
+
+impl Plan {
+    fn asked(asked: &Asked) -> Result<(String, Plan), Refusal> {
+        let mut b = asked.body()?;
+        let repo = b.needed("repo");
+        let mode = b.text("target_mode").unwrap_or_else(|| "folder".into());
+        let folder = b.text("target").unwrap_or_default().trim().to_owned();
+        let is_compared = b.value.get("preview").is_none() || b.yes("preview");
+        let shown = b.count("paths_shown", PATHS_SHOWN).clamp(1, PATHS_LISTED);
+        let delete_extra = b.map("options").get("delete_extra").is_some_and(|v| *v == Value::Bool(true));
+        let items = b.objects("items", |b| Item {
+            source: b.needed("source"),
+            path: b.needed("full_path"),
+            snapshot: b.text("snapshot_id"),
+            content: b.text("content_id"),
+            is_version: b.yes("version"),
+        });
+        b.checked()?;
+        if items.is_empty() {
+            return Err(Refusal::bad("nothing to restore"));
+        }
+        let target = match mode.as_str() {
+            "folder" => Target::Folder,
+            "original" => Target::Original,
+            "beside" => Target::Beside,
+            _ => return Err(Refusal::bad("unknown target")),
+        };
+        if target == Target::Folder && folder.is_empty() {
+            return Err(Refusal::bad("Pick a destination folder."));
+        }
+        Ok((repo, Plan { items, target, mode, folder, delete_extra, is_compared, shown }))
+    }
+}
+
+/// The thing in the repository that an item stands for.
+struct Found {
+    name: String,
+    object: String,
+    /// The folder object's number, for folders.
+    folder: Option<u32>,
+    size: u64,
+    files: u64,
+    changed: String,
+    snapshot: String,
+    snapshot_time: String,
+    /// What kopia is told to restore: a place in a snapshot, which brings a file's time and rights along, or
+    /// the bare object when no snapshot holds it any more.
+    restored_from: String,
+    /// Set for a version somebody picked: no snapshot holds it any more.
+    is_expired: Option<bool>,
+}
+
+fn name_of(source: &Source, path: &str) -> String {
+    path.trim_end_matches(source.separator).rsplit(source.separator).next().unwrap_or_default().to_owned()
+}
+
+fn resolve(index: &Index, listing: &Listing, source: &Source, item: &Item) -> Result<Found, Refusal> {
+    let name = name_of(source, &item.path);
+    let snapshots = listing.get(&source.key).unwrap_or_default();
+    let place = |snapshot: &str| std::iter::once(snapshot).chain(names_below(source, &item.path).unwrap_or_default()).collect::<Vec<_>>().join("/");
+
+    let row = index.find_source(&source.key).and_then(|s| index.find_row(s, &item.path));
+    if item.content.is_some() || item.is_version && item.snapshot.is_some() {
+        let mut ids = IdTexts::contents(index)?;
+        let mut all = vec![];
+        for v in row.map(|r| versions(index, r)).transpose()?.unwrap_or_default() {
+            all.push((index.snapshots.id[v.snapshot].clone(), ids.get(v.object)?, v.size, index.snapshots.start[v.snapshot]));
+        }
+        let of_snapshot = all.iter().find(|v| Some(&v.0) == item.snapshot.as_ref());
+        if let Some(content) = item.content.clone().or_else(|| of_snapshot.map(|v| v.1.clone())) {
+            // The same content can come back after a change: then the snapshot that was picked counts
+            let same: Vec<_> = all.iter().filter(|v| v.1 == content).collect();
+            let pick = same.iter().find(|v| Some(&v.0) == item.snapshot.as_ref()).or(same.first());
+            let size = pick.map_or(0, |p| p.2);
+            let (mut snapshot, mut time) = pick.map_or_else(|| (item.snapshot.clone().unwrap_or_default(), String::new()), |p| (p.0.clone(), times::plain(p.3)));
+            let mut is_live = snapshots.iter().any(|s| s.id == snapshot);
+            if !is_live && let Some(h) = holding(index, listing, &source.key, &item.path)?.into_iter().find(|h| h.object == content) {
+                (is_live, snapshot, time) = (true, h.snapshot.id, h.snapshot.start);
+            }
+            return Ok(Found {
+                name,
+                folder: None,
+                size,
+                files: 1,
+                changed: String::new(),
+                restored_from: if is_live { place(&snapshot) } else { content.clone() },
+                object: content,
+                snapshot,
+                snapshot_time: time,
+                is_expired: Some(!is_live),
+            });
+        }
+    }
+    if names_below(source, item.path.trim_end_matches(source.separator)).is_some_and(|n| n.is_empty()) {
+        let newest = snapshots.iter().filter(|s| item.snapshot.as_ref().is_none_or(|i| *i == s.id)).max_by(|a, b| a.start.cmp(&b.start));
+        let s = newest.ok_or_else(|| Refusal::missing("That snapshot no longer exists."))?;
+        let root = source.root.trim_end_matches(source.separator);
+        let plain = name.trim_end_matches(':');
+        return Ok(Found {
+            name: if plain.is_empty() { root.to_owned() } else { plain.to_owned() },
+            object: s.root.clone().unwrap_or_default(),
+            folder: Some(index.snapshots.root[in_index(index, &source.key, &s.id)?]),
+            size: s.root_size,
+            files: s.files,
+            changed: s.root_changed.clone(),
+            snapshot: s.id.clone(),
+            snapshot_time: s.start.clone(),
+            restored_from: s.id.clone(),
+            is_expired: None,
+        });
+    }
+    let held = holding(index, listing, &source.key, &item.path)?;
+    let h =
+        held.into_iter().find(|h| item.snapshot.as_ref().is_none_or(|i| *i == h.snapshot.id)).ok_or_else(|| Refusal::missing(format!("{name} is not in any current snapshot.")))?;
+    let (folder, time, files) = match h.held {
+        Held::Folder { entry, folder } => (Some(folder), about_folder(index, entry, folder)?.1, h.files),
+        Held::File { time, .. } => (None, time, 1),
+    };
+    Ok(Found {
+        name,
+        object: h.object,
+        folder,
+        size: h.size,
+        files,
+        changed: time_of(time).map(times::kopia).unwrap_or_default(),
+        restored_from: place(&h.snapshot.id),
+        snapshot: h.snapshot.id,
+        snapshot_time: h.snapshot.start,
+        is_expired: None,
+    })
+}
+
+// ---- names and places on this computer
+
+/// Whether a path from a backup can be one on this computer.
+fn is_possible_here(path: &str) -> bool {
+    if !cfg!(windows) {
+        return path.starts_with('/');
+    }
+    let c: Vec<char> = path.chars().take(3).collect();
+    let slash = |c: Option<&char>| matches!(c, Some('/' | '\\'));
+    matches!(c.first(), Some(d) if d.is_ascii_alphabetic()) && c.get(1) == Some(&':') && slash(c.get(2)) || slash(c.first()) && slash(c.get(1)) && c.len() > 2 && !slash(c.get(2))
+}
+
+/// Whether this computer can't make a file of this name: a backup from another system can hold some that
+/// Windows refuses.
+fn is_refused_here(name: &str) -> bool {
+    if !cfg!(windows) {
+        return name.contains(['/', '\0']);
+    }
+    let first = name.split('.').next().unwrap_or_default().to_uppercase();
+    let numbered = |of: &str| first.strip_prefix(of).is_some_and(|n| n.len() == 1 && n.chars().all(|c| ('1'..='9').contains(&c)));
+    name.contains(|c: char| r#"<>:"/\|?*"#.contains(c) || (c as u32) < 32)
+        || name.ends_with([' ', '.'])
+        || matches!(first.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || numbered("COM")
+        || numbered("LPT")
+}
+
+/// A name in two: `a.tar.gz` into `a.tar` and `.gz`. Dots at the beginning don't count.
+fn split_name(name: &str) -> (&str, &str) {
+    let dots = name.len() - name.trim_start_matches('.').len();
+    name[dots..].rfind('.').map_or((name, ""), |at| name.split_at(dots + at))
+}
+
+fn joined(folder: &str, name: &str) -> String {
+    let needs_one = !folder.ends_with(['/', '\\']) || !cfg!(windows) && !folder.ends_with('/');
+    if needs_one { format!("{folder}{MAIN_SEPARATOR}{name}") } else { format!("{folder}{name}") }
+}
+
+/// Different names for several things that go into one folder.
+fn names_in_one_folder(found: &[Found]) -> Vec<String> {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut one = |name: &str| {
+        let count = seen.entry(name.to_lowercase()).or_insert(0);
+        *count += 1;
+        let (stem, extension) = split_name(name);
+        if *count == 1 { name.to_owned() } else { format!("{stem} ({count}){extension}") }
+    };
+    found.iter().map(|f| one(&f.name)).collect()
+}
+
+/// A copy next to the original, with the snapshot's day in its name.
+fn beside(path: &str, snapshot_time: &str, separator: char, today: &str) -> String {
+    let (folder, name) = path.trim_end_matches(separator).rsplit_once(separator).unwrap_or_default();
+    let (stem, extension) = split_name(name);
+    let day = snapshot_time.get(..10).unwrap_or(today);
+    let mut out = format!("{folder}{separator}{stem} ({day}){extension}");
+    let mut n = 2;
+    while Path::new(&out).exists() {
+        out = format!("{folder}{separator}{stem} ({day} {n}){extension}");
+        n += 1;
+    }
+    out
+}
+
+// ---- comparing
+
+/// A full check somebody waits for.
+pub struct Check {
+    started: Instant,
+    listed: AtomicU64,
+    stop: AtomicBool,
+    done: Mutex<Option<Result<Value, String>>>,
+}
+
+/// The full checks that were started last.
+#[derive(Default)]
+pub struct Checks(Mutex<HashMap<String, Arc<Check>>>);
+
+#[derive(Default)]
+struct Compared {
+    new: u64,
+    identical: u64,
+    different: u64,
+    extra: u64,
+    listed: usize,
+    different_paths: Vec<String>,
+    extra_paths: Vec<String>,
+    refused: Vec<String>,
+    is_cut_off: bool,
+}
+
+const STOPPED: &str = "stopped";
+
+struct Comparing<'a> {
+    out: Compared,
+    target: &'a str,
+    limit: usize,
+    shown: usize,
+    /// The paths a restore writes, when others are to be found.
+    wanted: Option<HashSet<String>>,
+    check: Option<&'a Check>,
+    stop: &'a AtomicBool,
+}
+
+/// A path the way this system tells paths apart.
+fn as_known_here(path: &str) -> String {
+    if cfg!(windows) { path.replace('/', "\\").to_lowercase() } else { path.to_owned() }
+}
+
+impl Comparing<'_> {
+    /// Compares one file. `false`: that was the last one that counts.
+    fn file(&mut self, below: &str, size: u64, changed: Option<i64>) -> Result<bool, Refusal> {
+        if self.out.listed >= self.limit {
+            return Ok(false);
+        }
+        self.out.listed += 1;
+        if let Some(check) = self.check {
+            check.listed.fetch_add(1, Ordering::Relaxed);
+        }
+        if self.stop.load(Ordering::Relaxed) || self.check.is_some_and(|c| c.stop.load(Ordering::Relaxed)) {
+            return Err(Refusal::failed(STOPPED));
+        }
+        let path = if below.is_empty() { self.target.to_owned() } else { joined(self.target, below) };
+        if let Some(wanted) = &mut self.wanted {
+            wanted.insert(as_known_here(&path));
+        }
+        let Ok(there) = std::fs::metadata(&path) else {
+            self.out.new += 1;
+            return Ok(true);
+        };
+        let seconds = |t: SystemTime| t.duration_since(UNIX_EPOCH).map_or_else(|e| -e.duration().as_secs_f64(), |d| d.as_secs_f64());
+        let same_time = |wanted: i64| there.modified().is_ok_and(|t| (seconds(t) - wanted as f64 / 1e9).abs() < 2.0);
+        if !there.is_dir() && there.len() == size && changed.is_none_or(same_time) {
+            self.out.identical += 1;
+        } else {
+            self.out.different += 1;
+            if self.out.different_paths.len() < self.shown {
+                self.out.different_paths.push(path);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Goes through a folder of the backup level by level.
+    fn folder(&mut self, index: &Index, folder: u32) -> Result<(), Refusal> {
+        let mut level = vec![(folder, String::new())];
+        while !level.is_empty() {
+            let mut next = vec![];
+            for (folder, at) in level {
+                if folder == NONE {
+                    return Err(Refusal::NotOurs);
+                }
+                for Listed { name, time, what, .. } in listing(index, folder)? {
+                    let name = index.names.get(name);
+                    let path = if at.is_empty() { name.to_owned() } else { format!("{at}{MAIN_SEPARATOR}{name}") };
+                    if is_refused_here(name) {
+                        self.out.refused.push(path.clone());
+                    }
+                    match what {
+                        What::Folder { folder, .. } => next.push((folder, path)),
+                        What::File { object, .. } => {
+                            if !self.file(&path, index.contents.size[object as usize], time_of(time))? {
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+            }
+            level = next;
+        }
+        Ok(())
+    }
+
+    /// Files in the target that the backup doesn't have.
+    fn find_extra(&mut self) -> Result<(), Refusal> {
+        let Some(wanted) = self.wanted.take() else { return Ok(()) };
+        let mut open = vec![std::path::PathBuf::from(self.target)];
+        while let Some(folder) = open.pop() {
+            if self.check.is_some_and(|c| c.stop.load(Ordering::Relaxed)) {
+                return Err(Refusal::failed(STOPPED));
+            }
+            for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+                match entry.file_type() {
+                    Ok(t) if t.is_dir() => open.push(entry.path()),
+                    _ => {
+                        let path = entry.path().display().to_string();
+                        if !wanted.contains(&as_known_here(&path)) {
+                            self.out.extra += 1;
+                            if self.out.extra_paths.len() < self.shown {
+                                self.out.extra_paths.push(path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn is_archive(target: &str) -> bool {
+    ARCHIVES.iter().any(|a| target.to_lowercase().ends_with(a))
+}
+
+fn compare(index: &Index, found: &Found, target: &str, plan: &Plan, limit: usize, check: Option<&Check>, stop: &AtomicBool) -> Result<Value, Refusal> {
+    let mut c = Comparing { out: Compared::default(), target, limit, shown: plan.shown, wanted: plan.delete_extra.then(HashSet::new), check, stop };
+    let archive = is_archive(target);
+    if !archive {
+        if is_refused_here(&found.name) {
+            c.out.refused.push(target.to_owned());
+        }
+        match found.folder {
+            Some(folder) => c.folder(index, folder)?,
+            None => {
+                c.file("", found.size, times::read(&found.changed).map(|t| t * 1000))?;
+            }
+        }
+        c.out.is_cut_off = c.out.listed >= limit;
+        if !c.out.is_cut_off && found.folder.is_some() && Path::new(target).is_dir() {
+            c.find_extra()?;
+        }
+    }
+    let o = c.out;
+    let refused = o.refused.len();
+    let mut out = json!({
+        "new": o.new,
+        "identical": o.identical,
+        "different": o.different,
+        // Not looked for when the list was cut off
+        "extra": if plan.delete_extra && o.is_cut_off { Value::Null } else { json!(o.extra) },
+        "listed": o.listed,
+        "bad_names": refused,
+        "different_paths": o.different_paths,
+        "extra_paths": o.extra_paths,
+        "bad_paths": o.refused.into_iter().take(plan.shown).collect::<Vec<_>>(),
+        "capped": o.is_cut_off,
+    });
+    if archive {
+        out["archive"] = json!(true);
+    }
+    Ok(out)
+}
+
+/// A plan with everything it is worked out from.
+struct Work {
+    repo: String,
+    plan: Plan,
+    listing: Arc<Listing>,
+    /// Each item's source.
+    sources: Vec<Source>,
+    today: String,
+}
+
+/// Everything about a plan. `check`: every file is compared, however many there are.
+fn work_out(index: &Index, work: &Work, check: Option<&Check>, stop: &AtomicBool) -> Result<Value, Refusal> {
+    let Work { repo, plan, listing, sources, today } = work;
+    let found = plan.items.iter().zip(sources).map(|(i, s)| resolve(index, listing, s, i)).collect::<Result<Vec<_>, _>>()?;
+    if plan.target == Target::Beside && found.iter().any(|f| f.folder.is_some()) {
+        return Err(Refusal::bad("Next to the original works for files only."));
+    }
+    let to_archive = plan.target == Target::Folder && is_archive(&plan.folder);
+    if to_archive && found.len() > 1 {
+        return Err(Refusal::bad("An archive target takes one item."));
+    }
+    let limit = if check.is_some() { usize::MAX } else { COMPARED };
+    let mut lines = vec![];
+    for (((item, source), f), name) in plan.items.iter().zip(sources).zip(&found).zip(names_in_one_folder(&found)) {
+        if plan.target != Target::Folder && !is_possible_here(&item.path) {
+            return Err(Refusal::bad(format!("{} is not a path on this computer. Restore to a folder instead.", item.path)));
+        }
+        let target = match plan.target {
+            Target::Original => item.path.clone(),
+            Target::Beside => beside(&item.path, &f.snapshot_time, source.separator, today),
+            Target::Folder if to_archive => plan.folder.clone(),
+            Target::Folder => joined(&plan.folder, &name),
+        };
+        let mut line = json!({
+            "name": f.name,
+            "obj": f.object,
+            "type": if f.folder.is_some() { "d" } else { "f" },
+            "size": f.size,
+            "files": f.files,
+            "mtime": f.changed,
+            "snapshot_id": f.snapshot,
+            "snap_time": f.snapshot_time,
+            "source_id": f.restored_from,
+            "source": item.source,
+            "full_path": item.path,
+            "target": target,
+            "target_exists": Path::new(&target).exists(),
+        });
+        if let Some(is_expired) = f.is_expired {
+            line["expired"] = json!(is_expired);
+        }
+        if (plan.is_compared || check.is_some())
+            && let (Value::Object(line), Value::Object(more)) = (&mut line, compare(index, f, &target, plan, limit, check, stop)?)
+        {
+            line.extend(more);
+        }
+        lines.push(line);
+    }
+    let sum = |name: &str| lines.iter().filter_map(|l| l[name].as_u64()).sum::<u64>();
+    let totals = json!({
+        "files": sum("files"),
+        "size": sum("size"),
+        "new": sum("new"),
+        "identical": sum("identical"),
+        "different": sum("different"),
+        "extra": sum("extra"),
+        "bad_names": sum("bad_names"),
+        "capped": lines.iter().any(|l| l["capped"] == json!(true)),
+        "extra_unchecked": lines.iter().any(|l| l.get("extra").is_some_and(Value::is_null)),
+    });
+    Ok(json!({"repo": repo, "target_mode": plan.mode, "items": lines, "totals": totals, "full_check": check.is_some()}))
+}
+
+fn work_asked(app: &App, asked: &Asked) -> Result<Work, Refusal> {
+    let (repo, plan) = Plan::asked(asked)?;
+    let rules = &app.repos.list().rules;
+    Ok(Work {
+        listing: app.listing(&repo)?,
+        sources: plan.items.iter().map(|i| Source::new(&i.source, rules)).collect(),
+        today: crate::policies::local_time(app, None).map(|t| t.date().to_string()).unwrap_or_default(),
+        repo,
+        plan,
+    })
+}
+
+pub async fn plan(app: Shared, asked: Asked) -> Answer {
+    let work = work_asked(&app, &asked)?;
+    let repo = work.repo.clone();
+    sent(app.ask(&repo, move |index, stop| work_out(index, &work, None, stop)).await?)
+}
+
+/// Compares every file in the background; the page asks how far it is.
+pub async fn start_check(app: Shared, asked: Asked) -> Answer {
+    let work = work_asked(&app, &asked)?;
+    let index = app.indexes.get(&work.repo).await?;
+    let check = Arc::new(Check { started: Instant::now(), listed: AtomicU64::new(0), stop: AtomicBool::new(false), done: Mutex::default() });
+    let id = app.new_token(12);
+    {
+        let mut checks = app.checks.0.lock().unwrap_or_else(PoisonError::into_inner);
+        checks.insert(id.clone(), check.clone());
+        while checks.len() > CHECKS_KEPT
+            && let Some(oldest) = checks.iter().min_by_key(|(_, c)| c.started).map(|(id, _)| id.clone())
+        {
+            checks.remove(&oldest);
+        }
+    }
+    tokio::task::spawn_blocking(move || {
+        let done = work_out(&index, &work, Some(&check), &AtomicBool::new(false)).map_err(|e| match e {
+            Refusal::Said(_, text) => text,
+            other => format!("{other:?}"),
+        });
+        *check.done.lock().unwrap_or_else(PoisonError::into_inner) = Some(done);
+    });
+    sent(json!({"check_id": id}))
+}
+
+/// The check's id in `/api/restore/check/<id>` or `/api/restore/check/<id>/stop`.
+fn check_named(app: &App, asked: &Asked) -> Option<Arc<Check>> {
+    let id = asked.parts.uri.path().strip_prefix("/api/restore/check/")?.split('/').next()?;
+    app.checks.0.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned()
+}
+
+pub async fn check(app: Shared, asked: Asked) -> Answer {
+    let check = check_named(&app, &asked).ok_or_else(|| Refusal::missing("That check has ended. Start it again."))?;
+    let done = check.done.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let (state, error, plan) = match done {
+        None => ("running", String::new(), Value::Null),
+        Some(Ok(plan)) => ("done", String::new(), plan),
+        Some(Err(e)) if e == STOPPED => ("stopped", String::new(), Value::Null),
+        Some(Err(e)) => ("failed", e, Value::Null),
+    };
+    sent(json!({"state": state, "listed": check.listed.load(Ordering::Relaxed), "error": error, "plan": plan}))
+}
+
+pub async fn stop_check(app: Shared, asked: Asked) -> Answer {
+    if let Some(check) = check_named(&app, &asked) {
+        check.stop.store(true, Ordering::Relaxed);
+    }
+    sent(json!({"ok": true}))
+}

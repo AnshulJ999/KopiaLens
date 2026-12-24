@@ -27,7 +27,7 @@ const PATHS_LOOKED_UP: usize = 25;
 const FOLDERS_COUNTED: usize = 100;
 
 /// Each source's snapshots that are both listed and in the index, the newest first.
-fn listed_in(index: &Index, listing: &Listing, sources: &[String]) -> Vec<(usize, Vec<usize>)> {
+pub fn listed_in(index: &Index, listing: &Listing, sources: &[String]) -> Vec<(usize, Vec<usize>)> {
     let of = |key: &String| {
         let s = index.find_source(key)?;
         let listed: HashSet<&str> = listing.get(key)?.iter().map(|s| s.id.as_str()).collect();
@@ -260,8 +260,7 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
     let source = b.text("source");
     let policy = Policy::asked(&mut b);
     b.checked()?;
-    // All sources together have their saved result, which isn't kept here yet
-    let Some(source) = source else { return Err(Refusal::NotOurs) };
+    let Some(source) = source else { return simulate_all(app, &repo, policy).await };
     let listing = app.listing(&repo)?;
     let source = listing.resolve(&source).map_err(Refusal::failed)?.to_owned();
     let all = listing.get(&source).unwrap_or_default().to_vec();
@@ -309,6 +308,112 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
         "reasons": keep.reasons,
         "note": policy.keeps_all().then_some(KEEPS_ALL),
     }))
+}
+
+pub async fn simulate_every_source(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let repo = b.needed("repo");
+    let policy = Policy::asked(&mut b);
+    b.checked()?;
+    simulate_all(app, &repo, policy).await
+}
+
+/// The same policy for every source at once. Together they give back more than each alone: contents that
+/// several sources share go when all of them let go.
+async fn simulate_all(app: Shared, repo: &str, policy: Policy) -> Answer {
+    let listing = app.listing(repo)?;
+    let (mut rows, combined) = app
+        .ask(repo, move |index, stop| {
+            let (mut rows, mut all_gone, mut all_stay) = (vec![], vec![], vec![]);
+            for (key, snapshots) in &listing.sources {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(Refusal::Index(kopialens_index::Error::Cancelled));
+                }
+                let keep = kept(snapshots, &policy);
+                let (mut stay, mut gone) = (vec![], vec![]);
+                for s in snapshots.iter().filter(|s| s.root.is_some()) {
+                    (if keep.ids.contains(&s.id) { &mut stay } else { &mut gone }).push(in_index(index, key, &s.id)?);
+                }
+                let freed = if gone.is_empty() { 0 } else { given(index, &Reached::by(index, &gone)?, Some(&Reached::by(index, &stay)?), |sources| sources == 1)?.freed };
+                rows.push((
+                    freed,
+                    json!({
+                        "source": key,
+                        "total_snapshots": snapshots.len(),
+                        "keep_snapshots": keep.ids.len(),
+                        "delete_snapshots": snapshots.len() - keep.ids.len(),
+                        "reclaim": freed,
+                        "reclaim_gb": freed as f64 / GB,
+                        "pins": snapshots.iter().filter(|s| s.is_pinned()).count(),
+                    }),
+                ));
+                all_stay.append(&mut stay);
+                all_gone.append(&mut gone);
+            }
+            let combined = if all_gone.is_empty() { 0 } else { given(index, &Reached::by(index, &all_gone)?, Some(&Reached::by(index, &all_stay)?), |_| true)?.freed };
+            Ok((rows, combined))
+        })
+        .await?;
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1["source"].as_str().cmp(&b.1["source"].as_str())));
+    let alone: u64 = rows.iter().map(|r| r.0).sum();
+    let shared = combined as i64 - alone as i64;
+    sent(json!({
+        "rows": rows.into_iter().map(|r| r.1).collect::<Vec<_>>(),
+        "combined_reclaim": combined,
+        "combined_reclaim_gb": combined as f64 / GB,
+        "sum_per_source": alone,
+        "shared_between_sources": shared,
+        "shared_between_sources_gb": shared as f64 / GB,
+        "policy": policy,
+        "cached": false,
+        "computed_at": app.now(),
+        "note": policy.keeps_all().then_some(KEEPS_ALL),
+    }))
+}
+
+/// How our own reading of a source's retention compares with the reasons kopia gives itself.
+pub async fn validate(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    let Some(source) = q.text("source") else { return Err(Refusal::bad("source is required")) };
+    let listing = app.listing(&repo)?;
+    let source = listing.resolve(&source).map_err(Refusal::failed)?;
+    let snapshots = listing.get(source).unwrap_or_default();
+    let policies = crate::policies::applied_to_all(&app, &repo)?;
+    let policy = policies.get(source).map(crate::policy::all_counts).unwrap_or_default();
+    let ours = kept(snapshots, &policy).ids;
+    let theirs: HashSet<String> = snapshots.iter().filter(|s| !s.retention.is_empty() || s.is_pinned()).map(|s| s.id.clone()).collect();
+    let only = |a: &HashSet<String>, b: &HashSet<String>| {
+        let mut out: Vec<String> = a.difference(b).cloned().collect();
+        out.sort_unstable();
+        out
+    };
+    let (only_ours, only_theirs) = (only(&ours, &theirs), only(&theirs, &ours));
+    sent(json!({
+        "source": source,
+        "ok": only_ours.is_empty() && only_theirs.is_empty() && !theirs.is_empty(),
+        "policy": policy,
+        "snapshots": snapshots.len(),
+        "replica_keeps": ours.len(),
+        "kopia_keeps": theirs.len(),
+        "agree": ours.intersection(&theirs).count(),
+        "replica_only": only_ours,
+        "kopia_only": only_theirs,
+    }))
+}
+
+/// The command that shows what changed between two snapshots.
+pub async fn difference(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    let run = q.yes("run");
+    q.checked()?;
+    let (Some(a), Some(b)) = (q.text("id1"), q.text("id2")) else { return Err(Refusal::bad("id1 and id2 are required")) };
+    if run {
+        return Err(Refusal::NotOurs);
+    }
+    sent(json!({"command": kopia::as_text(&[kopia::diff(&app.repo(&repo)?, &a, &b)?])}))
 }
 
 /// A path in a snapshot that holds it.

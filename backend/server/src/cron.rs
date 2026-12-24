@@ -360,6 +360,19 @@ pub fn next_backup(schedule: &Value, last: DateTime, now: DateTime) -> Option<Da
     Some(next)
 }
 
+/// The next backup, never in the past, and the last turn when it went by without one.
+pub fn next_and_missed(schedule: &Value, last: DateTime, now: DateTime) -> (Option<DateTime>, Option<DateTime>) {
+    let Some(next) = next_backup(schedule, last, now) else { return (None, None) };
+    if next > now {
+        return (Some(next), None);
+    }
+    let second = |t: DateTime| t.checked_add(1.second()).unwrap_or(t);
+    let mut plain = schedule.clone();
+    plain["runMissed"] = Value::Bool(false);
+    let turn = next_backup(&plain, last, second(last)).unwrap_or(next).min(next);
+    (next_backup(schedule, now, second(now)), Some(turn))
+}
+
 /// The next few times, each as if the one before had run.
 pub fn next_backups(schedule: &Value, last: Option<DateTime>, now: DateTime, count: usize) -> Vec<DateTime> {
     let mut out: Vec<DateTime> = vec![];

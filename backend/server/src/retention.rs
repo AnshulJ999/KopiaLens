@@ -21,7 +21,7 @@ const FEWEST: usize = 3;
 
 pub const KEEPS_ALL: &str = "All retention counts are 0. kopia keeps every snapshot, so nothing gets deleted.";
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Policy {
     pub latest: i64,
     pub hourly: i64,

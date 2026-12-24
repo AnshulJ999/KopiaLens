@@ -80,6 +80,12 @@ pub fn delete_snapshots(repo: &Repo, ids: &[String], together: bool) -> Result<V
     Ok(ids.chunks(if together { IDS_PER_COMMAND } else { 1 }).map(|some| start.iter().chain(some).cloned().chain(["--delete".to_owned()]).collect()).collect())
 }
 
+pub fn diff(repo: &Repo, a: &str, b: &str) -> Result<Vec<String>, Refusal> {
+    let mut out = base(repo)?;
+    out.extend(["diff".into(), a.into(), b.into()]);
+    Ok(out)
+}
+
 /// The end of a policy command: a target, or `None` for the global policy.
 fn for_target(target: Option<&str>) -> Result<String, Refusal> {
     match target {

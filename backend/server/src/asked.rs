@@ -26,7 +26,7 @@ impl Asked {
             return Err(Refusal::Wrong(vec![missing(json!(["body"]), Value::Null)]));
         }
         match serde_json::from_slice(&self.body) {
-            Ok(value) => Ok(Body { value, at: vec!["body"], wrong: vec![] }),
+            Ok(value) => Ok(Body { value, at: vec![json!("body")], wrong: vec![] }),
             Err(e) => Err(Refusal::Wrong(vec![
                 json!({"type": "json_invalid", "loc": ["body", e.column().saturating_sub(1)], "msg": "JSON decode error", "input": {}, "ctx": {"error": e.to_string()}}),
             ])),
@@ -102,13 +102,13 @@ impl Query {
 pub struct Body {
     pub value: Value,
     /// Where it stands in the request.
-    at: Vec<&'static str>,
+    at: Vec<Value>,
     wrong: Vec<Value>,
 }
 
 impl Body {
     fn place(&self, name: &str) -> Value {
-        self.at.iter().copied().chain([name]).collect()
+        self.at.iter().cloned().chain([json!(name)]).collect()
     }
 
     /// Reads an object inside this one. One that isn't there counts as empty, or is missed when `needed`.
@@ -126,9 +126,31 @@ impl Body {
                 json!({})
             }
         };
-        let mut inner = Body { value, at: self.at.iter().copied().chain([name]).collect(), wrong: vec![] };
+        let mut inner = Body { value, at: self.at.iter().cloned().chain([json!(name)]).collect(), wrong: vec![] };
         let out = read(&mut inner);
         self.wrong.append(&mut inner.wrong);
+        out
+    }
+
+    /// A list of objects.
+    pub fn objects<T>(&mut self, name: &str, mut read: impl FnMut(&mut Body) -> T) -> Vec<T> {
+        let list = match self.field(name) {
+            Some(Value::Array(list)) => list.clone(),
+            Some(_) => {
+                self.refuse(name, "list_type", "Input should be a valid list");
+                return vec![];
+            }
+            None => {
+                self.wrong.push(missing(self.place(name), self.value.clone()));
+                return vec![];
+            }
+        };
+        let mut out = vec![];
+        for (i, value) in list.into_iter().enumerate() {
+            let mut inner = Body { value, at: self.at.iter().cloned().chain([json!(name), json!(i)]).collect(), wrong: vec![] };
+            out.push(read(&mut inner));
+            self.wrong.append(&mut inner.wrong);
+        }
         out
     }
 

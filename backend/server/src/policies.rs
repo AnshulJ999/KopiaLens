@@ -62,6 +62,10 @@ impl Policies {
     }
 }
 
+pub fn defined(app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+    app.policies.defined(&app.kopia, repo)
+}
+
 /// The ignore files in the newest snapshots, with their rules.
 async fn ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<Arc<Vec<IgnoreFile>>, Refusal> {
     let index = match app.indexes.get(&repo.id).await {
@@ -119,7 +123,7 @@ fn check(app: &App, repo: &str) -> Result<Repo, Refusal> {
 }
 
 async fn book(app: &Shared, repo: &Repo) -> Result<Book, Refusal> {
-    let defined = app.policies.defined(&app.kopia, repo)?;
+    let defined = defined(app, repo)?;
     let files = ignore_files(app, repo, &defined).await?;
     Ok(Book::new(defined, &app.listing(&repo.id)?.keys(), files, app.repos.list().rules.clone()))
 }
@@ -546,7 +550,7 @@ pub async fn detail(app: Shared, asked: Asked) -> Answer {
 }
 
 /// Who this computer is for the repository.
-fn client_of(app: &App, repo: &Repo) -> Result<Value, Refusal> {
+pub fn client_of(app: &App, repo: &Repo) -> Result<Value, Refusal> {
     let reply = app.kopia.read(repo, &["repository", "status", "--json"])?;
     let status: Value = if reply.rc == 0 { serde_json::from_str(&reply.out).unwrap_or_default() } else { Value::Null };
     let of = &status["clientOptions"];
@@ -578,15 +582,20 @@ pub async fn of_folder(app: Shared, asked: Asked) -> Answer {
     q.checked()?;
     crate::panels::check_kopia(&app, &repo)?;
     let (Some(source), Some(prefix)) = (q.text("source"), q.text("prefix")) else { return Err(Refusal::bad("source and prefix are required")) };
-    let defined = app.policies.defined(&app.kopia, &app.repo(&repo)?)?;
+    let defined = defined(&app, &app.repo(&repo)?)?;
     let policy = applied(&defined, &format!("{}:{prefix}", who(&source)), None).policy;
     sent(json!({"prefix": prefix, "source": source, "policy": summary(&policy), "found": true}))
 }
 
+/// What applies to each source.
+pub fn applied_to_all(app: &App, repo: &str) -> Result<HashMap<String, Value>, Refusal> {
+    let defined = defined(app, &app.repo(repo)?)?;
+    Ok(app.listing(repo)?.keys().into_iter().map(|k| (k.to_owned(), applied(&defined, k, None).policy)).collect())
+}
+
 /// Every source's policy in short.
 pub fn summaries(app: &App, repo: &str) -> Result<HashMap<String, Value>, Refusal> {
-    let defined = app.policies.defined(&app.kopia, &app.repo(repo)?)?;
-    Ok(app.listing(repo)?.keys().into_iter().map(|k| (k.to_owned(), summary(&applied(&defined, k, None).policy))).collect())
+    Ok(applied_to_all(app, repo)?.into_iter().map(|(k, p)| (k, summary(&p))).collect())
 }
 
 // ---- changes, tried out
@@ -641,7 +650,8 @@ impl Changes {
     }
 }
 
-fn local(app: &App, micros: Option<i64>) -> Option<DateTime> {
+/// A moment on this computer's clock; now, when none is given.
+pub fn local_time(app: &App, micros: Option<i64>) -> Option<DateTime> {
     let t = Timestamp::from_microsecond(micros.unwrap_or((app.now() * 1e6) as i64)).ok()?;
     Some(TimeZone::system().to_datetime(t))
 }
@@ -680,10 +690,10 @@ pub async fn resolve(app: Shared, asked: Asked) -> Answer {
     let changes = b.part("changes", false, Changes::asked);
     b.checked()?;
     let record = check(&app, &repo)?;
-    let (defined, listing) = (app.policies.defined(&app.kopia, &record)?, app.listing(&repo)?);
-    let now = local(&app, None).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
+    let (defined, listing) = (defined(&app, &record)?, app.listing(&repo)?);
+    let now = local_time(&app, None).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
     let key = key_of(&target).to_owned();
-    let last = listing.get(&key).and_then(|s| s.iter().filter_map(|s| s.started).max()).and_then(|t| local(&app, Some(t)));
+    let last = listing.get(&key).and_then(|s| s.iter().filter_map(|s| s.started).max()).and_then(|t| local_time(&app, Some(t)));
     let out = apart(move || {
         let draft = changes.draft(&defined, &key).map_err(Refusal::bad)?;
         let (before, after) = (applied(&defined, &key, None), applied(&defined, &key, Some(&draft)));
@@ -742,7 +752,7 @@ pub async fn multi_plan(app: Shared, asked: Asked) -> Answer {
     let (repo, asked_for, fields) = (b.needed("repo"), b.texts("targets"), b.map("fields"));
     b.checked()?;
     let record = check(&app, &repo)?;
-    let defined = app.policies.defined(&app.kopia, &record)?;
+    let defined = defined(&app, &record)?;
     let all: Vec<(&str, policy::Applied)> = asked_for.iter().map(|t| key_of(t)).map(|k| (k, applied(&defined, k, None))).collect();
     let mut plans = vec![];
     for (path, value) in &fields {

@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::sync::atomic::AtomicBool;
 
+use axum::http::{HeaderValue, header};
 use kopialens_index::groups::{By, Group, Levels, Wanted, group};
 use kopialens_index::index::Index;
 use kopialens_index::merged::{Merged, by_content, by_file};
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::asked::{Asked, Query};
 use crate::refusal::Refusal;
-use crate::{Answer, Shared, sent, times};
+use crate::{Answer, Shared, exports, sent, times};
 
 const GB: f64 = 1_000_000_000.0;
 /// How far a list over all repositories can be paged: each of them has to return everything before it.
@@ -131,9 +132,9 @@ struct Found {
     total: u64,
 }
 
-fn find(index: &Index, q: &Question, offset: usize, limit: usize, stop: &AtomicBool) -> Result<Found, Refusal> {
-    let page = q.page(offset, limit);
-    let (total, rows): (u64, Vec<(Merged, bool)>) = match q.rows {
+/// One page of rows, and how many there are. `true`: the row's copies aren't counted yet.
+fn rows_of(index: &Index, q: &Question, page: Page, stop: &AtomicBool) -> Result<(u64, Vec<(Merged, bool)>), Refusal> {
+    Ok(match q.rows {
         Rows::Each => {
             let hits = files(index, &q.filter, page, stop)?;
             (hits.total, hits.rows.into_iter().map(|r| (Merged::of(index, r), true)).collect())
@@ -146,7 +147,12 @@ fn find(index: &Index, q: &Question, offset: usize, limit: usize, stop: &AtomicB
             let hits = by_content(index, &q.filter, page, stop)?;
             (hits.total, hits.rows.into_iter().map(|m| (m, false)).collect())
         }
-    };
+    })
+}
+
+fn find(index: &Index, q: &Question, offset: usize, limit: usize, stop: &AtomicBool) -> Result<Found, Refusal> {
+    let page = q.page(offset, limit);
+    let (total, rows) = rows_of(index, q, page, stop)?;
     let sort = page.sort;
     let space = Space::for_sort(index, sort);
     // Copies are counted over the whole repository, except where the rows already are contents
@@ -204,6 +210,76 @@ pub async fn search(app: Shared, asked: Asked) -> Answer {
         found.lines.iter_mut().for_each(|l| l.on_disk = Some(std::path::Path::new(&l.full_path).exists()));
     }
     sent(json!({"results": found.lines, "total": found.total, "offset": offset, "limit": limit, "ranked": ranked}))
+}
+
+/// The whole list as a CSV file, written while it is being sent.
+pub async fn export(app: Shared, asked: Asked) -> Answer {
+    const LINES: usize = 2_000_000;
+    const AT_ONCE: usize = 5000;
+    const HEADER: [&str; 13] =
+        ["Path", "Size", "Physical (latest)", "Src", "Stored (all versions)", "Frees (all versions)", "Ext", "Versions", "Copies", "Last seen", "First seen", "On disk", "Source"];
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    let question = question(&mut q);
+    q.checked()?;
+    let mut question = question?;
+    if question.sort == "name" {
+        question.sort = "full_path".into();
+    }
+    let record = app.repo(&repo)?;
+    let now = crate::policies::local_time(&app, None).unwrap_or_default();
+    let name = exports::name_from_page(&q.text_or("filename", ""), "csv").unwrap_or_else(|| exports::name("search", &question.filter.text, &record.label(), "csv", now));
+    let index = app.indexes.get(&repo).await?;
+    let (pen, body) = exports::written();
+    tokio::task::spawn_blocking(move || {
+        let index = &*index;
+        let mut text = String::new();
+        exports::csv_line(&mut text, HEADER);
+        if !pen.write(std::mem::take(&mut text)) {
+            return;
+        }
+        let rows = match rows_of(index, &question, question.page(0, LINES), &AtomicBool::new(false)) {
+            Ok(rows) => rows.1,
+            Err(e) => return tracing::error!("a list couldn't be exported: {e:?}"),
+        };
+        let objects: Vec<u32> = rows.iter().map(|r| index.rows.object[r.0.row]).collect();
+        let copies = if question.rows == Rows::ByContent { Default::default() } else { copies(index, &objects) };
+        let (stored, freed) = (Space::for_sort(index, Sort::Stored), Space::for_sort(index, Sort::Freed));
+        for part in rows.chunks(AT_ONCE) {
+            for (m, _) in part {
+                let (paths, sources) = copies.get(&index.rows.object[m.row]).copied().unwrap_or((m.paths, m.sources));
+                let number = |n: Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
+                let name = index.rows.name[m.row];
+                let date = |place: u32| times::plain(index.rows.dates[place as usize]);
+                let fields = [
+                    index.file_path(m.folder, name),
+                    m.size.to_string(),
+                    m.packed.to_string(),
+                    sources.to_string(),
+                    number(stored.of(m.folder, m.row)),
+                    number(freed.of(m.folder, m.row)),
+                    kopialens_index::text::extension(index.names.folded(name)).to_owned(),
+                    m.versions.to_string(),
+                    paths.to_string(),
+                    date(m.last_seen),
+                    date(m.first_seen),
+                    if m.latest { "yes" } else { "deleted" }.to_owned(),
+                    index.sources[index.rows.source.get(m.row) as usize].key.clone(),
+                ];
+                exports::csv_line(&mut text, fields.iter().map(String::as_str));
+            }
+            if !pen.write(std::mem::take(&mut text)) {
+                return;
+            }
+        }
+    });
+    let mut response = axum::response::Response::new(body);
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
+    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        headers.insert(header::CONTENT_DISPOSITION, value);
+    }
+    Ok(response)
 }
 
 /// One list over every repository. Each returns everything up to the page's end, so it can't go on for ever.
