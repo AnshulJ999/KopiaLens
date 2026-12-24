@@ -1,6 +1,6 @@
 //! Files KopiaLens hands to a person: their names, and lists as CSV.
 
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -113,6 +113,15 @@ impl Pen {
     /// `false`: nobody reads any more.
     pub fn write(&self, text: String) -> bool {
         self.0.blocking_send(text.into()).is_ok()
+    }
+
+    /// Everything there is to read, until nobody wants any more.
+    pub fn copy(&self, mut from: impl Read) {
+        let mut block = vec![0; 1 << 20];
+        while let Ok(n) = from.read(&mut block)
+            && n > 0
+            && self.0.blocking_send(Bytes::copy_from_slice(&block[..n])).is_ok()
+        {}
     }
 }
 

@@ -818,6 +818,10 @@ impl Server {
         self.control.post_to("/api/v1/control/trigger-snapshot", &source_query(source)).map(drop)
     }
 
+    pub fn describe(&self, snapshot: &str, text: &str) -> Result<(), web::Error> {
+        self.screens.post("/api/v1/snapshots/edit", &json!({"snapshots": [snapshot], "description": text})).map(drop)
+    }
+
     /// The server reads the repository's sources and policies again, after a change on the command line.
     pub fn refresh(&self) {
         if let Err(e) = self.control.post("/api/v1/control/refresh", &json!({})) {

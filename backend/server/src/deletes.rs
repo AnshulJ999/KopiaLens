@@ -416,6 +416,38 @@ pub async fn planned_items(app: &Shared, params: Value) -> Result<Items, Refusal
     .await
 }
 
+/// Every file of a plan as CSV, with how many there are. By name, also the files of those names outside the plan.
+pub async fn list_of_plan(app: &Shared, params: Value) -> Result<(String, usize), Refusal> {
+    let mut b = Body::of(params);
+    let repo = b.needed("repo");
+    let asks = plan_asks(&mut b, app.own.settings.count("remove_plan_cap", 200_000).max(1))?;
+    let everywhere = reach(app, &repo, asks.everywhere)?;
+    app.ask(&repo, move |index, stop| {
+        let t = targets(index, &asks, stop)?;
+        let mut out = String::from("Sources,Path,Logical,Physical,Why\n");
+        let mut add = |f: &FileRows, why: &str| {
+            let sources = f.sources(index).collect::<Vec<_>>().join("; ");
+            crate::exports::csv_line(&mut out, [sources.as_str(), &f.path(index), &f.size.to_string(), &f.packed.to_string(), why]);
+            // This list has always had plain line ends
+            out.truncate(out.len() - 2);
+            out.push('\n');
+        };
+        t.files.iter().for_each(|f| add(f, "selected"));
+        let mut rows = t.files.len();
+        if asks.by == Match::Name && !t.files.is_empty() {
+            let planned: HashSet<usize> = t.files.iter().flat_map(|f| f.rows.iter().copied()).collect();
+            let mut found = named(index, &distinct_names(index, &t.files), &mask(index, everywhere.as_ref().unwrap_or(&t.sources)));
+            found.sort_unstable_by(|a, b| by_source(index, a, b));
+            for f in found.iter().take(asks.most).filter(|f| !f.rows.iter().any(|r| planned.contains(r))) {
+                add(f, "same file name");
+                rows += 1;
+            }
+        }
+        Ok((out, rows))
+    })
+    .await
+}
+
 /// A plan somebody was shown, kept for as long as its ticket is good.
 pub struct Planned {
     created: std::time::Instant,

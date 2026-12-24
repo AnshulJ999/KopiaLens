@@ -126,6 +126,31 @@ pub async fn snapshots(app: Shared, asked: Asked) -> Answer {
     sent(json!({"source": keys[0], "snapshots": lines, "analyzed": analyzed, "analysis_fresh": analyzed && fresh, "analyzing": false}))
 }
 
+/// The figures of every snapshot are worked out with each answer, so there is nothing to start any more. The page may
+/// still ask for it, and finds it done.
+pub async fn analyze(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (repo, source) = (q.needed("repo"), q.text("source"));
+    q.checked()?;
+    let source = source.ok_or_else(|| Refusal::bad("source is required"))?;
+    let listing = app.listing(&repo)?;
+    sent(json!({"started": true, "source": listing.resolve(&source).map_err(Refusal::bad)?}))
+}
+
+pub async fn analyze_all(_: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    sent(json!({"started": true, "repo": repo}))
+}
+
+pub async fn analysis(_: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    sent(json!({"repo": repo, "analyzing_all": false, "last_run": null}))
+}
+
 /// One folder of one snapshot.
 pub async fn browse(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();

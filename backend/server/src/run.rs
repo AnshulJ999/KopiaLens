@@ -36,6 +36,11 @@ pub struct Said {
 pub struct Running(Arc<Mutex<Child>>);
 
 impl Running {
+    /// Starts a program that goes on by itself.
+    pub fn started(command: &mut Command) -> io::Result<Running> {
+        Ok(Running(Arc::new(Mutex::new(command.spawn()?))))
+    }
+
     pub fn is_over(&self) -> bool {
         !matches!(self.0.lock().unwrap_or_else(PoisonError::into_inner).try_wait(), Ok(None))
     }

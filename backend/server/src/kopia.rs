@@ -285,15 +285,18 @@ pub fn remove_files(repo: &Repo, by: Match, items: &[String], sources: Option<&[
     Ok(out)
 }
 
-/// How long an argument gets in a batch file, where quotes, backslashes, and `%` need doubling. `None`: a
-/// batch file can't carry it.
 fn batch_length(a: &str) -> Option<usize> {
+    batch_word(a).map(|w| w.chars().count())
+}
+
+/// An argument as a line of a batch file has it, where quotes, backslashes, and `%` need doubling, and operators
+/// outside of quotes a caret. `None`: a batch file can't carry it.
+pub fn batch_word(a: &str) -> Option<String> {
     if a.contains(['\n', '\r']) {
         return None;
     }
-    let percents = a.matches('%').count();
     if !a.is_empty() && !a.contains([' ', '\t', '"']) && !a.contains(|c| OPERATORS.contains(c)) {
-        return Some(a.chars().count() + percents);
+        return Some(a.replace('%', "%%"));
     }
     let mut quoted = String::from("\"");
     let mut slashes = 0;
@@ -309,15 +312,16 @@ fn batch_length(a: &str) -> Option<usize> {
     }
     quoted.extend(std::iter::repeat_n('\\', 2 * slashes));
     quoted.push('"');
-    let (mut inside, mut carets) = (false, 0);
+    let (mut inside, mut out) = (false, String::with_capacity(quoted.len()));
     for c in quoted.chars() {
         if c == '"' {
             inside = !inside;
         } else if !inside && OPERATORS.contains(c) {
-            carets += 1;
+            out.push('^');
         }
+        out.push(c);
     }
-    Some(quoted.chars().count() + carets + percents)
+    Some(out.replace('%', "%%"))
 }
 
 fn is_plain(text: &str) -> bool {
@@ -429,16 +433,19 @@ pub fn import_policies(repo: &Repo, file: &str, target: Option<Option<&str>>, mi
 
 /// In a container kopia and its connection exist only inside, so a command somebody runs from outside goes through
 /// `docker exec`, as the user KopiaLens runs as.
-static OUTSIDE: LazyLock<String> = LazyLock::new(|| {
+pub fn docker_prefix(container: &str) -> Vec<String> {
     #[cfg(unix)]
     if crate::host::in_container() {
         use std::os::unix::fs::MetadataExt;
         if let Ok(me) = std::fs::metadata("/proc/self") {
-            return format!("docker exec -u {}:{} kopialens ", me.uid(), me.gid());
+            return ["docker", "exec", "-u", &format!("{}:{}", me.uid(), me.gid()), container].map(str::to_owned).to_vec();
         }
     }
-    String::new()
-});
+    let _ = container;
+    vec![]
+}
+
+static OUTSIDE: LazyLock<String> = LazyLock::new(|| docker_prefix("kopialens").iter().map(|w| format!("{w} ")).collect());
 
 /// How a command begins that is only shown: with the plain name, as kopia's own guide writes it.
 pub fn for_screen(repo: &Repo) -> Vec<String> {

@@ -2,11 +2,13 @@
 //! there already. Nothing here restores anything.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{MAIN_SEPARATOR, Path};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use axum::http::{HeaderValue, header};
+use axum::response::IntoResponse;
 use kopialens_index::browse::{Listed, What, listing, time_of};
 use kopialens_index::column::NONE;
 use kopialens_index::history::IdTexts;
@@ -14,6 +16,7 @@ use kopialens_index::holding::{Held, about_folder, names_below};
 use kopialens_index::index::Index;
 use kopialens_index::panel::versions;
 use kopialens_index::source::Source;
+use kopialens_state::audit::Entry;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
@@ -520,6 +523,96 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let mut out = app.ask(&repo, move |index, stop| work_out(index, &work, None, stop)).await?;
     crate::free::restore_plan(&app, &repo, &mut out);
     sent(out)
+}
+
+/// The newest listed snapshot that holds a path.
+pub async fn newest_holding(app: &App, repo: &str, source: &Source, path: &str) -> Result<String, Refusal> {
+    let item = Item { source: source.key.clone(), path: path.to_owned(), snapshot: None, content: None, is_version: false };
+    let (listing, source) = (app.listing(repo)?, source.clone());
+    app.ask(repo, move |index, _| Ok(resolve(index, &listing, &source, &item)?.snapshot)).await
+}
+
+/// `attachment` with a name of any letters.
+fn attached(name: &str) -> Result<HeaderValue, Refusal> {
+    let plain: String = name
+        .chars()
+        .map(|c| {
+            if c == '"' {
+                '\''
+            } else if c.is_ascii() && !c.is_ascii_control() {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    let full: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"_.-~/".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+    HeaderValue::from_str(&format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{full}")).map_err(|e| Refusal::failed(e.to_string()))
+}
+
+/// A folder that goes with whatever uses it.
+struct Temporary(PathBuf);
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A file straight out of the repository, or a folder as a ZIP file.
+pub async fn download(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (repo, source, path) = (q.needed("repo"), q.needed("source"), q.needed("full_path"));
+    let item = Item { source: source.clone(), path: path.clone(), snapshot: q.text("snapshot_id"), content: q.text("content_id"), is_version: q.yes("version") };
+    q.checked()?;
+    let record = app.repo(&repo)?;
+    if record.demo {
+        return Err(Refusal::bad("Not available in the demo."));
+    }
+    let (listing, from) = (app.listing(&repo)?, Source::new(&source, &app.repos.list().rules));
+    let found = app.ask(&repo, move |index, _| resolve(index, &listing, &from, &item)).await?;
+    let is_folder = found.folder.is_some();
+    let summary = json!({"path": path, "snapshot_id": found.snapshot, "type": if is_folder { "d" } else { "f" }});
+    app.own.audit.write(&asked.caller().actor, Entry { event: "executed", action: "download", repo: Some(&repo), summary, ..Entry::default() });
+    if !is_folder {
+        let command = crate::kopia::whole(&record, &["show", &found.object])?;
+        let mut kopia = crate::run::command(&command[0], &command[1..]);
+        let mut child =
+            kopia.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().map_err(|e| Refusal::failed(format!("kopia could not be started: {e}")))?;
+        let output = child.stdout.take();
+        let (pen, body) = crate::exports::written();
+        tokio::task::spawn_blocking(move || {
+            output.into_iter().for_each(|o| pen.copy(o));
+            // Whoever reads may have gone away before the end
+            let _ = child.kill();
+            let _ = child.wait();
+        });
+        let mut response =
+            ([(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream")), (header::CONTENT_DISPOSITION, attached(&found.name)?)], body).into_response();
+        if found.size > 0 {
+            response.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(found.size));
+        }
+        return Ok(response);
+    }
+    let folder = Temporary(app.own.data.join("tmp").join("downloads").join(kopialens_state::random::hex(16)));
+    let name = format!("{}.zip", found.name);
+    let file = folder.0.join(&name);
+    std::fs::create_dir_all(&folder.0).map_err(|e| Refusal::failed(e.to_string()))?;
+    let command = crate::kopia::whole(&record, &["restore", &found.restored_from, &file.display().to_string(), "--no-progress"])?;
+    let reply = crate::help::apart(move || crate::kopia::answer(&command, None)).await?;
+    let Some(ready) = std::fs::File::open(&file).ok().filter(|_| reply.rc == 0) else {
+        let said: String = reply.err.trim().chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
+        return Err(Refusal::failed(if said.is_empty() { "could not build the zip".into() } else { said }));
+    };
+    let size = ready.metadata().map_or(0, |m| m.len());
+    let (pen, body) = crate::exports::written();
+    tokio::task::spawn_blocking(move || {
+        pen.copy(ready);
+        drop(folder);
+    });
+    let headers =
+        [(header::CONTENT_TYPE, HeaderValue::from_static("application/zip")), (header::CONTENT_DISPOSITION, attached(&name)?), (header::CONTENT_LENGTH, HeaderValue::from(size))];
+    Ok((headers, body).into_response())
 }
 
 /// Compares every file in the background; the page asks how far it is.

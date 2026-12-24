@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use keyring::{Entry, Error};
 
 const SERVICE: &str = "KopiaLens";
@@ -64,6 +65,17 @@ impl Keychain {
     pub fn remove(&self, account: String) {
         self.ask(move |service| delete(service, &account));
     }
+}
+
+/// A secret kopia has saved, under the names its own library gives. Nothing where the keychain isn't to be used.
+pub fn of_another_program(item: &str, user: &str) -> Option<String> {
+    if crate::variable("KOPIALENS_KEYCHAIN").as_deref() == Some("off") {
+        return None;
+    }
+    let entry = if cfg!(windows) { Entry::new_with_target(&format!("{item}:{user}"), item, user) } else { Entry::new(item, user) };
+    let text = String::from_utf8(entry.ok()?.get_secret().ok()?).ok()?;
+    let decoded = text.strip_prefix("go-keyring-base64:").and_then(|t| String::from_utf8(BASE64_STANDARD.decode(t).ok()?).ok());
+    decoded.or(Some(text)).filter(|secret| !secret.is_empty())
 }
 
 /// `None` where there is no such entry.

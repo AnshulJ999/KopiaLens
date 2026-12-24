@@ -14,12 +14,14 @@ mod coexist;
 mod cron;
 mod dashboard;
 mod deletes;
+mod describing;
 mod diagnostics;
 mod disk;
 mod engine;
 mod everything;
 mod excluded;
 mod exports;
+mod folders;
 mod free;
 mod gate;
 mod help;
@@ -33,6 +35,7 @@ mod layers;
 mod licence;
 mod listing;
 mod logging;
+mod mounts;
 mod notify;
 mod overview;
 mod own;
@@ -52,6 +55,7 @@ mod retention;
 mod run;
 mod saved;
 mod scanner;
+mod scripts;
 mod search;
 mod shell;
 mod signing;
@@ -130,6 +134,7 @@ pub struct App {
     pub hidden: free::Hidden,
     pub failures: web::Failures,
     pub checkin: checkin::Checkin,
+    pub mounts: mounts::Mounts,
     pub is_restart_wished: AtomicBool,
     /// Rung when the server is to end by itself.
     pub end: tokio::sync::Notify,
@@ -467,6 +472,24 @@ fn routes() -> Router<Shared> {
         .route("/api/index/status", read(overview::index_status))
         .route("/api/encryption/status", read(overview::encryption))
         .route("/api/actions/batch-detail", write(panels::batch_detail))
+        .route("/api/actions/remove-bat", write(scripts::removal_script))
+        .route("/api/actions/remove-list", write(scripts::removal_list))
+        .route("/api/actions/snapshot-delete", write(scripts::snapshot_commands))
+        .route("/api/actions/folders", read(folders::list))
+        .route("/api/actions/browse-folder", write(folders::browse))
+        .route("/api/actions/mounts", read(mounts::list))
+        .route("/api/actions/mount-open", write(mounts::open))
+        .route("/api/actions/mount-browse", write(mounts::browse))
+        .route("/api/actions/unmount", write(mounts::unmount))
+        .route("/api/actions/unmount-all", write(mounts::unmount_all))
+        .route("/api/restore/download", read(restoring::download))
+        .route("/api/restore/open", write(folders::open))
+        .route("/api/engine/snapshot-description", write(describing::of_snapshot))
+        .route("/api/stats/description", write(describing::of_connection))
+        .route("/api/client/scripts", write(describing::scripts))
+        .route("/api/snapshots/analyze", write(snapshots::analyze))
+        .route("/api/snapshots/analyze-all", write(snapshots::analyze_all))
+        .route("/api/snapshots/analyze-status", read(snapshots::analysis))
         .route("/api/actions/remove-detail", write(deletes::remove_detail))
         .route("/api/actions/remove-plan", write(deletes::remove_plan))
         .route("/api/jobs/start", write(starting::start))
@@ -657,6 +680,7 @@ async fn serve() -> std::io::Result<()> {
         hidden: free::Hidden::default(),
         failures: web::Failures::default(),
         checkin: checkin::Checkin::default(),
+        mounts: mounts::Mounts::default(),
         is_restart_wished: AtomicBool::new(false),
         end: tokio::sync::Notify::new(),
         behind: Mutex::default(),
@@ -669,6 +693,10 @@ async fn serve() -> std::io::Result<()> {
     engine::watch(&app);
     licence::begin(&app);
     checkin::begin(&app);
+    {
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || mounts::look_after(&app));
+    }
     if !app.is_demo {
         let app = app.clone();
         tokio::task::spawn_blocking(move || app.programs.ask_version(&app.own.settings));

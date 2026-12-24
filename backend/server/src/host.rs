@@ -63,7 +63,7 @@ fn system() -> &'static str {
     }
 }
 
-fn has_screen() -> bool {
+pub fn has_screen() -> bool {
     !in_container() && (cfg!(windows) || cfg!(target_os = "macos") || variable("DISPLAY").is_some() || variable("WAYLAND_DISPLAY").is_some())
 }
 
@@ -124,8 +124,23 @@ fn program(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|folder| folder.join(name)).find(|file| file.is_file())
 }
 
+/// The program that takes a mounted folder away on Linux.
+pub fn unmounter() -> Option<PathBuf> {
+    program("fusermount3").or_else(|| program("fusermount"))
+}
+
+/// A mount as the person finds it: outside of a container its folder has another name.
+pub fn shown_mount(app: &App, path: &str) -> String {
+    let outside = app.own.settings.text("mount_host_path");
+    let below = mount_folder(app).and_then(|root| path.strip_prefix(root.trim_end_matches('/')).map(str::to_owned));
+    match below.filter(|b| !outside.trim().is_empty() && (b.is_empty() || b.starts_with('/'))) {
+        Some(below) => format!("{}{below}", outside.trim().trim_end_matches(['/', '\\'])),
+        None => path.to_owned(),
+    }
+}
+
 /// Whether kopia can show a snapshot as a folder here, and if not, what is missing.
-fn mounting() -> (bool, &'static str) {
+pub fn mounting() -> (bool, &'static str) {
     if cfg!(windows) {
         return (true, "");
     }
@@ -140,14 +155,14 @@ fn mounting() -> (bool, &'static str) {
             if in_container() { "Mounting needs FUSE. Add the FUSE device to the container (see the Docker guide)." } else { "Mounting needs FUSE (install the fuse3 package)." };
         return (false, missing);
     }
-    if program("fusermount3").or_else(|| program("fusermount")).is_none() {
+    if unmounter().is_none() {
         return (false, "Mounting needs fusermount3 (install the fuse3 package).");
     }
     (true, "")
 }
 
 /// The folder snapshots are shown under. Windows uses drive letters.
-fn mount_folder(app: &App) -> Option<String> {
+pub fn mount_folder(app: &App) -> Option<String> {
     if cfg!(windows) {
         return None;
     }
