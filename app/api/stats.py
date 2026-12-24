@@ -138,7 +138,8 @@ def _maintenance_health(repo: str, maint: dict, status: dict) -> tuple[dict, lis
     runs: list[tuple] = []
     full_windows: list[tuple] = []
     pad = dt.timedelta(minutes=30)
-    for task, task_runs in (maint.get("schedule") or {}).get("runs", {}).items():
+    # A repository that never had maintenance says null.
+    for task, task_runs in ((maint.get("schedule") or {}).get("runs") or {}).items():
         full_task = task.startswith("full-") or task in _FULL_ONLY_TASKS
         for run in task_runs:
             start = _parse_ts(run.get("start") or "")
