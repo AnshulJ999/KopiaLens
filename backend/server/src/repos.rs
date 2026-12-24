@@ -1,0 +1,91 @@
+//! The repositories, as `repos.json` in the data folder lists them.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
+
+use kopialens_index::source::PathRules;
+use serde::Deserialize;
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Repo {
+    #[serde(deserialize_with = "text_or_number")]
+    pub id: String,
+    #[serde(default = "kopia")]
+    pub kind: String,
+    #[serde(default)]
+    pub demo: bool,
+    #[serde(default)]
+    pub path_overrides: HashMap<String, PathRules>,
+}
+
+fn kopia() -> String {
+    "kopia".into()
+}
+
+fn text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(t) => t,
+        other => other.to_string(),
+    })
+}
+
+#[derive(Default, Clone)]
+pub struct Listed {
+    pub all: Vec<Repo>,
+    /// Separator and case rules by source, which hold in every repository.
+    pub rules: HashMap<String, PathRules>,
+}
+
+impl Listed {
+    pub fn get(&self, id: &str) -> Option<&Repo> {
+        self.all.iter().find(|r| r.id == id)
+    }
+}
+
+/// Reads the file again whenever it has changed.
+pub struct Repos {
+    file: PathBuf,
+    read: Mutex<Option<(SystemTime, Arc<Listed>)>>,
+}
+
+impl Repos {
+    pub fn new(data: &Path) -> Self {
+        Repos { file: data.join("repos.json"), read: Mutex::default() }
+    }
+
+    pub fn list(&self) -> Arc<Listed> {
+        let mut read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = std::fs::metadata(&self.file).and_then(|m| m.modified()).ok();
+        if let (Some(at), Some((seen, list))) = (changed, read.as_ref())
+            && at == *seen
+        {
+            return list.clone();
+        }
+        let Some(at) = changed else { return Arc::default() };
+        match std::fs::read(&self.file).map_err(|e| e.to_string()).and_then(|t| parse(&t).map_err(|e| e.to_string())) {
+            Ok(list) => {
+                let list = Arc::new(list);
+                *read = Some((at, list.clone()));
+                list
+            }
+            Err(e) => {
+                tracing::error!("{} can't be read: {e}", self.file.display());
+                read.as_ref().map(|r| r.1.clone()).unwrap_or_default()
+            }
+        }
+    }
+}
+
+fn parse(text: &[u8]) -> serde_json::Result<Listed> {
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(default)]
+        repos: Vec<serde_json::Value>,
+    }
+    let file: File = serde_json::from_slice(text)?;
+    let all: Vec<Repo> = file.repos.into_iter().filter_map(|r| serde_json::from_value(r).inspect_err(|e| tracing::warn!("a repository record was skipped: {e}")).ok()).collect();
+    let rules = all.iter().flat_map(|r| r.path_overrides.clone()).collect();
+    Ok(Listed { all, rules })
+}

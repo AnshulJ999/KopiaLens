@@ -7,8 +7,8 @@ use rayon::prelude::*;
 
 use crate::error::{Error, Result};
 use crate::index::Index;
-use crate::model::Ids;
-use crate::search::{Best, Filter, Page, Sort, Test, blocks};
+use crate::scope::Files;
+use crate::search::{Best, Filter, Page, Sort, Test, everywhere};
 
 /// Several rows as one. Dates are places in the index's list of dates.
 #[derive(Clone, Debug)]
@@ -27,6 +27,25 @@ pub struct Merged {
     pub sources: u32,
 }
 
+impl Merged {
+    /// A single row on its own.
+    pub fn of(index: &Index, row: usize) -> Merged {
+        let rows = &index.rows;
+        Merged {
+            row,
+            folder: index.folder_of(row),
+            size: index.size(row),
+            packed: index.packed(row),
+            versions: rows.versions.get(row),
+            first_seen: rows.first_seen.get(row),
+            last_seen: rows.last_seen.get(row),
+            latest: rows.latest[row] != 0,
+            paths: 1,
+            sources: 1,
+        }
+    }
+}
+
 pub struct MergedHits {
     pub total: u64,
     pub rows: Vec<Merged>,
@@ -40,33 +59,23 @@ pub fn by_file(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) ->
     }
     let order = |a: &Merged, b: &Merged| in_order(index, page, a, b).then_with(|| by_path(index, a, b));
     let keep = page.offset.saturating_add(page.limit);
-    let parts: Vec<(u64, Vec<Merged>)> = blocks(index)
+    let parts: Vec<(u64, Vec<Merged>)> = everywhere(index)
         .into_par_iter()
         .map(|block| {
             let (mut total, mut best) = (0u64, Best::new(keep));
-            let mut same: Vec<usize> = vec![];
+            let mut files = Files::new(index);
             for folder in block {
                 if stop.load(Memory::Relaxed) {
                     break;
                 }
-                let mut settle = |same: &mut Vec<usize>| {
-                    while let Some(first) = same.first() {
-                        let host = &index.sources[index.rows.source.get(*first) as usize].host;
-                        let (mine, others): (Vec<usize>, Vec<usize>) = same.iter().partition(|r| index.sources[index.rows.source.get(**r) as usize].host == *host);
-                        let mut one = merge(index, folder, &mine);
-                        (one.size, one.packed) = (index.size(one.row), index.packed(one.row));
-                        total += 1;
-                        best.push(one, &order);
-                        *same = others;
-                    }
+                let mut add = |file: &[usize]| {
+                    let mut one = merge(index, folder, file);
+                    (one.size, one.packed) = (index.size(one.row), index.packed(one.row));
+                    total += 1;
+                    best.push(one, &order);
                 };
-                test.folder(folder, |row| {
-                    if same.first().is_some_and(|f| index.rows.name[*f] != index.rows.name[row]) {
-                        settle(&mut same);
-                    }
-                    same.push(row);
-                });
-                settle(&mut same);
+                test.folder(folder, |row| files.push(row, &mut add));
+                files.finish(&mut add);
             }
             (total, best.finish(&order))
         })
@@ -75,12 +84,13 @@ pub fn by_file(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) ->
 }
 
 /// One row per content, for finding identical files. Contents that tie stand in the order of their ids.
-pub fn by_content(index: &Index, filter: &Filter, page: Page, ids: &Ids, stop: &AtomicBool) -> Result<MergedHits> {
+pub fn by_content(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> Result<MergedHits> {
     let test = Test::new(index, filter);
+    let ids = index.id_order()?;
     if page.sort == Sort::Path {
         index.path_order();
     }
-    let mut found: Vec<(u32, u32, u32)> = blocks(index)
+    let mut found: Vec<(u32, u32, u32)> = everywhere(index)
         .into_par_iter()
         .flat_map_iter(|block| {
             let mut here = vec![];
@@ -94,9 +104,7 @@ pub fn by_content(index: &Index, filter: &Filter, page: Page, ids: &Ids, stop: &
         return Err(Error::Cancelled);
     }
     found.par_sort_unstable();
-    let order = |a: &Merged, b: &Merged| {
-        in_order(index, page, a, b).then_with(|| compare_ids(ids, &index.manifest.letters, index.rows.object[a.row] as usize, index.rows.object[b.row] as usize))
-    };
+    let order = |a: &Merged, b: &Merged| in_order(index, page, a, b).then_with(|| ids[index.rows.object[a.row] as usize].cmp(&ids[index.rows.object[b.row] as usize]));
     let keep = page.offset.saturating_add(page.limit);
     // Cut into blocks where the content changes
     const BLOCK: usize = 65_536;
@@ -171,10 +179,12 @@ fn merge_places(index: &Index, places: &[(u32, u32, u32)]) -> Merged {
     for (i, (_, folder, row)) in places.iter().enumerate() {
         let (folder, row) = (*folder, *row as usize);
         let last = rows.last_seen.get(row);
-        let newer = i == 0 || last > out.last_seen || last == out.last_seen && {
-            let path = || index.compare_paths((folder, rows.name[row]), (out.folder, rows.name[out.row]));
-            rank(row).cmp(&rank(out.row)).then_with(path) == Ordering::Greater
-        };
+        let newer = i == 0
+            || last > out.last_seen
+            || last == out.last_seen && {
+                let path = || index.compare_paths((folder, rows.name[row]), (out.folder, rows.name[out.row]));
+                rank(row).cmp(&rank(out.row)).then_with(path) == Ordering::Greater
+            };
         if newer {
             (out.row, out.folder, out.last_seen) = (row, folder, last);
         }
@@ -193,12 +203,4 @@ fn merge_places(index: &Index, places: &[(u32, u32, u32)]) -> Merged {
     }
     out.sources = sources.len() as u32;
     out
-}
-
-/// Two ids in the order of their texts.
-pub fn compare_ids(ids: &Ids, letters: &[String], a: usize, b: usize) -> Ordering {
-    if ids.letters[a] == ids.letters[b] {
-        return ids.hash[a * ids.width..(a + 1) * ids.width].cmp(&ids.hash[b * ids.width..(b + 1) * ids.width]);
-    }
-    ids.text(a, letters).cmp(&ids.text(b, letters))
 }

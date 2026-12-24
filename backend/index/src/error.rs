@@ -10,6 +10,9 @@ pub enum Error {
     /// The index is encrypted and its key isn't known.
     #[error("the index is encrypted and locked")]
     Locked,
+    /// A snapshot or folder newer than the index, or one kopia couldn't read when the index was made.
+    #[error("the index doesn't hold this folder")]
+    NotHeld,
     #[error("the index is damaged: {0}")]
     Damaged(String),
     /// Written by another version of KopiaLens.

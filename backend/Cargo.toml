@@ -26,3 +26,11 @@ expect_used = "warn"
 [profile.release]
 codegen-units = 16
 debug = "line-tables-only"
+
+# For trying things out: nearly as fast as release, and quick to build again
+[profile.quick]
+inherits = "release"
+opt-level = 2
+codegen-units = 256
+incremental = true
+debug = false

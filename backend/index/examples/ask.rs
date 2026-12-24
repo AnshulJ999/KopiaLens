@@ -12,7 +12,7 @@ use kopialens_index::store::Store;
 fn main() -> kopialens_index::Result<()> {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let start = Instant::now();
-    let index = Index::load(&Store::open(Path::new(&words[0]), None)?, &HashMap::new())?;
+    let index = Index::load(Store::open(Path::new(&words[0]), None)?, &HashMap::new())?;
     println!("loaded in {:.0} ms, {} MB", start.elapsed().as_secs_f64() * 1e3, index.bytes() / 1_000_000);
     let never = AtomicBool::new(false);
     for text in &words[1..] {

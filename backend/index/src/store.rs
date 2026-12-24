@@ -4,11 +4,12 @@
 //! The tables hold the facts (what kopia said), the ids, and three that follow from the facts and are
 //! kept because loading them needs a third of the memory of working them out again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use arrow_array::{Array, ArrayRef};
 use arrow_array::types::{Int64Type, UInt8Type, UInt32Type, UInt64Type};
+use arrow_array::{Array, ArrayRef};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +49,7 @@ pub struct Store {
     pub folder: PathBuf,
     pub manifest: Manifest,
     key: Option<Key>,
+    opened: Mutex<HashMap<String, Arc<Table>>>,
 }
 
 impl Store {
@@ -65,10 +67,20 @@ impl Store {
         if manifest.encrypted && key.is_none() {
             return Err(Error::Locked);
         }
-        Ok(Store { folder: folder.to_path_buf(), manifest, key })
+        Ok(Store { folder: folder.to_path_buf(), manifest, key, opened: Mutex::default() })
     }
 
-    pub fn table(&self, name: &str) -> Result<Table> {
+    pub fn table(&self, name: &str) -> Result<Arc<Table>> {
+        let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(t) = opened.get(name) {
+            return Ok(t.clone());
+        }
+        let table = Arc::new(self.open_table(name)?);
+        opened.insert(name.to_owned(), table.clone());
+        Ok(table)
+    }
+
+    fn open_table(&self, name: &str) -> Result<Table> {
         let files = self.manifest.tables.get(name).ok_or_else(|| Error::Damaged(format!("the manifest names no table {name}")))?;
         let [file] = files.as_slice() else {
             return Err(Error::Damaged(format!("table {name} has {} parts", files.len())));
@@ -102,12 +114,7 @@ impl Store {
 
     pub fn snapshots(&self) -> Result<Snapshots> {
         let t = self.table("snapshots")?;
-        Ok(Snapshots {
-            first: self.starts("sources", "snapshots")?,
-            id: t.texts("id")?,
-            start: t.numbers::<Int64Type>("start", 0)?,
-            root: t.numbers::<UInt32Type>("root", NONE)?,
-        })
+        Ok(Snapshots { first: self.starts("sources", "snapshots")?, id: t.texts("id")?, start: t.numbers::<Int64Type>("start", 0)?, root: t.numbers::<UInt32Type>("root", NONE)? })
     }
 
     pub fn paths(&self) -> Result<Paths> {
@@ -325,11 +332,7 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
         ),
         (
             "pieces",
-            vec![
-                ("packed", column_u32(c.packed[objects..].to_vec())),
-                ("sources", part(&c.sources, objects, c.packed.len())),
-                ("pairs", part(&c.pairs, objects, c.packed.len())),
-            ],
+            vec![("packed", column_u32(c.packed[objects..].to_vec())), ("sources", part(&c.sources, objects, c.packed.len())), ("pairs", part(&c.pairs, objects, c.packed.len()))],
         ),
         ("splits", vec![("object", column_u32(c.splits.object.clone())), ("pieces", column_u32(counts(&c.splits.first)))]),
         ("split_pieces", vec![("content", column_u32(c.splits.piece.clone()))]),

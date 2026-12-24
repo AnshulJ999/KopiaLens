@@ -7,6 +7,7 @@ use rayon::prelude::*;
 
 use crate::error::{Error, Result};
 use crate::index::Index;
+use crate::scope::blocks;
 use crate::text::{Pattern, lower};
 
 /// What a file has to be like. Everything left at its default lets every file through.
@@ -43,7 +44,10 @@ pub struct Test<'a> {
 enum Text {
     Any,
     /// The text can only stand inside one name: which names hold it, and which folders lie below one that does.
-    Within { names: Vec<bool>, folders: Vec<bool> },
+    Within {
+        names: Vec<bool>,
+        folders: Vec<bool>,
+    },
     /// It can begin in a folder's path and end in the file's name.
     Across(Pattern),
 }
@@ -135,7 +139,7 @@ impl<'a> Test<'a> {
 /// Which contents stand at this many different paths, counting each file's newest version.
 fn contents_at_paths(index: &Index, at_least: u32) -> Vec<bool> {
     let counts: Vec<AtomicU32> = (0..index.contents.size.len()).map(|_| AtomicU32::new(0)).collect();
-    blocks(index).into_par_iter().for_each(|block| {
+    everywhere(index).into_par_iter().for_each(|block| {
         let mut here: Vec<u32> = vec![];
         for path in block {
             let files = index.files_in(path);
@@ -157,18 +161,9 @@ fn contents_at_paths(index: &Index, at_least: u32) -> Vec<bool> {
     counts.into_iter().map(|c| c.into_inner() >= at_least).collect()
 }
 
-/// The folders in runs of about as many files each, for sharing the work out.
-pub fn blocks(index: &Index) -> Vec<std::ops::Range<u32>> {
-    const FILES: u32 = 32_768;
-    let first = &index.rows.first_of;
-    let (mut out, mut from) = (vec![], 0u32);
-    while (from as usize) < index.path_count() {
-        let goal = first[from as usize].saturating_add(FILES);
-        let to = (first.partition_point(|f| *f < goal) as u32).clamp(from + 1, index.path_count() as u32);
-        out.push(from..to);
-        from = to;
-    }
-    out
+/// All folders in runs of about as many files each.
+pub fn everywhere(index: &Index) -> Vec<std::ops::Range<u32>> {
+    blocks(index, 0..index.path_count() as u32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -248,7 +243,7 @@ pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> R
             .then_with(|| index.source_rank[index.rows.source.get(a.row) as usize].cmp(&index.source_rank[index.rows.source.get(b.row) as usize]))
             .then_with(path)
     };
-    let parts: Vec<(u64, Vec<Hit>)> = blocks(index)
+    let parts: Vec<(u64, Vec<Hit>)> = everywhere(index)
         .into_par_iter()
         .map(|block| {
             let (mut total, mut best) = (0u64, Best::new(keep));
@@ -319,7 +314,7 @@ impl<T> Best<T> {
 pub fn copies(index: &Index, objects: &[u32]) -> ahash::HashMap<u32, (u32, u32)> {
     let mut wanted = vec![false; index.contents.size.len()];
     objects.iter().for_each(|o| wanted[*o as usize] = true);
-    let mut found: Vec<(u32, u32, u32, u32)> = blocks(index)
+    let mut found: Vec<(u32, u32, u32, u32)> = everywhere(index)
         .into_par_iter()
         .flat_map_iter(|block| {
             let mut here = vec![];

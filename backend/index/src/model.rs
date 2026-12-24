@@ -21,10 +21,8 @@ pub const ODD_MODE: u8 = 127;
 pub const NO_TIME: i64 = i64::MIN;
 
 /// File modes as kopia writes them. Stored as the position, so new ones are only ever added at the end.
-pub const MODES: [&str; 19] = [
-    "0666", "0777", "0555", "0444", "0644", "0755", "0600", "0700", "0640", "0750", "0664", "0775", "0660", "0770", "0400", "0500", "040000755", "020000755",
-    "04000777",
-];
+pub const MODES: [&str; 19] =
+    ["0666", "0777", "0555", "0444", "0644", "0755", "0600", "0700", "0640", "0750", "0664", "0775", "0660", "0770", "0400", "0500", "040000755", "020000755", "04000777"];
 
 /// What kopia wrote about everything inside a folder. Numbers are -1 where it wrote none.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -431,15 +429,19 @@ impl Ids {
     }
 
     pub fn text(&self, i: usize, letters: &[String]) -> String {
-        let hash = &self.hash[i * self.width..(i + 1) * self.width];
-        let mut out = letters.get(self.letters[i] as usize).cloned().unwrap_or_default();
-        out.reserve(self.width * 2);
-        for byte in hash {
-            out.push(char::from(b"0123456789abcdef"[(byte >> 4) as usize]));
-            out.push(char::from(b"0123456789abcdef"[(byte & 15) as usize]));
-        }
-        out
+        id_text(letters.get(self.letters[i] as usize).map_or("", String::as_str), &self.hash[i * self.width..(i + 1) * self.width])
     }
+}
+
+/// An id as kopia writes it.
+pub fn id_text(letters: &str, hash: &[u8]) -> String {
+    let mut out = String::with_capacity(letters.len() + hash.len() * 2);
+    out.push_str(letters);
+    for byte in hash {
+        out.push(char::from(b"0123456789abcdef"[(byte >> 4) as usize]));
+        out.push(char::from(b"0123456789abcdef"[(byte & 15) as usize]));
+    }
+    out
 }
 
 /// An id taken apart: its letters and its hash.

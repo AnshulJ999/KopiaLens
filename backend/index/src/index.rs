@@ -5,24 +5,30 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::OnceLock;
 
+use arrow_array::types::UInt8Type;
 use rayon::prelude::*;
 
 use crate::column::{Column, NONE};
 use crate::error::{Error, Result};
-use crate::model::{Contents, Paths, Rows, Snapshots};
+use crate::history::History;
+use crate::model::{Contents, Paths, Rows, Snapshots, id_text};
 use crate::source::{PathRules, Source, separator_of};
 use crate::store::{Manifest, Store};
+use crate::table::{fixed, numbers};
 use crate::text::{Names, extension, lower};
 
 /// A network share is one place, though its path has four parts: two empty ones, the computer, the share.
-const SHARE_DEPTH: u32 = 4;
+pub const SHARE_DEPTH: u32 = 4;
 
 pub struct Index {
+    pub store: Store,
     pub manifest: Manifest,
     pub names: Names,
     pub sources: Vec<Source>,
     /// Each source's place among all of them in alphabetical order.
     pub source_rank: Vec<u32>,
+    /// A number per computer: sources with the same one are on the same computer.
+    pub computer: Vec<u32>,
     pub snapshots: Snapshots,
     pub paths: Paths,
     /// How many parts a path has: 1 for a drive.
@@ -33,6 +39,8 @@ pub struct Index {
     pub object_packed: Vec<u64>,
     extensions: OnceLock<Extensions>,
     path_order: OnceLock<Vec<u32>>,
+    history: OnceLock<History>,
+    id_order: OnceLock<Vec<u64>>,
 }
 
 /// Every name's extension, as a place in the alphabet of all extensions.
@@ -42,7 +50,7 @@ pub struct Extensions {
 }
 
 impl Index {
-    pub fn load(store: &Store, rules: &HashMap<String, PathRules>) -> Result<Index> {
+    pub fn load(store: Store, rules: &HashMap<String, PathRules>) -> Result<Index> {
         let ((names, paths), (rows, contents)) = rayon::join(|| rayon::join(|| store.names(), || store.paths()), || rayon::join(|| store.rows(), || store.contents()));
         let (names, paths, rows, contents) = (names?, paths?, rows?, contents?);
         let sources: Vec<Source> = store.sources()?.iter().map(|k| Source::new(k, rules)).collect();
@@ -60,15 +68,19 @@ impl Index {
         let mut source_rank = vec![0; sources.len()];
         by_key.iter().enumerate().for_each(|(rank, s)| source_rank[*s] = rank as u32);
 
+        let computer = sources.iter().map(|s| sources.iter().position(|o| o.host == s.host).unwrap_or(0) as u32).collect();
+
         let mut object_packed: Vec<u64> = contents.packed[..contents.size.len()].iter().map(|b| *b as u64).collect();
         for i in 0..contents.splits.first_folder as usize {
             object_packed[contents.splits.object[i] as usize] = contents.splits.pieces(i).iter().map(|p| contents.packed[*p as usize] as u64).sum();
         }
         Ok(Index {
             manifest: store.manifest.clone(),
+            store,
             names,
             sources,
             source_rank,
+            computer,
             snapshots,
             paths,
             depth,
@@ -77,7 +89,40 @@ impl Index {
             object_packed,
             extensions: OnceLock::new(),
             path_order: OnceLock::new(),
+            history: OnceLock::new(),
+            id_order: OnceLock::new(),
         })
+    }
+
+    /// A number per file object that puts them in the order of kopia's ids: the first eight characters.
+    pub fn id_order(&self) -> Result<&Vec<u64>> {
+        if let Some(o) = self.id_order.get() {
+            return Ok(o);
+        }
+        let letters = &self.manifest.letters;
+        let parts = self.store.table("object_ids")?.scan(&["hash", "letters"], |b| {
+            let (hash, code) = (fixed(b, "hash")?, numbers::<UInt8Type>(b, "letters")?);
+            Ok((0..b.num_rows())
+                .map(|i| {
+                    let start = id_text(letters.get(code.value(i) as usize).map_or("", String::as_str), hash.value(i).get(..8).unwrap_or_default());
+                    start.bytes().chain(std::iter::repeat(0)).take(8).fold(0u64, |n, b| n << 8 | b as u64)
+                })
+                .collect::<Vec<u64>>())
+        })?;
+        let order = parts.concat();
+        if order.len() != self.contents.size.len() {
+            return Err(Error::Damaged("there isn't one id per file object".into()));
+        }
+        Ok(self.id_order.get_or_init(|| order))
+    }
+
+    /// Which folder object stood where, loaded when it is first asked for.
+    pub fn history(&self) -> Result<&History> {
+        if let Some(h) = self.history.get() {
+            return Ok(h);
+        }
+        let loaded = History::load(self)?;
+        Ok(self.history.get_or_init(|| loaded))
     }
 
     /// Bytes held, roughly.
@@ -100,6 +145,7 @@ impl Index {
             + self.object_packed.capacity() * 8
             + words(&self.contents.packed)
             + words(&self.contents.splits.piece)
+            + self.history.get().map_or(0, History::bytes)
     }
 
     // ---- paths
@@ -190,7 +236,11 @@ impl Index {
     /// case counts for the sources that don't tell case apart.
     pub fn find_folder(&self, text: &str) -> Vec<Found> {
         let separator = separator_of(text);
-        let text = text.trim_end_matches(separator);
+        self.find_parts(separator, text.trim_end_matches(separator))
+    }
+
+    /// The same for a path without a separator at its end, which for `/` is an empty text.
+    pub fn find_parts(&self, separator: char, text: &str) -> Vec<Found> {
         if text.is_empty() && separator != '/' {
             return vec![];
         }
@@ -255,6 +305,13 @@ impl Index {
         files.start + names.partition_point(|n| *n < name)..files.start + names.partition_point(|n| *n <= name)
     }
 
+    /// The row of a name in a folder in one source.
+    pub fn row_of(&self, folder: u32, name: u32, source: u32) -> Option<usize> {
+        let files = self.files_in(folder);
+        let first = files.start + self.rows.name[files.clone()].partition_point(|n| *n < name);
+        (first..files.end).take_while(|r| self.rows.name[*r] == name).find(|r| self.rows.source.get(*r) == source)
+    }
+
     pub fn find_row(&self, source: usize, full_path: &str) -> Option<usize> {
         self.find_rows(full_path).find(|r| self.rows.source.get(*r) as usize == source)
     }
@@ -283,9 +340,11 @@ impl Index {
 
     pub fn extensions(&self) -> &Extensions {
         self.extensions.get_or_init(|| {
-            let mut all: Vec<String> = (0..self.names.len() as u32).into_par_iter().map(|n| extension(self.names.folded(n))).collect::<ahash::HashSet<_>>().into_iter().map(str::to_owned).collect();
+            let mut all: Vec<String> =
+                (0..self.names.len() as u32).into_par_iter().map(|n| extension(self.names.folded(n))).collect::<ahash::HashSet<_>>().into_iter().map(str::to_owned).collect();
             all.par_sort_unstable();
-            let of_name = (0..self.names.len() as u32).into_par_iter().map(|n| all.binary_search_by(|e| e.as_str().cmp(extension(self.names.folded(n)))).unwrap_or(0) as u32).collect();
+            let of_name =
+                (0..self.names.len() as u32).into_par_iter().map(|n| all.binary_search_by(|e| e.as_str().cmp(extension(self.names.folded(n)))).unwrap_or(0) as u32).collect();
             Extensions { of_name: Column::new(of_name), all }
         })
     }

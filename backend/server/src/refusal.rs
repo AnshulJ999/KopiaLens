@@ -1,0 +1,63 @@
+//! Every way a request can end without its answer, and what is sent then.
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use kopialens_index::Error;
+use serde_json::{Value, json};
+
+#[derive(Debug)]
+pub enum Refusal {
+    /// The request can't be answered as it was asked: a status and a sentence for the person.
+    Said(StatusCode, String),
+    /// Missing or unreadable values, each described.
+    Wrong(Vec<Value>),
+    Index(Error),
+    /// Nothing here answers this; the stand-in may.
+    NotOurs,
+}
+
+impl Refusal {
+    pub fn bad(text: impl Into<String>) -> Self {
+        Refusal::Said(StatusCode::BAD_REQUEST, text.into())
+    }
+
+    pub fn missing(text: impl Into<String>) -> Self {
+        Refusal::Said(StatusCode::NOT_FOUND, text.into())
+    }
+
+    pub fn failed(text: impl Into<String>) -> Self {
+        Refusal::Said(StatusCode::INTERNAL_SERVER_ERROR, text.into())
+    }
+}
+
+impl From<Error> for Refusal {
+    fn from(e: Error) -> Self {
+        match e {
+            Error::NotHeld => Refusal::NotOurs,
+            other => Refusal::Index(other),
+        }
+    }
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        let (status, body) = match self {
+            Refusal::Said(status, text) => (status, json!({"detail": text})),
+            Refusal::Wrong(all) => (StatusCode::UNPROCESSABLE_ENTITY, json!({"detail": all})),
+            Refusal::Index(Error::NoIndex) => {
+                (StatusCode::SERVICE_UNAVAILABLE, json!({"detail": "This repo has not been indexed yet. Run an index to populate it.", "offline": true, "reason": "not indexed"}))
+            }
+            Refusal::Index(Error::Locked) => {
+                (StatusCode::LOCKED, json!({"locked": true, "detail": "the index is encrypted and locked - unlock it to read this repo", "unlock": "/api/encryption/status"}))
+            }
+            Refusal::Index(Error::Cancelled) => (StatusCode::from_u16(499).unwrap_or(StatusCode::REQUEST_TIMEOUT), json!({"detail": "Cancelled."})),
+            Refusal::Index(e) => {
+                tracing::error!("a question failed: {e}");
+                (StatusCode::INTERNAL_SERVER_ERROR, json!({"detail": e.to_string()}))
+            }
+            Refusal::NotOurs => (StatusCode::NOT_FOUND, json!({"detail": "Not Found"})),
+        };
+        (status, Json(body)).into_response()
+    }
+}

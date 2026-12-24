@@ -73,10 +73,7 @@ impl Table {
 
     /// Runs `f` over the whole table in blocks, on all threads, and returns the results in the table's order.
     pub fn scan<T: Send>(&self, columns: &[&str], f: impl Fn(&RecordBatch) -> Result<T> + Sync) -> Result<Vec<T>> {
-        let parts: Vec<Result<Vec<T>>> = (0..self.groups().len())
-            .into_par_iter()
-            .map(|g| self.group(g, columns, GROUP)?.map(|b| f(&b?)).collect())
-            .collect();
+        let parts: Vec<Result<Vec<T>>> = (0..self.groups().len()).into_par_iter().map(|g| self.group(g, columns, GROUP)?.map(|b| f(&b?)).collect()).collect();
         let mut out = Vec::with_capacity(parts.len());
         for p in parts {
             out.extend(p?);
@@ -134,24 +131,25 @@ impl Table {
         Ok(all)
     }
 
-    /// Rows `from..to` of some columns, reading only the blocks that hold them.
-    pub fn range(&self, columns: &[&str], from: usize, to: usize) -> Result<Vec<RecordBatch>> {
-        let (mut at, mut out) = (0, vec![]);
-        for (g, n) in self.groups().into_iter().enumerate() {
-            if at < to && at + n > from {
-                let mut row = at;
-                for batch in self.group(g, columns, GROUP)? {
-                    let batch = batch?;
-                    let (a, b) = (from.max(row), to.min(row + batch.num_rows()));
-                    if a < b {
-                        out.push(batch.slice(a - row, b - a));
-                    }
-                    row += batch.num_rows();
-                }
-            }
-            at += n;
+    /// The number of each block's first row, and after them the number of rows.
+    pub fn block_starts(&self) -> Vec<usize> {
+        let mut at = 0;
+        std::iter::once(0)
+            .chain(self.groups().into_iter().map(|n| {
+                at += n;
+                at
+            }))
+            .collect()
+    }
+
+    /// Some columns of one block, unpacked.
+    pub fn block(&self, block: usize, columns: &[&str]) -> Result<RecordBatch> {
+        let parts = self.group(block, columns, GROUP)?.collect::<Result<Vec<_>>>()?;
+        match parts.as_slice() {
+            [one] => Ok(one.clone()),
+            [] => Err(Error::Damaged(format!("{} has an empty block", self.path.display()))),
+            [first, ..] => Ok(arrow_select::concat::concat_batches(&first.schema(), &parts)?),
         }
-        Ok(out)
     }
 }
 
@@ -222,10 +220,8 @@ pub fn write(path: &Path, columns: Vec<(&str, ArrayRef)>, key: Option<&Key>) -> 
         table.slice(from, GROUP.min(table.num_rows() - from))
     };
     let sample = [block(groups / 3), block(2 * groups / 3)];
-    let picked: Vec<Result<(ColumnPath, Option<Encoding>)>> = (0..table.num_columns())
-        .into_par_iter()
-        .map(|c| Ok((ColumnPath::from(table.schema_ref().field(c).name().as_str()), smallest(&sample, c)?)))
-        .collect();
+    let picked: Vec<Result<(ColumnPath, Option<Encoding>)>> =
+        (0..table.num_columns()).into_par_iter().map(|c| Ok((ColumnPath::from(table.schema_ref().field(c).name().as_str()), smallest(&sample, c)?))).collect();
     let mut plan = base();
     for p in picked {
         let (column, encoding) = p?;

@@ -231,7 +231,9 @@ pub fn read(folder: &Path, key: Option<&Key>, rules: &HashMap<String, PathRules>
     let oddities = oddities(&tent, &e_type, &new_entry)?;
 
     // --- what is stored
-    let (contents, piece_cid) = contents(&open, has("crefo"), object_size, &object_cid, &object_of, &dir_of_cid, &new_dir, cids)?;
+    let is_split = |c: u32| raw[c as usize].as_ref().is_some_and(|(code, _)| letters[*code as usize].starts_with('I'));
+    let split: Vec<u32> = object_cid.iter().enumerate().filter(|(_, c)| is_split(**c)).map(|(i, _)| i as u32).collect();
+    let (contents, piece_cid) = contents(&open, has("crefo"), object_size, &split, &object_cid, &object_of, &dir_of_cid, &new_dir, cids)?;
     let folder_cid: Vec<u32> = order.iter().map(|d| cid_of_dir[*d as usize]).collect();
     let lookup = |table: &str, value: &str| -> Result<Vec<u32>> {
         let mut by = vec![0u32; cids];
@@ -282,7 +284,9 @@ fn snapshots(isnaps: &Old, keys: &[(i64, String)], raw: &[Option<(u8, Vec<u8>)>]
     let all: Vec<(String, i64, String, String)> = isnaps
         .scan(&["source", "start_time", "snapshot_id", "root_obj"], |b| {
             let (s, t, i, r) = (texts(b, "source")?, numbers::<TimestampMicrosecondType>(b, "start_time")?, texts(b, "snapshot_id")?, texts(b, "root_obj")?);
-            Ok((0..s.len()).map(|k| (s.value(k).to_owned(), t.value(k), i.value(k).to_owned(), if r.is_null(k) { String::new() } else { r.value(k).to_owned() })).collect::<Vec<_>>())
+            Ok((0..s.len())
+                .map(|k| (s.value(k).to_owned(), t.value(k), i.value(k).to_owned(), if r.is_null(k) { String::new() } else { r.value(k).to_owned() }))
+                .collect::<Vec<_>>())
         })?
         .concat();
     let wanted: AHashMap<(&str, Vec<u8>), u32> = all.iter().filter_map(|x| parse_id(&x.3)).map(|id| (id, NONE)).collect();
@@ -375,10 +379,19 @@ fn oddities(tent: &Old, e_type: &[i8], new_entry: &[u32]) -> Result<Vec<Oddity>>
     Ok(out)
 }
 
-/// Sizes, uses, and the pieces of split objects. Returns today's number of each piece as well.
+/// Sizes, uses, and the pieces of split objects. Returns today's number of each piece as well. `split` are
+/// the file objects that have pieces: one whose pieces the old index doesn't know gets an empty list.
 #[allow(clippy::too_many_arguments)]
 fn contents(
-    open: &dyn Fn(&str) -> Result<Old>, has_pairs: bool, size: Vec<u64>, object_cid: &[u32], object_of: &[u32], dir_of_cid: &[u32], new_dir: &[u32], cids: usize,
+    open: &dyn Fn(&str) -> Result<Old>,
+    has_pairs: bool,
+    size: Vec<u64>,
+    split: &[u32],
+    object_cid: &[u32],
+    object_of: &[u32],
+    dir_of_cid: &[u32],
+    new_dir: &[u32],
+    cids: usize,
 ) -> Result<(Contents, Vec<u32>)> {
     let tpart = open("tpart")?;
     let mut parts: Vec<(i32, i32, i32)> = tpart
@@ -401,6 +414,8 @@ fn contents(
             Some((true, folder, list))
         })
         .collect();
+    let known: AHashSet<u32> = lists.iter().filter(|l| !l.0).map(|l| l.1).collect();
+    lists.extend(split.iter().filter(|o| !known.contains(o)).map(|o| (false, *o, [].as_slice())));
     lists.sort_unstable_by_key(|l| (l.0, l.1));
 
     let mut number = vec![NONE; cids];

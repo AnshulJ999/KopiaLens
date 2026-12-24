@@ -1,0 +1,524 @@
+//! Search: files, folders ranked by what is in them, and both in one list.
+
+use std::cmp::Ordering;
+use std::sync::atomic::AtomicBool;
+
+use kopialens_index::groups::{By, Group, Levels, Wanted, group};
+use kopialens_index::index::Index;
+use kopialens_index::merged::{Merged, by_content, by_file};
+use kopialens_index::search::{Filter, Page, Sort, copies, files, split_extensions};
+use kopialens_index::source::separator_of;
+use serde::Serialize;
+use serde_json::json;
+
+use crate::asked::{Asked, Query};
+use crate::refusal::Refusal;
+use crate::{Answer, Shared, sent, times};
+
+const GB: f64 = 1_000_000_000.0;
+/// How far a list over all repositories can be paged: each of them has to return everything before it.
+const ALL_REPOS_DEPTH: usize = 20_000;
+const FOLDERS_IN_A_LIST: usize = 500;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Rows {
+    /// One per file and source.
+    Each,
+    ByFile,
+    ByContent,
+}
+
+/// What the Search page asked for, the repository and the page aside.
+#[derive(Clone)]
+struct Question {
+    filter: Filter,
+    rows: Rows,
+    /// The column as it was named.
+    sort: String,
+    descending: bool,
+    check_disk: bool,
+}
+
+impl Question {
+    fn column(&self) -> Sort {
+        Sort::named(&self.sort).unwrap_or(Sort::Size)
+    }
+
+    fn page(&self, offset: usize, limit: usize) -> Page {
+        Page { sort: self.column(), descending: self.descending, offset, limit }
+    }
+}
+
+fn date(q: &Query, name: &str) -> Result<Option<i64>, Refusal> {
+    let Some(text) = q.text(name) else { return Ok(None) };
+    let read = times::read(&text);
+    read.map(Some).ok_or_else(|| Refusal::bad(format!("{name}: {text:?} isn't a date")))
+}
+
+fn question(q: &mut Query) -> Result<Question, Refusal> {
+    let deleted_only = q.yes("deleted_only");
+    let largest = q.yes("largest");
+    let over_gb = q.number("over_gb", 0.0);
+    let (min_gb, max_gb) = (q.number("min_gb", 0.0), q.number("max_gb", 0.0));
+    let min_versions = q.count("min_versions", 0) as u32;
+    let at_paths = q.count("shared_min", 0) as u32;
+    let dedupe = q.yes("dedupe");
+    let bytes = |gb: f64| (gb * GB) as u64;
+    let mut min_size = if min_gb != 0.0 { bytes(min_gb) } else { bytes(over_gb) };
+    if largest && min_size == 0 {
+        min_size = 1;
+    }
+    let sources = q.text("source").map(|list| list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect());
+    Ok(Question {
+        filter: Filter {
+            text: q.text_or("q", ""),
+            deleted_only,
+            latest_only: false,
+            min_size,
+            max_size: bytes(max_gb),
+            sources,
+            extensions: split_extensions(&q.text_or("ext", "")),
+            without_extensions: split_extensions(&q.text_or("ext_exclude", "")),
+            seen_from: date(q, "date_from")?,
+            seen_to: date(q, "date_to")?,
+            first_from: date(q, "first_from")?,
+            min_versions,
+            at_paths,
+        },
+        rows: match (dedupe, q.text_or("dedupe_by", "path").as_str()) {
+            (false, _) => Rows::Each,
+            (true, "content") => Rows::ByContent,
+            (true, _) => Rows::ByFile,
+        },
+        sort: q.text_or("sort", "size"),
+        descending: !q.text_or("dir", "desc").eq_ignore_ascii_case("asc"),
+        check_disk: q.yes("confirm_exists"),
+    })
+}
+
+#[derive(Serialize, Clone)]
+struct FileLine {
+    source: String,
+    full_path: String,
+    name: String,
+    ext: String,
+    size: u64,
+    physical: u64,
+    exclusive: Option<u64>,
+    versions: u32,
+    first_seen: String,
+    last_seen: String,
+    in_latest: bool,
+    copies: u32,
+    sources: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on_disk: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repo: Option<String>,
+    #[serde(skip)]
+    first: i64,
+    #[serde(skip)]
+    last: i64,
+}
+
+struct Found {
+    lines: Vec<FileLine>,
+    total: u64,
+}
+
+fn find(index: &Index, q: &Question, offset: usize, limit: usize, stop: &AtomicBool) -> Result<Found, Refusal> {
+    let page = q.page(offset, limit);
+    let (total, rows): (u64, Vec<(Merged, bool)>) = match q.rows {
+        Rows::Each => {
+            let hits = files(index, &q.filter, page, stop)?;
+            (hits.total, hits.rows.into_iter().map(|r| (Merged::of(index, r), true)).collect())
+        }
+        Rows::ByFile => {
+            let hits = by_file(index, &q.filter, page, stop)?;
+            (hits.total, hits.rows.into_iter().map(|m| (m, true)).collect())
+        }
+        Rows::ByContent => {
+            let hits = by_content(index, &q.filter, page, stop)?;
+            (hits.total, hits.rows.into_iter().map(|m| (m, false)).collect())
+        }
+    };
+    // Copies are counted over the whole repository, except where the rows already are contents
+    let objects: Vec<u32> = rows.iter().filter(|r| r.1).map(|r| index.rows.object[r.0.row]).collect();
+    let copies = if objects.is_empty() { Default::default() } else { copies(index, &objects) };
+    let lines = rows
+        .into_iter()
+        .map(|(m, count)| {
+            let name = index.rows.name[m.row];
+            let folded = index.names.folded(name);
+            let (first, last) = (index.rows.dates[m.first_seen as usize], index.rows.dates[m.last_seen as usize]);
+            let (paths, sources) = if count { copies.get(&index.rows.object[m.row]).copied().unwrap_or((1, 1)) } else { (m.paths, m.sources) };
+            FileLine {
+                source: index.sources[index.rows.source.get(m.row) as usize].key.clone(),
+                full_path: index.file_path(m.folder, name),
+                name: index.names.get(name).to_owned(),
+                ext: kopialens_index::text::extension(folded).to_owned(),
+                size: m.size,
+                physical: m.packed,
+                exclusive: None,
+                versions: m.versions,
+                first_seen: times::iso(first),
+                last_seen: times::iso(last),
+                in_latest: m.latest,
+                copies: paths,
+                sources,
+                on_disk: None,
+                repo: None,
+                first,
+                last,
+            }
+        })
+        .collect();
+    Ok(Found { lines, total })
+}
+
+fn is_ranked(sort: &str) -> bool {
+    matches!(sort, "stored" | "frees")
+}
+
+pub async fn search(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    let (limit, offset) = (q.count("limit", 500), q.count("offset", 0));
+    let question = question(&mut q);
+    q.checked()?;
+    let question = question?;
+    if is_ranked(&question.sort) {
+        return Err(Refusal::NotOurs);
+    }
+    let check_disk = question.check_disk && !app.is_demo && app.repos.list().get(&repo).is_some_and(|r| !r.demo);
+    let mut found = app.ask(&repo, move |index, stop| find(index, &question, offset, limit, stop)).await?;
+    if check_disk {
+        found.lines.iter_mut().for_each(|l| l.on_disk = Some(std::path::Path::new(&l.full_path).exists()));
+    }
+    sent(json!({"results": found.lines, "total": found.total, "offset": offset, "limit": limit, "ranked": {"available": false, "kind": null, "count": 0}}))
+}
+
+/// One list over every repository. Each returns everything up to the page's end, so it can't go on for ever.
+pub async fn all_repos(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (limit, offset) = (q.count("limit", 500), q.count("offset", 0));
+    let question = question(&mut q);
+    q.checked()?;
+    let mut question = question?;
+    question.filter.sources = None;
+    question.check_disk = false;
+    if offset + limit > ALL_REPOS_DEPTH {
+        return Err(Refusal::bad("Across all repositories, results stop at 20,000. Narrow the search to see more."));
+    }
+    if Sort::named(&question.sort).is_none() {
+        question.sort = "physical".into();
+    }
+    let (mut lines, mut total, mut searched, mut skipped) = (vec![], 0, vec![], vec![]);
+    for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia") {
+        let mine = question.clone();
+        match app.ask(&repo.id, move |index, stop| find(index, &mine, 0, offset + limit, stop)).await {
+            Ok(found) => {
+                total += found.total;
+                lines.extend(found.lines.into_iter().map(|l| FileLine { repo: Some(repo.id.clone()), ..l }));
+                searched.push(repo.id.clone());
+            }
+            Err(Refusal::NotOurs) => return Err(Refusal::NotOurs),
+            Err(Refusal::Index(e)) => {
+                let reason = match e {
+                    kopialens_index::Error::NoIndex => "NoIndex".to_owned(),
+                    kopialens_index::Error::Locked => "StoreLocked".to_owned(),
+                    other => other.to_string(),
+                };
+                skipped.push(json!({"repo": repo.id, "reason": reason}));
+            }
+            Err(other) => return Err(other),
+        }
+    }
+    let sort = question.column();
+    lines.sort_by(|a, b| {
+        let chosen = compare(a, b, sort);
+        (if question.descending { chosen.reverse() } else { chosen }).then_with(|| a.full_path.cmp(&b.full_path))
+    });
+    let page: Vec<FileLine> = lines.into_iter().skip(offset).take(limit).collect();
+    sent(json!({"results": page, "total": total, "offset": offset, "limit": limit, "sort": question.sort, "searched": searched, "skipped": skipped, "max_depth": ALL_REPOS_DEPTH}))
+}
+
+fn compare(a: &FileLine, b: &FileLine, sort: Sort) -> Ordering {
+    match sort {
+        Sort::Size => a.size.cmp(&b.size),
+        Sort::Physical => a.physical.cmp(&b.physical),
+        Sort::Path => a.full_path.cmp(&b.full_path),
+        Sort::Name => a.name.cmp(&b.name),
+        Sort::Extension => a.ext.cmp(&b.ext),
+        Sort::Versions => a.versions.cmp(&b.versions),
+        Sort::LastSeen => a.last.cmp(&b.last),
+        Sort::FirstSeen => a.first.cmp(&b.first),
+        Sort::Latest => a.in_latest.cmp(&b.in_latest),
+        Sort::Source => a.source.cmp(&b.source),
+    }
+}
+
+/// Which folders a list asks for.
+struct Folders {
+    depth: i64,
+    mode: String,
+    wanted: Wanted,
+}
+
+fn folders_asked(q: &mut Query, min_gb: &str, min_files: &str) -> Folders {
+    let depth = q.whole("depth", 3);
+    let min_packed = (q.number(min_gb, 0.0) * GB) as u64;
+    let min_files = q.count(min_files, 0) as u64;
+    let min_depth = q.whole("min_depth", 0);
+    let loose = q.yes("loose");
+    let mode = match q.text_or("mode", "deepest").as_str() {
+        known @ ("nested" | "own") => known.to_owned(),
+        _ => "deepest".to_owned(),
+    };
+    let levels = match mode.as_str() {
+        "nested" => Levels::Nested,
+        "own" => Levels::Own,
+        _ => Levels::Deepest { loose },
+    };
+    let level = |n: i64| u32::try_from(n.max(1)).unwrap_or(u32::MAX);
+    let wanted = Wanted { levels, from: level(min_depth), to: level(depth), min_packed, min_files, by: By::Packed, descending: true, limit: FOLDERS_IN_A_LIST };
+    Folders { depth: depth.max(1), mode, wanted }
+}
+
+/// The source filter of folder lists is a single one, taken as it is written.
+fn folder_filter(q: &Query) -> Filter {
+    Filter {
+        text: q.text_or("q", ""),
+        deleted_only: false,
+        sources: q.text("source").map(|s| vec![s]),
+        extensions: split_extensions(&q.text_or("ext", "")),
+        without_extensions: split_extensions(&q.text_or("ext_exclude", "")),
+        ..Default::default()
+    }
+}
+
+#[derive(Serialize)]
+struct FolderLine {
+    folder: String,
+    loose: bool,
+    phys: u64,
+    logical: u64,
+    files: u64,
+    deleted_files: u64,
+    last_seen: String,
+    first_seen: String,
+    excl: u64,
+    sources: u32,
+    source: Option<String>,
+    /// These take longer to work out, so the page asks for them row by row.
+    physical: Option<u64>,
+    physical_all: Option<u64>,
+    freeable: Option<u64>,
+    folder_versions: Option<u64>,
+}
+
+fn folder_line(index: &Index, g: &Group) -> FolderLine {
+    FolderLine {
+        folder: index.shown_path(g.folder),
+        loose: g.loose,
+        phys: g.sum.packed,
+        logical: g.sum.size,
+        files: g.sum.files,
+        deleted_files: g.sum.deleted,
+        last_seen: times::iso(index.rows.dates[g.sum.last_seen as usize]),
+        first_seen: times::iso(index.rows.dates[g.sum.first_seen as usize]),
+        excl: 0,
+        sources: g.sources,
+        source: g.source.map(|s| index.sources[s].key.clone()),
+        physical: None,
+        physical_all: None,
+        freeable: None,
+        folder_versions: None,
+    }
+}
+
+pub async fn folders(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    let mut filter = folder_filter(&q);
+    filter.deleted_only = q.yes("deleted_only");
+    let mut asks = folders_asked(&mut q, "min_gb", "min_files");
+    asks.wanted.limit = q.count("limit", 500);
+    asks.wanted.by = match q.text_or("sort", "physical").as_str() {
+        "logical" => By::Size,
+        "files" => By::Files,
+        _ => By::Packed,
+    };
+    asks.wanted.descending = q.text_or("direction", "desc") != "asc";
+    q.checked()?;
+    let wanted = asks.wanted;
+    let rows = app.ask(&repo, move |index, stop| Ok(group(index, &filter, &wanted, stop)?.iter().map(|g| folder_line(index, g)).collect::<Vec<_>>())).await?;
+    sent(json!({"rows": rows, "depth": asks.depth, "mode": asks.mode}))
+}
+
+#[derive(Serialize)]
+struct FolderInList {
+    kind: &'static str,
+    full_path: String,
+    name: String,
+    loose: bool,
+    size: u64,
+    physical: Option<u64>,
+    files: u64,
+    deleted_files: u64,
+    last_seen: String,
+    first_seen: String,
+    sources: u32,
+    source: Option<String>,
+    stored_all_versions: Option<u64>,
+    frees_all_versions: Option<u64>,
+    versions: Option<u64>,
+    #[serde(skip)]
+    packed: u64,
+    #[serde(skip)]
+    first: i64,
+    #[serde(skip)]
+    last: i64,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Line {
+    File(FileLine),
+    Folder(FolderInList),
+}
+
+enum Value<'a> {
+    Number(u64),
+    Text(&'a str),
+    Moment(i64),
+}
+
+impl Line {
+    fn last(&self) -> i64 {
+        match self {
+            Line::File(f) => f.last,
+            Line::Folder(f) => f.last,
+        }
+    }
+
+    /// The value it is placed by. A folder is placed by its files' own sizes added up until its exact ones are known.
+    fn value(&self, sort: Sort) -> Option<Value<'_>> {
+        Some(match self {
+            Line::File(f) => match sort {
+                Sort::Size => Value::Number(f.size),
+                Sort::Physical => Value::Number(f.physical),
+                Sort::Versions => Value::Number(f.versions as u64),
+                Sort::Path => Value::Text(&f.full_path),
+                Sort::Name => Value::Text(&f.name),
+                Sort::Source => Value::Text(&f.source),
+                Sort::LastSeen => Value::Moment(f.last),
+                Sort::FirstSeen => Value::Moment(f.first),
+                Sort::Extension | Sort::Latest => return None,
+            },
+            Line::Folder(f) => match sort {
+                Sort::Size => Value::Number(f.size),
+                Sort::Physical => Value::Number(f.packed),
+                Sort::Path => Value::Text(&f.full_path),
+                Sort::Name => Value::Text(&f.name),
+                Sort::Source => Value::Text(f.source.as_deref()?),
+                Sort::LastSeen => Value::Moment(f.last),
+                Sort::FirstSeen => Value::Moment(f.first),
+                Sort::Versions | Sort::Extension | Sort::Latest => return None,
+            },
+        })
+    }
+}
+
+/// By value with the empty ones last, then by last backup, newest first. Lines equal in both stay as they are.
+fn place(a: &Line, b: &Line, sort: Sort, descending: bool) -> Ordering {
+    let turned = |o: Ordering| if descending { o.reverse() } else { o };
+    let chosen = match (a.value(sort), b.value(sort)) {
+        (Some(Value::Number(x)), Some(Value::Number(y))) => turned(x.cmp(&y)),
+        (Some(Value::Text(x)), Some(Value::Text(y))) => turned(x.cmp(y)),
+        (Some(Value::Moment(x)), Some(Value::Moment(y))) => turned(x.cmp(&y)),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        _ => Ordering::Equal,
+    };
+    chosen.then(b.last().cmp(&a.last()))
+}
+
+fn last_name(path: &str) -> &str {
+    let separator = separator_of(path);
+    path.trim_end_matches(separator).rsplit(separator).next().unwrap_or_default()
+}
+
+/// Files and folders in one list. Files page as in a search; each folder is put on the page its place falls on.
+pub async fn mixed(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    let mut asks = folders_asked(&mut q, "folder_min_gb", "folder_min_files");
+    let (limit, offset) = (q.count("limit", 500), q.count("offset", 0));
+    let mut filter = folder_filter(&q);
+    let question = question(&mut q);
+    q.checked()?;
+    let question = question?;
+    if is_ranked(&question.sort) {
+        return Err(Refusal::NotOurs);
+    }
+    filter.deleted_only = question.filter.deleted_only;
+    let descending = q.text_or("dir", "desc") != "asc";
+    asks.wanted.by = if question.sort == "size" { By::Size } else { By::Packed };
+    asks.wanted.descending = descending;
+
+    let (lines, total, folders) = app
+        .ask(&repo, move |index, stop| {
+            // Folders have no place in the other columns: they stand before all files
+            let placed = matches!(question.column(), Sort::Size | Sort::Physical | Sort::Path | Sort::Name | Sort::LastSeen | Sort::FirstSeen | Sort::Source | Sort::Versions)
+                && Sort::named(&question.sort).is_some();
+            let before = placed && offset > 0;
+            let mut found = if before { find(index, &question, offset - 1, limit + 1, stop)? } else { find(index, &question, offset, limit, stop)? };
+            let previous = (before && !found.lines.is_empty()).then(|| Line::File(found.lines.remove(0)));
+            let groups = group(index, &filter, &asks.wanted, stop)?;
+            let count = groups.len();
+            let folders = groups.iter().map(|g| {
+                let l = folder_line(index, g);
+                Line::Folder(FolderInList {
+                    kind: "folder",
+                    name: last_name(&l.folder).to_owned(),
+                    full_path: l.folder,
+                    loose: l.loose,
+                    size: l.logical,
+                    physical: None,
+                    files: l.files,
+                    deleted_files: l.deleted_files,
+                    last_seen: l.last_seen,
+                    first_seen: l.first_seen,
+                    sources: l.sources,
+                    source: l.source,
+                    stored_all_versions: None,
+                    frees_all_versions: None,
+                    versions: None,
+                    packed: l.phys,
+                    first: index.rows.dates[g.sum.first_seen as usize],
+                    last: index.rows.dates[g.sum.last_seen as usize],
+                })
+            });
+            let files: Vec<Line> = found.lines.into_iter().map(Line::File).collect();
+            let sort = question.column();
+            if !placed {
+                let mut all: Vec<Line> = if offset == 0 { folders.collect() } else { vec![] };
+                all.extend(files);
+                return Ok((all, found.total, count));
+            }
+            // Each page takes the folders from the file before it up to its last file, so that every folder is on one page
+            let is_last_page = (offset + files.len()) as u64 >= found.total;
+            let mine: Vec<Line> = folders
+                .filter(|f| {
+                    previous.as_ref().is_none_or(|p| place(f, p, sort, descending).is_ge()) && (is_last_page || files.last().is_none_or(|l| place(f, l, sort, descending).is_lt()))
+                })
+                .collect();
+            let mut all = files;
+            all.extend(mine);
+            all.sort_by(|a, b| place(a, b, sort, descending));
+            Ok((all, found.total, count))
+        })
+        .await?;
+    sent(json!({"results": lines, "total": total, "folders": folders, "offset": offset, "limit": limit}))
+}
