@@ -29,6 +29,8 @@
     "index_mode": "daily",
     "index_time": "23:00",
     "index_interval": 86400,
+    "index_min_gap": 3600,
+    "index_look_every": 600,
     "index_worker_timeout": 14400,
     "index_first_timeout": 86400,
     "folder_prewarm_budget": 900,

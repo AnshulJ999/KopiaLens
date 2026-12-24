@@ -1,14 +1,16 @@
 //! What the server does by itself: the index runs of the schedule, updates after deletes, and a little housekeeping.
 //! It wakes once a minute to look at the clock, and does nothing at all when nothing is due.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use kopialens_state::now;
-use kopialens_state::schedule::{Rules, number};
+use kopialens_state::schedule::{Change, Mode, Rules, number};
 use kopialens_state::vault::Vault;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::activity::pause_state;
 use crate::asked::Asked;
@@ -31,7 +33,7 @@ const NEWEST_LOGS: usize = 100;
 
 /// Index runs that begin once nobody has deleted anything for a while, or as soon as another run is over.
 #[derive(Default)]
-pub struct Waiting(Mutex<Vec<(String, Wish)>>);
+pub struct Waiting(Mutex<Vec<(String, Wish)>>, Mutex<HashMap<String, Look>>);
 
 #[derive(Clone)]
 struct Wish {
@@ -52,6 +54,17 @@ pub fn delay(app: &App) -> f64 {
 impl Waiting {
     fn all(&self) -> MutexGuard<'_, Vec<(String, Wish)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn looks(&self) -> MutexGuard<'_, HashMap<String, Look>> {
+        self.1.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// After a run, what was seen before it says nothing any more.
+    pub fn forget_look(&self, repo: &str) {
+        if let Some(look) = self.looks().get_mut(repo) {
+            *look = Look { is_far: look.is_far, ..Look::default() };
+        }
     }
 
     fn save(app: &App, all: &[(String, Wish)]) {
@@ -149,6 +162,66 @@ fn work_off(app: &Shared) {
     }
 }
 
+// ---- new backups
+
+/// Seconds between two looks for new backups. One costs kopia about a second.
+const LOOK: f64 = 600.0;
+const SHORTEST_LOOK: f64 = 60.0;
+/// Each look asks the storage, so one in the cloud is asked this much less often.
+const FAR: f64 = 3.0;
+
+/// What the last look at a repository has shown.
+#[derive(Default, Clone)]
+struct Look {
+    at: f64,
+    /// Stands for the names of all its snapshots.
+    names: String,
+    since: Option<f64>,
+    is_settled: bool,
+    /// Whether its storage is somewhere else than in a folder. `None`: kopia hasn't said yet.
+    is_far: Option<bool>,
+}
+
+/// Stands for the names of all snapshots kopia lists. `None`: it couldn't be asked.
+fn names_now(app: &App, repo: &Repo) -> Option<String> {
+    let repo = app.repo(&repo.id).ok()?;
+    let reply = app.kopia.read(&repo, &["manifest", "list", "--json", "--filter=type:snapshot"]).ok().filter(|r| r.rc == 0)?;
+    let all: Vec<Value> = serde_json::from_str(&reply.out).ok()?;
+    let mut names: Vec<&str> = all.iter().filter_map(|m| m["id"].as_str()).collect();
+    names.sort_unstable();
+    let mut hash = Sha256::new();
+    names.iter().for_each(|n| hash.update(n.as_bytes()));
+    Some(format!("{}-{}", names.len(), hash.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>()))
+}
+
+/// What a run that begins now will have seen. `None` where the schedule doesn't follow changes.
+pub fn names_to_follow(app: &App, repo: &Repo) -> Option<String> {
+    matches!(Rules::of(|name| app.own.settings.get(name)).mode, Mode::Changes(_)).then(|| names_now(app, repo)).flatten()
+}
+
+/// Looks whether a repository has backups the last run didn't know. kopia is only asked when it is time for it.
+fn look(app: &Shared, repo: &Repo, known: &str, at: f64) -> Look {
+    let before = app.passes.waiting.looks().get(&repo.id).cloned();
+    let every = number(&app.own.settings.get("index_look_every")).unwrap_or(LOOK).max(SHORTEST_LOOK);
+    let every = if before.as_ref().is_some_and(|b| b.is_far == Some(true)) { every * FAR } else { every };
+    if let Some(before) = before.as_ref().filter(|b| at - b.at < every) {
+        return before.clone();
+    }
+    let names = names_now(app, repo);
+    let mut now = before.clone().unwrap_or_default();
+    now.at = at;
+    if now.is_far.is_none() && names.is_some() {
+        now.is_far = app.repo(&repo.id).ok().and_then(|r| stats::status(app, &r)).map(|s| s["storage"]["type"] != "filesystem");
+    }
+    if let Some(names) = names {
+        now.is_settled = before.is_some_and(|b| b.names == names);
+        now.since = if names == known { None } else { now.since.or(Some(at)) };
+        now.names = names;
+    }
+    app.passes.waiting.looks().insert(repo.id.clone(), now.clone());
+    now
+}
+
 // ---- the schedule
 
 /// Repositories the schedule looks after, in their order.
@@ -172,6 +245,17 @@ fn tick(app: &Shared) {
                 tracing::info!("repository {}: the index run of the schedule began", repo.id);
             }
             return;
+        }
+        if matches!(rules.mode, Mode::Changes(_)) {
+            let look = look(app, &repo, kept["followed"][&repo.id].as_str().unwrap_or_default(), at);
+            let change = look.since.map(|since| Change { since, is_settled: look.is_settled });
+            if rules.follows(begun, change, at) {
+                let answer = passes::start(app, &repo.id, false, Trigger::Nightly(at));
+                if answer["started"] == true {
+                    tracing::info!("repository {}: an index run began because there are new backups", repo.id);
+                }
+                return;
+            }
         }
     }
 }

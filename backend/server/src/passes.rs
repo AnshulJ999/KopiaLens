@@ -222,11 +222,18 @@ pub fn start(app: &Shared, repo: &str, is_full: bool, trigger: Trigger) -> Value
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if record.demo {
                 std::thread::sleep(PRETENDED);
-                return json!({"ok": true, "simulated": true});
+                return (json!({"ok": true, "simulated": true}), None);
             }
-            launch(&app, &record, is_full, trigger)
+            // Asked before the run lists them itself: what comes in between is found by the next look
+            let seen = crate::scheduler::names_to_follow(&app, &record);
+            (launch(&app, &record, is_full, trigger), seen)
         }));
-        let summary = run.unwrap_or_else(|_| json!({"ok": false, "reason": "a fault in KopiaLens broke this off"}));
+        let (summary, seen) = run.unwrap_or_else(|_| (json!({"ok": false, "reason": "a fault in KopiaLens broke this off"}), None));
+        // After one that failed the same backups stay due. One that somebody stopped waits for new ones.
+        if let Some(names) = seen.filter(|_| summary["ok"] == true || summary["stopped"] == true) {
+            change(&app, |all| all["followed"][&record.id] = json!(names));
+        }
+        app.passes.waiting.forget_look(&record.id);
         complete(&app, &record, summary, trigger.name(), is_full, started);
     });
     json!({"started": true, "repo": repo, "full": is_full})

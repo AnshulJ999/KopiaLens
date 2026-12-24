@@ -11,6 +11,8 @@ use crate::settings::truth;
 const DAY: f64 = 86_400.0;
 const SHORTEST_INTERVAL: f64 = 300.0;
 const SHORTEST_RETRY: f64 = 60.0;
+/// The usual pause between two runs that follow changes.
+const GAP: f64 = 3600.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -18,7 +20,18 @@ pub enum Mode {
     Daily(i8, i8),
     /// Every so many seconds.
     Interval(f64),
+    /// When there are new backups, at least so many seconds after the last run.
+    Changes(f64),
     Off,
+}
+
+/// What looking for new backups has shown of one repository.
+#[derive(Clone, Copy, Debug)]
+pub struct Change {
+    /// When backups were first seen that the last run didn't know.
+    pub since: f64,
+    /// Nothing more came between the last two looks. Many folders are often backed up one after another.
+    pub is_settled: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +68,7 @@ impl Rules {
         let mode = match get("index_mode").as_str().map(str::to_lowercase).as_deref() {
             Some("off") => Mode::Off,
             Some("interval") => Mode::Interval(number(&get("index_interval")).unwrap_or(DAY).max(SHORTEST_INTERVAL)),
+            Some("changes") => Mode::Changes(number(&get("index_min_gap")).unwrap_or(GAP).max(SHORTEST_INTERVAL)),
             _ => {
                 let at = get("index_time");
                 let (hour, minute) = time_of_day(at.as_str().unwrap_or("23:00"));
@@ -84,12 +98,21 @@ impl Rules {
         match self.mode {
             Mode::Off => None,
             Mode::Interval(every) if now - last >= every => Some(now),
-            Mode::Interval(_) => slot_of_attempt.filter(|_| self.may_retry(attempt, now)),
+            Mode::Interval(_) | Mode::Changes(_) => slot_of_attempt.filter(|_| self.may_retry(attempt, now)),
             Mode::Daily(hour, minute) => {
                 let slot = newest(hour, minute, now, zone)?;
                 (last < slot || slot_of_attempt == Some(slot) && self.may_retry(attempt, now)).then_some(slot)
             }
         }
+    }
+}
+
+impl Rules {
+    /// Whether a run is due because of new backups. One that never settles is due all the same after the pause, or a
+    /// repository that is backed up all the time would never be indexed.
+    pub fn follows(&self, last: f64, change: Option<Change>, now: f64) -> bool {
+        let Mode::Changes(gap) = self.mode else { return false };
+        change.is_some_and(|c| now - last >= gap && (c.is_settled || now - c.since >= gap))
     }
 }
 
