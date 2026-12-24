@@ -30,6 +30,7 @@ mod help;
 mod here;
 mod host;
 mod indexes;
+mod indexing;
 mod jobs;
 mod keeping;
 mod kopia;
@@ -67,6 +68,7 @@ mod stand_in;
 mod starting;
 mod stats;
 mod targets;
+mod temporary;
 mod times;
 mod tree;
 mod web;
@@ -625,6 +627,10 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     logging::begin();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((_, rest)) = args.split_first().filter(|(first, _)| *first == "--index") {
+        return indexing::main(rest);
+    }
     // Half the processors: the computer has other things to do than answer quickly
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2)).max(2);
     if let Err(e) = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global() {

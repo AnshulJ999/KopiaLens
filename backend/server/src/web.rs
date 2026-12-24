@@ -37,15 +37,23 @@ impl Error {
 }
 
 fn agent(tls: TlsConfig, limit: Duration) -> Agent {
-    let config = Agent::config_builder().timeout_global(Some(limit)).timeout_connect(Some(Duration::from_secs(5))).http_status_as_error(false).tls_config(tls);
-    config.build().into()
+    settings(limit).tls_config(tls).build().into()
+}
+
+fn settings(limit: Duration) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    Agent::config_builder().timeout_global(Some(limit)).timeout_connect(Some(Duration::from_secs(5))).http_status_as_error(false)
+}
+
+/// Answers that are read whole have no size anybody could know before.
+fn whole(answer: &mut ureq::http::Response<ureq::Body>) -> Result<String, Error> {
+    answer.body_mut().with_config().limit(u64::MAX).read_to_string().map_err(|e| Error::Unreadable(e.to_string()))
 }
 
 /// Reads an answer. One that says no carries its reason in a field, or none.
 fn read(answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, Error> {
     let mut answer = answer.map_err(Error::Transport)?;
     let status = answer.status();
-    let text = answer.body_mut().read_to_string().map_err(|e| Error::Unreadable(e.to_string()))?;
+    let text = whole(&mut answer)?;
     let value: Option<Value> = serde_json::from_str(&text).ok();
     if !status.is_success() {
         let said = value.as_ref().and_then(|v| ["error", "message", "detail"].iter().find_map(|f| v[*f].as_str()));
@@ -74,6 +82,20 @@ impl Client {
         };
         let login = format!("Basic {}", BASE64_STANDARD.encode(format!("{user}:{password}")));
         Ok(Client { agent: agent(tls, Duration::from_secs(30)), address: address.to_owned(), login })
+    }
+
+    /// For a server on this computer that many threads ask at once, and that may have to fetch its answers from far away.
+    pub fn busy(address: &str, user: &str, password: &str, at_once: usize) -> Client {
+        const LIMIT: Duration = Duration::from_secs(600);
+        let agent = settings(LIMIT).max_idle_connections(at_once.max(1)).max_idle_connections_per_host(at_once.max(1)).build().into();
+        Client { agent, address: address.to_owned(), login: format!("Basic {}", BASE64_STANDARD.encode(format!("{user}:{password}"))) }
+    }
+
+    /// An answer that is a text of its own.
+    pub fn text(&self, path: &str) -> Result<String, Error> {
+        let mut answer = self.agent.get(format!("{}{path}", self.address)).header("Authorization", &self.login).call().map_err(Error::Transport)?;
+        let (status, text) = (answer.status(), whole(&mut answer)?);
+        if status.is_success() { Ok(text) } else { Err(Error::Refused(status.as_u16(), text.chars().take(200).collect())) }
     }
 
     pub fn get(&self, path: &str) -> Result<Value, Error> {

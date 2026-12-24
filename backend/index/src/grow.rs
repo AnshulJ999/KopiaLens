@@ -127,8 +127,16 @@ pub struct Grown {
     pub earlier: usize,
 }
 
-/// Puts everything together. `sizes`: of what is new.
-pub fn assemble(base: Option<Base>, g: Gathered, mut listing: Vec<Taken>, sizes: Stored, rules: &HashMap<String, PathRules>) -> Result<(Facts, Ready, Grown)> {
+/// Puts everything together. `sizes`: of what is new. `before`: an index whose first dates are kept although nothing
+/// else of it is taken over.
+pub fn assemble(
+    base: Option<Base>,
+    before: Option<Store>,
+    g: Gathered,
+    mut listing: Vec<Taken>,
+    sizes: Stored,
+    rules: &HashMap<String, PathRules>,
+) -> Result<(Facts, Ready, Grown)> {
     // Each source's snapshots from the newest to the oldest, equal times by id
     listing.sort_unstable_by(|a, b| (&a.source, std::cmp::Reverse(a.start), &a.id).cmp(&(&b.source, std::cmp::Reverse(b.start), &b.id)));
     let mut keys: Vec<String> = listing.iter().map(|t| t.source.clone()).collect();
@@ -428,12 +436,8 @@ pub fn assemble(base: Option<Base>, g: Gathered, mut listing: Vec<Taken>, sizes:
 
     // ---- files at paths, and the first dates only the current index knows
     let without = rows(&out, &snapshots, paths.parent.len(), &places);
-    let earlier = match base {
-        Some(b) => {
-            let store = b.store;
-            drop((b.folders, b.contents));
-            earlier(&Index::load(store, rules)?, &sources, &names, &paths, &without)?
-        }
+    let earlier = match base.map(|b| b.store).or(before) {
+        Some(store) => earlier(&Index::load(store, rules)?, &sources, &names, &paths, &without)?,
         None => vec![],
     };
     let rows = without.dated(&earlier);
@@ -663,11 +667,10 @@ fn count(f: &Folders, snapshots: &Snapshots, splits: &Splits, objects: usize, co
         };
         splits.pieces(i).iter().for_each(|p| add(*p, &set));
     }
-    Counted {
-        sources: (0..contents as u32).into_par_iter().map(|c| number(of(c))).collect(),
-        pairs,
-        of_folder: held.par_chunks(words).map(|set| set.iter().map(|w| w.count_ones()).sum()).collect(),
-    }
+    let mut sources: Vec<u32> = (0..contents as u32).into_par_iter().map(|c| number(of(c))).collect();
+    // A split object is no content itself: its pieces count
+    splits.object[..split_files].iter().for_each(|o| sources[*o as usize] = 0);
+    Counted { sources, pairs, of_folder: held.par_chunks(words).map(|set| set.iter().map(|w| w.count_ones()).sum()).collect() }
 }
 
 impl Folders {

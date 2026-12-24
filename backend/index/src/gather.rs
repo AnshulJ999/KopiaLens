@@ -166,13 +166,14 @@ struct Loose {
 #[derive(Deserialize)]
 struct Listing<'a> {
     #[serde(borrow, default)]
-    entries: Vec<Entry<'a>>,
+    /// kopia writes `null` for an empty folder.
+    entries: Option<Vec<Entry<'a>>>,
 }
 
 #[derive(Deserialize)]
 struct Raw<'a> {
     #[serde(borrow, default)]
-    entries: Vec<&'a RawValue>,
+    entries: Option<Vec<&'a RawValue>>,
 }
 
 /// A time as kopia writes it, in nanoseconds since 1970.
@@ -273,7 +274,7 @@ impl Part {
         let (subs, files) = (self.subs.len(), self.files.len());
         match serde_json::from_str::<Listing>(line) {
             Ok(listing) => {
-                for e in listing.entries {
+                for e in listing.entries.unwrap_or_default() {
                     let (mode, is_known_mode) = mode_of(e.mode.as_deref());
                     let when = e.mtime.as_deref().map(time);
                     let is_plain = is_known_mode && when != Some(None) && matches!(&*e.kind, "f" | "d" | "s");
@@ -326,7 +327,7 @@ impl Part {
     fn read_loosely(&mut self, line: &str) -> Result<()> {
         let (subs, files) = (self.subs.len(), self.files.len());
         let raw: Raw = serde_json::from_str(line)?;
-        for text in raw.entries {
+        for text in raw.entries.unwrap_or_default() {
             let e: Loose = serde_json::from_str(text.get())?;
             let is_folder = e.kind == "d";
             let entry = if is_folder { self.subs.len() } else { self.files.len() } as u32;
