@@ -56,7 +56,7 @@ A number shown in a warning colour in **Src** or **Copies** means the same conte
 
 ### Sorting by Physical (all) or Reclaimable
 
-Each index run ranks the files with the most stored space exactly, so these two sorts are exact for the biggest files. The setting **Ranked files** in **Settings → Advanced** sets how many files are ranked (10000 by default). Files outside the ranked list come after it. Until the first index run has ranked them, both sorts fall back to Physical, and Search says so.
+Both sorts cover every file the search finds.
 
 ## Filters
 
