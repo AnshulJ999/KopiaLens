@@ -114,7 +114,7 @@ fn read_ignore_files(kopia: &Kopia, repo: &Repo, index: &Index, names: &[String]
     Ok(out)
 }
 
-fn check(app: &App, repo: &str) -> Result<Repo, Refusal> {
+pub fn check(app: &App, repo: &str) -> Result<Repo, Refusal> {
     match app.repos.list().get(repo) {
         Some(r) if r.kind == "kopia" => Ok(r.clone()),
         Some(_) => Err(Refusal::bad("the Backblaze repo has no kopia policies")),

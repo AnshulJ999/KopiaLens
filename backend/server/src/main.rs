@@ -27,6 +27,7 @@ mod pages;
 mod panels;
 mod policies;
 mod policy;
+mod policy_copies;
 mod policy_fields;
 mod programs;
 mod pruning;
@@ -333,6 +334,10 @@ fn routes() -> Router<Shared> {
         .route("/api/actions/remove-plan", for_jobs(deletes::remove_plan))
         .route("/api/churn", read(churn::churn))
         .route("/api/client", read(policies::client))
+        .route("/api/cli/equivalent", read(policy_copies::behind))
+        .route("/api/policies/backups", read(policy_copies::list))
+        .route("/api/policies/backup-file", read(policy_copies::content))
+        .route("/api/policies/restore-cmd", read(policy_copies::restore_command))
         .route("/api/policies/overview", read(policies::overview))
         .route("/api/policies/detail", read(policies::detail))
         .route("/api/policies/meta", read(policies::fields))

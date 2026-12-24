@@ -241,6 +241,12 @@ fn batch_length(a: &str) -> Option<usize> {
     Some(quoted.chars().count() + carets + percents)
 }
 
+/// How a command begins that is only shown: with the plain name, as kopia's own guide writes it.
+pub fn for_screen(repo: &Repo) -> Vec<String> {
+    let connection = if repo.demo { Some(SAMPLE_CONFIG.to_owned()) } else { repo.config_file.clone().filter(|f| !f.is_empty()) };
+    ["kopia".to_owned()].into_iter().chain(connection.into_iter().flat_map(|c| ["--config-file".to_owned(), c])).collect()
+}
+
 /// Commands as they can be pasted, one per line.
 pub fn as_text(commands: &[Vec<String>]) -> String {
     let word = |a: &String| if a.is_empty() || a.contains(' ') { format!("\"{a}\"") } else { a.clone() };
