@@ -70,7 +70,7 @@ export function Recent({ places, runs, now }: CardProps) {
             <ItemIcon size={14} className={cn("shrink-0", tone)} />
             <span className="min-w-0 flex-1 truncate" title={text}>{text}</span>
             {detail && <span className="shrink-0 text-muted tabular-nums phone:hidden">{detail}</span>}
-            <span title={format.moment(at / 1000)} className="w-24 shrink-0 text-right text-muted">{format.ago(at / 1000, now)}</span>
+            <span title={format.moment(at / 1000)} className="w-24 shrink-0 text-right text-muted">{format.ago(Math.min(at, now) / 1000, now)}</span>
           </button>
         </li>
       ))}

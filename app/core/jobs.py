@@ -315,7 +315,7 @@ def _build_commands(kind: str, repo: str, params: dict) -> tuple[list[list[str]]
         from . import engine
         # Snapshot now on a repository KopiaLens runs: its own server takes it, the job follows it.
         if engine.running(repo):
-            stripped = [_server_snapshot(repo, params["source"], stripped[0])]
+            stripped = [_server_snapshot(repo, params["source"], stripped[0], first=bool(params.get("first")))]
     return stripped, meta
 
 
@@ -657,7 +657,10 @@ def _server_progress(counters: dict, seconds: float) -> tuple[float | None, str]
     return pct, f"{pct}% · {_time_left(seconds * (1 - share) / share)} left"
 
 
-def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
+_OWN_START = 3         # seconds the server gets to start a new folder by itself
+
+
+def _server_snapshot(repo: str, source: str, cli_cmd: list[str], first: bool = False):
     """Snapshot now through KopiaLens's own kopia server: trigger it, find the server's task (the
     trigger returns no id) and follow it - counters, log lines, Stop. Tasks lists the server's task,
     not this job. Falls back to the command line if the server can't start it."""
@@ -672,7 +675,14 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
         srv = engine.running(repo)
         try:
             before = _snap_tasks(srv)
-            live = next((t for t in before if not t.get("endTime")), None)
+            if first:
+                # The server starts a folder without a backup by itself where it catches up on missed
+                # ones, and is done with a small one at once. Asking as well would make a second.
+                own = time.time() + _OWN_START
+                while not before and time.time() < own:
+                    time.sleep(0.2)
+                    before = _snap_tasks(srv)
+            live = next((t for t in before if first or not t.get("endTime")), None)
             if live is None:
                 engine.trigger_snapshot(repo, source)
                 seen = {t.get("id") for t in before}

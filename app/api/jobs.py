@@ -146,7 +146,7 @@ def _resolve_params(kind: str, repo: str, params: dict) -> dict:
         if not _on_this_computer(repo, path):
             raise jobs.JobRefused(f"{path} is not on this computer")
         return {"path": path, "description": (params.get("description") or "").strip(),
-                "source": source, "via_server": bool(params.get("via_server"))}
+                "source": source, "via_server": bool(params.get("via_server")), "first": bool(params.get("first"))}
     if kind == "snapshot_estimate":
         path = (params.get("path") or "").strip()
         if not path or not _on_this_computer(repo, path):

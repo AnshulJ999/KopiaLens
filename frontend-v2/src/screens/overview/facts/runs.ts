@@ -29,8 +29,8 @@ export function dayStart(now: number, back = 0): number {
 }
 
 /** The places with what their backups themselves say, where there is no index that would. */
-export const withRuns = (places: readonly BackupPlace[], runs: ReadonlyMap<string, readonly Run[]>): BackupPlace[] =>
-  places.map((p) => (p.isNew ? { ...p, last: runs.get(p.id)?.[0]?.at ?? p.last } : p));
+export const withRuns = (places: readonly BackupPlace[], runs: ReadonlyMap<string, readonly Run[]>, now: number): BackupPlace[] =>
+  places.map((p) => { const at = runs.get(p.id)?.[0]?.at; return p.isNew && at !== undefined ? { ...p, last: Math.min(at, now) } : p; });
 
 /** A repository can hold tens of thousands of snapshots; only the last days are kept here, newest first. */
 function lately({ snapshots }: SnapshotList): Run[] {

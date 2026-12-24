@@ -44,8 +44,11 @@ const ms = (time: string | number | null | undefined): number | null => {
   const at = format.toDate(time).getTime();
   return Number.isNaN(at) ? null : at;
 };
+/** The latest of them. The page's clock ticks once a minute, so one that is ahead of it was just now. */
 const latest = (times: readonly (number | null)[]): number | null => times.reduce<number | null>((a, b) => (b !== null && (a === null || b > a) ? b : a), null);
 const soonest = (times: readonly (number | null)[], after: number): number | null => times.reduce<number | null>((a, b) => (b !== null && b > after && (a === null || b < a) ? b : a), null);
+
+const before = (now: number, time: number | null): number | null => (time === null ? null : Math.min(time, now));
 
 const reposOf = (state: AppState) => ({ repos: state.repos, hideLate: state.settings.kopialens?.hide_overdue === true });
 
@@ -89,7 +92,7 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
     return {
       ...base, isNew, engine, sources: rows, drives: null, uploading: null, held: data?.union_total ?? null,
       disk: facts?.capacity && facts.available !== null && facts.available !== undefined ? { size: facts.capacity, free: facts.available } : null,
-      last: latest([...(rows ?? []).map((r) => ms(r.last_time)), ms(engine?.evidence?.last_snapshot)]),
+      last: before(now, latest([...(rows ?? []).map((r) => ms(r.last_time)), ms(engine?.evidence?.last_snapshot)])),
       next: engine?.state === "paused" ? null : soonest([...(rows ?? []).map((r) => ms(r.next_snapshot)), ms(engine?.next)], now),
       late: app.hideLate || repo.demo ? [] : (rows ?? []).filter((r) => isLate(r, now)),
       isLoading: (kind === "kopia" && isPending) || (!engines && !enginesFailed), failed: isNew ? null : error?.message ?? null,

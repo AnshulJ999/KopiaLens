@@ -28,7 +28,7 @@ export function Overview({ repo }: { repo: string }) {
   const now = useNow(MINUTE);
   const known = usePlaces(now);
   const runs = useRuns(known);
-  const places = known && withRuns(known, runs);
+  const places = known && withRuns(known, runs, now);
   const { data: isRunning = false } = useTabQuery({ ...jobsQuery, select: (jobs) => jobs.some((j) => j.kind === "snapshot_create" && j.state === "running") });
   const alerts = useAlerts(useTroubles(places ?? [], now), now);
   const { data: canStart = false } = useTabQuery({ ...appQuery, select: (s) => s.repos.some((r) => r.id === repo && repoKind(r) === "kopia" && !r.demo) });

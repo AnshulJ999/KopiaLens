@@ -55,7 +55,7 @@ export const withKnown = (writes: readonly Write[], folders: readonly FolderFact
  */
 export async function backUp(repo: string, folders: readonly FolderFacts[], description: string, byServer: boolean, quiet = false): Promise<number> {
   const only = folders.length === 1 && !quiet;
-  const started = await Promise.all(folders.map((f) => startJob("snapshot_create", repo, byServer ? { source: f.source, via_server: true } : { source: f.source, description }, f.path, { quiet: !only })));
+  const started = await Promise.all(folders.map((f) => startJob("snapshot_create", repo, byServer ? { source: f.source, via_server: true, first: !f.snapshots } : { source: f.source, description }, f.path, { quiet: !only })));
   return started.filter(Boolean).length;
 }
 
