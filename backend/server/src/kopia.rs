@@ -36,7 +36,36 @@ pub struct Kopia {
     samples: Mutex<HashMap<String, Arc<Answers>>>,
 }
 
+/// Where kopia keeps its connections when nobody says otherwise.
+fn usual_folder() -> Option<PathBuf> {
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    let folder = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library").join("Application Support"))
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".config")))
+    };
+    folder.map(|f| f.join("kopia"))
+}
+
+/// What a connection's file says about the connection itself. The file also holds credentials, which are left alone.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Connection {
+    pub is_read_only: bool,
+    /// It goes through a kopia server, which gives out less than the storage itself.
+    pub is_through_server: bool,
+}
+
 impl Kopia {
+    /// Of a repository without kopia behind it, or whose file can't be read, nothing is known.
+    pub fn connection(&self, repo: &Repo) -> Connection {
+        let file = repo.config_file.as_deref().filter(|f| !f.is_empty()).map(PathBuf::from).or_else(|| Some(usual_folder()?.join("repository.config")));
+        let Some(file) = file.filter(|_| !repo.demo && repo.kind == "kopia") else { return Connection::default() };
+        let all = std::fs::read(file).ok().and_then(|t| kopialens_state::document::read_json(&t)).unwrap_or_default();
+        Connection { is_read_only: all["readonly"] == true, is_through_server: all["apiServer"].is_object() }
+    }
+
     pub fn new(data: &Path) -> Self {
         Kopia { data: data.to_path_buf(), samples: Mutex::default() }
     }

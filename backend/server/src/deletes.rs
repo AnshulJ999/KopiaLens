@@ -614,7 +614,7 @@ fn reach(app: &App, repo: &str, everywhere: bool) -> Result<Option<Vec<String>>,
 pub async fn remove_plan(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let repo = b.needed("repo");
-    let asks = plan_asks(&mut b, app.settings.count("remove_plan_cap", 200_000).max(1))?;
+    let asks = plan_asks(&mut b, app.own.settings.count("remove_plan_cap", 200_000).max(1))?;
     let of = app.repo(&repo)?;
     let everywhere = reach(&app, &repo, asks.everywhere)?;
     let out = app
@@ -764,7 +764,7 @@ fn detail(index: &Index, asks: &PlanAsks, everywhere: Option<&Vec<String>>, stop
 pub async fn remove_detail(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let repo = b.needed("repo");
-    let asks = plan_asks(&mut b, app.settings.count("remove_plan_cap", 200_000).max(1))?;
+    let asks = plan_asks(&mut b, app.own.settings.count("remove_plan_cap", 200_000).max(1))?;
     let everywhere = reach(&app, &repo, asks.everywhere)?;
     let out = app
         .ask(&repo, move |index, stop| {

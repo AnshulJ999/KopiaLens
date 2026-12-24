@@ -40,6 +40,18 @@ impl From<Error> for Refusal {
     }
 }
 
+impl From<kopialens_state::Error> for Refusal {
+    fn from(e: kopialens_state::Error) -> Self {
+        match e {
+            kopialens_state::Error::Refused(text) => Refusal::bad(text),
+            other => {
+                tracing::error!("{other}");
+                Refusal::failed(other.to_string())
+            }
+        }
+    }
+}
+
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
         let (status, body) = match self {

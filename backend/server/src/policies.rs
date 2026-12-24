@@ -781,6 +781,38 @@ fn listed(rules: &[&String]) -> String {
 }
 
 /// Everything a save would change, without saving.
+/// Each changed field with what holds for its target now and afterwards. `None` when the changes can't be tried out.
+pub fn field_changes(app: &App, repo: &str, target: &str, changes: &Value) -> Option<Vec<(String, Value, Value)>> {
+    let record = check(app, repo).ok()?;
+    let mut body = Body::of(changes.as_object()?.clone().into());
+    let changes = Changes::asked(&mut body);
+    body.checked().ok()?;
+    let (key, defined) = (key_of(target), defined(app, &record).ok()?);
+    let current = defined.get(key).map(|p| texts(p, "files.ignore")).unwrap_or_default();
+    if changes.remove.iter().any(|r| changes.add.contains(r) || !current.contains(r)) {
+        return None;
+    }
+    let draft = changes.draft(&defined, key).ok()?;
+    let (before, after) = (applied(&defined, key, None).policy, applied(&defined, key, Some(&draft)).policy);
+    let of = |policy: &Value, path: &str| policy::get(policy, path).cloned().unwrap_or(Value::Null);
+    Some(changes.fields.keys().map(|path| (path.clone(), of(&before, path), of(&after, path))).collect())
+}
+
+/// Whether changes of a policy keep fewer snapshots than before, or take the policy away. What can't be compared
+/// counts as fewer.
+pub fn lowers_retention(app: &App, repo: &str, target: &str, changes: &Value) -> bool {
+    let Some(sent) = changes.as_object() else { return true };
+    if sent.get("delete_policy").is_some_and(kopialens_state::settings::truth) {
+        return true;
+    }
+    let is_kept = |path: &str| path.starts_with("retention.");
+    if !sent.get("fields").and_then(Value::as_object).is_some_and(|f| f.keys().any(|p| is_kept(p))) {
+        return false;
+    }
+    let Some(lines) = field_changes(app, repo, target, changes) else { return true };
+    lines.iter().filter(|(path, _, _)| is_kept(path)).any(|(_, before, after)| after.as_f64().is_some_and(|new| before.as_f64().is_none_or(|old| new < old)))
+}
+
 pub async fn diff(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let (repo, target) = (b.needed("repo"), b.needed("target"));

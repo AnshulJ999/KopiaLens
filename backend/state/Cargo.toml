@@ -1,0 +1,27 @@
+[package]
+name = "kopialens-state"
+description = "What KopiaLens keeps about itself: settings, accounts, permissions, and the keys to its files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm = "0.10"
+argon2 = "0.5"
+base64 = "0.22"
+getrandom = "0.3"
+hkdf = "0.12"
+hmac = "0.12"
+ipnet = "2"
+jiff = "1"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+subtle = "2"
+thiserror.workspace = true
+tracing = "0.1"
+
+[lints]
+workspace = true

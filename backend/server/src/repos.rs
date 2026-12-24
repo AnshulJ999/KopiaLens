@@ -20,9 +20,22 @@ pub struct Repo {
     short_name: Option<String>,
     #[serde(default)]
     pub path_overrides: HashMap<String, PathRules>,
+    /// How much may be changed in this repository, when that differs from the rest.
+    #[serde(default)]
+    pub write_mode: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    /// The file with kopia's connection. `None`: kopia's usual one.
+    #[serde(default)]
+    pub config_file: Option<String>,
 }
 
 impl Repo {
+    /// The short name if there is one, else the whole.
+    pub fn called(&self) -> String {
+        [&self.short_name, &self.name].into_iter().flatten().find(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("repo {}", self.id))
+    }
+
     /// How the repository is called where there is little room.
     pub fn label(&self) -> String {
         self.short_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| if self.kind == "backblaze" { "BZ".into() } else { format!("Repo {}", self.id) })

@@ -1,0 +1,415 @@
+//! The key to everything KopiaLens encrypts of its own, and the encryption of its smaller files.
+//!
+//! One random data key protects all files. It is kept wrapped: once with a key made from the password, and once,
+//! if wanted, with a recovery key. A new password therefore wraps it anew and rewrites nothing else.
+//! How much is encrypted is a setting; whether a file is, stands in the file.
+
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use argon2::{Algorithm, Argon2, Params, Version};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
+use hkdf::Hkdf;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::document::read_json;
+use crate::files::save;
+use crate::random;
+use crate::settings::{Settings, truth};
+
+type Key = [u8; 32];
+
+const FILE_MARK: &[u8] = b"KLE1";
+const LINE_MARK: &str = "kle:";
+const NONCE: usize = 12;
+const TAG: usize = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Off,
+    /// The index and what is made from it.
+    Index,
+    /// Also the small files, the histories, and the logs.
+    Full,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Off, Level::Index, Level::Full];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Off => "off",
+            Level::Index => "index",
+            Level::Full => "full",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Level> {
+        Level::ALL.into_iter().find(|l| l.name() == name.trim().to_lowercase())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, thiserror::Error)]
+pub enum KeyError {
+    #[error("the password or recovery key is wrong")]
+    Wrong,
+    #[error("the keystore is damaged")]
+    Damaged,
+    #[error("encryption isn't set up")]
+    NotSetUp,
+    #[error("the keystore couldn't be saved")]
+    Unsaved,
+}
+
+struct Open {
+    key: Key,
+    /// Derived from it for the small files, so that they never share a key with the index.
+    files: Aes256Gcm,
+}
+
+pub struct Vault {
+    folder: PathBuf,
+    settings: Arc<Settings>,
+    open: RwLock<Option<Arc<Open>>>,
+    /// One change of the keystore at a time.
+    changing: Mutex<()>,
+    /// One writer of encrypted lines at a time.
+    writing: Mutex<()>,
+}
+
+fn cipher(key: &Key) -> Aes256Gcm {
+    Aes256Gcm::new(key.into())
+}
+
+fn sealed(with: &Aes256Gcm, content: &[u8]) -> Option<Vec<u8>> {
+    let nonce = random::bytes::<NONCE>();
+    let mut out = nonce.to_vec();
+    out.extend(with.encrypt(Nonce::from_slice(&nonce), content).ok()?);
+    Some(out)
+}
+
+fn opened(with: &Aes256Gcm, content: &[u8]) -> Option<Vec<u8>> {
+    let (nonce, rest) = content.split_at_checked(NONCE)?;
+    with.decrypt(Nonce::from_slice(nonce), rest).ok()
+}
+
+fn decoded(text: &str) -> Option<Key> {
+    BASE64_STANDARD.decode(text.trim()).ok()?.try_into().ok()
+}
+
+/// What a password is stretched with. Kept beside the wrapped key, so that it can become harder later.
+fn new_stretching() -> Value {
+    json!({"name": "argon2id", "salt": BASE64_STANDARD.encode(random::bytes::<16>()), "time_cost": 3, "memory_cost": 65536, "parallelism": 4})
+}
+
+fn stretched(password: &str, how: &Value) -> Result<Key, KeyError> {
+    let salt = how["salt"].as_str().ok_or(KeyError::NotSetUp)?;
+    let salt = BASE64_STANDARD.decode(salt).map_err(|_| KeyError::Damaged)?;
+    let number = |name: &str, usual: u32| how[name].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(usual);
+    let costs = Params::new(number("memory_cost", 65536), number("time_cost", 3), number("parallelism", 4), Some(32)).map_err(|_| KeyError::Damaged)?;
+    let mut out = [0; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, costs).hash_password_into(password.as_bytes(), &salt, &mut out).map_err(|_| KeyError::Damaged)?;
+    Ok(out)
+}
+
+/// Opens a keystore of KopiaLens 1.x: a small encrypted DuckDB database that holds the data key as text.
+fn from_database(file: &Path, wrapping: &Key) -> Result<Key, KeyError> {
+    /// Where the main header's encryption part starts: after a checksum, a mark, a version, flags, and two texts.
+    const HEADER: usize = 8 + 4 + 8 + 32 + 64;
+    const BLOCKS: usize = 3 * 4096;
+    const BLOCK: usize = 262_144;
+    const BLOCK_START: usize = 32;
+    let content = match fs::read(file) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(KeyError::NotSetUp),
+        Err(_) => return Err(KeyError::Damaged),
+    };
+    let part = |from: usize, len: usize| content.get(HEADER + from..HEADER + from + len).ok_or(KeyError::Damaged);
+    if content.get(8..12) != Some(b"DUCK") {
+        return Err(KeyError::Damaged);
+    }
+    let (salt, known, nonce, tag) = (part(8, 16)?, part(24, 8)?, part(32, NONCE)?, part(44, TAG)?);
+    let key: Key = Sha256::new().chain_update(salt).chain_update(wrapping).finalize().into();
+    let with = cipher(&key);
+    let refused = |_| KeyError::Wrong;
+    if with.decrypt(Nonce::from_slice(nonce), [known, tag].concat().as_slice()).map_err(refused)? != b"DUCKKEY\0" {
+        return Err(KeyError::Wrong);
+    }
+    for block in content.get(BLOCKS..).unwrap_or_default().as_chunks::<BLOCK>().0 {
+        let (start, body) = block.split_at(BLOCK_START);
+        let sealed = [body, &start[NONCE..NONCE + TAG]].concat();
+        let Ok(plain) = with.decrypt(Nonce::from_slice(&start[..NONCE]), sealed.as_slice()) else { continue };
+        // 32 bytes as text: 43 letters and one sign that fills up
+        let found = plain.windows(44).find(|w| w[43] == b'=' && w[..43].iter().all(|b| b.is_ascii_alphanumeric() || b"+/".contains(b)));
+        if let Some(key) = found.and_then(|w| decoded(std::str::from_utf8(w).ok()?)) {
+            return Ok(key);
+        }
+    }
+    Err(KeyError::Damaged)
+}
+
+impl Vault {
+    /// `folder`: where the configuration files are.
+    pub fn new(folder: &Path, settings: Arc<Settings>) -> Self {
+        Vault { folder: folder.to_owned(), settings, open: RwLock::default(), changing: Mutex::default(), writing: Mutex::default() }
+    }
+
+    fn store(&self) -> PathBuf {
+        self.folder.join("keystore-2.json")
+    }
+
+    fn stored(&self) -> Option<Value> {
+        fs::read(self.store()).ok().and_then(|t| read_json(&t)).filter(|v| v["password"].is_object())
+    }
+
+    fn old_description(&self) -> Value {
+        fs::read(self.folder.join("keystore.json")).ok().and_then(|t| read_json(&t)).unwrap_or(Value::Null)
+    }
+
+    fn old(&self, kind: &str) -> PathBuf {
+        self.folder.join(format!("keystore-{kind}.kdb"))
+    }
+
+    /// Whether a password was set up.
+    pub fn is_set_up(&self) -> bool {
+        self.store().is_file() || self.old("password").is_file()
+    }
+
+    pub fn has_recovery(&self) -> bool {
+        self.stored().is_some_and(|s| s["recovery"].is_string()) || truth(&self.old_description()["has_recovery"]) && self.old("recovery").is_file()
+    }
+
+    /// What the settings ask for. Only what somebody chose counts, never a default: an install from before the
+    /// levels has a plain yes or no.
+    pub fn level(&self) -> Level {
+        let chosen = self.settings.chosen("encryption_level").and_then(|v| Level::named(v.as_str()?));
+        chosen.unwrap_or_else(|| if self.settings.chosen("encryption").is_some_and(|v| truth(&v)) { Level::Index } else { Level::Off })
+    }
+
+    /// Whether a new index is to be encrypted.
+    pub fn covers_index(&self) -> bool {
+        self.level() != Level::Off && self.is_set_up()
+    }
+
+    pub fn covers_files(&self) -> bool {
+        self.level() == Level::Full && self.is_set_up()
+    }
+
+    fn current(&self) -> Option<Arc<Open>> {
+        self.open.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.current().is_some()
+    }
+
+    pub fn key(&self) -> Option<Key> {
+        self.current().map(|o| o.key)
+    }
+
+    fn hold(&self, key: Key) {
+        let mut files = [0; 32];
+        // The length asked for is always one the function can give
+        let _ = Hkdf::<Sha256>::new(None, &key).expand(b"kopialens:files:v1", &mut files);
+        *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Open { key, files: cipher(&files) }));
+    }
+
+    pub fn close(&self) {
+        *self.open.write().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    fn by_password(&self, password: &str) -> Result<Key, KeyError> {
+        if let Some(store) = self.stored() {
+            let wrapping = stretched(password, &store["password"])?;
+            return unwrapped(&store["password"]["key"], &wrapping);
+        }
+        if !self.old("password").is_file() {
+            return Err(KeyError::NotSetUp);
+        }
+        let about = self.old_description();
+        let found = from_database(&self.old("password"), &stretched(password, &about["kdf"])?);
+        if found != Err(KeyError::Wrong) || !about["kdf_prev"].is_object() {
+            return found;
+        }
+        // A change of the password was cut off half-way: the password from before still opens it
+        let before = stretched(password, &about["kdf_prev"])?;
+        [self.old("password"), self.folder.join("keystore-password.kdb.prev")].iter().find_map(|f| from_database(f, &before).ok()).ok_or(KeyError::Wrong)
+    }
+
+    fn by_recovery(&self, recovery: &str) -> Result<Key, KeyError> {
+        let wrapping = decoded(recovery).ok_or(KeyError::Wrong)?;
+        match self.stored() {
+            Some(store) if store["recovery"].is_string() => unwrapped(&store["recovery"], &wrapping),
+            // The data key never changes, so a recovery key from 1.x goes on opening its own file
+            _ => from_database(&self.old("recovery"), &wrapping),
+        }
+    }
+
+    pub fn unlock(&self, password: &str) -> Result<(), KeyError> {
+        self.hold(self.by_password(password)?);
+        Ok(())
+    }
+
+    pub fn unlock_with_recovery(&self, recovery: &str) -> Result<(), KeyError> {
+        self.hold(self.by_recovery(recovery)?);
+        Ok(())
+    }
+
+    /// Makes a new data key. Refused while there is one: another key would shut out everything encrypted so far.
+    pub fn set_up(&self, password: &str, with_recovery: bool) -> Result<Option<String>, KeyError> {
+        let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.is_set_up() {
+            return Err(KeyError::Damaged);
+        }
+        let key = random::bytes::<32>();
+        let recovery = with_recovery.then(random::bytes::<32>);
+        self.write(&key, password, recovery.as_ref())?;
+        self.hold(key);
+        Ok(recovery.map(|r| BASE64_STANDARD.encode(r)))
+    }
+
+    /// Writes the whole keystore in one step, so that a crash leaves the one before it. Without a new recovery
+    /// key, the one there is stays. What it replaces is taken away once the new keystore was read back, or an
+    /// old password would go on opening a file of 1.x.
+    fn write(&self, key: &Key, password: &str, recovery: Option<&Key>) -> Result<(), KeyError> {
+        let mut by_password = new_stretching();
+        by_password["key"] = wrapped(key, &stretched(password, &by_password)?);
+        let kept = self.stored().map(|s| s["recovery"].clone()).unwrap_or(Value::Null);
+        let by_recovery = recovery.map_or(kept, |r| wrapped(key, r));
+        let store = json!({"version": 2, "password": by_password, "recovery": by_recovery});
+        let text = serde_json::to_vec_pretty(&store).map_err(|_| KeyError::Unsaved)?;
+        save(&self.store(), &text).map_err(|e| {
+            tracing::error!("the keystore couldn't be saved: {e}");
+            KeyError::Unsaved
+        })?;
+        if self.by_password(password)? != *key {
+            return Err(KeyError::Unsaved);
+        }
+        let mut replaced = vec![self.old("password"), self.folder.join("keystore-password.kdb.prev")];
+        replaced.extend(by_recovery.is_string().then(|| self.old("recovery")));
+        for file in replaced.iter().filter(|f| f.is_file()) {
+            if let Err(e) = fs::remove_file(file) {
+                tracing::warn!("{} is no longer needed but couldn't be removed: {e}", file.display());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn change_password(&self, old: &str, new: &str) -> Result<(), KeyError> {
+        let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = self.by_password(old)?;
+        self.write(&key, new, None)
+    }
+
+    /// Sets a new password with the recovery key, which goes on working.
+    pub fn reset_password(&self, recovery: &str, new: &str) -> Result<(), KeyError> {
+        let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = self.by_recovery(recovery)?;
+        let wrapping = decoded(recovery).ok_or(KeyError::Wrong)?;
+        self.write(&key, new, Some(&wrapping))
+    }
+
+    /// A new recovery key, shown once. The one before it stops working.
+    pub fn new_recovery(&self, password: &str) -> Result<String, KeyError> {
+        let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let (key, recovery) = (self.by_password(password)?, random::bytes::<32>());
+        self.write(&key, password, Some(&recovery))?;
+        self.hold(key);
+        Ok(BASE64_STANDARD.encode(recovery))
+    }
+
+    // ---- the small files
+
+    /// Whether nothing may be written now: it should be encrypted, and the key isn't there.
+    pub fn is_shut(&self) -> bool {
+        self.covers_files() && !self.is_open()
+    }
+
+    /// A file's content, decrypted if it is encrypted. `None` when it isn't there or can't be read.
+    pub fn read(&self, path: &Path) -> Option<Vec<u8>> {
+        let content = fs::read(path).ok()?;
+        match content.strip_prefix(FILE_MARK) {
+            Some(sealed) => opened(&self.current()?.files, sealed),
+            None => Some(content),
+        }
+    }
+
+    /// Saves a file, encrypted if the level asks for it. Whether it was saved.
+    pub fn write_file(&self, path: &Path, content: &[u8]) -> bool {
+        let name = path.file_name().unwrap_or_default().display();
+        let content = match (self.covers_files(), self.current()) {
+            (false, _) => Some(content.to_vec()),
+            (true, None) => {
+                tracing::warn!("{name} isn't saved: it would have to be encrypted, and KopiaLens is locked");
+                return false;
+            }
+            (true, Some(open)) => sealed(&open.files, content).map(|s| [FILE_MARK, &s].concat()),
+        };
+        content.is_some_and(|c| save(path, &c).inspect_err(|e| tracing::warn!("{name} couldn't be saved: {e}")).is_ok())
+    }
+
+    pub fn read_json(&self, path: &Path) -> Option<Value> {
+        read_json(&self.read(path)?)
+    }
+
+    pub fn write_json(&self, path: &Path, value: &Value) -> bool {
+        serde_json::to_vec_pretty(value).is_ok_and(|text| self.write_file(path, &text))
+    }
+
+    fn line(&self, line: &str) -> Option<String> {
+        match line.strip_prefix(LINE_MARK) {
+            Some(sealed) => String::from_utf8(opened(&self.current()?.files, &BASE64_STANDARD.decode(sealed).ok()?)?).ok(),
+            None => Some(line.to_owned()),
+        }
+    }
+
+    /// Adds a line to a history or a log. Whether it was written.
+    pub fn append(&self, path: &Path, line: &str) -> bool {
+        let line = match (self.covers_files(), self.current()) {
+            (false, _) => Some(line.to_owned()),
+            (true, None) => None,
+            (true, Some(open)) => sealed(&open.files, line.as_bytes()).map(|s| format!("{LINE_MARK}{}", BASE64_STANDARD.encode(s))),
+        };
+        let Some(line) = line else { return false };
+        let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| OpenOptions::new().append(true).create(true).open(path));
+        written.and_then(|mut f| f.write_all(format!("{line}\n").as_bytes())).inspect_err(|e| tracing::warn!("{} couldn't be written: {e}", path.display())).is_ok()
+    }
+
+    /// The last lines of a history. A line that was cut off by a crash, or that the key doesn't fit, is left out.
+    pub fn last_lines(&self, path: &Path, count: usize) -> Vec<String> {
+        let wanted = 65536.max(count as u64 * 512);
+        let read = || -> std::io::Result<Vec<u8>> {
+            let mut file = fs::File::open(path)?;
+            let size = file.metadata()?.len();
+            let from = size.saturating_sub(wanted);
+            file.seek(SeekFrom::Start(from))?;
+            let mut content = vec![];
+            file.read_to_end(&mut content)?;
+            if from > 0 {
+                // The first line was probably met in its middle
+                let end = content.iter().position(|b| *b == b'\n').map_or(content.len(), |i| i + 1);
+                content.drain(..end);
+            }
+            Ok(content)
+        };
+        let content = read().unwrap_or_default();
+        let lines: Vec<String> = String::from_utf8_lossy(&content).lines().filter(|l| !l.trim().is_empty()).filter_map(|l| self.line(l)).collect();
+        lines[lines.len().saturating_sub(count)..].to_vec()
+    }
+}
+
+fn wrapped(key: &Key, wrapping: &Key) -> Value {
+    sealed(&cipher(wrapping), key).map_or(Value::Null, |s| BASE64_STANDARD.encode(s).into())
+}
+
+fn unwrapped(sealed: &Value, wrapping: &Key) -> Result<Key, KeyError> {
+    let sealed = sealed.as_str().and_then(|t| BASE64_STANDARD.decode(t).ok()).filter(|s| s.len() > NONCE + TAG).ok_or(KeyError::Damaged)?;
+    opened(&cipher(wrapping), &sealed).and_then(|k| k.try_into().ok()).ok_or(KeyError::Wrong)
+}

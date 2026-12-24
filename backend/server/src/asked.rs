@@ -7,15 +7,28 @@ use axum::body::Bytes;
 use axum::http::request::Parts;
 use serde_json::{Value, json};
 
+use crate::gate::Caller;
 use crate::refusal::Refusal;
 
 /// A request, with its body read.
 pub struct Asked {
     pub parts: Parts,
     pub body: Bytes,
+    /// The parts of the address that a route leaves open, such as an id.
+    pub open: HashMap<String, String>,
 }
 
 impl Asked {
+    /// Who sent it, as the gate found out.
+    pub fn caller(&self) -> Caller {
+        self.parts.extensions.get::<Caller>().cloned().unwrap_or_default()
+    }
+
+    /// A part of the address that the route leaves open.
+    pub fn part(&self, name: &str) -> String {
+        self.open.get(name).cloned().unwrap_or_default()
+    }
+
     pub fn query(&self) -> Query {
         let text = self.parts.uri.query().unwrap_or("");
         Query { values: form_urlencoded::parse(text.as_bytes()).into_owned().collect(), wrong: vec![] }
@@ -107,6 +120,11 @@ pub struct Body {
 }
 
 impl Body {
+    /// One that didn't come with a request.
+    pub fn of(value: Value) -> Body {
+        Body { value, at: vec![], wrong: vec![] }
+    }
+
     fn place(&self, name: &str) -> Value {
         self.at.iter().cloned().chain([json!(name)]).collect()
     }
@@ -215,6 +233,14 @@ impl Body {
                 false
             }
         }
+    }
+
+    /// A whole number that is there.
+    pub fn whole(&mut self, name: &str) -> i64 {
+        self.field(name).and_then(Value::as_i64).unwrap_or_else(|| {
+            self.refuse(name, "int_type", "Input should be a valid integer");
+            0
+        })
     }
 
     pub fn count(&mut self, name: &str, other: usize) -> usize {

@@ -3,17 +3,24 @@
 //! What this server doesn't answer itself yet can be passed on to another one (`KOPIALENS_STAND_IN`, a
 //! command as a JSON list). That is for previews and tests of an unfinished server only.
 
+mod access;
+mod approving;
 mod asked;
 mod churn;
 mod cron;
 mod dashboard;
 mod deletes;
 mod exports;
+mod gate;
 mod here;
+mod host;
 mod indexes;
+mod keeping;
 mod kopia;
 mod layers;
 mod listing;
+mod own;
+mod pages;
 mod panels;
 mod policies;
 mod policy;
@@ -24,7 +31,7 @@ mod repos;
 mod restoring;
 mod retention;
 mod search;
-mod settings;
+mod signing;
 mod snapshots;
 mod stand_in;
 mod targets;
@@ -40,23 +47,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderValue, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, get, post};
-use axum::{Json, Router};
+use axum::routing::{MethodRouter, delete, get, patch, post};
+use axum::{Json, RequestPartsExt, Router};
 use kopialens_index::index::Index;
 use serde::Serialize;
 
 use asked::Asked;
 use indexes::Indexes;
+use keeping::Imports;
 use kopia::Kopia;
 use listing::{Listing, Listings};
+use own::Own;
 use policies::Policies;
 use pruning::Plans;
 use refusal::Refusal;
 use repos::{Repo, Repos};
-use settings::Settings;
 use stand_in::StandIn;
 
 #[global_allocator]
@@ -75,12 +84,12 @@ pub struct App {
     pub disguise: std::hash::RandomState,
     pub kopia: Kopia,
     listings: Listings,
-    pub settings: Settings,
+    pub own: Own,
+    pub imports: Imports,
     pub plans: Plans,
     pub policies: Policies,
     pub checks: restoring::Checks,
-    data: PathBuf,
-    stand_in: Option<StandIn>,
+    pub stand_in: Option<StandIn>,
 }
 
 type Shared = Arc<App>;
@@ -92,10 +101,19 @@ impl App {
         self.clock.unwrap_or_else(|| jiff::Timestamp::now().as_microsecond() as f64 / 1e6)
     }
 
+    pub fn has_own_clock(&self) -> bool {
+        self.clock.is_some()
+    }
+
+    /// Whether kopia itself holds this connection read-only.
+    pub fn is_kopia_read_only(&self, repo: &Repo) -> bool {
+        self.kopia.connection(repo).is_read_only
+    }
+
     /// A folder in the data folder, as it is shown. Sample data shows a made-up place instead of this computer's.
     pub fn shown_folder(&self, parts: &[&str]) -> String {
         let sample = if cfg!(windows) { r"C:\Users\demo\AppData\Local\KopiaLens" } else { "/home/demo/.local/share/kopialens" };
-        let root = if self.is_demo { sample.to_owned() } else { self.data.display().to_string() };
+        let root = if self.is_demo { sample.to_owned() } else { self.own.data.display().to_string() };
         std::iter::once(root.as_str()).chain(parts.iter().copied()).collect::<Vec<_>>().join(std::path::MAIN_SEPARATOR_STR)
     }
 
@@ -150,20 +168,20 @@ where
     move |State(app), request| {
         let answer = answer.clone();
         Box::pin(async move {
-            let (parts, body) = request.into_parts();
+            let (mut parts, body) = request.into_parts();
+            let open = parts.extract::<Path<std::collections::HashMap<String, String>>>().await.map(|p| p.0).unwrap_or_default();
             let body = match axum::body::to_bytes(body, LARGEST_BODY).await {
                 Ok(b) => b,
                 Err(e) => return Refusal::bad(e.to_string()).into_response(),
             };
-            let mut response = match answer(app.clone(), Asked { parts: parts.clone(), body: body.clone() }).await {
+            let mut response = match answer(app.clone(), Asked { parts: parts.clone(), body: body.clone(), open }).await {
                 Err(Refusal::NotOurs) if app.stand_in.is_some() => return pass_on(State(app), Request::from_parts(parts, Body::from(body))).await,
                 done => done.unwrap_or_else(IntoResponse::into_response),
             };
             let headers = response.headers_mut();
-            headers.insert("x-kopialens-by", HeaderValue::from_static("rust"));
-            headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-            headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
-            headers.insert("permissions-policy", HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=(), usb=()"));
+            if app.stand_in.is_some() {
+                headers.insert("x-kopialens-by", HeaderValue::from_static("rust"));
+            }
             response
         })
     }
@@ -184,8 +202,16 @@ where
 }
 
 async fn pass_on(State(app): State<Shared>, request: Request) -> Response {
+    let is_page = !request.uri().path().starts_with("/api/") && !request.uri().path().starts_with("/classic");
+    if is_page && let Some(page) = pages::at_address(&app, &request) {
+        return page;
+    }
     match &app.stand_in {
-        Some(other) => other.pass(request).await,
+        Some(other) => {
+            let accounts = &app.own.accounts;
+            let session = accounts.primary().filter(|_| accounts.needed()).map(|a| format!("{}={}", app.own.cookie("session"), accounts.session(&a, false)));
+            other.pass(request, session).await
+        }
         None => Refusal::NotOurs.into_response(),
     }
 }
@@ -206,6 +232,19 @@ where
     post(ours(answer)).fallback(pass_on)
 }
 
+/// Compression is for browsers on other computers; on this one it only takes time. Files to download and fonts
+/// are left alone.
+async fn squeezed(request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    let is_text = path.starts_with("/api/") && !path.starts_with("/api/restore/download") || path.starts_with("/assets/") && (path.ends_with(".js") || path.ends_with(".css"));
+    let is_far = request.extensions().get::<gate::Caller>().is_some_and(|c| !kopialens_state::reach::is_here(&c.address));
+    let mut request = request;
+    if !(is_text && is_far) {
+        request.headers_mut().remove(header::ACCEPT_ENCODING);
+    }
+    next.run(request).await
+}
+
 /// The version of the API, which other programs check before they use it.
 const API: u32 = 1;
 
@@ -215,7 +254,48 @@ async fn health(_: Shared, _: Asked) -> Answer {
 
 fn routes() -> Router<Shared> {
     Router::new()
+        .route("/", get(pages::start))
+        .route("/next", get(pages::next))
+        .route("/next/{*place}", get(pages::next))
+        .route("/assets/{*name}", get(pages::asset))
         .route("/health", read(health))
+        .route("/login", read(signing::sign_in_page))
+        .route("/login/recover", read(signing::recover_page))
+        .route("/shell/open", read(signing::open_window))
+        .route("/api/shell/open-code", write(signing::window_code))
+        .route("/api/auth/login", write(signing::sign_in))
+        .route("/api/auth/logout", write(signing::sign_out))
+        .route("/api/auth/recover", write(signing::recover))
+        .route("/api/account", read(signing::account))
+        .route("/api/account/create", write(signing::create))
+        .route("/api/account/password", write(signing::password))
+        .route("/api/account/username", write(signing::rename))
+        .route("/api/account/sign-out-all", write(signing::sign_out_everywhere))
+        .route("/api/account/enabled", write(signing::switch))
+        .route("/api/account/encryption/split", write(signing::split))
+        .route("/api/account/encryption/join", write(signing::join))
+        .route("/api/onboarding/setup-code", write(signing::setup_code))
+        .route("/api/access", get(ours(access::reach)).post(ours(access::set_reach)).fallback(pass_on))
+        .route("/api/write-mode", get(ours(access::write_modes)).post(ours(access::set_write_mode)).fallback(pass_on))
+        .route("/api/tokens", get(ours(access::list_tokens)).post(ours(access::create_token)).fallback(pass_on))
+        .route("/api/tokens/{token_id}", patch(ours(access::edit_token)).merge(delete(ours(access::revoke_token))).fallback(pass_on))
+        .route("/api/approvals", read(access::list_approvals))
+        .route("/api/approvals/{approval_id}", read(access::approval))
+        .route("/api/approvals/{approval_id}/approve", write(access::approve))
+        .route("/api/approvals/{approval_id}/deny", write(access::deny))
+        .route("/api/settings", write(keeping::save))
+        .route("/api/settings/defaults", read(keeping::defaults))
+        .route("/api/settings/tables", read(keeping::layouts))
+        .route("/api/settings/table", write(keeping::save_layout))
+        .route("/api/audit", read(keeping::audit))
+        .route("/api/config-backups", get(ours(keeping::backups)).post(ours(keeping::back_up)).fallback(pass_on))
+        .route("/api/config-backups/export", read(keeping::export))
+        .route("/api/config-backups/import", write(keeping::import))
+        .route("/api/config-backups/import/apply", write(keeping::apply_import))
+        .route("/api/config-backups/{backup_id}/preview", read(keeping::preview))
+        .route("/api/config-backups/{backup_id}/restore", write(keeping::restore))
+        .route("/api/config-backups/notices/{notice_id}/dismiss", write(keeping::dismiss))
+        .route("/api/app/host", read(host::about))
         .route("/api/actions/batch-detail", write(panels::batch_detail))
         .route("/api/actions/remove-detail", write(deletes::remove_detail))
         .route("/api/actions/remove-plan", for_jobs(deletes::remove_plan))
@@ -305,11 +385,13 @@ async fn serve() -> std::io::Result<()> {
     let data = PathBuf::from(std::env::var_os("KOPIALENS_DATA_DIR").ok_or_else(|| wrong("KOPIALENS_DATA_DIR isn't set"))?);
     let port: u16 = std::env::var("KOPIALENS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7123);
 
+    let own = Own::new(&data);
+    own.begin();
     let stand_in = match std::env::var("KOPIALENS_STAND_IN") {
         Ok(command) => Some(StandIn::start(&command, &data).await?),
         Err(_) => None,
     };
-    let repos = Arc::new(Repos::new(&data));
+    let repos = Arc::new(Repos::new(&own.config));
     let indexes = Arc::new(Indexes::new(&data, repos.clone()));
     let clock = std::env::var("KOPIALENS_CLOCK").ok().and_then(|t| times::read(&t)).map(|t| t as f64 / 1e6);
     let app = Arc::new(App {
@@ -320,11 +402,11 @@ async fn serve() -> std::io::Result<()> {
         disguise: Default::default(),
         kopia: Kopia::new(&data),
         listings: Listings::default(),
-        settings: Settings::new(&data),
+        own,
+        imports: Imports::default(),
         plans: Plans::default(),
         policies: Policies::default(),
         checks: restoring::Checks::default(),
-        data: data.clone(),
         stand_in,
     });
 
@@ -338,9 +420,19 @@ async fn serve() -> std::io::Result<()> {
         }
     });
 
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
-    tracing::info!("listening on http://127.0.0.1:{port}");
-    axum::serve(listener, routes().with_state(app.clone()))
+    let bind = app.own.started.bind.clone();
+    if !kopialens_state::reach::is_here(&bind) && bind != "localhost" && !app.own.accounts.needed() && app.own.started.access != kopialens_state::reach::Access::Addresses {
+        tracing::warn!("listening on {bind} without signing in: anybody who reaches port {port} can browse the backups and delete from them");
+    }
+    let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await?;
+    tracing::info!("listening on http://{bind}:{port}");
+    let service = routes()
+        .layer(tower_http::compression::CompressionLayer::new())
+        .layer(middleware::from_fn(squeezed))
+        .layer(middleware::from_fn_with_state(app.clone(), gate::pass))
+        .with_state(app.clone())
+        .into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
