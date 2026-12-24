@@ -1,4 +1,4 @@
-import i18next from "i18next";
+import i18next, { type FormatterModule } from "i18next";
 import { initReactI18next } from "react-i18next";
 import type Resources from "./resources.gen";
 
@@ -23,13 +23,25 @@ function stretched(value: unknown): unknown {
 }
 const wanted = import.meta.env.DEV ? new URLSearchParams(location.search).get("lang") : null;
 
-void i18next.use(initReactI18next).init({
+// Every `{{count}}` in a text is written like the numbers around it. How that is comes from
+// format/format.ts, which itself needs the texts.
+let written: (count: number) => string = String;
+export const writeCounts = (how: typeof written): void => { written = how; };
+const counts: FormatterModule = {
+  type: "formatter",
+  init: () => { /* nothing to prepare */ },
+  add: () => { /* the texts name no formats of their own */ },
+  addCached: () => { /* nor any that would be kept */ },
+  format: (value, _format, _lng, options) => (typeof value === "number" && options?.interpolationkey === "count" ? written(value) : value),
+};
+
+void i18next.use(counts).use(initReactI18next).init({
   lng: wanted === "stretched" ? "qps" : "en",
   fallbackLng: "en",
   defaultNS: "common",
   ns: Object.keys(english),
   resources: { en: english, ...(wanted === "stretched" && { qps: stretched(english) as typeof english }) },
-  interpolation: { escapeValue: false }, // React escapes
+  interpolation: { escapeValue: false, alwaysFormat: true }, // React escapes
 });
 
 export { i18next };

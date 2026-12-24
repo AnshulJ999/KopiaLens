@@ -152,7 +152,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       {...(phone && open && !isSearching && { onBack: () => go(null) })}
       beside={(
         <>
-          {docs && !isSearching && <HelpButton label={t("settings:docs")} onClick={() => showDocs(...docs)} />}
+          {docs && <HelpButton label={t("settings:docs")} onClick={() => showDocs(...docs)} />}
           <Input ref={box} type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t("settings:search.hint")} aria-label={t("settings:search.hint")} title={t("settings:search.tip")} data-testid="settings-search"
             onKeyDown={(e) => { if (e.key === "Escape" && typed) { e.stopPropagation(); setTyped(""); } }} className="ml-2 h-8 max-w-88 min-w-0 flex-1 phone:h-9" />
         </>

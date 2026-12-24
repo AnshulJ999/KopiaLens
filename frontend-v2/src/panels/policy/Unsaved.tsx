@@ -51,7 +51,7 @@ function Unsaved({ repo, target, onDone }: { repo: string; target: string; onDon
   const [choice, setChoice] = useState<Choice>("stay");
   const [always, setAlways] = useState(false);
   return (
-    <Panel id="policy-unsaved" size="medium" title={<span className="truncate">{t("unsaved.title", { policy: policyName(target) })}</span>} onClose={() => onDone(choice, always)} footer={{ end: <Buttons count={lines.length} onChoose={setChoice} /> }}>
+    <Panel id="policy-unsaved" size="medium" title={<span className="break-words">{t("unsaved.title", { policy: policyName(target) })}</span>} onClose={() => onDone(choice, always)} footer={{ end: <Buttons count={lines.length} onChoose={setChoice} /> }}>
       <div className="space-y-3 p-4">
         <List className="max-h-55">{lines.map((line) => <ListRow key={line}><span className="break-all">{line}</span></ListRow>)}</List>
         <Check checked={always} onChange={(e) => setAlways(e.target.checked)} className="text-muted">{t("unsaved.always")}</Check>

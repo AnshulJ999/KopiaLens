@@ -138,8 +138,8 @@ export function SaveKey() {
     <Page title={t("account:key.title")} docs={["encryption", "the-recovery-key", t("account:recoveryKey")]} gap="space-y-3" data-testid="setup-key"
       footer={<><Space /><Button look="primary" disabled={!saved} data-testid="setup-next" onClick={() => goOn("key")}>{t("setup:continue")}</Button></>}>
       <Input readOnly value={recoveryKey} aria-label={t("account:key.label")} data-testid="setup-key-value" onFocus={(e) => e.target.select()} className="text-center font-mono" />
-      <div className="flex gap-2"><Button onClick={() => copyText(recoveryKey)}>{t("common:copy")}</Button><Button onClick={() => download("kopialens-recovery-key.txt", t("account:key.file", { key: recoveryKey }))}>{t("account:key.download")}</Button></div>
-      <Callout>{t("account:key.keep")}</Callout>
+      <div className="flex gap-2"><Button onClick={() => copyText(recoveryKey)}>{t("common:copy")}</Button><Button onClick={() => download("kopialens-recovery-key.txt", t("account:key.file", { key: recoveryKey }))}>{t("account:key.saveFile")}</Button></div>
+      <Callout>{t("account:key.keepFirst")}</Callout>
       {keyNote && <Callout>{keyNote}</Callout>}
       <Check checked={saved} data-testid="setup-key-saved" onChange={(e) => setSaved(e.target.checked)}>{t("setup:keySaved")}</Check>
     </Page>

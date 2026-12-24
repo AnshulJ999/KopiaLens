@@ -10,7 +10,7 @@ import { useNames } from "./names";
 import { saveSetting } from "./values";
 
 /** As high as the buttons beside it. */
-const HIGH = "h-8 text-(length:--fs-md) phone:h-10";
+export const HIGH = "h-8 text-(length:--fs-md) phone:h-10";
 
 export const Select = ({ className, ...rest }: ComponentProps<"select">) => (
   <select autoComplete="off" {...rest} className={cn(HIGH, "max-w-full min-w-0 rounded-md border border-bd bg-surface2 px-2 disabled:opacity-45 phone:text-base", className)} />
@@ -80,8 +80,8 @@ function Length({ seconds, min, label, onSave }: { seconds: number; min: number;
 
 const TIMES = ["02:00", "08:00", "20:00"] as const;
 
-/** A time of the day: three usual ones, or any other. */
-export function DayTime({ value, label, onSave, disabled = false }: { value: string; label: string; onSave: (time: string) => void; disabled?: boolean }) {
+/** A time of the day: three usual ones, or any other. `named`: with their names, for someone who sees this for the first time. */
+export function DayTime({ value, label, onSave, disabled = false, named = false }: { value: string; label: string; onSave: (time: string) => void; disabled?: boolean; named?: boolean }) {
   const { t } = useTranslation("settings");
   const [own, setOwn] = useState(false);
   const usual = TIMES.find((x) => x === value);
@@ -89,7 +89,10 @@ export function DayTime({ value, label, onSave, disabled = false }: { value: str
   return (
     <span className="flex flex-wrap items-center gap-2">
       <Segments tall="form" label={label} value={isOwn ? "own" : usual} onChoose={(id) => { setOwn(id === "own"); if (id !== "own") onSave(id); }}
-        choices={[...TIMES.map((id) => ({ id, label: id, tip: t(`times.${id === "02:00" ? "night" : id === "08:00" ? "morning" : "evening"}`), off: disabled })), { id: "own" as const, label: t("custom"), off: disabled }]} />
+        choices={[...TIMES.map((id) => {
+          const name = t(`times.${id === "02:00" ? "night" : id === "08:00" ? "morning" : "evening"}`);
+          return { id, label: named ? `${name}, ${id}` : id, tip: named ? undefined : name, off: disabled };
+        }), { id: "own" as const, label: t("custom"), off: disabled }]} />
       {isOwn && <SavedInput type="time" value={value} disabled={disabled} aria-label={t("customTime")} onSave={onSave} className="w-28" />}
     </span>
   );

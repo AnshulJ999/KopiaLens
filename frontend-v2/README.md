@@ -46,7 +46,7 @@ Add `?lang=stretched` in development to see every text a third longer, the way a
 - **A panel is one `Panel` from its first moment on.** One that swaps a loading frame for another when its data arrives opens again after it was closed in between.
 - **Jobs** (anything long that kopia does) start with `startJob` (`panels/job`), which shows the panel. What a finished job makes out of date is in `data/jobs.ts`.
 - **Messages:** what a click did goes through `ui/notice`; a lasting problem is a banner (`shell/Banners.tsx`); a view that couldn't load says so in its own place (`ui/ViewError.tsx`).
-- **Texts** live in the text files, as whole sentences with plural forms (`_one`, `_other`). A wrong key or a missing value fails `npm run check`.
+- **Texts** live in the text files, as whole sentences with plural forms (`_one`, `_other`). A wrong key or a missing value fails `npm run check`. `{{count}}` is written with the user's number format by itself; any other number goes through `format/format.ts` first.
 - **Preferences** are saved with `savePrefs`, only what changed.
 - **Motion** (`look/motion.css`): a tab waits a moment for its first content before it takes the place of the one before, so what stands in for something still loading is `Loading`, or calls `useStillLoading`. A table's first rows come in softly. A choice inside a page or panel goes in `Settling`, what folds in `Fold` or a plain `<details>`. Nothing that a table has to be laid out again for is animated.
 - **Names for tests** are in `ui/testids.ts`.

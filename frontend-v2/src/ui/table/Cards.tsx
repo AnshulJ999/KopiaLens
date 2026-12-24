@@ -1,7 +1,7 @@
 import { ArrowUp, DotsThree } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { nameOf, parentOf, separatorOf } from "@/format/paths";
+import { nameOf, parentOf } from "@/format/paths";
 import { say } from "@/text/text";
 import { cn } from "@/ui/cn";
 import { ItemIcon } from "@/ui/icons/fileIcon";
@@ -20,22 +20,23 @@ const REST = 150;
 const newsOf = <Row,>(columns: readonly Column<Row>[], row: Row): Pill[] =>
   columns.flatMap(({ cell }) => (cell.kind === "actions" ? cell.status?.(row) : cell.kind === "time" ? cell.mark?.(row) : cell.kind === "name" ? cell.pill?.(row) : null) ?? []);
 
+/** Its rows are files and folders. */
+const isThing = <Row,>(cell: Column<Row>["cell"]): boolean => cell.kind === "name" || (cell.kind === "path" && !!cell.files);
+
 /** The folder of a file or folder that is listed by its whole path; it gets a line of its own under the name. */
 function folderIn<Row>(columns: readonly Column<Row>[], row: Row): string {
-  const listed = columns.find(({ cell, card }) => card === "title" && cell.kind === "name");
+  const listed = columns.find(({ cell, card }) => card === "title" && isThing(cell));
   return (listed && parentOf(cellText(listed.cell, row))) ?? "";
 }
 
 /**
  * The name of a row: a file's own name, since its folder stands below. A source's path is its name, so
- * that stays whole; a long one gives up its middle and keeps the last folder that tells it from others.
+ * that stays whole; a long one goes on in the next line, after a separator where it can.
  */
 function Title<Row>({ column: { cell }, row }: { column: Column<Row>; row: Row }): ReactNode {
   const text = cellText(cell, row);
-  const at = text.lastIndexOf(separatorOf(text));
-  const isPath = at > 0 && at < text.length - 1;
-  if (cell.kind === "name") return <>{!cell.bare?.(row) && <ItemIcon path={text} folder={cell.folder(row)} />}<span className="truncate">{parentOf(text) ? nameOf(text) : text}</span></>;
-  return <span className="flex min-w-0">{isPath && <span className="shrink-[1000] truncate">{text.slice(0, at)}</span>}<span className={cn("truncate", isPath && "max-w-full shrink-0")}>{isPath ? text.slice(at) : text}</span></span>;
+  if (isThing(cell)) return <>{cell.kind === "name" && !cell.bare?.(row) && <ItemIcon path={text} folder={cell.folder(row)} />}<span className="truncate">{parentOf(text) ? nameOf(text) : text}</span></>;
+  return <span className="min-w-0 [overflow-wrap:anywhere]">{text.split(/(?<=[\\/])/).map((part, i) => <Fragment key={i}>{part}<wbr /></Fragment>)}</span>;
 }
 
 /** Says which rows are on screen, once scrolling rests. */

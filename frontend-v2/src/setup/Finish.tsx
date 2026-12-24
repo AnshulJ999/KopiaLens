@@ -89,7 +89,7 @@ export function Start() {
           <section className="space-y-1.5">
             <h2 className="font-medium">{t("setup:updates.title")}</h2>
             <Check checked={auto} data-testid="setup-auto" onChange={(e) => set({ auto: e.target.checked })}>{t(interval ? "setup:updates.interval" : "setup:updates.daily")}</Check>
-            {!interval && <DayTime value={time} disabled={!auto} label={t("setup:updates.time")} onSave={(next) => set({ time: next })} />}
+            {!interval && <DayTime named value={time} disabled={!auto} label={t("setup:updates.time")} onSave={(next) => set({ time: next })} />}
             <Note>{t("setup:updates.note")}</Note>
           </section>
         </>

@@ -57,14 +57,15 @@ export function Sidebar({ tabs, repos, open }: Props) {
             const TabIcon = ICONS[slug] ?? Gauge;
             return <TabLink key={slug} repo={open.id} tab={slug} onClick={close} data-testid={`sidebar-${slug}`} className={row}><TabIcon size={18} />{name(slug)}</TabLink>;
           })}
-          <div className="mt-auto flex items-center gap-3 border-t border-bd-soft px-2 py-3">
-            <TimesButton />
-            <ThemeButton />
-            <HelpMenu onPick={close} />
-            <SettingsButton onOpen={close} />
-            {kind === "backblaze" ? <BackblazeRefreshButton repo={open.id} /> : <RefreshButton repo={open.id} />}
-            <span className="flex-1" />
+          <div className="mt-auto flex flex-col gap-3 border-t border-bd-soft px-2 py-3 *:data-[testid=index-button]:h-10 *:data-[testid=index-button]:justify-center">
             {kind === "backblaze" ? <BackblazeIndexButton repo={open.id} /> : !open.demo && <IndexButton repo={open.id} />}
+            <div className="flex items-center justify-between">
+              <TimesButton />
+              <ThemeButton />
+              <HelpMenu onPick={close} />
+              <SettingsButton onOpen={close} />
+              {kind === "backblaze" ? <BackblazeRefreshButton repo={open.id} /> : <RefreshButton repo={open.id} />}
+            </div>
           </div>
         </Dialog.Popup>
       </Dialog.Portal>

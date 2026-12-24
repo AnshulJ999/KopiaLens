@@ -64,7 +64,7 @@ export function Policies({ repo }: { repo: string }) {
   const items: ToolItem[] = [
     { id: "title", info: <><b className="text-sm font-medium text-fg">{t("title")}</b> <span className="ml-1">{title}</span></>, text: title, leaves: 1 },
     ...(overview.stale ? [{ id: "stale", node: <Pill tone="warn" tip={t("staleTip")}>{t("stale")}</Pill> }] : []),
-    { id: "filter", end: true, node: <Input value={filter} onChange={(e) => setFilter(e.target.value)} type="search" placeholder={t("filter")} aria-label={t("filter")} data-testid="policy-filter" className="h-(--ctl-h) w-52 shrink-0 bg-surface text-xs phone:w-36" /> },
+    { id: "filter", end: true, ...(phone && { least: 8 }), node: <Input value={filter} onChange={(e) => setFilter(e.target.value)} type="search" placeholder={t("filter")} aria-label={t("filter")} data-testid="policy-filter" className="h-(--ctl-h) w-52 shrink-0 bg-surface text-xs phone:w-full" /> },
     ...(picked ? [] : [{ id: "new", button: t("create.button"), end: true, leaves: 5, testId: "new-policy", run: () => showNewPolicy(repo, (target) => void go(target)) }]),
     { id: "several", button: t(picked ? "several.on" : "several.button"), end: true, leaves: 4, testId: "edit-several", on: picked !== null, run: several },
     { id: "refresh", button: t("refresh"), icon: ArrowClockwise, end: true, leaves: 2, busy: isFetching, run: refresh },

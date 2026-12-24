@@ -28,10 +28,10 @@ function Details({ repo, row, onClose }: { repo: string; row: Row; onClose: () =
     <Panel id="excluded-details" size="medium" title={<><ItemIcon path={row.name} folder={row.folder} /><span translate="no" className="truncate">{row.name}</span></>}
       subtitle={<span translate="no" className="font-mono">{row.path}</span>} onClose={onClose} footer={{ start: actions, end: <CloseButton /> }}>
       <div className="p-4">
-        <Cards>
+        <Cards three>
           <Card field="total" name={t("excluded:columns.total")} value={row.unknown ? t(`excluded:unknown.${row.unknown}`) : format.size(row.total)} />
           <Card field="backed" look="ok" name={t("excluded:details.backed")} value={format.size(row.backed)} />
-          <Card field="excluded" look={row.excluded ? "warn" : "plain"} name={t("excluded:columns.excluded")} value={format.size(row.excluded)} />
+          <Card field="excluded" look={row.excluded ? "danger" : "plain"} name={t("excluded:columns.excluded")} value={format.size(row.excluded)} />
           <Card field="share" name={t("excluded:details.share")} value={row.share === null ? "—" : `${format.fixed(row.share, 1)}%`} />
           <Card field="files" name={t("excluded:details.files")} value={`${format.count(row.files)} / ${format.count(row.excludedFiles)}`} />
           <Card field="repo" name={t("excluded:details.repo")} value={row.repos || "—"} />

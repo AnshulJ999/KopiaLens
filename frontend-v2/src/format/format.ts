@@ -1,4 +1,4 @@
-import { i18next } from "@/text/i18n";
+import { i18next, writeCounts } from "@/text/i18n";
 import { useStyles } from "./styles";
 
 /** Building a formatter is far slower than using one, so each is built once per style. */
@@ -21,6 +21,7 @@ const decimals = kept((key) => {
 /** A number with a fixed count of decimals: 1.5 or 1,5. */
 export const fixed = (value: number, digits: number): string => decimals(`${styles().numbers ?? ""}|${digits}`).format(value);
 export const count = (value: number): string => fixed(value, 0);
+writeCounts(count);
 
 export function size(bytes: number): string {
   if (bytes < 0) return `-${size(-bytes)}`;

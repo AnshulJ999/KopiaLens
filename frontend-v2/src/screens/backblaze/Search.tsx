@@ -30,7 +30,7 @@ export const filesTable = (repo: string, v: Volumes): TableSpec<FoundFile> => ({
   id: "bz-search", rowId: (r) => r.full_path, sort: { column: "size", descending: true }, order: "given", select: "one", empty: "backblaze:empty",
   open: (row) => showFile(repo, v, row), actions: fileActions(repo, v),
   columns: [
-    { id: "path", title: "backblaze:columns.path", card: "title", grows: true, min: 20, max: 200, sort: { by: "server", name: "path" }, cell: { kind: "path", value: (r) => r.full_path, mark: (r) => !r.excluded } },
+    { id: "path", title: "backblaze:columns.path", card: "title", grows: true, min: 20, max: 200, sort: { by: "server", name: "path" }, cell: { kind: "path", files: true, value: (r) => r.full_path, mark: (r) => !r.excluded } },
     { id: "size", title: "backblaze:columns.size", card: "value", min: 5.5, sort: { by: "server", name: "size" }, cell: { kind: "size", value: (r) => r.size } },
     { id: "ext", title: "backblaze:columns.ext", min: 4, sort: { by: "server", name: "ext" }, cell: { kind: "text", value: (r) => r.ext || NOTHING } },
     { id: "status", title: "backblaze:columns.status", card: "note", sort: false, cell: { kind: "pills", value: (r) => [statePill(r.excluded ? "excluded" : "backed")] } },

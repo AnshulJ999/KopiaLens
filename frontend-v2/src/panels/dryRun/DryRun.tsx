@@ -41,6 +41,8 @@ interface Props {
   /** What would run; null while there is nothing to try. */
   job: DeleteJob | null;
   feature?: string;
+  /** The delete is only a part of what this window does. */
+  part?: boolean;
   /** The kopia commands. Empty without Pro, where the button says what Pro is. */
   command?: string;
   /** What "Show command" shows, where that is more than what is copied. */
@@ -51,7 +53,7 @@ interface Props {
 }
 
 /** The bar above a delete's footer: try it first, and the commands behind it. */
-export function DryRunBar({ dry, repo, job, feature, command, shown = command, note, children }: Props) {
+export function DryRunBar({ dry, repo, job, feature, part, command, shown = command, note, children }: Props) {
   const { t } = useTranslation(["remove", "common"]);
   const [open, setOpen] = useState(false);
   const mark = <ProMark feature={feature} repo={repo} />;
@@ -59,7 +61,7 @@ export function DryRunBar({ dry, repo, job, feature, command, shown = command, n
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-bd bg-surface2 p-2.5" data-testid="run-bar">
-        <Button data-testid="dry-run" disabled={dry.running || !job} onClick={() => { if (job && allowed()) dry.start(job); }}>{t(dry.job && !dry.running ? "dry.again" : "dry.run")} {mark}</Button>
+        <Button data-testid="dry-run" disabled={dry.running || !job} onClick={() => { if (job && allowed()) dry.start(job); }}>{t(dry.job && !dry.running ? "dry.again" : part ? "dry.runDelete" : "dry.run")} {mark}</Button>
         {dry.checked && <Pill tone="ok">{t("dry.checked")}</Pill>}
         <span className="flex-1" />
         {note && <Note>{note}</Note>}

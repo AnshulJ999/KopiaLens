@@ -12,6 +12,7 @@ export interface Crumb {
 }
 
 const BETWEEN = 14;
+const SHORT = 5; // letters, such as a drive: never cut
 const CRUMB = "max-w-full shrink-0 truncate rounded-sm hover:underline touch:py-2.5";
 
 /** Which steps show: the first, and as many of the last ones as there is room for. */
@@ -49,7 +50,7 @@ export function Breadcrumbs({ crumbs, onOpen }: { crumbs: readonly Crumb[]; onOp
     <nav ref={row} aria-label={t("path")} translate="no" data-testid="crumbs" className="relative flex min-w-0 items-center gap-1.5 overflow-hidden text-sm">
       {up}
       {/* The top gives way only when it and the open folder alone don't fit. */}
-      {first && crumb(first, shown.length ? "min-w-12 shrink" : "min-w-0 shrink")}
+      {first && crumb(first, !shown.length ? "min-w-0 shrink" : first.label.length > SHORT ? "min-w-12 shrink" : "")}
       {hidden.length > 0 && <>{between}<DropMenu entries={hidden.map(({ id, label }) => ({ id, label, run: () => onOpen(id) }))} button={<button type="button" aria-label={t("hiddenFolders")} className="shrink-0 rounded-sm px-1 text-muted hover:bg-hover">…</button>} /></>}
       {shown.map((c, i) => <span key={c.id} className={cn("flex items-center gap-1.5", i === shown.length - 1 ? "min-w-0" : "shrink-0")}>{between}{crumb(c, i === shown.length - 1 ? "shrink" : "")}</span>)}
       <FitParts>

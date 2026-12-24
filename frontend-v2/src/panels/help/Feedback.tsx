@@ -25,7 +25,7 @@ function Rating({ value, onChange }: { value: number | null; onChange: (value: n
         const on = value !== null && n <= value;
         return (
           <button key={n} type="button" aria-pressed={value === n} aria-label={t("feedback.stars", { count: n })} onClick={() => onChange(value === n ? null : n)}
-            className={cn("tap px-0.5 touch:p-2", on ? "text-warn" : "text-faint hover:text-muted")}><Star size={16} weight={on ? "fill" : "regular"} /></button>
+            className={cn("tap px-0.5 touch:p-2", on ? "text-warn" : "text-faint hover:text-muted")}><Star size={20} weight={on ? "fill" : "regular"} /></button>
         );
       })}
     </fieldset>

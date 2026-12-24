@@ -69,7 +69,7 @@ function UnlockBox({ remembered }: { remembered: boolean }) {
               <Button type="submit" look="primary" disabled={busy}>{t(busy ? "unlocking" : "unlock")}</Button>
               <div className="flex justify-between gap-3 text-xs">
                 <button type="button" className={LINK} onClick={() => { setByKey(!byKey); setSecret(""); setProblem(""); }}>{t(byKey ? "usePassword" : "useKey")}</button>
-                {byKey && <button type="button" className={LINK} data-testid="unlock-start-over" onClick={() => setStartsOver(true)}>{t("startOver")}</button>}
+                {byKey && <button type="button" className="text-muted hover:underline" data-testid="unlock-start-over" onClick={() => setStartsOver(true)}>{t("startOver")}</button>}
                 {who && <button type="button" className={LINK} onClick={() => void signOut()}>{t("signOut")}</button>}
               </div>
             </form>

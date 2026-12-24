@@ -446,6 +446,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
           const box = holder();
           if (moved && box) box.scrollTop = left.get(about) ?? 0;
           arriving = new Set();
+          fitGrowing(); // more or fewer rows bring the scroll bar or take it away
           cut();
           lookSoon();
         });

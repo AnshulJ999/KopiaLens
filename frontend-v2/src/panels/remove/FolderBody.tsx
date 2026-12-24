@@ -126,7 +126,7 @@ function Choices({ d }: { d: FolderDelete }) {
 
 /** Everything about deleting a folder, or a search's matches, but its buttons. */
 export function FolderBody({ d }: { d: FolderDelete }) {
-  const { t } = useTranslation(["remove", "common"]);
+  const { t } = useTranslation(["remove", "common", "thing"]);
   const sourceName = useSourceName(d.repo);
   const { plan, frees } = d;
   const [saved, setSaved] = useState("");
@@ -154,7 +154,7 @@ export function FolderBody({ d }: { d: FolderDelete }) {
             <Card field="sources" name={t("cards.sources")} value={d.everywhere ? t("all") : format.count(plan.sources_scope.length)} />
           </Cards>
           <Note>
-            {t("sizes", { logical: format.size(plan.logical + extraLogical), physical: format.size(d.physical) })}{!!frees?.shared && ` · ${t("sharedWith", { size: format.size(frees.shared) })}`}
+            <span title={t("thing:tips.logical")}>{t("sizes.logical", { size: format.size(plan.logical + extraLogical) })}</span> · <span title={t("thing:tips.physical")}>{t("sizes.physical", { size: format.size(d.physical) })}</span>{!!frees?.shared && ` · ${t("sharedWith", { size: format.size(frees.shared) })}`}
             {!frees && !d.freesWorking && !d.waiting && plan.file_count > 0 && <Button look="quiet" className={cn(SMALL, "ml-2")} onClick={d.askFrees}>{t("workOut")}</Button>}
           </Note>
           {d.share !== null && <Note>{t("largest.share", { files: t("files", { count: plan.file_count }), size: format.size(plan.physical), percent: d.share, all: t("files", { count: plan.total_file_count }), allSize: format.size(plan.total_physical) })}</Note>}

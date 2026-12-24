@@ -62,7 +62,11 @@ export type TimeAs = "relative" | "absolute" | "both";
 export type Cell<Row> =
   | { kind: "text"; value: Read<Row, string> } & Look<Row>
   /** A path keeps its end when it is cut, and is never translated. */
-  | { kind: "path"; value: Read<Row, string>; /** A check in front, or a sign that it is left out. */ mark?: (row: Row) => boolean }
+  | {
+    kind: "path"; value: Read<Row, string>; /** A check in front, or a sign that it is left out. */ mark?: (row: Row) => boolean;
+    /** The rows are files, so on a phone the name comes first and its folder below. */
+    files?: boolean;
+  }
   /** A file or folder with its icon. In a tree, `level` moves it in and `branch` opens what is under it. */
   | {
     kind: "name"; value: Read<Row, string>; folder: (row: Row) => boolean; note?: (row: Row) => string | null; pill?: (row: Row) => Pill | null;
@@ -75,7 +79,7 @@ export type Cell<Row> =
   /** `signed`: a difference, written with its sign; the value is how "no difference" is written. */
   | { kind: "count"; value: Read<Row, number>; signed?: "0" | "+0" } & Look<Row>
   | { kind: "ratio"; value: Read<Row, number>; digits?: number } & Look<Row>
-  | { kind: "percent"; value: Read<Row, number> } & Look<Row>
+  | { kind: "percent"; value: Read<Row, number>; digits?: number } & Look<Row>
   /** A share of the whole, drawn as a bar behind the number. */
   | { kind: "bar"; value: Read<Row, number> }
   /** `fresh`: the time says how recent something is, so the automatic format counts back from now. */

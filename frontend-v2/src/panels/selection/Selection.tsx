@@ -42,7 +42,7 @@ function Selection({ items, filters, onClose }: { items: readonly Item[]; filter
   const sources = new Set(items.flatMap((i) => i.source ?? [])).size;
   const line = [files && t("remove:files", { count: files }), folders && t("remove:folders", { count: folders, shown: format.count(folders) })].filter(Boolean).join(", ") + (sources ? ` · ${t("sources", { count: sources })}` : "");
   return (
-    <Panel id="selection" size="wide" title={t("remove:items", { count: items.length })} subtitle={line} onClose={onClose} footer={{
+    <Panel id="selection" size="wide" title={t("remove:items", { count: items.length })} help={t("help.items")} docs="folder-panel" subtitle={line} onClose={onClose} footer={{
       bar: <Toolbar label={t("tools")} items={[
         { id: "copy", button: t("files:copyPaths", { count: items.length }), look: "quiet", leaves: 1, run: () => copyText(items.map((i) => i.path).join("\n")) },
         { id: "restore", button: t("files:restore"), end: true, leaves: 4, testId: "action-restore", run: () => restoreItems(items) },

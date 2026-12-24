@@ -196,6 +196,8 @@
     "title": "Save your recovery key",
     "label": "Recovery key",
     "download": "Download",
+    "saveFile": "Save as file",
+    "keepFirst": "If you forget your password, this key is the only way to unlock the index. Store it somewhere safe, away from this computer. It won't be shown again.",
     "keep": "Store it somewhere safe, away from this computer. It unlocks the index if the password is lost, and it won't be shown again.",
     "file": "KopiaLens recovery key\n\n{{key}}\n\nIt unlocks the KopiaLens index if the password is lost. Keep it somewhere safe, away from this computer.\n"
   },

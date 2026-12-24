@@ -34,11 +34,11 @@ export const FactList = ({ rows }: { rows: readonly (readonly [name: string, val
   </List>
 );
 
-const CARD = { plain: "border-bd bg-surface2", ok: "border-ok-bd bg-ok-bg text-ok", warn: "border-warn-bd bg-warn-bg text-warn" } as const;
+const CARD = { plain: "border-bd bg-surface2", ok: "border-ok-bd bg-ok-bg text-ok", warn: "border-warn-bd bg-warn-bg text-warn", danger: "border-danger-bd bg-danger-bg text-danger" } as const;
 
 /** A panel's main figures side by side; two in a row when there is little room. */
-export const Cards = ({ children, five }: { children: ReactNode; five?: boolean }) => (
-  <dl className={cn("grid grid-cols-2 gap-2 @lg:grid-cols-4", five && "@lg:grid-cols-5")}>{children}</dl>
+export const Cards = ({ children, five, three }: { children: ReactNode; five?: boolean; three?: boolean }) => (
+  <dl className={cn("grid grid-cols-2 gap-2 @lg:grid-cols-4", five && "@lg:grid-cols-5", three && "@lg:grid-cols-3")}>{children}</dl>
 );
 export const Card = ({ name, value, below, tip, look = "plain", field }: { name: ReactNode; value: ReactNode; below?: ReactNode; tip?: string | undefined; look?: keyof typeof CARD; field?: string }) => (
   <div title={tip} data-field={field} className={cn("min-w-0 rounded-md border px-2.5 py-2", CARD[look])}>

@@ -1,3 +1,4 @@
+import { PatreonLogo } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -83,7 +84,7 @@ export function Licence() {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-faint">{t("licence:or")}</span><SetButton disabled={busy} onClick={() => file.current?.click()}>{t("licence:import")}</SetButton>
             <input ref={file} type="file" accept=".license,.key,.txt" hidden onChange={(e) => { const chosen = e.target.files?.[0]; e.target.value = ""; if (chosen) send.mutate({ what: "other", said: t("licence:active"), run: async () => api.post("/api/licence", { text: await chosen.text() } as never) }); }} />
-            {isSigningIn ? <><span className="text-muted">{t("licence:patreon.waiting")}</span><Button look="quiet" onClick={stopPatreon}>{t("common:cancel")}</Button></> : <SetButton disabled={busy} onClick={() => { setError(""); void startPatreon(); }}>{t("licence:patreon.button")}</SetButton>}
+            {isSigningIn ? <><span className="text-muted">{t("licence:patreon.waiting")}</span><Button look="quiet" onClick={stopPatreon}>{t("common:cancel")}</Button></> : <SetButton disabled={busy} className="border-black bg-black text-white hover:bg-[#222]" onClick={() => { setError(""); void startPatreon(); }}><PatreonLogo weight="fill" size={14} />{t("licence:patreon.button")}</SetButton>}
           </div>
           <Note><Trans t={t} i18nKey="licence:offline" values={{ url: lic.offline_url }} components={{ url: <span translate="no" className="font-mono select-all" /> }} /></Note>
         </div>

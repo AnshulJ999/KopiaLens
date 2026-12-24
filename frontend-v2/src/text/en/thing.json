@@ -5,7 +5,8 @@
   "missing": "Not in this repository's index.",
   "help": {
     "file": "Versions, space and copies of this file",
-    "folder": "Contents, space and sources of this folder"
+    "folder": "Contents, space and sources of this folder",
+    "items": "Space and actions for everything you picked"
   },
   "layout": {
     "toTabs": "Show as tabs",

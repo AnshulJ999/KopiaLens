@@ -176,7 +176,7 @@ type ListName = keyof typeof LISTS;
 const pathsIn = (plan: RestorePlan, list: ListName) => plan.items.flatMap((i) => i[LISTS[list][0]] ?? []);
 const pathsTable: TableSpec<{ path: string }> = {
   id: "list-paths", rowId: (r) => r.path, sort: { column: "path", descending: false }, select: "one", empty: "table:nothing", actions: [],
-  columns: [{ id: "path", title: "restore:path", grows: true, min: 20, max: 100, card: "title", cell: { kind: "path", value: (r) => r.path } }],
+  columns: [{ id: "path", title: "restore:path", grows: true, min: 20, max: 100, card: "title", cell: { kind: "path", files: true, value: (r) => r.path } }],
 };
 
 function Paths({ r, plan, list, title, note }: { r: Restoring; plan: RestorePlan; list: ListName; title: string; note?: string }) {

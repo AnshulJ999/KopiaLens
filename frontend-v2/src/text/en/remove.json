@@ -154,7 +154,7 @@
     "copiesGo_other": "Matching by exact content also removes {{shown}} identical copies at other paths, outside this selection.",
     "whole": "This goes for the whole repository."
   },
-  "sizes": "Logical {{logical}} · Physical {{physical}} (newest versions)",
+  "sizes": { "logical": "Logical {{size}}", "physical": "Physical {{size}} (newest versions)" },
   "sharedWith": "shared with other files {{size}}",
   "workOut": "Work out reclaimable space",
   "everywhereNote": "Removes this content from every source in the repository.",
@@ -235,6 +235,7 @@
   },
   "dry": {
     "run": "Dry run",
+    "runDelete": "Dry run the delete",
     "again": "Dry run again",
     "checked": "dry run checked",
     "running": "Running…",

@@ -8,12 +8,11 @@ import { queryClient } from "@/data/client";
 import * as format from "@/format/format";
 import { Approvals } from "@/panels/approvals/Approvals";
 import { Button } from "@/ui/Button";
-
 import { ask } from "@/ui/confirm/confirm";
 import { copyText } from "@/ui/copy";
 import { notify, notifyFailure } from "@/ui/notice";
 import { Field, Input, Note } from "@/ui/parts";
-import { Select, SetButton } from "../controls";
+import { HIGH, Select, SetButton } from "../controls";
 import { tokensQuery } from "../data";
 
 type All = Answer<"/api/tokens", "get">;
@@ -56,7 +55,7 @@ function EditToken({ token, all, onDone }: { token: Token; all: All; onDone: () 
   });
   return (
     <form className="flex flex-wrap items-end gap-2 border-t border-bd-soft px-2.5 py-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-      <Field label={t("tokens:name")} className="min-w-48 flex-1"><Input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label={t("tokens:name")} className="min-w-48 flex-1"><Input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className={HIGH} /></Field>
       <Field label={t("tokens:permission")}><Select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>{all.modes.map((m) => <option key={m} value={m}>{level(m)}</option>)}</Select></Field>
       <Field label={t("tokens:expires")}><Select value={days} onChange={(e) => setDays(e.target.value)}><option value="">{t("tokens:edit.keep")}</option>{all.expiry_days.map((d) => <option key={d} value={d}>{d ? t("tokens:edit.fromNow", { days: daysOf(d) }) : daysOf(0)}</option>)}</Select></Field>
       <SetButton type="submit" disabled={save.isPending}>{t("tokens:edit.save")}</SetButton><SetButton look="quiet" onClick={onDone}>{t("common:cancel")}</SetButton>
@@ -105,7 +104,7 @@ export function Tokens() {
       <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
         <h3 className="font-medium">{t("tokens:create.heading")}</h3>
         <div className="flex flex-wrap items-end gap-2">
-          <Field label={t("tokens:name")} className="min-w-48 flex-1"><Input value={name} maxLength={40} placeholder={t("tokens:create.hint")} data-testid="token-name" onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t("tokens:name")} className="min-w-48 flex-1"><Input value={name} maxLength={40} placeholder={t("tokens:create.hint")} data-testid="token-name" onChange={(e) => setName(e.target.value)} className={HIGH} /></Field>
           <Field label={t("tokens:permission")}><Select value={mode} data-testid="token-mode" onChange={(e) => setMode(e.target.value)} className="w-44">{all.modes.map((m) => <option key={m} value={m}>{level(m)}</option>)}</Select></Field>
           <Field label={t("tokens:create.after")}><Select value={days} onChange={(e) => setDays(e.target.value)} className="w-32">{all.expiry_days.map((d) => <option key={d} value={d}>{daysOf(d)}</option>)}</Select></Field>
           <SetButton type="submit" data-testid="token-create" disabled={create.isPending}>{t(create.isPending ? "tokens:create.busy" : "tokens:create.button")}</SetButton>

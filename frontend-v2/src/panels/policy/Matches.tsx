@@ -26,11 +26,11 @@ function Matches({ repo, target, pattern, mode: first, rules, onClose }: Asked &
         <div className="flex flex-wrap items-center gap-2 border-b border-bd px-4 py-2">
           <Segments label={t("matches.where")} value={mode} onChoose={setMode} choices={[{ id: "disk", label: t("matches.disk") }, { id: "index", label: t("matches.index") }]} />
           {data && data.scope.length > 1 && (
-            <select value={chosen ?? data.source ?? ""} onChange={(e) => setChosen(e.target.value)} aria-label={t("matches.source")} className="h-(--ctl-h) max-w-72 rounded-md border border-bd bg-surface2 px-2 text-xs">
+            <select value={chosen ?? data.source ?? ""} onChange={(e) => setChosen(e.target.value)} aria-label={t("matches.source")} className="h-(--ctl-h) max-w-120 min-w-0 rounded-md border border-bd bg-surface2 px-2 text-xs">
               {data.scope.map((s) => <option key={s} value={s}>{sourceName(s)}</option>)}
             </select>
           )}
-          <Note className="flex-1">{t(mode === "disk" ? "matches.diskNote" : "matches.indexNote")}</Note>
+          <Note className="flex-[1_0_16rem]">{t(mode === "disk" ? "matches.diskNote" : "matches.indexNote")}</Note>
         </div>
       )}>
       <div className="space-y-3 p-4">

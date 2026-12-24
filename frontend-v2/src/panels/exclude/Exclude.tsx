@@ -116,7 +116,7 @@ function Review({ e, d, rows }: { e: Exclusion; d: Deletion; rows: ReactNode }) 
         {d.callout && <Callout>{d.callout}</Callout>}
         <List className="max-h-40">{rows}</List>
       </Section>
-      <DryRunBar dry={d.dry} repo={e.repo} job={d.job} feature={d.feature} />
+      <DryRunBar dry={d.dry} repo={e.repo} job={d.job} feature={d.feature} part />
     </div>
   );
 }

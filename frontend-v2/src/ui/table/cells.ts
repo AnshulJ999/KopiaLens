@@ -25,7 +25,7 @@ export function cellText<Row>(cell: Cell<Row>, row: Row): string {
       return cell.signed && (value as number) > 0 ? `+${text}` : cell.signed && value === 0 ? cell.signed : text;
     }
     case "ratio": return `${format.fixed(value as number, cell.digits ?? 1)}x`;
-    case "percent":
+    case "percent": return `${format.fixed(value as number, cell.digits ?? 1)}%`;
     case "bar": return `${format.fixed(value as number, 1)}%`;
     case "time": return cell.day ? format.day(value as string | number) : format.time(value as string | number, cell.fresh, cell.as).shown;
     case "duration": return format.duration(value as number);
