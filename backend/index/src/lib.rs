@@ -9,6 +9,7 @@ pub mod groups;
 pub mod history;
 pub mod holding;
 pub mod index;
+pub mod matching;
 pub mod merged;
 pub mod model;
 pub mod panel;

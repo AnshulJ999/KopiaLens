@@ -181,15 +181,15 @@ fn cuts(len: usize, size: usize, may_cut: impl Fn(usize) -> bool) -> Vec<usize> 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct FolderPrice {
     pub files: u64,
-    /// Each file with its largest version.
+    /// Each file with the largest version that goes.
     pub size: u64,
     pub all: Price,
     /// Bytes of the files' newest versions, each content once.
     pub newest: u64,
 }
 
-/// Prices deleting every version of every file in a scope that passes.
-pub fn folder(index: &Index, scope: &Scope, test: &Test, stop: &AtomicBool) -> Result<FolderPrice> {
+/// Prices deleting every version, or each row's newest one, of every file in a scope that passes.
+pub fn folder(index: &Index, scope: &Scope, test: &Test, all_versions: bool, stop: &AtomicBool) -> Result<FolderPrice> {
     struct Part {
         files: u64,
         size: u64,
@@ -205,7 +205,7 @@ pub fn folder(index: &Index, scope: &Scope, test: &Test, stop: &AtomicBool) -> R
             let mut size = 0;
             for row in file {
                 let source = rows.source.get(*row);
-                for object in index.contents_of(*row) {
+                for object in if all_versions { index.contents_of(*row) } else { std::slice::from_ref(&rows.object[*row]) } {
                     size = size.max(index.contents.size[*object as usize]);
                     part.all.push(pair(*object, source));
                 }

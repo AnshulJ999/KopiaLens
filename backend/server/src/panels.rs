@@ -230,7 +230,7 @@ fn only_source(source: &Option<String>) -> Filter {
 }
 
 fn folder_price(index: &Index, scope: &Scope, filter: &Filter, stop: &AtomicBool) -> Result<FolderPrice, Refusal> {
-    let price = folder(index, scope, &Test::new(index, filter), stop)?;
+    let price = folder(index, scope, &Test::new(index, filter), true, stop)?;
     if price.all.unknown > 0 {
         tracing::warn!("{} file object(s) of a folder have no list of pieces; their bytes aren't counted until the next index run", price.all.unknown);
     }

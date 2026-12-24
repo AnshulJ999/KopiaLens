@@ -4,11 +4,18 @@
 //! command as a JSON list). That is for previews and tests of an unfinished server only.
 
 mod asked;
+mod deletes;
 mod indexes;
+mod kopia;
+mod listing;
 mod panels;
+mod pruning;
 mod refusal;
 mod repos;
+mod retention;
 mod search;
+mod settings;
+mod snapshots;
 mod stand_in;
 mod times;
 mod tree;
@@ -32,8 +39,12 @@ use serde::Serialize;
 
 use asked::Asked;
 use indexes::Indexes;
+use kopia::Kopia;
+use listing::{Listing, Listings};
+use pruning::Plans;
 use refusal::Refusal;
-use repos::Repos;
+use repos::{Repo, Repos};
+use settings::Settings;
 use stand_in::StandIn;
 
 #[global_allocator]
@@ -48,6 +59,12 @@ pub struct App {
     pub is_demo: bool,
     /// Seconds since 1970 at which the clock stands still, for comparing answers. `None`: it runs.
     clock: Option<f64>,
+    /// Turns kopia's ids into something that only tells equal ones apart, differently each time the server runs.
+    pub disguise: std::hash::RandomState,
+    pub kopia: Kopia,
+    listings: Listings,
+    pub settings: Settings,
+    pub plans: Plans,
     stand_in: Option<StandIn>,
 }
 
@@ -59,6 +76,26 @@ impl App {
     pub fn now(&self) -> f64 {
         self.clock.unwrap_or_else(|| jiff::Timestamp::now().as_microsecond() as f64 / 1e6)
     }
+    /// A ticket nobody can guess, in letters and digits.
+    pub fn new_token(&self, length: usize) -> String {
+        use std::hash::{BuildHasher, RandomState};
+        let mut out = String::new();
+        while out.len() < length {
+            out.push_str(&format!("{:016x}", RandomState::new().hash_one(self.now().to_bits())));
+        }
+        out.truncate(length);
+        out
+    }
+
+    pub fn repo(&self, id: &str) -> Result<Repo, Refusal> {
+        self.repos.list().get(id).cloned().ok_or(Refusal::NotOurs)
+    }
+
+    /// The snapshots kopia lists, from memory when they are fresh.
+    pub fn listing(&self, repo: &str) -> Result<Arc<Listing>, Refusal> {
+        self.listings.get(&self.kopia, &self.repo(repo)?)
+    }
+
     /// Puts a question to a repository's index, away from the threads that serve requests. When the asker
     /// goes away, the question is told to stop.
     pub async fn ask<T: Send + 'static>(&self, repo: &str, work: impl FnOnce(&Index, &AtomicBool) -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
@@ -109,6 +146,20 @@ where
     }
 }
 
+/// Answers whose tickets start a job. While jobs are run by the stand-in, it has to give out the tickets, so
+/// these are only for whoever asks for this server's own (`x-kopialens-own`), such as a comparison.
+fn for_jobs<F, W>(answer: F) -> MethodRouter<Shared>
+where
+    F: Fn(Shared, Asked) -> W + Clone + Send + Sync + 'static,
+    W: Future<Output = Answer> + Send + 'static,
+{
+    write(move |app: Shared, asked: Asked| {
+        let theirs = app.stand_in.is_some() && !asked.parts.headers.contains_key("x-kopialens-own");
+        let answer = answer.clone();
+        async move { if theirs { Err(Refusal::NotOurs) } else { answer(app, asked).await } }
+    })
+}
+
 async fn pass_on(State(app): State<Shared>, request: Request) -> Response {
     match &app.stand_in {
         Some(other) => other.pass(request).await,
@@ -135,8 +186,23 @@ where
 fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/actions/batch-detail", write(panels::batch_detail))
+        .route("/api/actions/remove-detail", write(deletes::remove_detail))
+        .route("/api/actions/remove-plan", for_jobs(deletes::remove_plan))
+        .route("/api/delete/plan", write(deletes::plan))
+        .route("/api/delete/stats", write(deletes::stats))
+        .route("/api/prune/plan", for_jobs(pruning::plan))
+        .route("/api/prune/price", for_jobs(pruning::price))
         .route("/api/folder/contents", read(panels::folder_contents))
         .route("/api/folder/detail", write(panels::folder_detail))
+        .route("/api/folder/versions", read(snapshots::folder_versions))
+        .route("/api/actions/purge-plan", read(snapshots::purge_plan))
+        .route("/api/search/folder-versions", write(snapshots::versions_of_folders))
+        .route("/api/simulate", write(snapshots::simulate))
+        .route("/api/snapshots", read(snapshots::snapshots))
+        .route("/api/snapshots/browse", read(snapshots::browse))
+        .route("/api/snapshots/delete-preview", read(snapshots::delete_preview))
+        .route("/api/snapshots/set-reclaim", write(snapshots::set_reclaim))
+        .route("/api/tree/holders", write(snapshots::holders))
         .route("/api/search/breakdown", read(panels::storage))
         .route("/api/search/detail", read(panels::file_detail))
         .route("/api/search/folder-values", write(panels::folder_values))
@@ -184,7 +250,18 @@ async fn serve() -> std::io::Result<()> {
     let repos = Arc::new(Repos::new(&data));
     let indexes = Arc::new(Indexes::new(&data, repos.clone()));
     let clock = std::env::var("KOPIALENS_CLOCK").ok().and_then(|t| times::read(&t)).map(|t| t as f64 / 1e6);
-    let app = Arc::new(App { repos, indexes: indexes.clone(), is_demo: data.join("demo.json").is_file(), clock, stand_in });
+    let app = Arc::new(App {
+        repos,
+        indexes: indexes.clone(),
+        is_demo: data.join("demo.json").is_file(),
+        clock,
+        disguise: Default::default(),
+        kopia: Kopia::new(&data),
+        listings: Listings::default(),
+        settings: Settings::new(&data),
+        plans: Plans::default(),
+        stand_in,
+    });
 
     let taking = indexes.clone();
     tokio::task::spawn_blocking(move || taking.take_over());

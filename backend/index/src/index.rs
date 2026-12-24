@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use arrow_array::types::UInt8Type;
 use rayon::prelude::*;
@@ -12,6 +12,7 @@ use crate::column::{Column, NONE};
 use crate::error::{Error, Result};
 use crate::history::History;
 use crate::model::{Contents, Paths, Rows, Snapshots, id_text};
+use crate::reach::{Figures, Figuring};
 use crate::source::{PathRules, Source, separator_of};
 use crate::store::{Manifest, Store};
 use crate::table::{fixed, numbers};
@@ -19,6 +20,9 @@ use crate::text::{Names, extension, lower};
 
 /// A network share is one place, though its path has four parts: two empty ones, the computer, the share.
 pub const SHARE_DEPTH: u32 = 4;
+
+/// The snapshots of a source that were asked about last, with their figures.
+type Figured = (Vec<usize>, Arc<Vec<Figures>>);
 
 pub struct Index {
     pub store: Store,
@@ -41,6 +45,7 @@ pub struct Index {
     path_order: OnceLock<Vec<u32>>,
     history: OnceLock<History>,
     id_order: OnceLock<Vec<u64>>,
+    figures: Mutex<HashMap<usize, Figured>>,
 }
 
 /// Every name's extension, as a place in the alphabet of all extensions.
@@ -91,7 +96,33 @@ impl Index {
             path_order: OnceLock::new(),
             history: OnceLock::new(),
             id_order: OnceLock::new(),
+            figures: Mutex::default(),
         })
+    }
+
+    /// What each of these snapshots brought in, takes, and alone holds. Each list stands for all snapshots its
+    /// source has, the newest first.
+    pub fn figures(&self, lists: &[(usize, Vec<usize>)]) -> Result<Vec<Arc<Vec<Figures>>>> {
+        let known = |source: usize, snapshots: &Vec<usize>| {
+            let figures = self.figures.lock().unwrap_or_else(PoisonError::into_inner);
+            figures.get(&source).filter(|f| f.0 == *snapshots).map(|f| f.1.clone())
+        };
+        let mut work = None;
+        let mut out = Vec::with_capacity(lists.len());
+        for (source, snapshots) in lists {
+            if let Some(figures) = known(*source, snapshots) {
+                out.push(figures);
+                continue;
+            }
+            let work = match &work {
+                Some(w) => w,
+                None => work.insert(Figuring::new(self)?),
+            };
+            let figures = Arc::new(work.of(snapshots));
+            self.figures.lock().unwrap_or_else(PoisonError::into_inner).insert(*source, (snapshots.clone(), figures.clone()));
+            out.push(figures);
+        }
+        Ok(out)
     }
 
     /// A number per file object that puts them in the order of kopia's ids: the first eight characters.

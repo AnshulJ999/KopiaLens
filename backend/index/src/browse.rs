@@ -10,6 +10,8 @@ use crate::error::{Error, Result};
 use crate::history::{FileLists, SubEntries, Summaries};
 use crate::index::Index;
 use crate::model::{LINK, NO_TIME, Summary};
+use crate::price::contents_of;
+use crate::reach::Reached;
 use crate::scope::{Area, Child, ChildKey, Children, Merger, Per, Scope, Sum};
 use crate::search::{Best, Test};
 
@@ -187,6 +189,96 @@ pub fn changed(index: &Index, scope: &Scope, wanted: &[bool], source: Option<usi
     let mut out = children.joined(parts.into_iter().collect::<Result<_>>()?, Changes::join);
     out.sort_unstable_by(|a, b| b.sum.size.cmp(&a.sum.size).then_with(|| a.name.cmp(&b.name)));
     Ok(out)
+}
+
+/// A file that came with a snapshot.
+#[derive(Clone, Copy, Debug)]
+pub struct NewFile {
+    pub folder: u32,
+    pub name: u32,
+    pub source: u32,
+    pub size: u64,
+}
+
+/// The largest files among the versions credited to these snapshots, each path once. `alone`: only those whose
+/// content a single source uses.
+pub fn largest_new(index: &Index, wanted: &[bool], alone: bool, limit: usize, stop: &AtomicBool) -> Result<Vec<NewFile>> {
+    let history = index.history()?;
+    let mut work: Vec<(u32, u32, u32)> = vec![];
+    for path in 0..index.path_count() as u32 {
+        work.extend(history.places_at(path).filter_map(|p| {
+            let s = history.source.get(p);
+            wanted[(index.snapshots.first[s as usize] + history.newest.get(p)) as usize].then_some((path, history.folder[p], s))
+        }));
+    }
+    let order = |a: &NewFile, b: &NewFile| b.size.cmp(&a.size).then_with(|| index.compare_paths((a.folder, a.name), (b.folder, b.name)));
+    let parts: Vec<Result<Vec<NewFile>>> = shares(&work, |w| history.files_of(w.1).len())
+        .into_par_iter()
+        .map(|share| {
+            let mut lists = FileLists::new(index)?;
+            let mut best = Best::new(limit);
+            let mut here: Vec<NewFile> = vec![];
+            for same in share.chunk_by(|a, b| a.0 == b.0) {
+                if stop.load(Memory::Relaxed) {
+                    return Err(Error::Cancelled);
+                }
+                for (folder, object, source) in same {
+                    lists.of(*object, |e| {
+                        if !e.is_link() && (!alone || index.contents.sources.get(e.object as usize) == 1) {
+                            here.push(NewFile { folder: *folder, name: e.name, source: *source, size: index.contents.size[e.object as usize] });
+                        }
+                    })?;
+                }
+                here.sort_unstable_by_key(|f| (f.name, std::cmp::Reverse(f.size)));
+                here.dedup_by_key(|f| f.name);
+                here.drain(..).for_each(|f| best.push(f, &order));
+            }
+            Ok(best.finish(&order))
+        })
+        .collect();
+    let mut all = Best::new(limit);
+    parts.into_iter().collect::<Result<Vec<_>>>()?.into_iter().flatten().for_each(|f| all.push(f, &order));
+    Ok(all.finish(&order))
+}
+
+/// The files that go with a snapshot: those with contents none of the `others` of its source and no other
+/// source holds, with how many bytes of them, the largest first.
+pub fn only_in(index: &Index, snapshot: usize, others: &[usize], limit: usize) -> Result<Vec<(String, u64)>> {
+    let history = index.history()?;
+    let source = index.snapshots.first.partition_point(|f| *f as usize <= snapshot) - 1;
+    let (mine, others) = (Reached::by(index, &[snapshot])?, Reached::by(index, others)?);
+    let alone = |c: u32| mine.has(c) && !others.has(c) && index.contents.sources.get(c as usize) <= 1;
+
+    let from = &index.sources[source];
+    let mut lists = FileLists::new(index)?;
+    let mut found: Vec<(u64, usize, String)> = vec![];
+    // A folder's subfolders come before its own files. A folder another snapshot holds too has nothing to show
+    let mut open = vec![(index.snapshots.root[snapshot], from.root.trim_end_matches(from.separator).to_owned(), false)];
+    while let Some((folder, path, is_ready)) = open.pop() {
+        if !is_ready {
+            let subs = history.subs_of(folder);
+            open.push((folder, path.clone(), true));
+            open.extend(
+                subs.rev()
+                    .filter(|e| history.sub_folder[*e] != NONE && !others.has_folder(history.sub_folder[*e]))
+                    .map(|e| (history.sub_folder[e], format!("{path}{}{}", from.separator, index.names.get(history.sub_name[e])), false)),
+            );
+            continue;
+        }
+        lists.of(folder, |e| {
+            let Some(contents) = contents_of(index, &e.object).filter(|_| !e.is_link()) else { return };
+            let mut contents: Vec<u32> = contents.iter().copied().filter(|c| alone(*c)).collect();
+            contents.sort_unstable();
+            contents.dedup();
+            if !contents.is_empty() {
+                let bytes = contents.iter().map(|c| index.contents.packed[*c as usize] as u64).sum();
+                found.push((bytes, found.len(), format!("{path}{}{}", from.separator, index.names.get(e.name))));
+            }
+        })?;
+    }
+    found.sort_by_key(|f| (std::cmp::Reverse(f.0), f.1));
+    found.truncate(limit);
+    Ok(found.into_iter().map(|f| (f.2, f.0)).collect())
 }
 
 /// Cuts work into shares of about the same size, never between two items of one path.

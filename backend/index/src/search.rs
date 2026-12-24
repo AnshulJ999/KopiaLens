@@ -7,6 +7,7 @@ use rayon::prelude::*;
 
 use crate::error::{Error, Result};
 use crate::index::Index;
+use crate::price::{Holding, frees, is_freed, stored};
 use crate::scope::blocks;
 use crate::text::{Pattern, lower};
 
@@ -178,6 +179,10 @@ pub enum Sort {
     FirstSeen,
     Latest,
     Source,
+    /// Bytes all versions of the row take.
+    Stored,
+    /// Bytes that come back when the file is removed from every source of its computer.
+    Freed,
 }
 
 impl Sort {
@@ -193,6 +198,8 @@ impl Sort {
             "first_seen" => Sort::FirstSeen,
             "in_latest" => Sort::Latest,
             "source" => Sort::Source,
+            "stored" => Sort::Stored,
+            "frees" => Sort::Freed,
             _ => return None,
         })
     }
@@ -218,8 +225,10 @@ pub struct Hits {
 pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> Result<Hits> {
     let test = Test::new(index, filter);
     let keep = page.offset.saturating_add(page.limit);
-    let value = |row: usize| -> u64 {
-        match page.sort {
+    let space = Space::for_sort(index, page.sort);
+    let value = |folder: u32, row: usize| -> Option<u64> {
+        Some(match page.sort {
+            Sort::Stored | Sort::Freed => return space.of(folder, row),
             Sort::Size => index.size(row),
             Sort::Physical => index.packed(row),
             Sort::Name => index.rows.name[row] as u64,
@@ -230,15 +239,15 @@ pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> R
             Sort::Latest => index.rows.latest[row] as u64,
             Sort::Source => index.source_rank[index.rows.source.get(row) as usize] as u64,
             Sort::Path => 0,
-        }
+        })
     };
     if page.sort == Sort::Path {
         index.path_order();
     }
     let order = |a: &Hit, b: &Hit| -> Ordering {
         let path = || index.compare_paths((a.folder, index.rows.name[a.row]), (b.folder, index.rows.name[b.row]));
-        let chosen = if page.sort == Sort::Path { path() } else { a.value.cmp(&b.value) };
-        (if page.descending { chosen.reverse() } else { chosen })
+        let chosen = if page.sort == Sort::Path { path() } else { compare_known(a.value, b.value, page.descending) };
+        (if page.descending && page.sort == Sort::Path { chosen.reverse() } else { chosen })
             .then_with(|| index.rows.last_seen.get(b.row).cmp(&index.rows.last_seen.get(a.row)))
             .then_with(|| index.source_rank[index.rows.source.get(a.row) as usize].cmp(&index.source_rank[index.rows.source.get(b.row) as usize]))
             .then_with(path)
@@ -251,7 +260,7 @@ pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> R
                 for folder in block {
                     test.folder(folder, |row| {
                         total += 1;
-                        best.push(Hit { value: value(row), row, folder }, &order);
+                        best.push(Hit { value: value(folder, row), row, folder }, &order);
                     });
                 }
             }
@@ -268,9 +277,52 @@ pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> R
 }
 
 struct Hit {
-    value: u64,
+    /// `None` when it isn't known; such rows come last in either direction.
+    value: Option<u64>,
     row: usize,
     folder: u32,
+}
+
+/// Known values in the chosen direction, and the unknown ones after them.
+pub fn compare_known(a: Option<u64>, b: Option<u64>, descending: bool) -> Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) if descending => b.cmp(&a),
+        (Some(a), Some(b)) => a.cmp(&b),
+        _ => a.is_none().cmp(&b.is_none()),
+    }
+}
+
+/// What rows take over all versions, or give back, worked out row by row.
+pub struct Space<'a> {
+    index: &'a Index,
+    /// Only needed for what is given back.
+    held: Option<Holding>,
+}
+
+impl<'a> Space<'a> {
+    pub fn for_sort(index: &'a Index, sort: Sort) -> Self {
+        Space { index, held: (sort == Sort::Freed).then(|| Holding::of(index)) }
+    }
+
+    pub fn of(&self, folder: u32, row: usize) -> Option<u64> {
+        let Some(held) = &self.held else { return stored(self.index, row) };
+        let index = self.index;
+        let computer = |r: usize| index.computer[index.rows.source.get(r) as usize];
+        // The file's other rows stand beside this one
+        let name = index.rows.name[row];
+        let files = index.files_in(folder);
+        let first = (files.start..row).rev().take_while(|r| index.rows.name[*r] == name).last().unwrap_or(row);
+        let last = (row..files.end).take_while(|r| index.rows.name[*r] == name).last().unwrap_or(row);
+        if first == last
+            && let [object] = index.contents_of(row)
+            && index.contents.splits.of_file(*object).is_none()
+        {
+            let goes = held.get(*object) == 1 && is_freed(index, *object, 1, 1);
+            return Some(if goes { index.contents.packed[*object as usize] as u64 } else { 0 });
+        }
+        let rows: Vec<usize> = (first..=last).filter(|r| computer(*r) == computer(row)).collect();
+        frees(index, &rows, |o| held.get(o))
+    }
 }
 
 /// Keeps the first `keep` of any number of items, looking at them in batches.

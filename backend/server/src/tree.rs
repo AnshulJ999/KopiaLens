@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 
-use kopialens_index::browse::{Changes, Listed, What, by_size, changed, flat, listing, time_of, walk_down};
+use kopialens_index::browse::{Changes, Listed, What, by_size, changed, flat, listing as entries_in, time_of, walk_down};
 use kopialens_index::column::NONE;
 use kopialens_index::history::IdTexts;
 use kopialens_index::index::Index;
@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::asked::Asked;
+use crate::listing::{Listing, Snapshot};
 use crate::refusal::Refusal;
 use crate::{Answer, Shared, sent, times};
 
@@ -83,11 +84,12 @@ pub async fn tree(app: Shared, asked: Asked) -> Answer {
     if asks.mode == "reclaimable" {
         return Err(Refusal::NotOurs);
     }
-    let (lines, mode) = app.ask(&repo, move |index, stop| lines(index, &asks, stop)).await?;
+    let listing = app.listing(&repo)?;
+    let (lines, mode) = app.ask(&repo, move |index, stop| lines(index, &listing, &asks, stop)).await?;
     sent(json!({"children": lines, "mode": mode}))
 }
 
-fn lines(index: &Index, a: &Asks, stop: &AtomicBool) -> Result<(Vec<Line>, String), Refusal> {
+fn lines(index: &Index, listing: &Listing, a: &Asks, stop: &AtomicBool) -> Result<(Vec<Line>, String), Refusal> {
     let everywhere = a.source == "*ALL*";
     let mode = if a.flat && !everywhere { "flat".to_owned() } else { a.mode.clone() };
     let filter = |latest_only: bool| Filter {
@@ -100,12 +102,11 @@ fn lines(index: &Index, a: &Asks, stop: &AtomicBool) -> Result<(Vec<Line>, Strin
         ..Default::default()
     };
     let mut lines = if everywhere && a.week.is_some() {
-        after_filter(of_changes(index, a, &in_week(index, a.week.as_deref().unwrap_or_default())?, None, stop)?, a)
+        after_filter(of_changes(index, a, &in_week(index, listing, a.week.as_deref().unwrap_or_default())?, None, stop)?, a)
     } else if a.flat {
         flat_files(index, a, &filter(false), stop)?
     } else if everywhere && a.mode == "changed" {
-        let newest: Vec<bool> = newest_snapshots(index);
-        after_filter(of_changes(index, a, &newest, None, stop)?, a)
+        after_filter(of_changes(index, a, &newest_snapshots(index, listing), None, stop)?, a)
     } else if everywhere || a.mode == "all" {
         let (scope, filter) = (Scope::folder(index, &a.prefix), filter(everywhere && a.mode != "all"));
         let per = if everywhere { Per::Path } else { Per::Source };
@@ -114,7 +115,7 @@ fn lines(index: &Index, a: &Asks, stop: &AtomicBool) -> Result<(Vec<Line>, Strin
         all.into_iter().map(|c| of_sum(index, &scope, c)).collect()
     } else {
         let Some(snapshot) = &a.snapshot else { return Err(Refusal::bad("snapshot_id is required")) };
-        after_filter(one_snapshot(index, a, snapshot, stop)?, a)
+        after_filter(one_snapshot(index, listing, a, snapshot, stop)?, a)
     };
     if a.dedupe {
         let mut seen = HashSet::new();
@@ -163,16 +164,18 @@ fn of_changes(index: &Index, a: &Asks, wanted: &[bool], source: Option<usize>, s
     Ok(changed(index, &scope, wanted, source, stop)?.into_iter().map(line).collect())
 }
 
-fn newest_snapshots(index: &Index) -> Vec<bool> {
-    let mut wanted = vec![false; index.snapshots.id.len()];
-    (0..index.sources.len()).map(|s| index.snapshots.of(s)).filter(|of| !of.is_empty()).for_each(|of| wanted[of.start] = true);
-    wanted
+/// The newest listed snapshot of each source. One the index doesn't know yet has nothing to show.
+fn newest_snapshots(index: &Index, listing: &Listing) -> Vec<bool> {
+    let newest = |s: &[Snapshot]| s.iter().rev().max_by(|a, b| a.start.cmp(&b.start)).map(|s| s.id.clone());
+    let ids: HashSet<String> = listing.sources.iter().filter_map(|(_, s)| newest(s)).collect();
+    index.snapshots.id.iter().map(|id| ids.contains(id)).collect()
 }
 
 /// The snapshots taken in the seven days that end with this one.
-fn in_week(index: &Index, day: &str) -> Result<Vec<bool>, Refusal> {
+fn in_week(index: &Index, listing: &Listing, day: &str) -> Result<Vec<bool>, Refusal> {
     let (from, to) = times::week_ending(day).ok_or_else(|| Refusal::failed(format!("Invalid isoformat string: '{day}'")))?;
-    Ok(index.snapshots.start.iter().map(|t| (from..=to).contains(t)).collect())
+    let ids: HashSet<&str> = listing.sources.iter().flat_map(|(_, s)| s).filter(|s| s.started.is_some_and(|t| (from..=to).contains(&t))).map(|s| s.id.as_str()).collect();
+    Ok(index.snapshots.id.iter().map(|id| ids.contains(id.as_str())).collect())
 }
 
 fn flat_files(index: &Index, a: &Asks, filter: &Filter, stop: &AtomicBool) -> Result<Vec<Line>, Refusal> {
@@ -206,10 +209,14 @@ fn flat_files(index: &Index, a: &Asks, filter: &Filter, stop: &AtomicBool) -> Re
     Ok(out)
 }
 
-fn one_snapshot(index: &Index, a: &Asks, snapshot: &str, stop: &AtomicBool) -> Result<Vec<Line>, Refusal> {
+fn one_snapshot(index: &Index, listing: &Listing, a: &Asks, snapshot: &str, stop: &AtomicBool) -> Result<Vec<Line>, Refusal> {
     let source = index.find_source(&a.source);
     let found = source.and_then(|s| index.snapshots.of(s).find(|i| index.snapshots.id[*i] == snapshot));
-    let (Some(source), Some(found)) = (source, found) else { return Err(Refusal::NotOurs) };
+    let is_listed = listing.get(&a.source).is_some_and(|s| s.iter().any(|s| s.id == snapshot && s.root.is_some()));
+    if a.mode != "changed" && !is_listed {
+        return Err(Refusal::missing("snapshot root not found"));
+    }
+    let (Some(source), Some(found)) = (source, found) else { return if is_listed && a.mode != "changed" { Err(Refusal::NotOurs) } else { Ok(vec![]) } };
     if a.mode == "changed" {
         let mut wanted = vec![false; index.snapshots.id.len()];
         wanted[found] = true;
@@ -226,7 +233,7 @@ fn one_snapshot(index: &Index, a: &Asks, snapshot: &str, stop: &AtomicBool) -> R
     let base = a.prefix.trim_end_matches(from.separator);
     let (mut contents, mut folders) = (IdTexts::contents(index)?, IdTexts::folders(index)?);
     let mut out = vec![];
-    for Listed { name, time, what, .. } in listing(index, folder)? {
+    for Listed { name, time, what, .. } in entries_in(index, folder)? {
         let name = index.names.get(name).to_owned();
         let path = if a.prefix.is_empty() { name.clone() } else { format!("{base}{}{name}", from.separator) };
         let modified = time_of(time).map(times::kopia).unwrap_or_default();

@@ -6,10 +6,10 @@ use std::sync::atomic::AtomicBool;
 use kopialens_index::groups::{By, Group, Levels, Wanted, group};
 use kopialens_index::index::Index;
 use kopialens_index::merged::{Merged, by_content, by_file};
-use kopialens_index::search::{Filter, Page, Sort, copies, files, split_extensions};
+use kopialens_index::search::{Filter, Page, Sort, Space, copies, files, split_extensions};
 use kopialens_index::source::separator_of;
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::asked::{Asked, Query};
 use crate::refusal::Refusal;
@@ -115,6 +115,11 @@ struct FileLine {
     on_disk: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     repo: Option<String>,
+    /// There when the list is sorted by it; null when a piece list is missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stored_all_versions: Option<Option<u64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frees_all_versions: Option<Option<u64>>,
     #[serde(skip)]
     first: i64,
     #[serde(skip)]
@@ -142,6 +147,8 @@ fn find(index: &Index, q: &Question, offset: usize, limit: usize, stop: &AtomicB
             (hits.total, hits.rows.into_iter().map(|m| (m, false)).collect())
         }
     };
+    let sort = page.sort;
+    let space = Space::for_sort(index, sort);
     // Copies are counted over the whole repository, except where the rows already are contents
     let objects: Vec<u32> = rows.iter().filter(|r| r.1).map(|r| index.rows.object[r.0.row]).collect();
     let copies = if objects.is_empty() { Default::default() } else { copies(index, &objects) };
@@ -168,6 +175,8 @@ fn find(index: &Index, q: &Question, offset: usize, limit: usize, stop: &AtomicB
                 sources,
                 on_disk: None,
                 repo: None,
+                stored_all_versions: (sort == Sort::Stored).then(|| m.space.or_else(|| space.of(m.folder, m.row))),
+                frees_all_versions: (sort == Sort::Freed).then(|| m.space.or_else(|| space.of(m.folder, m.row))),
                 first,
                 last,
             }
@@ -176,8 +185,10 @@ fn find(index: &Index, q: &Question, offset: usize, limit: usize, stop: &AtomicB
     Ok(Found { lines, total })
 }
 
-fn is_ranked(sort: &str) -> bool {
-    matches!(sort, "stored" | "frees")
+/// What a list sorted by a file's space says about itself. It covers every file, so it is always there.
+fn about_ranks(index: &Index, sort: &str) -> Value {
+    let is_space = matches!(sort, "stored" | "frees");
+    json!({"available": is_space, "kind": is_space.then_some(sort), "count": if is_space { index.rows.name.len() } else { 0 }})
 }
 
 pub async fn search(app: Shared, asked: Asked) -> Answer {
@@ -187,15 +198,12 @@ pub async fn search(app: Shared, asked: Asked) -> Answer {
     let question = question(&mut q);
     q.checked()?;
     let question = question?;
-    if is_ranked(&question.sort) {
-        return Err(Refusal::NotOurs);
-    }
     let check_disk = question.check_disk && !app.is_demo && app.repos.list().get(&repo).is_some_and(|r| !r.demo);
-    let mut found = app.ask(&repo, move |index, stop| find(index, &question, offset, limit, stop)).await?;
+    let (mut found, ranked) = app.ask(&repo, move |index, stop| Ok((find(index, &question, offset, limit, stop)?, about_ranks(index, &question.sort)))).await?;
     if check_disk {
         found.lines.iter_mut().for_each(|l| l.on_disk = Some(std::path::Path::new(&l.full_path).exists()));
     }
-    sent(json!({"results": found.lines, "total": found.total, "offset": offset, "limit": limit, "ranked": {"available": false, "kind": null, "count": 0}}))
+    sent(json!({"results": found.lines, "total": found.total, "offset": offset, "limit": limit, "ranked": ranked}))
 }
 
 /// One list over every repository. Each returns everything up to the page's end, so it can't go on for ever.
@@ -210,7 +218,7 @@ pub async fn all_repos(app: Shared, asked: Asked) -> Answer {
     if offset + limit > ALL_REPOS_DEPTH {
         return Err(Refusal::bad("Across all repositories, results stop at 20,000. Narrow the search to see more."));
     }
-    if Sort::named(&question.sort).is_none() {
+    if Sort::named(&question.sort).is_none_or(|s| matches!(s, Sort::Stored | Sort::Freed)) {
         question.sort = "physical".into();
     }
     let (mut lines, mut total, mut searched, mut skipped) = (vec![], 0, vec![], vec![]);
@@ -255,6 +263,8 @@ fn compare(a: &FileLine, b: &FileLine, sort: Sort) -> Ordering {
         Sort::FirstSeen => a.first.cmp(&b.first),
         Sort::Latest => a.in_latest.cmp(&b.in_latest),
         Sort::Source => a.source.cmp(&b.source),
+        // Not offered over all repositories
+        Sort::Stored | Sort::Freed => Ordering::Equal,
     }
 }
 
@@ -373,6 +383,9 @@ struct FolderInList {
     stored_all_versions: Option<u64>,
     frees_all_versions: Option<u64>,
     versions: Option<u64>,
+    /// The line stands for only some of the folder's files.
+    #[serde(skip)]
+    is_part: bool,
     #[serde(skip)]
     packed: u64,
     #[serde(skip)]
@@ -388,7 +401,7 @@ enum Line {
     Folder(FolderInList),
 }
 
-enum Value<'a> {
+enum Place<'a> {
     Number(u64),
     Text(&'a str),
     Moment(i64),
@@ -403,28 +416,32 @@ impl Line {
     }
 
     /// The value it is placed by. A folder is placed by its files' own sizes added up until its exact ones are known.
-    fn value(&self, sort: Sort) -> Option<Value<'_>> {
+    fn value(&self, sort: Sort) -> Option<Place<'_>> {
         Some(match self {
             Line::File(f) => match sort {
-                Sort::Size => Value::Number(f.size),
-                Sort::Physical => Value::Number(f.physical),
-                Sort::Versions => Value::Number(f.versions as u64),
-                Sort::Path => Value::Text(&f.full_path),
-                Sort::Name => Value::Text(&f.name),
-                Sort::Source => Value::Text(&f.source),
-                Sort::LastSeen => Value::Moment(f.last),
-                Sort::FirstSeen => Value::Moment(f.first),
+                Sort::Size => Place::Number(f.size),
+                Sort::Physical => Place::Number(f.physical),
+                Sort::Versions => Place::Number(f.versions as u64),
+                Sort::Path => Place::Text(&f.full_path),
+                Sort::Name => Place::Text(&f.name),
+                Sort::Source => Place::Text(&f.source),
+                Sort::LastSeen => Place::Moment(f.last),
+                Sort::FirstSeen => Place::Moment(f.first),
+                Sort::Stored => Place::Number(f.stored_all_versions??),
+                Sort::Freed => Place::Number(f.frees_all_versions??),
                 Sort::Extension | Sort::Latest => return None,
             },
             Line::Folder(f) => match sort {
-                Sort::Size => Value::Number(f.size),
-                Sort::Physical => Value::Number(f.packed),
-                Sort::Path => Value::Text(&f.full_path),
-                Sort::Name => Value::Text(&f.name),
-                Sort::Source => Value::Text(f.source.as_deref()?),
-                Sort::LastSeen => Value::Moment(f.last),
-                Sort::FirstSeen => Value::Moment(f.first),
-                Sort::Versions | Sort::Extension | Sort::Latest => return None,
+                Sort::Size => Place::Number(f.size),
+                Sort::Physical => Place::Number(f.packed),
+                Sort::Path => Place::Text(&f.full_path),
+                Sort::Name => Place::Text(&f.name),
+                Sort::Source => Place::Text(f.source.as_deref()?),
+                Sort::LastSeen => Place::Moment(f.last),
+                Sort::FirstSeen => Place::Moment(f.first),
+                // Until its own is worked out, a folder stands where its files' sizes put it, or last
+                Sort::Stored | Sort::Freed if f.is_part => Place::Number(f.packed),
+                Sort::Stored | Sort::Freed | Sort::Versions | Sort::Extension | Sort::Latest => return None,
             },
         })
     }
@@ -434,9 +451,9 @@ impl Line {
 fn place(a: &Line, b: &Line, sort: Sort, descending: bool) -> Ordering {
     let turned = |o: Ordering| if descending { o.reverse() } else { o };
     let chosen = match (a.value(sort), b.value(sort)) {
-        (Some(Value::Number(x)), Some(Value::Number(y))) => turned(x.cmp(&y)),
-        (Some(Value::Text(x)), Some(Value::Text(y))) => turned(x.cmp(y)),
-        (Some(Value::Moment(x)), Some(Value::Moment(y))) => turned(x.cmp(&y)),
+        (Some(Place::Number(x)), Some(Place::Number(y))) => turned(x.cmp(&y)),
+        (Some(Place::Text(x)), Some(Place::Text(y))) => turned(x.cmp(y)),
+        (Some(Place::Moment(x)), Some(Place::Moment(y))) => turned(x.cmp(&y)),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         _ => Ordering::Equal,
@@ -459,19 +476,19 @@ pub async fn mixed(app: Shared, asked: Asked) -> Answer {
     let question = question(&mut q);
     q.checked()?;
     let question = question?;
-    if is_ranked(&question.sort) {
-        return Err(Refusal::NotOurs);
-    }
     filter.deleted_only = question.filter.deleted_only;
     let descending = q.text_or("dir", "desc") != "asc";
     asks.wanted.by = if question.sort == "size" { By::Size } else { By::Packed };
     asks.wanted.descending = descending;
+    let narrowed = !filter.text.is_empty() || filter.sources.is_some() || !filter.extensions.is_empty() || !filter.without_extensions.is_empty() || filter.deleted_only;
 
     let (lines, total, folders) = app
         .ask(&repo, move |index, stop| {
             // Folders have no place in the other columns: they stand before all files
-            let placed = matches!(question.column(), Sort::Size | Sort::Physical | Sort::Path | Sort::Name | Sort::LastSeen | Sort::FirstSeen | Sort::Source | Sort::Versions)
-                && Sort::named(&question.sort).is_some();
+            let placed = matches!(
+                question.column(),
+                Sort::Size | Sort::Physical | Sort::Path | Sort::Name | Sort::LastSeen | Sort::FirstSeen | Sort::Source | Sort::Versions | Sort::Stored | Sort::Freed
+            ) && Sort::named(&question.sort).is_some();
             let before = placed && offset > 0;
             let mut found = if before { find(index, &question, offset - 1, limit + 1, stop)? } else { find(index, &question, offset, limit, stop)? };
             let previous = (before && !found.lines.is_empty()).then(|| Line::File(found.lines.remove(0)));
@@ -495,6 +512,7 @@ pub async fn mixed(app: Shared, asked: Asked) -> Answer {
                     stored_all_versions: None,
                     frees_all_versions: None,
                     versions: None,
+                    is_part: narrowed || l.loose,
                     packed: l.phys,
                     first: index.rows.dates[g.sum.first_seen as usize],
                     last: index.rows.dates[g.sum.last_seen as usize],

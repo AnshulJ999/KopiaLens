@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use crate::error::{Error, Result};
 use crate::index::Index;
 use crate::scope::Files;
-use crate::search::{Best, Filter, Page, Sort, Test, everywhere};
+use crate::search::{Best, Filter, Page, Sort, Space, Test, compare_known, everywhere};
 
 /// Several rows as one. Dates are places in the index's list of dates.
 #[derive(Clone, Debug)]
@@ -25,6 +25,8 @@ pub struct Merged {
     /// Different paths and sources among the rows that were made one.
     pub paths: u32,
     pub sources: u32,
+    /// What it is sorted by when that is worked out for each row: the largest of them.
+    pub space: Option<u64>,
 }
 
 impl Merged {
@@ -42,6 +44,7 @@ impl Merged {
             latest: rows.latest[row] != 0,
             paths: 1,
             sources: 1,
+            space: None,
         }
     }
 }
@@ -54,6 +57,7 @@ pub struct MergedHits {
 /// One row per file: a path on one computer, however many sources hold it. Its size is the newest version's.
 pub fn by_file(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> Result<MergedHits> {
     let test = Test::new(index, filter);
+    let space = Space::for_sort(index, page.sort);
     if page.sort == Sort::Path {
         index.path_order();
     }
@@ -71,6 +75,7 @@ pub fn by_file(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) ->
                 let mut add = |file: &[usize]| {
                     let mut one = merge(index, folder, file);
                     (one.size, one.packed) = (index.size(one.row), index.packed(one.row));
+                    one.space = most(&space, page.sort, file.iter().map(|r| (folder, *r)));
                     total += 1;
                     best.push(one, &order);
                 };
@@ -87,6 +92,7 @@ pub fn by_file(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) ->
 pub fn by_content(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> Result<MergedHits> {
     let test = Test::new(index, filter);
     let ids = index.id_order()?;
+    let space = Space::for_sort(index, page.sort);
     if page.sort == Sort::Path {
         index.path_order();
     }
@@ -120,12 +126,19 @@ pub fn by_content(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool)
             let (mut total, mut best) = (0u64, Best::new(keep));
             for same in found[w[0]..w[1]].chunk_by(|a, b| a.0 == b.0) {
                 total += 1;
-                best.push(merge_places(index, same), &order);
+                let mut one = merge_places(index, same);
+                one.space = most(&space, page.sort, same.iter().map(|s| (s.1, s.2 as usize)));
+                best.push(one, &order);
             }
             (total, best.finish(&order))
         })
         .collect();
     finish(parts, page, stop, order)
+}
+
+/// The largest known value of some rows, when that is what the list is sorted by.
+fn most(space: &Space, sort: Sort, rows: impl Iterator<Item = (u32, usize)>) -> Option<u64> {
+    matches!(sort, Sort::Stored | Sort::Freed).then(|| rows.filter_map(|(folder, row)| space.of(folder, row)).max()).flatten()
 }
 
 fn finish(parts: Vec<(u64, Vec<Merged>)>, page: Page, stop: &AtomicBool, order: impl Fn(&Merged, &Merged) -> Ordering) -> Result<MergedHits> {
@@ -156,6 +169,7 @@ fn in_order(index: &Index, page: Page, a: &Merged, b: &Merged) -> Ordering {
         Sort::FirstSeen => a.first_seen.cmp(&b.first_seen),
         Sort::Latest => a.latest.cmp(&b.latest),
         Sort::Source => source(a).cmp(&source(b)),
+        Sort::Stored | Sort::Freed => return compare_known(a.space, b.space, page.descending).then(b.last_seen.cmp(&a.last_seen)),
     };
     (if page.descending { chosen.reverse() } else { chosen }).then(b.last_seen.cmp(&a.last_seen))
 }
@@ -173,7 +187,7 @@ fn merge(index: &Index, folder: u32, rows: &[usize]) -> Merged {
 fn merge_places(index: &Index, places: &[(u32, u32, u32)]) -> Merged {
     let rows = &index.rows;
     let rank = |row: usize| index.source_rank[rows.source.get(row) as usize];
-    let mut out = Merged { row: 0, folder: 0, size: 0, packed: 0, versions: 0, first_seen: u32::MAX, last_seen: 0, latest: false, paths: 0, sources: 0 };
+    let mut out = Merged { row: 0, folder: 0, size: 0, packed: 0, versions: 0, first_seen: u32::MAX, last_seen: 0, latest: false, paths: 0, sources: 0, space: None };
     let mut sources: Vec<u32> = Vec::with_capacity(places.len().min(16));
     let mut before = None;
     for (i, (_, folder, row)) in places.iter().enumerate() {
