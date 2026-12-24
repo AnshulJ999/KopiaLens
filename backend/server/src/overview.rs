@@ -17,7 +17,7 @@ use crate::repos::Repo;
 use crate::{Answer, App, Shared, sent};
 
 /// The layout of the data folder this version writes.
-const FORMAT: i64 = 5;
+const FORMAT: i64 = crate::home::LAYOUT;
 
 /// What the sample copy says about itself. `None` for a real one.
 pub fn sample(app: &App) -> Option<Value> {
@@ -108,8 +108,7 @@ fn without_secrets(value: &Value) -> Value {
 
 /// The version of the data folder, and whether a newer KopiaLens wrote it.
 fn data_format(app: &App) -> Value {
-    let kept = fs::read(app.own.data.join("data_version.json")).ok().and_then(|t| kopialens_state::document::read_json(&t));
-    let version = kept.as_ref().and_then(|v| v["version"].as_i64());
+    let version = crate::home::stamp(&app.own.data);
     let is_newer = version.is_some_and(|v| v > FORMAT);
     let detail = format!(
         "This data folder was written by a newer KopiaLens (version {}; this app writes {FORMAT}). Nothing will be migrated and the version stamp is left untouched; use the newer app, or point KopiaLens at a different data folder.",

@@ -38,6 +38,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "registry", "std"] }
 ureq = { version = "3", default-features = false, features = ["json", "platform-verifier", "rustls"] }
 zip = { version = "6", default-features = false, features = ["deflate"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-util = "0.7.20"
+x509-parser = "0.18"
+rpassword = "8.0.0"
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6"

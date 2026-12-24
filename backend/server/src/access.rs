@@ -53,7 +53,7 @@ fn remote(app: &App, client: &str) -> Value {
         "env": VARIABLES.iter().filter(|v| variable(v).is_some()).collect::<Vec<_>>(),
         "running": {
             "bind": started.bind, "mode": started.access.name(), "https": has_https, "cert": started.certificate, "proxies": started.proxies,
-            "cert_info": null,
+            "cert_info": started.certificate.as_deref().map(crate::door::about),
         },
         "restart_needed": needs_restart,
         "you_are_remote": kopialens_state::reach::address(client).is_some() && !is_here(client),

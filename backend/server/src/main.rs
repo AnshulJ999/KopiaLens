@@ -19,6 +19,7 @@ mod deletes;
 mod describing;
 mod diagnostics;
 mod disk;
+mod door;
 mod encrypting;
 mod engine;
 mod estimates;
@@ -30,6 +31,7 @@ mod free;
 mod gate;
 mod help;
 mod here;
+mod home;
 mod host;
 mod index_copies;
 mod indexes;
@@ -59,6 +61,7 @@ mod pruning;
 mod refusal;
 mod reporting;
 mod repos;
+mod reset;
 mod restoring;
 mod retention;
 mod run;
@@ -81,7 +84,6 @@ mod web;
 
 use std::collections::HashSet;
 use std::future::Future;
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -683,9 +685,13 @@ fn routes() -> Router<Shared> {
 }
 
 fn main() -> std::process::ExitCode {
-    if std::env::args().nth(1).as_deref() == Some("--scan") {
-        scanner::main();
-        return std::process::ExitCode::SUCCESS;
+    match std::env::args().nth(1).as_deref() {
+        Some("--scan") => {
+            scanner::main();
+            return std::process::ExitCode::SUCCESS;
+        }
+        Some("--reset-password") => return reset::main(),
+        _ => {}
     }
     logging::begin();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -732,11 +738,10 @@ async fn ended(app: Shared) {
 }
 
 async fn serve() -> std::io::Result<()> {
-    let wrong = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, what.to_owned());
-    let data = PathBuf::from(std::env::var_os("KOPIALENS_DATA_DIR").ok_or_else(|| wrong("KOPIALENS_DATA_DIR isn't set"))?);
-    let port: u16 = std::env::var("KOPIALENS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7123);
-
-    let own = Own::new(&data);
+    let data = home::data().map_err(std::io::Error::other)?;
+    let mut own = Own::new(&data);
+    home::check(&own.data, &own.config).map_err(std::io::Error::other)?;
+    let port = home::port(&own);
     // The port comes first: where another copy has it, this one ends without having touched anything
     let bind = own.started.bind.clone();
     let listener = match tokio::net::TcpListener::bind((bind.as_str(), port)).await {
@@ -748,12 +753,15 @@ async fn serve() -> std::io::Result<()> {
         Err(e) => return Err(e),
     };
     own.record_server(port);
+    home::mark(&data);
     if std::env::var_os("KOPIALENS_STAND_IN").is_some() {
         logging::no_files();
     } else {
         logging::write_files(&own);
     }
     own.begin();
+    let certificate = door::certificate(&own);
+    own.started.certificate = certificate.as_ref().map(|(file, _)| file.display().to_string());
     let stand_in = match std::env::var("KOPIALENS_STAND_IN") {
         Ok(command) => Some(StandIn::start(&command, &data).await?),
         Err(_) => None,
@@ -834,14 +842,18 @@ async fn serve() -> std::io::Result<()> {
     if !kopialens_state::reach::is_here(&bind) && bind != "localhost" && !app.own.accounts.needed() && app.own.started.access != kopialens_state::reach::Access::Addresses {
         tracing::warn!("listening on {bind} without signing in: anybody who reaches port {port} can browse the backups and delete from them");
     }
-    tracing::info!("listening on http://{bind}:{port}");
+    let door = match certificate {
+        Some((_, config)) => door::Door::secure(listener, config)?,
+        None => door::Door::Plain(listener),
+    };
+    tracing::info!("listening on {}://{bind}:{port}", if app.own.started.certificate.is_some() { "https" } else { "http" });
     let service = routes()
         .layer(tower_http::compression::CompressionLayer::new())
         .layer(middleware::from_fn(squeezed))
         .layer(middleware::from_fn_with_state(app.clone(), gate::pass))
         .with_state(app.clone())
-        .into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(ended(app.clone())).await?;
+        .into_make_service_with_connect_info::<door::Peer>();
+    axum::serve(door, service).with_graceful_shutdown(ended(app.clone())).await?;
     app.jobs.end_all();
     app.engine.close();
     if let Some(other) = &app.stand_in {

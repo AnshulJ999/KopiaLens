@@ -259,11 +259,7 @@ pub fn last_words(text: &str) -> String {
 // ---- certificates
 
 fn is_good(file: &Path) -> bool {
-    let read = || -> Option<bool> {
-        let made = std::fs::metadata(file).ok()?.modified().ok()?.elapsed().ok()?;
-        Some(made < Duration::from_secs(((CERTIFICATE_DAYS - CERTIFICATE_RENEWAL) * 86400) as u64))
-    };
-    read().unwrap_or(false)
+    crate::door::good_until(file).is_some_and(|end| (end - Timestamp::now().as_second()) > CERTIFICATE_RENEWAL * 86400)
 }
 
 /// A certificate KopiaLens signed itself, with its key: made at the first use, and again before it ends.

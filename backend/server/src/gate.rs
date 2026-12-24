@@ -19,6 +19,7 @@ use kopialens_state::vault::Level;
 use serde_json::{Value, json};
 
 use crate::approving::described;
+use crate::door::Peer;
 use crate::pages;
 use crate::policies::lowers_retention;
 use crate::refusal::Refusal;
@@ -104,7 +105,7 @@ fn turned_away(path: &str, short: &str, page: &str) -> Response {
     if is_api(path) { said(StatusCode::FORBIDDEN, json!({"detail": short})) } else { (StatusCode::FORBIDDEN, pages::plain(page)).into_response() }
 }
 
-pub async fn pass(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request, next: Next) -> Response {
+pub async fn pass(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<Peer>, request: Request, next: Next) -> Response {
     let mut response = match admitted(&app, peer, request).await {
         Ok(request) => next.run(request).await,
         Err(refused) => *refused,
@@ -124,6 +125,7 @@ async fn admitted(app: &Shared, peer: SocketAddr, mut request: Request) -> Resul
     let own = &app.own;
     let (path, headers) = (request.uri().path().to_owned(), request.headers());
     let (address, is_secure) = behind_proxies(headers, peer.ip(), &own.started.proxies);
+    let is_secure = is_secure || own.started.certificate.is_some();
     let is_addon = variable("KOPIALENS_HA_INGRESS").is_some_and(|v| ["1", "true", "yes", "on"].contains(&v.to_lowercase().as_str()));
     let ingress = text(headers, "x-ingress-path").filter(|_| is_addon && address == HOME_ASSISTANT);
     let base = ingress.map(reach::clean_base).filter(|b| !b.is_empty()).unwrap_or_else(|| own.reach.base());

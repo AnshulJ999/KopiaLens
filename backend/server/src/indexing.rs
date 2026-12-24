@@ -490,7 +490,9 @@ impl Run {
                 tracing::warn!("the index has an older format ({found}) and is made again");
                 Ok(None)
             }
-            Err(e @ IndexError::Format { .. }) => Err(Ended::Failed(format!("{e}: it was written by a newer KopiaLens, so it stays as it is. Update KopiaLens"))),
+            Err(e @ IndexError::Format { .. }) => {
+                Err(Ended::Failed(format!("{e}: it was written by a newer KopiaLens, so it stays as it is. Update KopiaLens, or make the whole index again")))
+            }
             Err(e) => Err(e.into()),
         }
     }
@@ -537,6 +539,11 @@ impl Run {
     pub fn index(&self, is_from_scratch: bool, keep: usize) -> Done<Grown> {
         self.reporter.phase("tree sync");
         let listing = Listings::default().read(&self.kopia, &self.repo).map_err(|e| Ended::Failed(e.sentence()))?;
+        // Only somebody who asks for the whole index again gives up one that a newer version wrote
+        if is_from_scratch && matches!(Store::open(&self.folder, self.key.clone()), Err(IndexError::Format { found, expected }) if found > expected) {
+            tracing::warn!("the index of a newer KopiaLens is set aside");
+            versions::set_aside(&self.folder);
+        }
         let current = self.open(&self.folder)?;
         if let Some(store) = &current
             && listing.sources.is_empty()
