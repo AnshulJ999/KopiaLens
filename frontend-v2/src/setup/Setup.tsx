@@ -9,8 +9,10 @@ import { freshnessQuery } from "@/data/freshness";
 import { queryClient } from "@/data/client";
 import { showDocs } from "@/panels/help/openDocs";
 import { showReport } from "@/panels/help/Report";
+import { foundBackblazeQuery } from "@/data/repoAdmin";
 import { Connect, removeAdded } from "@/panels/repository/Connect";
 import { useSample } from "@/panels/repository/useSample";
+import { useChoices } from "@/screens/newbackup/choices";
 import { Logo } from "@/shell/Logo";
 import { Button, IconButton } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -20,9 +22,10 @@ import { notifyFailure } from "@/ui/notice";
 import { PanelHost } from "@/ui/panel/open";
 import { Bar, Callout, Field, Input, Note } from "@/ui/parts";
 import { Start, Summary } from "./Finish";
+import { FirstBackup, FirstSummary } from "./FirstBackup";
 import { Answer, Page, Problem, Space } from "./parts";
 import { Protect, SaveKey } from "./Protect";
-import { type About, beginSetup, closeSetup, goOn, goTo, kopiaOnes, numberOf, saveHosts, type Step, stepsOf, useSetup } from "./state";
+import { type About, beginSetup, closeSetup, firstRepo, goOn, goTo, kopiaOnes, numberOf, saveHosts, type Step, type STEPS, stepsOf, useSetup } from "./state";
 
 const set = useSetup.setState;
 
@@ -46,18 +49,20 @@ function EnterCode() {
 function Welcome({ onSkip }: { onSkip: () => void }) {
   const { t } = useTranslation("setup");
   const used = useSetup((s) => s.usedKopia);
-  const go = useMutation({ mutationFn: () => api.post("/api/onboarding/answer", { kopia_user: used }), onSuccess: () => goOn("welcome") });
+  const { data: backblaze } = useQuery(foundBackblazeQuery);
+  const go = useMutation({ mutationFn: () => api.post("/api/onboarding/answer", { kopia_user: used === "yes" ? "yes" : "no" }), onSuccess: () => goOn("welcome") });
   return (
     <Page title={t("welcome.title")} lead={t("welcome.lead")} data-testid="setup-welcome"
       footer={<><Button look="quiet" disabled={go.isPending} data-testid="setup-skip" onClick={onSkip}>{t("skip.now")}</Button><Space /><Button look="primary" disabled={go.isPending} data-testid="setup-next" onClick={() => go.mutate()}>{t("welcome.go")}</Button></>}>
       <ul className="space-y-1">{(["beside", "nothing"] as const).map((x) => <li key={x} className="flex gap-2"><Tick size={16} className="mt-0.5 shrink-0 text-ok" />{t(`welcome.${x}`)}</li>)}</ul>
       <fieldset className="space-y-2 rounded-md border border-bd p-3">
         <legend className="px-1 font-medium">{t("welcome.used")}</legend>
-        {(["yes", "no"] as const).map((x) => <Answer key={x} name="used" on={used === x} title={t(`welcome.${x}`)} note={t(`welcome.${x}Note`)} onChoose={() => set({ usedKopia: x })} />)}
+        {(["yes", "no", "backblaze"] as const).map((x) => <Answer key={x} name="used" on={used === x} title={t(`welcome.${x}`)} note={t(`welcome.${x}Note`)} onChoose={() => set({ usedKopia: x })}
+          mark={x === "backblaze" && backblaze?.found && <span className="ml-2"><span className="kl-pill kl-ok">{t("welcome.found")}</span></span>} />)}
       </fieldset>
       <div>
         <h2 className="mb-1 font-medium">{t("welcome.next")}</h2>
-        <ol className="list-decimal space-y-0.5 pl-5"><li>{t("welcome.connect")}</li><li>{t("welcome.protect")} <span className="text-xs text-muted">({t("optional")})</span></li><li>{t("welcome.index")}</li><li>{t("welcome.summary")}</li></ol>
+        <ol className="list-decimal space-y-0.5 pl-5"><li>{t(used === "backblaze" ? "welcome.backblazeStep" : used === "no" ? "welcome.place" : "welcome.connect")}</li><li>{t("welcome.protect")} <span className="text-xs text-muted">({t("optional")})</span></li><li>{t(used === "no" ? "welcome.first" : "welcome.index")}</li><li>{t("welcome.summary")}</li></ol>
       </div>
       <Problem of={go.error} />
     </Page>
@@ -85,14 +90,16 @@ function ConnectStep({ about }: { about: About }) {
   const { t } = useTranslation(["setup", "common"]);
   const { added, usedKopia } = useSetup();
   const newcomer = usedKopia === "no" && !about.rerun;
-  const kopiaMissing = !about.kopia.available;
+  const onlyBackblaze = usedKopia === "backblaze" && !about.rerun;
+  const kopiaMissing = !about.kopia.available && !onlyBackblaze;
   const sample = added.find((r) => r.sample);
   const add = (repo: Repo) => set((s) => ({ added: [...s.added.filter((r) => r.id !== repo.id), repo] }));
   const drop = (repo: Repo) => set((s) => ({ added: s.added.filter((r) => r.id !== repo.id) }));
   const { add: make, step } = useSample(add);
   const ready = added.length > 0 && (!kopiaMissing || added.every((r) => r.sample || r.kind === "backblaze"));
   return (
-    <Page title={t("setup:connect.title")} docs={["getting-started", "1-connect-your-repositories", t("setup:connect.about")]} lead={t(newcomer ? "setup:connect.newcomer" : "setup:connect.lead")} data-testid="setup-connect"
+    <Page title={t(onlyBackblaze ? "setup:connect.backblazeTitle" : newcomer ? "setup:connect.newcomerTitle" : "setup:connect.title")} docs={["getting-started", "1-connect-your-repositories", t("setup:connect.about")]}
+      lead={t(onlyBackblaze ? "setup:connect.backblaze" : newcomer ? "setup:connect.newcomer" : "setup:connect.lead")} data-testid="setup-connect"
       footer={<>
         <Button look="quiet" title={t("setup:sample.tip")} disabled={make.isPending || !!sample} data-testid="setup-sample" onClick={() => make.mutate()}>{t(make.isPending ? "setup:sample.busy" : sample ? "setup:sample.done" : "setup:sample.try")}</Button>
         {make.isPending && <span className="flex items-center gap-2 text-xs text-muted"><span className="w-24"><Bar value={null} label={step} /></span>{step}</span>}
@@ -103,7 +110,8 @@ function ConnectStep({ about }: { about: About }) {
       {sample && added.length > 1 && (
         <Callout className="flex flex-wrap items-center gap-2" data-testid="setup-sample-offer"><span className="min-w-0 flex-1">{t("setup:sample.still")}</span><Button onClick={() => void removeAdded(sample).then((gone) => { if (gone) drop(sample); })}>{t("setup:sample.remove")}</Button></Callout>
       )}
-      <Connect added={added} onAdded={add} onRemoved={drop} setup={{ newcomer, kopiaMissing }} />
+      <Connect added={added} onAdded={add} onRemoved={drop} setup={{ newcomer, kopiaMissing, onlyBackblaze }} />
+      {onlyBackblaze && <Note>{t("setup:connect.more")} <button type="button" className="tap text-fg underline underline-offset-2" data-testid="setup-kopia-too" onClick={() => set({ usedKopia: "yes" })}>{t("setup:connect.kopiaToo")}</button></Note>}
     </Page>
   );
 }
@@ -112,17 +120,19 @@ function ConnectStep({ about }: { about: About }) {
 function Steps({ about, step }: { about: About; step: Step }) {
   const { t } = useTranslation("setup");
   const now = numberOf(about, step);
+  const first = useSetup((s) => firstRepo(s) !== null || s.usedKopia === "no");
+  const nameOf = (s: (typeof STEPS)[number]) => t(s === "start" && first && !about.rerun ? "steps.first" : `steps.${s}`);
   return (
     <ol aria-label={t("steps.label")} className="flex flex-wrap items-center gap-1 text-xs">
       {stepsOf(about).map((s, i) => {
         const done = i < now;
         return (
           <li key={s} className="flex items-center gap-1">
-            {i > 0 && <span className="w-5 border-t border-bd phone:w-2" />}
-            <button type="button" disabled={!done} aria-current={i === now ? "step" : undefined} aria-label={t(`steps.${s}`)} onClick={() => goTo(s)}
+            {i > 0 && <span className={cn("border-t border-bd phone:w-2", first && !about.rerun ? "w-2" : "w-5")} />}
+            <button type="button" disabled={!done} aria-current={i === now ? "step" : undefined} aria-label={nameOf(s)} onClick={() => goTo(s)}
               className={cn("flex items-center gap-1.5 rounded-full px-2 py-1 disabled:cursor-default phone:px-1", i === now ? "bg-sel font-medium" : done ? "hover:bg-hover" : "text-muted")}>
               <span className={cn("grid size-4 place-items-center rounded-full border text-[0.625rem]", done ? "border-ok-bd text-ok" : "border-bd")}>{done ? <Tick size={10} weight="bold" /> : i + 1}</span>
-              <span className={cn(i !== now && "phone:hidden")}>{t(`steps.${s}`)}</span>{s === "protect" && <span className="text-(length:--fs-xs) font-normal text-muted phone:hidden">{t("optional")}</span>}
+              <span className={cn(i !== now && "phone:hidden")}>{nameOf(s)}</span>{s === "protect" && <span className="text-(length:--fs-xs) font-normal text-muted phone:hidden">{t("optional")}</span>}
             </button>
           </li>
         );
@@ -155,7 +165,9 @@ async function skipSetup(t: ReturnType<typeof useTranslation<["setup", "account"
 export default function Setup() {
   const { t } = useTranslation(["setup", "account"]);
   const { data } = useQuery(setupQuery);
-  const { about, step } = useSetup();
+  const { about, step, usedKopia, added, firstLater } = useSetup();
+  const first = firstRepo({ about, usedKopia, added });
+  const hasFolders = useChoices((c) => c.folders.length > 0);
   const [closed, setClosed] = useState(false);
   useEffect(() => { if (data?.setup_unlocked) beginSetup(data); }, [data]);
   // The time for setup can run out while it is open.
@@ -177,8 +189,8 @@ export default function Setup() {
               {step === "connect" && <ConnectStep about={about} />}
               {step === "protect" && <Protect />}
               {step === "key" && <SaveKey />}
-              {step === "start" && <Start />}
-              {step === "summary" && <Summary />}
+              {step === "start" && (first ? <FirstBackup repo={first} /> : <Start />)}
+              {step === "summary" && (first && hasFolders && !firstLater ? <FirstSummary repo={first} /> : <Summary />)}
             </div>
           )}
         </main>

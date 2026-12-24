@@ -1,4 +1,4 @@
-import { CheckCircle, CircleNotch, Pause, Warning, X, XCircle } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, Info, Pause, Warning, X, XCircle } from "@phosphor-icons/react";
 import { createContext, type ReactNode, use, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { snapshotNow } from "@/actions/backups";
@@ -78,7 +78,7 @@ function One({ trouble }: { trouble: Trouble }) {
 const keyOf = (x: Trouble): string => (x.kind === "job" ? x.job.job_id : x.kind === "paused" ? x.kind : `${x.kind}${x.place.id}`);
 
 /** The page's answer to "is everything fine?", and what to do where it isn't. `tools` stand at its end. */
-export function Headline({ places, alerts, now, tools }: { places: readonly BackupPlace[]; alerts: Alerts; now: number; tools: ReactNode }) {
+export function Headline({ places, alerts, now, isRunning, tools }: { places: readonly BackupPlace[]; alerts: Alerts; now: number; /** A backup runs right now. */ isRunning: boolean; tools: ReactNode }) {
   const { t } = useTranslation("overview");
   const [showsGone, setShowsGone] = useState(false);
   const { open: troubles, dismissed } = alerts;
@@ -87,24 +87,26 @@ export function Headline({ places, alerts, now, tools }: { places: readonly Back
   const next = Math.min(Infinity, ...places.map((p) => p.next ?? Infinity));
   const folders = places.reduce((sum, p) => sum + (p.sources?.length ?? 0), 0);
   // Nothing is judged before everything is known, so it never says one thing and then another.
-  const look = isLoading ? "loading" : troubles.length ? "trouble" : dismissed.length ? "dismissed" : last ? "good" : "first";
+  // While the very first ones run, nothing is up to date yet, though a small folder may be done.
+  const isStart = isRunning && places.every((p) => p.isNew);
+  const look = isLoading ? "loading" : troubles.length ? "trouble" : dismissed.length ? "dismissed" : last && !isStart ? "good" : "first";
   const says = {
     trouble: { icon: Warning, tone: "text-warn", title: t("trouble.title", { count: troubles.length }) },
     loading: { icon: CircleNotch, tone: "text-muted", title: t("looking") },
     // Never "all is well" over something that was only put aside.
     dismissed: { icon: CheckCircle, tone: "text-muted", title: t("dismissed.title") },
     good: { icon: CheckCircle, tone: "text-ok", title: t("good") },
-    first: { icon: CircleNotch, tone: "text-muted", title: t("first") },
+    first: { icon: isRunning ? CircleNotch : Info, tone: "text-muted", title: t(isRunning ? "firstRuns" : "first") },
   }[look];
   const Icon = says.icon;
   const about = [folders > 0 && t("summary", { folders: t("folders", { count: folders }), places: t("places", { count: places.length }) }), last > 0 && t("last", { when: format.ago(last / 1000, now) }), next < Infinity && t("next", { when: format.ago(next / 1000, now) })];
   return (
     <section data-testid="headline" data-look={look} className={cn("rounded-lg border", look === "good" ? "border-ok-bd bg-ok-bg" : "border-bd bg-surface")}>
       <div className="flex flex-wrap items-center gap-3 px-3.5 py-3">
-        <Icon size={24} weight={look === "good" ? "fill" : "regular"} className={cn("shrink-0", says.tone, look === "loading" && "animate-spin")} />
+        <Icon size={24} weight={look === "good" ? "fill" : "regular"} className={cn("shrink-0", says.tone, (look === "loading" || (look === "first" && isRunning)) && "animate-spin")} />
         <div className="min-w-48 flex-1" aria-live="polite">
           <h1 className="text-base leading-snug font-semibold">{says.title}</h1>
-          <p className="text-xs text-muted">{look === "first" ? t("firstNote") : about.filter(Boolean).join(" · ")}
+          <p className="text-xs text-muted">{look === "first" ? t(isRunning ? "firstRunsNote" : "firstNote") : about.filter(Boolean).join(" · ")}
             {dismissed.length > 0 && !isLoading && <>{" · "}<button type="button" aria-expanded={showsGone} data-testid="show-dismissed" onClick={() => setShowsGone(!showsGone)} className="tap underline underline-offset-2 hover:text-fg">{t("dismissed.count", { count: dismissed.length })}</button></>}
           </p>
         </div>

@@ -123,7 +123,7 @@ function List({ rows, now }: { rows: readonly { place: BackupPlace; marks: reado
 export function Today({ places, runs, now }: CardProps) {
   const { t } = useTranslation("overview");
   const as = useDesign<"lanes" | "list">("dashtoday", "lanes");
-  const rows = places.filter((p) => p.kind === "kopia" && p.sources?.length && !p.demo).map((place) => {
+  const rows = places.filter((p) => p.kind === "kopia" && (p.sources?.length || p.isNew) && !p.demo).map((place) => {
     const known = runs.get(place.id);
     return { place, marks: known ? marksOf(place, known, now) : null };
   });

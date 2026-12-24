@@ -6,9 +6,11 @@ import { markStale } from "@/data/stale";
 import { designNow } from "@/look/design";
 import { startJob } from "@/panels/job/job";
 import { inWriteOrder } from "@/panels/exclude/data";
+import { i18next } from "@/text/i18n";
 import { startOver } from "./choices";
 import type { FolderFacts } from "./facts";
 import type { Write } from "./plan";
+import type { Plan } from "./usePlan";
 
 /** A policy that couldn't be written, so nothing after it was done. */
 export class NotSaved extends Error {
@@ -51,10 +53,16 @@ export const withKnown = (writes: readonly Write[], folders: readonly FolderFact
  * `byServer`: KopiaLens's own kopia server makes them. It may have started a new folder by itself
  * already, and the job then follows that one instead of adding a second.
  */
-export async function backUp(repo: string, folders: readonly FolderFacts[], description: string, byServer: boolean): Promise<number> {
-  const only = folders.length === 1;
+export async function backUp(repo: string, folders: readonly FolderFacts[], description: string, byServer: boolean, quiet = false): Promise<number> {
+  const only = folders.length === 1 && !quiet;
   const started = await Promise.all(folders.map((f) => startJob("snapshot_create", repo, byServer ? { source: f.source, via_server: true } : { source: f.source, description }, f.path, { quiet: !only })));
   return started.filter(Boolean).length;
+}
+
+/** Both in one, for a page that has no room to show how they go. */
+export async function startBackups({ repo, folders, writes, choices }: Pick<Plan, "repo" | "folders" | "writes" | "choices">, byServer: boolean): Promise<void> {
+  await savePolicies(repo, byServer ? withKnown(writes, folders) : writes, folders.map((f) => f.path).join(", "));
+  if (!await backUp(repo, folders, choices.description, byServer, true)) throw new Error(i18next.t("setup:first.failed"));
 }
 
 export function leave(repo: string): void {

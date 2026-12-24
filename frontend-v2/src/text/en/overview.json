@@ -3,6 +3,8 @@
   "good": "All backups are up to date",
   "first": "No backups yet",
   "firstNote": "Your backups show here once the first one has run.",
+  "firstRuns": "Your first backup is running",
+  "firstRunsNote": "It can take a while. You can keep working meanwhile. Your files show here once it's done.",
   "summary": "{{folders}} in {{places}}",
   "folders_one": "{{count}} folder",
   "folders_other": "{{count}} folders",

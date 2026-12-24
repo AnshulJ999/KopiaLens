@@ -60,7 +60,7 @@ export function Recent({ places, runs, now }: CardProps) {
     };
   });
   const items = [...backups, ...done].toSorted((a, b) => b.at - a.at).slice(0, SHOWN);
-  if (!runs.size && places.some((p) => p.isLoading || p.sources?.length)) return <Note className="kl-late py-1">{t("recent.reading")}</Note>;
+  if (!runs.size && places.some((p) => p.isLoading || p.sources?.length || p.isNew)) return <Note className="kl-late py-1">{t("recent.reading")}</Note>;
   if (!items.length) return <Note className="py-1">{t("recent.none")}</Note>;
   return (
     <ul>

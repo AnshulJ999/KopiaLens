@@ -76,6 +76,7 @@
   },
   "docker": "No repository folder is attached to this container. To use a folder repository, add it under <code>volumes</code> in your compose file. <guide>Docker guide</guide>",
   "backblaze": {
+    "use": "Add Backblaze",
     "here": "Backblaze on this computer",
     "on": "Backblaze on {{computer}}",
     "from": "From {{computer}}",

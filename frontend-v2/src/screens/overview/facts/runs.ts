@@ -28,6 +28,10 @@ export function dayStart(now: number, back = 0): number {
   return day.getTime();
 }
 
+/** The places with what their backups themselves say, where there is no index that would. */
+export const withRuns = (places: readonly BackupPlace[], runs: ReadonlyMap<string, readonly Run[]>): BackupPlace[] =>
+  places.map((p) => (p.isNew ? { ...p, last: runs.get(p.id)?.[0]?.at ?? p.last } : p));
+
 /** A repository can hold tens of thousands of snapshots; only the last days are kept here, newest first. */
 function lately({ snapshots }: SnapshotList): Run[] {
   const from = dayStart(Date.now(), DAYS);
@@ -53,7 +57,7 @@ export function useRuns(places: readonly BackupPlace[] | undefined): ReadonlyMap
     const timer = setTimeout(() => whenIdle(() => setIsCalm(true)), CALM);
     return () => clearTimeout(timer);
   }, [stands]);
-  const asked = (places ?? []).filter((p) => p.kind === "kopia" && p.sources?.length).map((p) => ({ id: p.id, query: snapshotListQuery(p.id, EVERY_SOURCE) }));
+  const asked = (places ?? []).filter((p) => p.kind === "kopia" && (p.sources?.length || p.isNew)).map((p) => ({ id: p.id, query: snapshotListQuery(p.id, EVERY_SOURCE) }));
   const isDone = ({ query }: (typeof asked)[number]) => (client.getQueryState(query.queryKey)?.status ?? "pending") !== "pending";
   const answers = useQueries({
     queries: asked.map(({ query }, i) => fit({ ...query, refetchInterval: false as const, select: lately, enabled: isCalm && asked.slice(0, i).every(isDone) })),

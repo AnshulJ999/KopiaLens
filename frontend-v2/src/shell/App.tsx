@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Navigate, useParams, useRouteContext } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect } from "react";
 import { isPage, tabsOf } from "@/address/places";
+import { openTab } from "@/address/view";
 import { appQuery, repoKind, setupQuery } from "@/data/app";
 import { useStyles } from "@/format/styles";
 import { useAppearance } from "@/look/appearance";
@@ -52,9 +53,11 @@ export function App() {
   const isShown = !setup?.needed && !!data?.repos.some((r) => r.id === open);
   useEffect(() => {
     if (!isShown) return;
-    if (takeAfterSetup() === "tour") setTimeout(startTour, TOUR_AFTER);
+    const then = takeAfterSetup();
+    if (then === "tour") setTimeout(startTour, TOUR_AFTER);
+    if (then === "new-backup" && open) openTab(open, "new-backup");
     fetchParts();
-  }, [isShown]);
+  }, [isShown, open]);
   useVersionNews(isShown);
   if (setup?.needed) return <><Suspense fallback={<Starting />}><Setup /></Suspense><DocsHost /></>;
   if (!data) return <Starting />;

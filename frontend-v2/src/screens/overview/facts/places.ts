@@ -1,4 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
+import { ApiError } from "@/api/client";
 import { type AppState, appQuery, type Repo, type RepoKind, repoKind } from "@/data/app";
 import { bzStatusQuery } from "@/data/backblaze";
 import { engineQuery, type RepoEngine } from "@/data/engine";
@@ -34,6 +35,8 @@ export interface BackupPlace {
   late: readonly DashboardRow[];
   isLoading: boolean;
   failed: string | null;
+  /** It has no index yet, so all that is known of its backups is kopia's own list. */
+  isNew: boolean;
 }
 
 const ms = (time: string | number | null | undefined): number | null => {
@@ -66,7 +69,7 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
 
   return repos.map((repo): BackupPlace => {
     const kind = repoKind(repo);
-    const base = { id: repo.id, name: repo.name, kind, demo: !!repo.demo, where: repo.storage?.config?.path ?? null };
+    const base = { id: repo.id, name: repo.name, kind, demo: !!repo.demo, where: repo.storage?.config?.path ?? null, isNew: false };
     if (kind === "backblaze") {
       const left = bzStats?.remaining ?? bz?.remaining;
       const files = Number(left?.remaining_files ?? 0);
@@ -82,13 +85,14 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
     const { data, error, isPending } = sources[at] ?? { data: undefined, error: null, isPending: false };
     const facts = storage[at]?.data?.parsed;
     const rows = data?.rows;
+    const isNew = !data && error instanceof ApiError && error.data.reason === "not indexed";
     return {
-      ...base, engine, sources: rows, drives: null, uploading: null, held: data?.union_total ?? null,
+      ...base, isNew, engine, sources: rows, drives: null, uploading: null, held: data?.union_total ?? null,
       disk: facts?.capacity && facts.available !== null && facts.available !== undefined ? { size: facts.capacity, free: facts.available } : null,
       last: latest([...(rows ?? []).map((r) => ms(r.last_time)), ms(engine?.evidence?.last_snapshot)]),
       next: engine?.state === "paused" ? null : soonest([...(rows ?? []).map((r) => ms(r.next_snapshot)), ms(engine?.next)], now),
       late: app.hideLate || repo.demo ? [] : (rows ?? []).filter((r) => isLate(r, now)),
-      isLoading: (kind === "kopia" && isPending) || (!engines && !enginesFailed), failed: error?.message ?? null,
+      isLoading: (kind === "kopia" && isPending) || (!engines && !enginesFailed), failed: isNew ? null : error?.message ?? null,
     };
   });
 }
