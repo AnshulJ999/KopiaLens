@@ -154,6 +154,8 @@ class VersionChanges(TypedDict):
 
 class ReleaseNotes(TypedDict):
     versions: list[VersionChanges]
+    read: bool
+    """False when an update's notes couldn't be read; true with no versions means nothing is listed."""
 
 
 class UsagePreview(TypedDict):

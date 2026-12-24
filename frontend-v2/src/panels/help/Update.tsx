@@ -9,7 +9,7 @@ import { cn } from "@/ui/cn";
 import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
-import { Bar, Callout, Facts, Note } from "@/ui/parts";
+import { Bar, Callout, Note } from "@/ui/parts";
 import { ChangeList } from "./WhatsNew";
 
 const RUNNING: ReadonlySet<string> = new Set(["checking", "waiting", "downloading", "installing"]);
@@ -60,10 +60,10 @@ function UpdateWindow({ onClose }: { onClose: () => void }) {
   const percent = update.install?.pct ?? null;
   const name = update.latest ? versionName({ version: update.latest, beta: update.latest_beta }) : "";
   return (
-    <Panel id="update" size="medium" title={name ? t("title", { version: name }) : t("none")} onClose={onClose}
+    <Panel id="update" size="medium" title={name ? t("title", { version: name }) : t("none")} subtitle={t("have", { version: versionName(update) })} onClose={onClose}
       footer={{ start: update.latest && !update.skipped && !running && <Skip version={update.latest} name={name} />, end: <Buttons installs={update.can_install} running={running} url={update.url} onInstall={() => install.mutate()} /> }}>
       <div className="space-y-3 p-4">
-        <Facts rows={[[t("have"), versionName(update)]]} />
+
         {update.licence && <Callout>{t("licence", { covers: update.licence.covers_through, latest: update.latest ?? "" })}{update.licence.latest_covered && ` ${t("covered", { covers: update.licence.covers_through, version: update.licence.latest_covered })}`}</Callout>}
         {update.notice && <Note>{update.notice}</Note>}
         {now && (

@@ -87,12 +87,12 @@ def info() -> dict:
 @answers(ReleaseNotes)
 def changes(of: Literal["installed", "update"] = "installed") -> dict:
     """What changed, newest version first: in this version and those since the changes were last shown,
-    or in the update that is out. Empty when an update's notes can't be read right now."""
+    or in the update that is out. ``read`` is false when an update's notes can't be read right now."""
     if of == "installed":
-        return {"versions": changelog.between(changelog.own(), checkin.changes_since() if checkin.changes_unseen() else None, APP_VERSION)}
+        return {"versions": changelog.between(changelog.own(), checkin.changes_since() if checkin.changes_unseen() else None, APP_VERSION), "read": True}
     latest = checkin.status()["latest"]
     text = changelog.of_release(latest) if latest else None
-    return {"versions": changelog.between(text, APP_VERSION, latest) if text else []}
+    return {"versions": changelog.between(text, APP_VERSION, latest) if text else [], "read": bool(text)}
 
 
 @router.post("/help/changes/seen")
