@@ -2,6 +2,7 @@
 //! up in every snapshot, from its root down.
 
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use ahash::{HashMap, HashSet};
 
@@ -41,7 +42,7 @@ pub enum Held {
 /// Looks paths up in snapshots. Folders that didn't change between snapshots are looked at once.
 pub struct Finder<'a> {
     index: &'a Index,
-    history: &'a History,
+    history: Arc<History>,
     lists: FileLists<'a>,
     /// Folder object and position in the path, to what stands there.
     subs: HashMap<(u32, usize), Option<(u32, u32)>>,

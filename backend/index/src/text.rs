@@ -90,6 +90,11 @@ impl Names {
         self.folded.push(&folded);
     }
 
+    pub fn with_room_for(parts: &[Names]) -> Names {
+        let room = |of: fn(&Names) -> &Texts| Texts::with_capacity(parts.iter().map(|p| of(p).len()).sum(), parts.iter().map(|p| of(p).text_bytes()).sum());
+        Names { folded: room(|n| &n.folded), written: room(|n| &n.written), written_ids: Vec::with_capacity(parts.iter().map(|p| p.written_ids.len()).sum()) }
+    }
+
     pub fn append(&mut self, other: &Names) {
         let base = self.folded.len() as u32;
         self.folded.append(&other.folded);

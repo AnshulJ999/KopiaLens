@@ -8,7 +8,7 @@
 use ahash::AHashMap;
 use rayon::prelude::*;
 
-use crate::column::{Column, NONE, starts};
+use crate::column::{Column, Marks, NONE, Sizes, starts};
 use crate::error::{Error, Result};
 use crate::source::Source;
 use crate::text::Names;
@@ -136,14 +136,60 @@ pub struct Rows {
     pub first_seen: Column,
     pub last_seen: Column,
     pub versions: Column,
-    /// Where each row's different contents begin in `contents`; one more than there are rows.
-    pub contents_of: Vec<u32>,
-    pub contents: Vec<u32>,
-    /// When each of them first was at its path, as a place in the list of dates. Only filled when an index is
-    /// made; [`crate::index::Index::first_there`] loads it.
-    pub contents_first: Vec<u32>,
+    pub several: Several,
+    /// When the content of a row that never had another first was at its path, as a place in the list of dates.
+    /// Only filled when an index is made; [`crate::index::Index::first_there`] loads it.
+    pub there: Vec<u32>,
     /// Microseconds since 1970, UTC, sorted.
     pub dates: Vec<i64>,
+}
+
+impl Rows {
+    /// The different contents of a row, sorted.
+    #[inline]
+    pub fn contents(&self, row: usize) -> &[u32] {
+        match self.several.marks.number(row) {
+            None => std::slice::from_ref(&self.object[row]),
+            Some(i) => self.several.of(i),
+        }
+    }
+}
+
+/// The contents of rows that have had more than one. Nearly all files never change, so all other rows only have
+/// their newest.
+#[derive(Default)]
+pub struct Several {
+    pub marks: Marks,
+    /// These rows, sorted.
+    pub row: Vec<u32>,
+    /// Where each one's contents begin; one more than there are such rows.
+    pub first: Vec<u32>,
+    pub object: Vec<u32>,
+    /// When each content first was at its path. Like [`Rows::there`].
+    pub there: Vec<u32>,
+}
+
+impl Several {
+    /// `row`: the row of each content, sorted. `rows`: how many rows there are.
+    pub fn new(rows: usize, mut row: Vec<u32>, object: Vec<u32>, there: Vec<u32>) -> Self {
+        let first = starts(row.chunk_by(|a, b| a == b).map(|same| same.len() as u32).collect::<Vec<_>>().into_iter());
+        row.dedup();
+        row.shrink_to_fit();
+        Several { marks: Marks::new(rows, &row), row, first, object, there }
+    }
+
+    pub fn of(&self, i: usize) -> &[u32] {
+        &self.object[self.first[i] as usize..self.first[i + 1] as usize]
+    }
+
+    /// The row of each content.
+    pub fn rows(&self) -> Vec<u32> {
+        self.row.iter().enumerate().flat_map(|(i, row)| std::iter::repeat_n(*row, self.of(i).len())).collect()
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.marks.bytes() + (self.row.capacity() + self.first.capacity() + self.object.capacity()) * 4
+    }
 }
 
 const DEEPEST: usize = 4096;
@@ -285,9 +331,9 @@ struct Block {
     first_seen: Vec<u32>,
     last_seen: Vec<u32>,
     versions: Vec<u32>,
-    contents_of: Vec<u32>,
-    contents: Vec<u32>,
-    contents_first: Vec<u32>,
+    there: Vec<u32>,
+    /// Row in the block, content, and when it first was there.
+    several: Vec<(u32, u32, u32)>,
 }
 
 /// Finds every file that was ever at a path. `earlier` are first dates that no snapshot can give any
@@ -337,9 +383,14 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
                     out.last_seen.push(snapshot_date[(snaps + newest) as usize]);
                     out.first_seen.push(snapshot_date[(snaps + oldest) as usize]);
                     out.versions.push(versions.len() as u32);
-                    out.contents_of.push(contents.len() as u32);
-                    out.contents.extend(contents.iter().map(|c| c.0));
-                    out.contents_first.extend(contents.iter().map(|c| snapshot_date[(snaps + c.1) as usize]));
+                    let there = |oldest: u32| snapshot_date[(snaps + oldest) as usize];
+                    if let [only] = contents.as_slice() {
+                        out.there.push(there(only.1));
+                    } else {
+                        let row = out.there.len() as u32;
+                        out.there.push(0);
+                        out.several.extend(contents.iter().map(|c| (row, c.0, there(c.1))));
+                    }
                 }
                 out.files.push((out.name.len() - before) as u32);
             }
@@ -358,18 +409,24 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
             *seen = (*seen).min(date(*time));
         }
     }
+    let name = join(&blocks, |b| &b.name);
+    let mut several: Vec<(u32, u32, u32)> = vec![];
+    let mut before = 0;
+    for b in &blocks {
+        several.extend(b.several.iter().map(|s| (before + s.0, s.1, s.2)));
+        before += b.name.len() as u32;
+    }
     Rows {
         first_of: starts(join(&blocks, |b| &b.files).into_iter()),
-        name: join(&blocks, |b| &b.name),
+        several: Several::new(name.len(), several.iter().map(|s| s.0).collect(), several.iter().map(|s| s.1).collect(), several.iter().map(|s| s.2).collect()),
+        name,
         source: Column::new(join(&blocks, |b| &b.source)),
         object: join(&blocks, |b| &b.object),
         latest: join(&blocks, |b| &b.latest),
         first_seen: Column::new(first_seen),
         last_seen: Column::new(join(&blocks, |b| &b.last_seen)),
         versions: Column::new(join(&blocks, |b| &b.versions)),
-        contents_of: starts(join(&blocks, |b| &b.contents_of).into_iter()),
-        contents: join(&blocks, |b| &b.contents),
-        contents_first: join(&blocks, |b| &b.contents_first),
+        there: join(&blocks, |b| &b.there),
         dates,
     }
 }
@@ -379,7 +436,7 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
 #[derive(Default)]
 pub struct Contents {
     /// The size of each file object, as the file had it.
-    pub size: Vec<u64>,
+    pub size: Sizes,
     /// Bytes each content takes in the repository. For a split file object this is 0: its pieces count.
     pub packed: Vec<u32>,
     /// How many sources use each content, and how many different (source, object) pairs. A content that

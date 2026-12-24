@@ -13,13 +13,13 @@ use arrow_array::{Array, ArrayRef};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::column::{Column, NONE, counts, starts};
+use crate::column::{Column, NONE, Sizes, counts, starts};
 use crate::error::{Error, Result};
-use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, Snapshots, Splits, Summary};
-use crate::table::{Key, Table, copy, column_i64, column_ids, column_text, column_u8, column_u16, column_u32, column_u64, write};
+use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, Several, Snapshots, Splits, Summary};
+use crate::table::{Key, Table, column_i64, column_ids, column_text, column_u8, column_u16, column_u32, column_u64, copy, write};
 use crate::text::Names;
 
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 const MANIFEST: &str = "manifest.json";
 const SECOND: i64 = 1_000_000_000;
 
@@ -122,6 +122,11 @@ impl Store {
     }
 
     pub fn rows(&self) -> Result<Rows> {
+        let count = self.table("rows")?.rows();
+        let (several, contents) = (self.u32s("several", "row")?, self.u32s("several", "object")?);
+        if !several.is_sorted() || several.last().is_some_and(|r| *r as usize >= count) {
+            return Err(Error::Damaged("versions belong to files that aren't there".into()));
+        }
         Ok(Rows {
             first_of: self.starts("paths", "files")?,
             name: self.u32s("rows", "name")?,
@@ -131,9 +136,8 @@ impl Store {
             first_seen: self.column("rows", "first_seen")?,
             last_seen: self.column("rows", "last_seen")?,
             versions: self.column("rows", "versions")?,
-            contents_of: self.starts("rows", "contents")?,
-            contents: self.u32s("row_contents", "object")?,
-            contents_first: vec![],
+            several: Several::new(count, several, contents, vec![]),
+            there: vec![],
             dates: self.table("dates")?.numbers::<Int64Type>("date", 0)?,
         })
     }
@@ -145,7 +149,7 @@ impl Store {
             Ok(all)
         };
         Ok(Contents {
-            size: self.u64s("objects", "size")?,
+            size: Sizes::new(self.u64s("objects", "size")?),
             packed: both("packed")?,
             sources: Column::new(both("sources")?),
             pairs: Column::new(both("pairs")?),
@@ -325,7 +329,7 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
         (
             "objects",
             vec![
-                ("size", column_u64(c.size.clone())),
+                ("size", column_u64(c.size.iter().collect())),
                 ("packed", column_u32(c.packed[..objects].to_vec())),
                 ("sources", part(&c.sources, 0, objects)),
                 ("pairs", part(&c.pairs, 0, objects)),
@@ -370,10 +374,10 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
                 ("first_seen", column_u32(r.first_seen.iter().collect())),
                 ("last_seen", column_u32(r.last_seen.iter().collect())),
                 ("versions", column_u32(r.versions.iter().collect())),
-                ("contents", column_u32(counts(&r.contents_of))),
+                ("there", column_u32(r.there.clone())),
             ],
         ),
-        ("row_contents", vec![("object", column_u32(r.contents.clone())), ("first", column_u32(r.contents_first.clone()))]),
+        ("several", vec![("row", column_u32(r.several.rows())), ("object", column_u32(r.several.object.clone())), ("there", column_u32(r.several.there.clone()))]),
         ("dates", vec![("date", column_i64(r.dates.clone()))]),
     ];
     let written: Vec<Result<(String, Vec<String>)>> = tables

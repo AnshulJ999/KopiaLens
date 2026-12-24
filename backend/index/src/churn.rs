@@ -94,16 +94,19 @@ pub fn since(index: &Index, scope: &Scope, moment: i64, depth: u32, stop: &Atomi
             }
             let unit = level.of(index, folder);
             for row in index.files_in(folder).filter(|r| area.holds(index, *r)) {
-                let contents = rows.contents_of[row] as usize..rows.contents_of[row + 1] as usize;
+                let contents = rows.contents(row);
                 let is_new = rows.first_seen.get(row) >= from;
-                let oldest = contents.clone().map(|i| first.get(i)).min().unwrap_or(0);
+                if !is_new && contents.len() == 1 {
+                    continue;
+                }
+                let there = |i: usize| first.get(rows, row, i);
+                let oldest = (0..contents.len()).map(there).min().unwrap_or(0);
                 let mut grown = Grown::default();
-                for i in contents.filter(|i| is_new || first.get(*i) >= from && first.get(*i) > oldest) {
-                    let object = rows.contents[i];
-                    grown.packed += index.object_packed[object as usize];
-                    grown.size += index.contents.size[object as usize];
+                for (_, object) in contents.iter().enumerate().filter(|(i, _)| is_new || there(*i) >= from && there(*i) > oldest) {
+                    grown.packed += index.packed_of(*object);
+                    grown.size += index.contents.size.get(*object as usize);
                     grown.versions += 1;
-                    objects.push(object);
+                    objects.push(*object);
                 }
                 if grown.versions > 0 {
                     grown.files = 1;
@@ -123,7 +126,7 @@ pub fn since(index: &Index, scope: &Scope, moment: i64, depth: u32, stop: &Atomi
     }
     Ok(Churn {
         parts: all.into_iter().map(|((source, folder, extension), grown)| Part { source, folder, extension, grown }).collect(),
-        distinct: is_new.iter().zip(&index.object_packed).filter(|(new, _)| **new).map(|(_, packed)| packed).sum(),
+        distinct: is_new.iter().enumerate().filter(|(_, new)| **new).map(|(o, _)| index.packed_of(o as u32)).sum(),
     })
 }
 

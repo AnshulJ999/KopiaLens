@@ -39,14 +39,56 @@ pub struct Index {
     pub depth: Vec<u16>,
     pub rows: Rows,
     pub contents: Contents,
-    /// Bytes each file object takes in the repository, all its pieces together.
-    pub object_packed: Vec<u64>,
+    /// Bytes each split file object takes, all its pieces together.
+    split_packed: Vec<u64>,
     extensions: OnceLock<Extensions>,
     path_order: OnceLock<Vec<u32>>,
-    history: OnceLock<History>,
-    first_there: OnceLock<Column>,
-    id_order: OnceLock<Vec<u64>>,
     figures: Mutex<HashMap<usize, Figured>>,
+    // Large, and only needed by some questions: loaded for them and let go soon after
+    history: Lent<History>,
+    first_there: Lent<FirstThere>,
+    id_order: Lent<Vec<u64>>,
+}
+
+/// Something that is loaded when it is needed and can be let go at any time: whoever uses it keeps it alive.
+struct Lent<T>(Mutex<Option<Arc<T>>>);
+
+impl<T> Default for Lent<T> {
+    fn default() -> Self {
+        Lent(Mutex::new(None))
+    }
+}
+
+impl<T> Lent<T> {
+    fn now(&self) -> std::sync::MutexGuard<'_, Option<Arc<T>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The lock isn't held while it is made: making it shares work out, and a thread that takes some of it could
+    /// come here itself.
+    fn get(&self, make: impl FnOnce() -> Result<T>) -> Result<Arc<T>> {
+        if let Some(there) = self.now().as_ref() {
+            return Ok(there.clone());
+        }
+        let made = Arc::new(make()?);
+        Ok(self.now().get_or_insert(made).clone())
+    }
+}
+
+/// When each content of each row first was at its path, as places in the list of dates.
+pub struct FirstThere {
+    only: Column,
+    several: Column,
+}
+
+impl FirstThere {
+    /// `content`: which of the row's contents.
+    pub fn get(&self, rows: &Rows, row: usize, content: usize) -> u32 {
+        match rows.several.marks.number(row) {
+            None => self.only.get(row),
+            Some(i) => self.several.get(rows.several.first[i] as usize + content),
+        }
+    }
 }
 
 /// Every name's extension, as a place in the alphabet of all extensions.
@@ -76,10 +118,7 @@ impl Index {
 
         let computer = sources.iter().map(|s| sources.iter().position(|o| o.host == s.host).unwrap_or(0) as u32).collect();
 
-        let mut object_packed: Vec<u64> = contents.packed[..contents.size.len()].iter().map(|b| *b as u64).collect();
-        for i in 0..contents.splits.first_folder as usize {
-            object_packed[contents.splits.object[i] as usize] = contents.splits.pieces(i).iter().map(|p| contents.packed[*p as usize] as u64).sum();
-        }
+        let split_packed = (0..contents.splits.first_folder as usize).map(|i| contents.splits.pieces(i).iter().map(|p| contents.packed[*p as usize] as u64).sum()).collect();
         Ok(Index {
             manifest: store.manifest.clone(),
             store,
@@ -92,26 +131,31 @@ impl Index {
             depth,
             rows,
             contents,
-            object_packed,
+            split_packed,
             extensions: OnceLock::new(),
             path_order: OnceLock::new(),
-            history: OnceLock::new(),
-            first_there: OnceLock::new(),
-            id_order: OnceLock::new(),
             figures: Mutex::default(),
+            history: Lent::default(),
+            first_there: Lent::default(),
+            id_order: Lent::default(),
         })
     }
 
-    /// When each content of each row first was at its path, as places in the list of dates.
-    pub fn first_there(&self) -> Result<&Column> {
-        if let Some(f) = self.first_there.get() {
-            return Ok(f);
-        }
-        let loaded = self.store.column("row_contents", "first")?;
-        if loaded.len() != self.rows.contents.len() || loaded.max().is_some_and(|d| d as usize >= self.rows.dates.len()) {
-            return Err(Error::Damaged("there isn't one first date per version".into()));
-        }
-        Ok(self.first_there.get_or_init(|| loaded))
+    /// Lets go of what only some questions need. Whether there was any.
+    pub fn rest(&self) -> bool {
+        let gone = [self.history.now().take().is_some(), self.first_there.now().take().is_some(), self.id_order.now().take().is_some()];
+        gone.contains(&true)
+    }
+
+    pub fn first_there(&self) -> Result<Arc<FirstThere>> {
+        self.first_there.get(|| {
+            let (only, several) = (self.store.column("rows", "there")?, self.store.column("several", "there")?);
+            let is_date = |c: &Column| c.max().is_none_or(|d| (d as usize) < self.rows.dates.len());
+            if only.len() != self.rows.name.len() || several.len() != self.rows.several.object.len() || !is_date(&only) || !is_date(&several) {
+                return Err(Error::Damaged("there isn't one first date per version".into()));
+            }
+            Ok(FirstThere { only, several })
+        })
     }
 
     /// What each of these snapshots brought in, takes, and alone holds. Each list stands for all snapshots its
@@ -140,10 +184,11 @@ impl Index {
     }
 
     /// A number per file object that puts them in the order of kopia's ids: the first eight characters.
-    pub fn id_order(&self) -> Result<&Vec<u64>> {
-        if let Some(o) = self.id_order.get() {
-            return Ok(o);
-        }
+    pub fn id_order(&self) -> Result<Arc<Vec<u64>>> {
+        self.id_order.get(|| self.ids_in_order())
+    }
+
+    fn ids_in_order(&self) -> Result<Vec<u64>> {
         let letters = &self.manifest.letters;
         let parts = self.store.table("object_ids")?.scan(&["hash", "letters"], |b| {
             let (hash, code) = (fixed(b, "hash")?, numbers::<UInt8Type>(b, "letters")?);
@@ -158,16 +203,12 @@ impl Index {
         if order.len() != self.contents.size.len() {
             return Err(Error::Damaged("there isn't one id per file object".into()));
         }
-        Ok(self.id_order.get_or_init(|| order))
+        Ok(order)
     }
 
-    /// Which folder object stood where, loaded when it is first asked for.
-    pub fn history(&self) -> Result<&History> {
-        if let Some(h) = self.history.get() {
-            return Ok(h);
-        }
-        let loaded = History::load(self)?;
-        Ok(self.history.get_or_init(|| loaded))
+    /// Which folder object stood where.
+    pub fn history(&self) -> Result<Arc<History>> {
+        self.history.get(|| History::load(self))
     }
 
     /// Bytes held, roughly.
@@ -182,15 +223,13 @@ impl Index {
             + words(&r.first_of)
             + words(&r.name)
             + words(&r.object)
-            + words(&r.contents)
-            + words(&r.contents_of)
+            + r.several.bytes()
             + r.latest.capacity()
             + [&r.source, &r.first_seen, &r.last_seen, &r.versions, &self.contents.sources, &self.contents.pairs].iter().map(|c| c.bytes()).sum::<usize>()
-            + self.contents.size.capacity() * 8
-            + self.object_packed.capacity() * 8
+            + self.contents.size.bytes()
             + words(&self.contents.packed)
             + words(&self.contents.splits.piece)
-            + self.history.get().map_or(0, History::bytes)
+            + self.history.now().as_ref().map_or(0, |h| h.bytes())
     }
 
     // ---- paths
@@ -364,11 +403,24 @@ impl Index {
     // ---- files
 
     pub fn size(&self, row: usize) -> u64 {
-        self.contents.size.get(self.rows.object[row] as usize).copied().unwrap_or(0)
+        self.contents.size.get(self.rows.object[row] as usize)
     }
 
     pub fn packed(&self, row: usize) -> u64 {
-        self.object_packed.get(self.rows.object[row] as usize).copied().unwrap_or(0)
+        self.packed_of(self.rows.object[row])
+    }
+
+    /// Bytes a file object takes in the repository, all its pieces together.
+    #[inline]
+    pub fn packed_of(&self, object: u32) -> u64 {
+        match self.contents.packed.get(object as usize) {
+            Some(0) => {
+                let splits = &self.contents.splits;
+                splits.object[..splits.first_folder as usize].binary_search(&object).map_or(0, |i| self.split_packed[i])
+            }
+            Some(packed) => *packed as u64,
+            None => 0,
+        }
     }
 
     pub fn first_seen(&self, row: usize) -> i64 {
@@ -380,7 +432,7 @@ impl Index {
     }
 
     pub fn contents_of(&self, row: usize) -> &[u32] {
-        &self.rows.contents[self.rows.contents_of[row] as usize..self.rows.contents_of[row + 1] as usize]
+        self.rows.contents(row)
     }
 
     pub fn extensions(&self) -> &Extensions {
@@ -478,13 +530,17 @@ fn check(names: &Names, paths: &Paths, rows: &Rows, contents: &Contents, sources
         return bad("files");
     }
     let objects = contents.size.len();
-    if !below(&rows.object, objects) || !below(&rows.contents, objects) || rows.contents_of.len() != r + 1 || !climbs(&rows.contents_of, rows.contents.len()) {
+    let several = &rows.several;
+    if !below(&rows.object, objects) || !below(&several.object, objects) || !climbs(&several.first, several.object.len()) {
         return bad("versions");
     }
     let (all, s) = (contents.packed.len(), &contents.splits);
     let splits = s.first.len() == s.object.len() + 1 && climbs(&s.first, s.piece.len()) && s.first_folder as usize <= s.object.len();
     if all < objects || contents.sources.len() != all || contents.pairs.len() != all || !splits || !below(&s.piece, all) || !below(&s.object[..s.first_folder as usize], objects) {
         return bad("pieces");
+    }
+    if s.object[..s.first_folder as usize].iter().any(|o| contents.packed[*o as usize] != 0) {
+        return Err(Error::Damaged("a split file has a size beside those of its pieces".into()));
     }
     if snapshots.first.len() != sources.len() + 1 || !climbs(&snapshots.first, snapshots.id.len()) || snapshots.start.len() != snapshots.id.len() {
         return bad("snapshots");

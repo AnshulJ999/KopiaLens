@@ -50,8 +50,8 @@ pub fn outliers(index: &Index, limit: usize, stop: &AtomicBool) -> Result<Vec<Ou
             for file in all.chunk_by(|a, b| rows.name[*a] == rows.name[*b]) {
                 here.clear();
                 for row in file {
-                    let versions = rows.contents_of[*row] as usize..rows.contents_of[*row + 1] as usize;
-                    here.extend(versions.filter(|v| is_split[rows.contents[*v] as usize]).map(|v| (rows.contents[v], rows.source.get(*row), *row, first_there.get(v))));
+                    let versions = rows.contents(*row).iter().enumerate().filter(|(_, o)| is_split[**o as usize]);
+                    here.extend(versions.map(|(i, o)| (*o, rows.source.get(*row), *row, first_there.get(rows, *row, i))));
                 }
                 here.sort_unstable();
                 let versions = here.chunk_by(|a, b| a.0 == b.0).count() as u32;
@@ -91,7 +91,7 @@ pub fn outliers(index: &Index, limit: usize, stop: &AtomicBool) -> Result<Vec<Ou
                 folder: v.folder,
                 object: v.object,
                 first: rows.dates[v.first as usize],
-                size: c.size[v.object as usize],
+                size: c.size.get(v.object as usize),
                 versions: v.versions,
                 freed,
             })

@@ -350,7 +350,7 @@ impl Comparing<'_> {
                     match what {
                         What::Folder { folder, .. } => next.push((folder, path)),
                         What::File { object, .. } => {
-                            if !self.file(&path, index.contents.size[object as usize], time_of(time))? {
+                            if !self.file(&path, index.contents.size.get(object as usize), time_of(time))? {
                                 return Ok(());
                             }
                         }

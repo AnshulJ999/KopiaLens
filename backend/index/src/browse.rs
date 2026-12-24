@@ -150,8 +150,8 @@ pub fn changed(index: &Index, scope: &Scope, wanted: &[bool], source: Option<usi
                                 e.name,
                                 Changes {
                                     files: 1,
-                                    size: index.contents.size[e.object as usize],
-                                    packed: index.object_packed[e.object as usize],
+                                    size: index.contents.size.get(e.object as usize),
+                                    packed: index.packed_of(e.object),
                                     time: e.time,
                                     most_versions: row.map_or(0, |r| index.rows.versions.get(r)),
                                     last_seen: row.map_or(0, |r| index.rows.last_seen.get(r)),
@@ -226,7 +226,7 @@ pub fn largest_new(index: &Index, wanted: &[bool], alone: bool, limit: usize, st
                 for (folder, object, source) in same {
                     lists.of(*object, |e| {
                         if !e.is_link() && (!alone || index.contents.sources.get(e.object as usize) == 1) {
-                            here.push(NewFile { folder: *folder, name: e.name, source: *source, size: index.contents.size[e.object as usize] });
+                            here.push(NewFile { folder: *folder, name: e.name, source: *source, size: index.contents.size.get(e.object as usize) });
                         }
                     })?;
                 }

@@ -29,7 +29,7 @@ pub fn versions(index: &Index, row: usize) -> Result<Vec<Version>> {
     let mut out = vec![];
     for place in history.places_at(path).filter(|p| history.source.get(*p) == source) {
         if let Some(e) = lists.find(history.folder[place], name)?.filter(|e| !e.is_link()) {
-            out.push(Version { snapshot: (first + history.newest.get(place)) as usize, object: e.object, size: index.contents.size[e.object as usize], time: e.time });
+            out.push(Version { snapshot: (first + history.newest.get(place)) as usize, object: e.object, size: index.contents.size.get(e.object as usize), time: e.time });
         }
     }
     let s = &index.snapshots;
@@ -321,7 +321,7 @@ pub fn batch(index: &Index, rows: &[usize], all_versions: bool, keep_copies: boo
         contents: newest.len(),
         sources,
         versions: if all_versions { rows.iter().map(|r| index.rows.versions.get(*r) as u64).sum() } else { rows.len() as u64 },
-        size: newest.iter().map(|o| index.contents.size[*o as usize]).sum(),
+        size: newest.iter().map(|o| index.contents.size.get(*o as usize)).sum(),
         price: files(index, rows, all_versions, keep_copies),
     }
 }

@@ -257,8 +257,8 @@ fn one_snapshot(index: &Index, listing: &Listing, a: &Asks, snapshot: &str, stop
             What::File { object, .. } => Line {
                 path,
                 name,
-                size: index.contents.size[object as usize],
-                physical: Some(index.object_packed[object as usize]),
+                size: index.contents.size.get(object as usize),
+                physical: Some(index.packed_of(object)),
                 files: 1,
                 modified,
                 kind: "file",

@@ -313,6 +313,9 @@ impl Vault {
     }
 
     pub fn unlock_with_recovery(&self, recovery: &str) -> Result<(), KeyError> {
+        if !self.is_set_up() {
+            return Err(KeyError::NotSetUp);
+        }
         self.hold(self.by_recovery(recovery)?);
         Ok(())
     }
@@ -369,6 +372,9 @@ impl Vault {
     /// Sets a new password with the recovery key, which goes on working.
     pub fn reset_password(&self, recovery: &str, new: &str) -> Result<(), KeyError> {
         let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.is_set_up() {
+            return Err(KeyError::NotSetUp);
+        }
         let key = self.by_recovery(recovery)?;
         let wrapping = decoded(recovery).ok_or(KeyError::Wrong)?;
         self.write(&key, new, Some(&wrapping))
@@ -435,7 +441,8 @@ impl Vault {
             // Another key, or damage: an empty copy would pass for the whole file
             return Err(wrong("none of its lines can be read"));
         }
-        let as_written = |line: &String| if encrypted { sealed(&open.files, line.as_bytes()).map(|s| format!("{LINE_MARK}{}", BASE64_STANDARD.encode(s))) } else { Some(line.clone()) };
+        let as_written =
+            |line: &String| if encrypted { sealed(&open.files, line.as_bytes()).map(|s| format!("{LINE_MARK}{}", BASE64_STANDARD.encode(s))) } else { Some(line.clone()) };
         let written = lines.iter().map(as_written).collect::<Option<Vec<_>>>().ok_or_else(|| wrong("it couldn't be encrypted"))?;
         if written.iter().zip(&lines).any(|(w, l)| self.line(w).as_ref() != Some(l)) {
             return Err(wrong("the copy came out different"));

@@ -171,7 +171,7 @@ impl FileEntry {
 /// The files folder objects list.
 pub struct FileLists<'a> {
     index: &'a Index,
-    history: &'a History,
+    history: Arc<History>,
     pages: Pages,
 }
 

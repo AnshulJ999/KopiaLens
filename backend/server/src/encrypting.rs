@@ -129,7 +129,16 @@ fn entries(folder: &Path) -> Vec<PathBuf> {
 /// configuration isn't among them: it is read before anybody can unlock.
 fn covered(app: &App) -> Vec<(PathBuf, bool)> {
     const PLAIN: [&str; 10] = [
-        "settings.json", "repos.json", "keystore.json", "keystore-2.json", "users.json", "ui_state.json", "tokens.json", "data_version.json", "server.json", "desktop-instance.json",
+        "settings.json",
+        "repos.json",
+        "keystore.json",
+        "keystore-2.json",
+        "users.json",
+        "ui_state.json",
+        "tokens.json",
+        "data_version.json",
+        "server.json",
+        "desktop-instance.json",
     ];
     let data = &app.own.data;
     let files = |folder: PathBuf| entries(&folder).into_iter().filter(|p| p.is_file());
@@ -391,13 +400,13 @@ pub async fn set_up(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let (password, remember) = (b.needed("password"), b.yes("remember"));
     let recovery = b.value.get("recovery").is_none() || b.yes("recovery");
-    let level = b.text("level");
+    let level = b.text_or_empty("level");
     b.checked()?;
     if app.own.vault.is_set_up() {
         return Err(conflict("Encryption is already set up. Use Change password, or the recovery key if the password is lost."));
     }
     long_enough(&password)?;
-    let level = level.map_or(Ok(Level::Index), |l| as_level(&l, ""))?;
+    let level = if level.is_empty() { Level::Index } else { as_level(&level, "")? };
     let own = app.clone();
     let recovery = apart(move || -> Result<Option<String>, Refusal> {
         let recovery = own.own.vault.set_up(&password, recovery).map_err(refused)?;
@@ -503,9 +512,10 @@ pub async fn remember(app: Shared, asked: Asked) -> Answer {
 pub async fn change_level(app: Shared, asked: Asked) -> Answer {
     ours(&app)?;
     let mut b = asked.body()?;
-    let (level, password) = (b.text("level").unwrap_or_else(|| "full".into()), b.text_or_empty("password"));
+    let is_named = b.value.get("level").is_some();
+    let (level, password) = (b.text_or_empty("level"), b.text_or_empty("password"));
     b.checked()?;
-    let level = as_level(&level, " One of: off, index, full.")?;
+    let level = if is_named { as_level(&level, " One of: off, index, full.")? } else { Level::Full };
     let vault = &app.own.vault;
     if level != Level::Off && !vault.is_set_up() {
         return Err(conflict("Set up encryption before turning it on."));
@@ -556,7 +566,11 @@ fn plan(app: &App) -> Plan {
         }
         // An index of 1.x that couldn't be taken over without the key
         let old = app.indexes.old_folder(&repo.id);
-        if entries(&old).iter().flat_map(|p| if p.is_dir() { entries(p) } else { vec![p.clone()] }).any(|p| p.extension().is_some_and(|e| e == "parquet") && is_encrypted(&p).unwrap_or(false)) {
+        if entries(&old)
+            .iter()
+            .flat_map(|p| if p.is_dir() { entries(p) } else { vec![p.clone()] })
+            .any(|p| p.extension().is_some_and(|e| e == "parquet") && is_encrypted(&p).unwrap_or(false))
+        {
             out.remove.push((old, "index"));
             if !out.reindex.contains(&repo.id) {
                 out.reindex.push(repo.id.clone());
@@ -564,7 +578,11 @@ fn plan(app: &App) -> Plan {
         }
     }
     let data = &app.own.data;
-    let caches = [data.clone(), data.join("cache")].iter().flat_map(|f| entries(f)).filter(|p| p.extension().is_some_and(|e| e == "parquet") && is_encrypted(p).unwrap_or(false)).collect::<Vec<_>>();
+    let caches = [data.clone(), data.join("cache")]
+        .iter()
+        .flat_map(|f| entries(f))
+        .filter(|p| p.extension().is_some_and(|e| e == "parquet") && is_encrypted(p).unwrap_or(false))
+        .collect::<Vec<_>>();
     let answers = entries(&data.join("engine").join("answers")).into_iter().filter(|p| Vault::sealing(p) == Some(Sealing::Encrypted));
     out.remove.extend(caches.into_iter().chain(answers).map(|p| (p, "cache")));
     for (path, _) in covered(app) {

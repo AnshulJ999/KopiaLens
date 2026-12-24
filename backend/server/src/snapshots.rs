@@ -193,7 +193,7 @@ pub async fn browse(app: Shared, asked: Asked) -> Answer {
                 let name = index.names.get(name);
                 let (kind, size, files) = match what {
                     What::Folder { summary, .. } => ("d", summary.size.max(0) as u64, Some(summary.files.max(0) as u64)),
-                    What::File { object, is_link } => (if is_link { "s" } else { "f" }, index.contents.size[object as usize], None),
+                    What::File { object, is_link } => (if is_link { "s" } else { "f" }, index.contents.size.get(object as usize), None),
                 };
                 let full = format!("{folder}{separator}{name}");
                 lines.push((
@@ -484,7 +484,7 @@ pub fn holding(index: &Index, listing: &Listing, source: &str, path: &str) -> Re
                         let (summary, _) = about_folder(index, entry, folder)?;
                         (folders.get(folder)?, summary.size.max(0) as u64, summary.files.max(0) as u64)
                     }
-                    Held::File { object, .. } => (contents.get(object)?, index.contents.size[object as usize], 0),
+                    Held::File { object, .. } => (contents.get(object)?, index.contents.size.get(object as usize), 0),
                 };
                 known.insert(key, about.clone());
                 about

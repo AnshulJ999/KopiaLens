@@ -1,6 +1,7 @@
 //! What snapshots hold: every folder and content that can be reached from their roots. That answers what
 //! deleting some of them gives back, and what each one brought in.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arrow_array::types::{UInt8Type, UInt32Type};
@@ -49,7 +50,7 @@ impl Reached {
             }
             open.extend(history.sub_folder[history.subs_of(folder)].iter().copied().filter(|f| *f != NONE && !folders[*f as usize]));
         }
-        let contents = contents_in(index, history, &folders)?;
+        let contents = contents_in(index, &history, &folders)?;
         Ok(Reached { folders, contents })
     }
 
@@ -177,7 +178,7 @@ pub struct SourceFigures {
 /// Works out figures for one source after another. What all of them need is loaded once.
 pub struct Figuring<'a> {
     index: &'a Index,
-    history: &'a History,
+    history: Arc<History>,
     /// The object of every file of every folder object.
     objects: Vec<u32>,
     /// Which of them are links, by their places in that list. They take no part in a snapshot's size.
@@ -217,7 +218,7 @@ impl<'a> Figuring<'a> {
 }
 
 fn figures(work: &Figuring, snapshots: &[usize]) -> SourceFigures {
-    let (index, history, spans) = (work.index, work.history, &work.spans);
+    let (index, history, spans) = (work.index, &work.history, &work.spans);
     let count = snapshots.len();
     let mut out = SourceFigures { snapshots: vec![Figures::default(); count], ..Default::default() };
     let roots: Vec<u32> = snapshots.iter().map(|s| index.snapshots.root[*s]).collect();
@@ -235,7 +236,7 @@ fn figures(work: &Figuring, snapshots: &[usize]) -> SourceFigures {
         .map(|(folder, span)| {
             let files = work.files_of(*folder);
             files.iter().for_each(|o| widen(&spans[*o as usize], *span));
-            let packed = |o: u32| index.object_packed[o as usize];
+            let packed = |o: u32| index.packed_of(o);
             files.iter().map(|o| packed(*o)).sum::<u64>() - work.links_in(*folder).iter().map(|l| packed(work.objects[*l as usize])).sum::<u64>()
         })
         .collect();

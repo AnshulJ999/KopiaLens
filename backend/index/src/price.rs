@@ -206,7 +206,7 @@ pub fn folder(index: &Index, scope: &Scope, test: &Test, all_versions: bool, sto
             for row in file {
                 let source = rows.source.get(*row);
                 for object in if all_versions { index.contents_of(*row) } else { std::slice::from_ref(&rows.object[*row]) } {
-                    size = size.max(index.contents.size[*object as usize]);
+                    size = size.max(index.contents.size.get(*object as usize));
                     part.all.push(pair(*object, source));
                 }
             }
@@ -254,21 +254,28 @@ pub fn holders(index: &Index, objects: &[u32]) -> Vec<(u32, u32)> {
     }
     let mut wanted = vec![0u64; index.contents.size.len().div_ceil(64)];
     objects.iter().for_each(|o| wanted[*o as usize / 64] |= 1 << (o % 64));
-    let (contents, first) = (&index.rows.contents, &index.rows.contents_of);
-    let mut out: Vec<(u32, u32)> = contents
-        .par_chunks(131_072)
+    let is_wanted = |o: &u32| wanted[*o as usize / 64] >> (o % 64) & 1 != 0;
+    let (rows, several) = (&index.rows, &index.rows.several);
+    // A row with several contents has its newest among them
+    const CHUNK: usize = 131_072;
+    let mut out: Vec<(u32, u32)> = rows
+        .object
+        .par_chunks(CHUNK)
         .enumerate()
         .flat_map_iter(|(chunk, objects)| {
-            let from = chunk * 131_072;
-            let mut here = vec![];
-            for (i, o) in objects.iter().enumerate() {
-                if wanted[*o as usize / 64] >> (o % 64) & 1 != 0 {
-                    here.push((*o, first.partition_point(|f| *f as usize <= from + i) as u32 - 1));
-                }
-            }
-            here
+            let row = move |i: usize| chunk * CHUNK + i;
+            objects
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| is_wanted(o))
+                .map(move |(i, o)| (*o, row(i)))
+                .filter(|(_, r)| several.marks.number(*r).is_none())
+                .map(|(o, r)| (o, r as u32))
+                .collect::<Vec<_>>()
         })
         .collect();
+    let more = (0..several.row.len()).into_par_iter().flat_map_iter(|i| several.of(i).iter().filter(|o| is_wanted(o)).map(move |o| (*o, several.row[i])));
+    out.par_extend(more);
     out.par_sort_unstable();
     out
 }
@@ -348,9 +355,12 @@ impl Holding {
     pub fn of(index: &Index) -> Self {
         use std::sync::atomic::{AtomicU32, Ordering};
         let counts: Vec<AtomicU32> = (0..index.contents.size.len()).map(|_| AtomicU32::new(0)).collect();
-        index.rows.contents.par_iter().for_each(|o| {
+        let several = &index.rows.several;
+        let add = |o: &u32| {
             counts[*o as usize].fetch_add(1, Ordering::Relaxed);
-        });
+        };
+        index.rows.object.par_iter().enumerate().filter(|(row, _)| several.marks.number(*row).is_none()).for_each(|(_, o)| add(o));
+        several.object.par_iter().for_each(add);
         Holding(counts.into_iter().map(AtomicU32::into_inner).collect())
     }
 

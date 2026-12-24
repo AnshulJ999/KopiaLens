@@ -168,13 +168,13 @@ impl Sample<'_> {
             }
             return match Finder::new(index)?.find(&[root], &names, false)?.first() {
                 Some(Some(Held::Folder { folder, .. })) => of_folder(*folder),
-                Some(Some(Held::File { object, .. })) => Ok((1, 0, index.contents.size.get(*object as usize).copied().unwrap_or(0))),
+                Some(Some(Held::File { object, .. })) => Ok((1, 0, index.contents.size.get(*object as usize))),
                 _ => Ok((0, 0, 0)),
             };
         }
         let wanted = HashSet::from([first.to_owned()]);
         if let Some(object) = IdTexts::contents(index)?.numbers(index.contents.size.len(), &wanted)?.first() {
-            return Ok((1, 0, index.contents.size[*object as usize]));
+            return Ok((1, 0, index.contents.size.get(*object as usize)));
         }
         match IdTexts::folders(index)?.numbers(index.history()?.len(), &wanted)?.first() {
             Some(folder) => of_folder(*folder),

@@ -17,10 +17,12 @@ use serde_json::json;
 use crate::refusal::Refusal;
 use crate::repos::Repos;
 
-/// How long an index stays loaded after the last question.
-const IDLE: Duration = Duration::from_secs(15 * 60);
 /// How long nobody has to ask before memory that questions left behind is handed back.
 const QUIET: Duration = Duration::from_secs(5);
+/// After that long, what only some questions need goes too.
+const PAUSE: Duration = Duration::from_secs(30);
+/// How long an index stays loaded after the last question. Loading it again takes a tenth of a second.
+const IDLE: Duration = Duration::from_secs(3 * 60);
 
 pub struct Indexes {
     data: PathBuf,
@@ -92,8 +94,9 @@ impl Indexes {
         let index = tokio::task::spawn_blocking(move || Index::load(Store::open(&folder, key)?, &rules)).await.map_err(|e| Refusal::failed(e.to_string()))??;
         let index = Arc::new(index);
         tracing::info!("loaded the index of repository {repo} in {} ms, {} MB", start.elapsed().as_millis(), index.bytes() / 1_000_000);
-        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
-        loaded.insert(repo.to_owned(), Loaded { index: index.clone(), written, asked: Instant::now() });
+        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), Loaded { index: index.clone(), written, asked: Instant::now() });
+        // What loading needed on the way
+        tokio::task::spawn_blocking(hand_back);
         Ok(index)
     }
 
@@ -142,23 +145,39 @@ impl Indexes {
     }
 
     async fn wind_down(self: Arc<Self>) {
-        let mut tidied: Option<Instant> = None;
+        const STEPS: [(Duration, fn(&Indexes)); 3] = [(QUIET, |_| hand_back()), (PAUSE, Indexes::lighten), (IDLE, Indexes::rest)];
+        let (mut since, mut step) = (Instant::now(), 0);
         loop {
             let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
-            let (quiet, is_tidy) = (last.elapsed(), tidied.is_some_and(|t| t > last));
-            if quiet >= IDLE {
+            if last != since {
+                (since, step) = (last, 0);
+            }
+            let (after, take) = STEPS[step];
+            let left = after.saturating_sub(last.elapsed());
+            if !left.is_zero() {
+                tokio::time::sleep(left + Duration::from_millis(10)).await;
+                continue;
+            }
+            step += 1;
+            let is_last = step == STEPS.len();
+            if is_last {
                 self.is_watched.store(false, Ordering::Release);
-                let me = self.clone();
-                let _ = tokio::task::spawn_blocking(move || me.rest()).await;
+            }
+            let me = self.clone();
+            let _ = tokio::task::spawn_blocking(move || take(&me)).await;
+            if is_last {
                 return;
             }
-            if quiet >= QUIET && !is_tidy {
-                let _ = tokio::task::spawn_blocking(hand_back).await;
-                tidied = Some(Instant::now());
-            }
-            let until = if quiet >= QUIET { IDLE } else { QUIET };
-            tokio::time::sleep(until.saturating_sub(quiet) + Duration::from_millis(10)).await;
         }
+    }
+
+    /// Lets go of what only some questions need.
+    fn lighten(&self) {
+        let loaded: Vec<Arc<Index>> = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).values().map(|l| l.index.clone()).collect();
+        loaded.iter().for_each(|index| {
+            index.rest();
+        });
+        hand_back();
     }
 
     /// Lets go of indexes nobody has asked for a while, and hands their memory back.
@@ -192,7 +211,8 @@ impl Indexes {
             let writing = key.clone().filter(|_| self.vault.covers_index());
             self.taking_over.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone());
             let start = Instant::now();
-            let done = v1::read(&old, key.as_ref(), &list.rules).and_then(|(facts, ready)| save(&new, &facts, &ready, writing.as_ref(), json!({"version": 1, "generation": generation})));
+            let done =
+                v1::read(&old, key.as_ref(), &list.rules).and_then(|(facts, ready)| save(&new, &facts, &ready, writing.as_ref(), json!({"version": 1, "generation": generation})));
             match done {
                 Ok(_) => {
                     if self.let_go(&repo.id) {

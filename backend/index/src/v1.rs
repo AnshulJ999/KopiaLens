@@ -9,7 +9,7 @@ use arrow_array::Array;
 use arrow_array::types::{Int8Type, Int32Type, Int64Type, TimestampMicrosecondType, UInt64Type};
 use rayon::prelude::*;
 
-use crate::column::{Column, NONE, starts};
+use crate::column::{Column, NONE, Sizes, starts};
 use crate::error::{Error, Result};
 use crate::model::{Contents, Facts, Folders, Ids, LINK, NO_TIME, ODD_MODE, Oddity, Paths, Rows, Snapshots, Splits, Summary, parse_id, places, rows};
 use crate::source::{PathRules, Source};
@@ -445,7 +445,7 @@ fn contents(
         Ok(out)
     };
     let pairs = if has_pairs { by_number("crefo", "refs")? } else { vec![0; all] };
-    let contents = Contents { size, packed: by_number("csize", "packed")?, sources: Column::new(by_number("crefs", "refs")?), pairs: Column::new(pairs), splits };
+    let contents = Contents { size: Sizes::new(size), packed: by_number("csize", "packed")?, sources: Column::new(by_number("crefs", "refs")?), pairs: Column::new(pairs), splits };
     Ok((contents, piece_cid))
 }
 

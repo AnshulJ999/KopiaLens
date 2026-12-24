@@ -50,7 +50,7 @@ impl Plan {
         }
         if !folders.is_empty() {
             let roots: Vec<u32> = folders.iter().map(|f| f.1).collect();
-            let spread = Spread::of(index.history()?, &roots);
+            let spread = Spread::of(&*index.history()?, &roots);
             // Which of the folder rows hold each object, over all their subfolders
             let words_in = roots.len().div_ceil(64);
             let mut by_object: HashMap<u32, Vec<u64>> = HashMap::default();

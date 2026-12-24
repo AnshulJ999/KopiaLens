@@ -125,9 +125,9 @@ impl Table {
             (0..t.len()).for_each(|i| names.push(t.value(i)));
             Ok(names)
         })?;
-        let mut all = Names::default();
-        parts.iter().for_each(|p| all.append(p));
-        all.shrink();
+        // Each part goes as soon as it was taken over, so that the names are never held twice
+        let mut all = Names::with_room_for(&parts);
+        parts.into_iter().for_each(|p| all.append(&p));
         Ok(all)
     }
 
@@ -230,7 +230,10 @@ pub fn copy(from: &Table, path: &Path, key: Option<&Key>) -> Result<u64> {
     let size = write_blocks(path, from.groups().len().max(1), block, key)?;
     let copy = Table::open(path, key)?;
     let is_same = |g: usize| Ok::<_, Error>(from.block(g, &columns)?.columns() == copy.block(g, &columns)?.columns());
-    if is_encrypted(path)? != key.is_some() || from.groups() != copy.groups() || !(0..from.groups().len()).into_par_iter().map(is_same).collect::<Result<Vec<_>>>()?.into_iter().all(|s| s) {
+    if is_encrypted(path)? != key.is_some()
+        || from.groups() != copy.groups()
+        || !(0..from.groups().len()).into_par_iter().map(is_same).collect::<Result<Vec<_>>>()?.into_iter().all(|s| s)
+    {
         return Err(Error::Damaged(format!("{} came out different from what it was copied from", path.display())));
     }
     Ok(size)
