@@ -6,6 +6,7 @@ import { appUrl } from "@/boot";
 import { helpQuery, versionName } from "@/data/help";
 import { showDiagnostics } from "@/panels/help/Diagnostics";
 import { showUpdate, useUpdateCheck } from "@/panels/help/Update";
+import { showWhatsNew } from "@/panels/help/WhatsNew";
 import { copyText } from "@/ui/copy";
 import { Note } from "@/ui/parts";
 import { SetButton } from "../controls";
@@ -44,8 +45,9 @@ export function About() {
       <Line name={t("about:system")}>{about.os} · Python {about.python}</Line>
       {about.certificates && <Line name={t("about:certificates")} tip={about.certificates}>{about.certificates}</Line>}
       <div className="flex items-center justify-between gap-3"><span className="font-medium">{t("about:updates")}</span>
-        <span className="flex items-center gap-2 text-xs">{update?.available ? t("about:isOut", { version: versionName({ version: update.latest ?? "", beta: update.latest_beta }) }) : t(update?.checked_at ? "about:upToDate" : "about:notChecked")}
-          <SetButton disabled={isChecking} onClick={() => (update?.available ? showUpdate() : check())}>{t(update?.available ? "about:seeUpdate" : isChecking ? "about:checking" : "about:checkNow")}</SetButton></span></div>
+        <span className="flex items-center gap-2 text-xs">{update?.available ? t(update.skipped ? "about:isSkipped" : "about:isOut", { version: versionName({ version: update.latest ?? "", beta: update.latest_beta }) }) : t(update?.checked_at ? "about:upToDate" : "about:notChecked")}
+          <SetButton disabled={isChecking} onClick={() => (update?.available ? showUpdate() : check())}>{t(update?.available ? "about:seeUpdate" : isChecking ? "about:checking" : "about:checkNow")}</SetButton>
+          <SetButton onClick={showWhatsNew}>{t("about:whatsNew")}</SetButton></span></div>
       {about.notices && <div className="flex items-center justify-between gap-3"><span className="font-medium">{t("about:notices")}</span><a className={LINK} href={appUrl("/api/app/notices")} download>{t("about:download")}</a></div>}
       {support.length > 0 && (
         <div className="flex items-start justify-between gap-3"><span className="shrink-0 font-medium">{t("about:support")}</span>

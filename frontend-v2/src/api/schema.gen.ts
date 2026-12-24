@@ -3309,8 +3309,29 @@ export interface paths {
          * Detect Configs
          * @description kopia connections already on this machine (KopiaUI's, the CLI default) - the zero-typing
          *     path. Reads the config files only; a reachability check is a separate, explicit probe.
+         *     ``folders=false`` leaves searching a container's attached folders to /setup/detect-folders.
          */
         get: operations["detect_configs_api_setup_detect_configs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setup/detect-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detect Folders
+         * @description The kopia repositories in the folders attached to a container. A big or sleeping share can take seconds.
+         */
+        get: operations["detect_folders_api_setup_detect_folders_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4560,6 +4581,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/help/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Changes
+         * @description What changed, newest version first: in this version and those since the changes were last shown,
+         *     or in the update that is out. Empty when an update's notes can't be read right now.
+         */
+        get: operations["changes_api_help_changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/help/changes/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes Seen */
+        post: operations["changes_seen_api_help_changes_seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/help/skip-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip Update
+         * @description No more reminders about this version; the next one is announced again.
+         */
+        post: operations["skip_update_api_help_skip_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/help/check-updates": {
         parameters: {
             query?: never;
@@ -5715,12 +5794,6 @@ export interface components {
             cached_only?: boolean;
             policy?: components["schemas"]["RetentionPolicy"];
         };
-        SkipRequest: {
-            /** @default  */
-            step?: string;
-            /** @default  */
-            code?: string;
-        };
         SnapshotDeleteRequest: {
             repo: string;
             snapshot_ids: string[];
@@ -5844,6 +5917,15 @@ export interface components {
             repo?: string | null;
             /** @default 0 */
             hours?: number;
+        };
+        app__api__help__SkipRequest: {
+            version: string;
+        };
+        app__api__onboarding__SkipRequest: {
+            /** @default  */
+            step?: string;
+            /** @default  */
+            code?: string;
         };
         app__api__restore__PlanBody: {
             repo: string;
@@ -7399,6 +7481,8 @@ export interface components {
             access: string;
             links: components["schemas"]["HelpLinks"];
             update: components["schemas"]["UpdateStatus"];
+            /** @description KopiaLens was updated and nobody has seen what is new yet. */
+            changes_unseen: boolean;
         };
         HelpLinks: {
             docs: string;
@@ -8819,6 +8903,9 @@ export interface components {
             recovery_key: string | null;
             status: components["schemas"]["EncryptionStatus"];
         };
+        ReleaseNotes: {
+            versions: components["schemas"]["VersionChanges"][];
+        };
         RemoteAccess: {
             /** @enum {string} */
             profile: "desktop" | "server";
@@ -9994,6 +10081,8 @@ export interface components {
             checks_enabled: boolean;
             stats_enabled: boolean;
             available: boolean;
+            /** @description The user doesn't want to be reminded of this version. */
+            skipped: boolean;
             latest: string | null;
             latest_beta: boolean;
             url: string | null;
@@ -10031,6 +10120,13 @@ export interface components {
             payload: {
                 [key: string]: unknown;
             } | null;
+        };
+        VersionChanges: {
+            version: string;
+            /** @description YYYY-MM-DD, or null for a version without a release date. */
+            date: string | null;
+            /** @description Markdown. */
+            text: string;
         };
         /** @description The index worker's own report, a few seconds old at most. */
         WorkerProgress: {
@@ -10149,7 +10245,6 @@ export type SessionBody = components['schemas']['SessionBody'];
 export type SetReclaimRequest = components['schemas']['SetReclaimRequest'];
 export type SetupRequest = components['schemas']['SetupRequest'];
 export type SimRequest = components['schemas']['SimRequest'];
-export type SkipRequest = components['schemas']['SkipRequest'];
 export type SnapshotDeleteRequest = components['schemas']['SnapshotDeleteRequest'];
 export type SourcePause = components['schemas']['SourcePause'];
 export type SourceRequest = components['schemas']['SourceRequest'];
@@ -10172,6 +10267,8 @@ export type AppApiDeleteplanPlanBody = components['schemas']['app__api__deletepl
 export type AppApiEncryptionUnlockRequest = components['schemas']['app__api__encryption__UnlockRequest'];
 export type AppApiEngineDescriptionRequest = components['schemas']['app__api__engine__DescriptionRequest'];
 export type AppApiEnginePauseRequest = components['schemas']['app__api__engine__PauseRequest'];
+export type AppApiHelpSkipRequest = components['schemas']['app__api__help__SkipRequest'];
+export type AppApiOnboardingSkipRequest = components['schemas']['app__api__onboarding__SkipRequest'];
 export type AppApiRestorePlanBody = components['schemas']['app__api__restore__PlanBody'];
 export type AppApiSetupCreateRequest = components['schemas']['app__api__setup__CreateRequest'];
 export type AppApiSetupUnlockRequest = components['schemas']['app__api__setup__UnlockRequest'];
@@ -10482,6 +10579,7 @@ export type RankedSort = components['schemas']['RankedSort'];
 export type ReclaimedFile = components['schemas']['ReclaimedFile'];
 export type ReconnectNeeds = components['schemas']['ReconnectNeeds'];
 export type RecoveryKey = components['schemas']['RecoveryKey'];
+export type ReleaseNotes = components['schemas']['ReleaseNotes'];
 export type RemoteAccess = components['schemas']['RemoteAccess'];
 export type RemovalPlan = components['schemas']['RemovalPlan'];
 export type RemoveDetail = components['schemas']['RemoveDetail'];
@@ -10584,6 +10682,7 @@ export type UpgradeRun = components['schemas']['UpgradeRun'];
 export type UpgradeStep = components['schemas']['UpgradeStep'];
 export type UploadProgress = components['schemas']['UploadProgress'];
 export type UsagePreview = components['schemas']['UsagePreview'];
+export type VersionChanges = components['schemas']['VersionChanges'];
 export type WorkerProgress = components['schemas']['WorkerProgress'];
 export type WriteMode = components['schemas']['WriteMode'];
 export type WriteModes = components['schemas']['WriteModes'];
@@ -14640,7 +14739,9 @@ export interface operations {
     };
     detect_configs_api_setup_detect_configs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                folders?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14654,6 +14755,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FoundConnections"];
+                };
+            };
+        };
+    };
+    detect_folders_api_setup_detect_folders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerFolders"];
                 };
             };
         };
@@ -15430,7 +15551,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SkipRequest"];
+                "application/json": components["schemas"]["app__api__onboarding__SkipRequest"];
             };
         };
         responses: {
@@ -16265,6 +16386,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HelpInfo"];
+                };
+            };
+        };
+    };
+    changes_api_help_changes_get: {
+        parameters: {
+            query?: {
+                of?: "installed" | "update";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseNotes"];
+                };
+            };
+        };
+    };
+    changes_seen_api_help_changes_seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+        };
+    };
+    skip_update_api_help_skip_update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__help__SkipRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateCheck"];
                 };
             };
         };

@@ -6,7 +6,7 @@ Prune removes old versions of one file or folder from your snapshots and keeps t
 
 ## Open it
 
-- On a file or folder in the Tree or Search, right-click and select **Prune versions…**.
+- In the Tree or Search, right-click a file and select **Prune versions…**, or a folder and select **Prune snapshots…**.
 - In the file panel, select **Prune versions…** under Versions.
 - In the folder panel, select **Prune snapshots…**.
 - In the Repository tab, **Versions worth pruning** lists good candidates.

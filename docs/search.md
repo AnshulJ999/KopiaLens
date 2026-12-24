@@ -9,7 +9,7 @@ Search finds files and folders across every snapshot in the repository, includin
 Type part of a path in the search box at the top of the window, or in the Search tab's own box. KopiaLens lists every file whose full path contains that text.
 
 - Upper and lower case don't matter: `report` finds `Report.docx`.
-- The text is matched exactly as you type it. `*` and `?` are ordinary characters, not wildcards.
+- `*` stands for any text: `report*2024` finds `report-final-2024.docx`. Every other character, including `?`, matches as you type it.
 - With no text, Search lists every file, biggest first.
 
 To use only the box at the top of the window, set **Search boxes** to **Header only** in **Settings → General**.
@@ -91,7 +91,7 @@ In **Folders** view, these filters apply:
 
 Right-click a file for **Details** ([File panel](file-panel.md)), **Show in Tree**, **Show source in Snapshots**, **Restore…**, **Download**, **Mount** (latest), **Exclude…**, **Prune versions…**, **Delete from backups…**, **Exclude & delete…**, **Copy path** and **Copy source**.
 
-Right-click a folder for **Details** ([Folder panel](folder-panel.md)), **Show its files**, **Work out reclaimable space again**, **Delete folder from backups…** and **Copy path**.
+Right-click a folder for **Details** ([Folder panel](folder-panel.md)), **Show its files**, **Work out reclaimable space again**, **Restore…**, **Exclude…**, **Prune snapshots…**, **Delete folder from backups…** and **Copy path**.
 
 To act on several rows, select them with Ctrl or Shift and right-click.
 

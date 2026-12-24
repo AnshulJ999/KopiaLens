@@ -11,7 +11,7 @@ One row per source. Above the table, **Repository holds** shows the space the wh
 | Column | What it means |
 |---|---|
 | **Source** | The folder kopia backs up |
-| **Owner** | The user and computer that back it up, as `user@computer` |
+| **Owner** | The user and computer that back it up, as `user@computer`. Hidden while every folder has the same owner |
 | **Snaps** | How many snapshots of this folder the repository holds |
 | **Files** | Files in the latest snapshot |
 | **Files (all)** | Every file in any snapshot of this folder |
@@ -22,7 +22,7 @@ One row per source. Above the table, **Repository holds** shows the space the wh
 | **Next snapshot** | When the schedule takes the next one. **overdue** means the scheduled time has passed and no snapshot was taken |
 | **Actions** | **Snapshot now** and **Policy**. While a backup runs, its progress shows here instead |
 
-More columns are hidden at first. To show or hide a column, right-click any column header ([Tables](tables.md)).
+These columns show where the space goes:
 
 | Column | What it means |
 |---|---|
@@ -32,12 +32,14 @@ More columns are hidden at first. To show or hide a column, right-click any colu
 | **Dedup** | The sizes of all snapshots added up, divided by the space they take |
 | **Pins** | Snapshots with a [pin](glossary.md#pin), which retention never removes |
 
+To show or hide a column, right-click any column header ([Tables](tables.md)).
+
 The space columns come from the last [index run](glossary.md#index-run). [How KopiaLens counts space](space.md) explains why they differ.
 
 ## What you can do
 
 - **See a source's snapshots:** double-click its row. The [Snapshots](snapshots.md) tab opens on that source.
-- **Take a snapshot now:** select **Snapshot now** on the row. By default KopiaLens asks first and lets you add a description. To start straight away, turn off **Ask before Snapshot now** in **Settings → General**.
+- **Take a snapshot now:** select **Snapshot now** on the row. By default KopiaLens asks first and lets you add a description. To start straight away, change **Snapshot now** in **Settings → General**. The progress then shows in a window or in the row, as you choose.
 - **Open the source's policy:** select **Policy** on the row. The [policy editor](policies.md#edit-a-policy-from-other-screens) opens in a popup.
 - **More actions:** right-click a row for **Show in Tree**, **Simulate this source**, **Copy source** and **Delete this source…**.
 - **Back up a new folder:** select **New snapshot…** above the table ([New snapshot](new-snapshot.md)).

@@ -1,6 +1,7 @@
 *
 !requirements.txt
 !VERSION
+!CHANGELOG.md
 !kopialens.py
 !main.py
 !config.py

@@ -9,4 +9,12 @@ export const helpQuery = queryOptions({
   staleTime: Infinity,
 });
 
+/** What changed in the update that is out, or in this version since its changes were last shown. */
+export const changesQuery = (of: "installed" | "update") => queryOptions({
+  queryKey: appKey("changes", of),
+  queryFn: ({ signal }) => api.get("/api/help/changes", { query: { of }, signal }),
+  staleTime: Infinity,
+  retry: false,
+});
+
 export const versionName = ({ version, beta }: { version: string; beta: boolean }): string => version + (beta ? " Beta" : "");

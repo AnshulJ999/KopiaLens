@@ -15,6 +15,7 @@ import { notify, notifyWarning } from "@/ui/notice";
 
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Check, Facts, Field, Input, Note } from "@/ui/parts";
+import { dropRepository } from "@/panels/policy/drafts";
 import { Connect } from "./Connect";
 import { showMoveConnection } from "./open";
 
@@ -127,6 +128,7 @@ export function RemoveRepository({ repo, onClose }: { repo: Repo; onClose: () =>
     onSuccess: ({ failed }) => {
       const left = queryClient.getQueryData(appQuery.queryKey)?.repos.filter((r) => r.id !== repo.id) ?? [];
       if (!left.length) return location.reload();
+      dropRepository(repo.id);
       if (failed.length) notifyWarning(t("remove.someLeft", { name: repo.name, count: failed.length })); else notify(t("remove.done", { name: repo.name }));
       if (open === repo.id) openRepo((left.find((r) => r.kind !== "backblaze") ?? left[0])?.id ?? "");
       void reloadRepos();

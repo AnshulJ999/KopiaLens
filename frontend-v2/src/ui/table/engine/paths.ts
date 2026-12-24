@@ -19,14 +19,14 @@ function fitting(text: string, room: number, measure: (text: string) => number):
 }
 
 /**
- * Cuts the paths of one column's cells, those that weren't cut for its width yet. The width is read once,
- * before anything is changed: reading it again after each cell would lay the page out once per row.
+ * Cuts the paths of one column's cells, those that weren't cut for its width yet. The table knows how wide
+ * the column is; asking a cell would make the browser lay out the whole table right after it was built.
  */
-export function cutPaths(cells: readonly HTMLElement[], measure: (text: string) => number): void {
+export function cutPaths(cells: readonly HTMLElement[], width: number, measure: (text: string) => number): void {
   const [first] = cells;
   if (!first) return;
-  const { paddingLeft, paddingRight } = getComputedStyle(first);
-  const inside = first.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+  const { paddingLeft, paddingRight, borderLeftWidth, borderRightWidth } = getComputedStyle(first);
+  const inside = [paddingLeft, paddingRight, borderLeftWidth, borderRightWidth].reduce((left, side) => left - Number.parseFloat(side), Math.floor(width));
   if (inside <= 0) return;
   // The browser draws the "…" by itself, so it is measured by itself: a font sets some pairs closer.
   const dots = measure("…");

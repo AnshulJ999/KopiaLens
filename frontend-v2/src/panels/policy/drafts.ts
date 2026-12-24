@@ -19,15 +19,25 @@ interface State {
   created: Readonly<Record<string, readonly string[]>>;
 }
 const KEPT = "kl-policy-drafts";
-/** What this browser still has of them, from before the page was loaded or from another window. */
-const kept = (): State => {
+/** What this browser has of them. */
+const read = (): State => {
   const { drafts = {}, created = {} } = recall(KEPT, {}) as Partial<State>;
-  // A new policy nothing was written in yet has nothing to keep.
-  return { drafts, created: Object.fromEntries(Object.entries(created).map(([repo, targets]) => [repo, targets.filter((target) => drafts[repo]?.[target])])) };
+  return { drafts, created };
 };
-const useStore = create<State>()(kept);
-useStore.subscribe((now) => remember(KEPT, { ...now }));
-window.addEventListener("storage", (e) => { if (e.key === KEPT) useStore.setState(kept()); });
+const useStore = create<State>()(() => {
+  const { drafts, created } = read();
+  // From an earlier visit, a new policy nothing was written in has nothing to keep.
+  return { drafts, created: Object.fromEntries(Object.entries(created).map(([repo, targets]) => [repo, targets.filter((target) => drafts[repo]?.[target])])) };
+});
+/** What another window wrote is only taken over: writing it back could undo what that window does next. */
+let isFromOutside = false;
+useStore.subscribe((now) => { if (!isFromOutside) remember(KEPT, { ...now }); });
+window.addEventListener("storage", (e) => {
+  if (e.key !== KEPT) return;
+  isFromOutside = true;
+  useStore.setState(read());
+  isFromOutside = false;
+});
 
 const NONE: Drafts = {};
 const NOBODY: readonly string[] = [];
@@ -65,6 +75,12 @@ export function changeDraft(repo: string, target: string, change: (draft: Draft)
 /** Forgets the changes to these policies, or to all of a repository's. */
 export function dropDrafts(repo: string, targets?: readonly string[]): void {
   useStore.setState(({ drafts }) => ({ drafts: { ...drafts, [repo]: targets ? Object.fromEntries(Object.entries(drafts[repo] ?? NONE).filter(([target]) => !targets.includes(target))) : NONE } }));
+}
+
+/** Forgets everything about a repository that was removed. */
+export function dropRepository(repo: string): void {
+  const without = <T>(all: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== repo));
+  useStore.setState(({ drafts, created }) => ({ drafts: without(drafts), created: without(created) }));
 }
 
 /** The rules a save would leave, in their order: the typed one, or the stored one with the new rules last. */

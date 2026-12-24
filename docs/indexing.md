@@ -42,9 +42,9 @@ While paused, these wait: scheduled index runs, the update after deletes, the da
 
 The top bar shows the index state of the repository you're looking at, for example **Index 7552/7572**: 7552 of the repository's 7572 snapshots are indexed. Snapshots taken since the last run aren't in the index yet.
 
-Next to the tabs, a small chip per repository shows when it was last indexed, for example **Repo 1 · 20h ago**. A chip turns amber when an index run seems to have been missed, and shows **!** when the last run failed. Hover over a chip to see the reason.
+Next to the tabs, a small chip per repository shows when it was last indexed, for example **Repo 1 · 20h ago**. A chip turns amber when an index run seems to have been missed, and shows **!** when the last run failed. Select a chip to see the reason, who runs the repository's backups, and **Index now**. With several repositories in a narrow window, the chips join into one. **Repository status** in **Settings → Appearance** sets where they show.
 
-When an update finishes while you work, **Index updated** appears with a **Reload** button. Select it to see the new numbers.
+When an update finishes while you work, the new numbers load on their own. If a panel is open or rows are selected, **Index updated** appears with a **Reload** button instead, so nothing changes while you work with it.
 
 ## The indexing panel
 

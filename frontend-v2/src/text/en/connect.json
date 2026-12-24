@@ -8,6 +8,7 @@
   "localFolder": "Local folder",
   "networkFolder": "Network folder",
   "looking": "Looking for kopia repositories on this computer…",
+  "lookingInside": "Looking for kopia repositories in the attached folders…",
   "again": {
     "title": "Add this repository again?",
     "body": "It's the same repository as {{name}}. Adding it again indexes it twice and shows everything twice.",

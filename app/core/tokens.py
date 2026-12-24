@@ -379,6 +379,8 @@ _WRITES: dict[str, object] = {
     "POST /api/app/autostart": _autostart,
     "POST /api/help/install-update": PERSON,     # stops indexing and jobs, then restarts the app
     "POST /api/help/feedback": PERSON,           # sends a message to the developer
+    "POST /api/help/skip-update": PERSON,        # hides an update from the user
+    "POST /api/help/changes/seen": PERSON,
     **{f"POST /api/backblaze/{p}": APP for p in ("exclusions/generate", "import-archive", "refresh")},
     "POST /api/config-backups": APP,
     "POST /api/config-backups/notices/{notice_id}/dismiss": APP,

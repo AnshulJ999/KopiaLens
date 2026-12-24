@@ -52,7 +52,7 @@ Every change is staged first. The tab shows **not saved** next to it, and **Undo
 
 Before each write, KopiaLens backs up the repository's policies and checks that the backup can be read. If kopia would refuse a change, the review says so before anything is written.
 
-If you leave a policy with unsaved changes, KopiaLens asks first. To keep them as a draft instead, change **Leaving a policy with unsaved changes** in **Settings → Appearance**.
+If you leave a policy with unsaved changes, KopiaLens asks whether to save them, discard them or **Keep as draft**. A draft stays in this browser, even after a reload, until you save or discard it. To always keep a draft without being asked, tick the box in that question, or change **Leaving a policy with unsaved changes** in **Settings → Appearance**.
 
 ## Edit a policy from other screens
 
@@ -63,7 +63,7 @@ The same editor opens in a popup from other screens, so you don't lose your plac
 - **Policy…** in the file and folder panels, and on each source under **Backed up by**.
 - **Policy…** in a row's right-click menu on the [Excluded](excluded.md) tab.
 
-The panels and Excluded open the policy that rules that path: the closest folder policy or source above it, else the Global policy. Unsaved changes are shared with the Policies tab. Close the popup and they stay there until you save or discard them. **Open in Policies** switches to the tab.
+The panels and Excluded open the policy that rules that path: the closest folder policy or source above it, else the Global policy. Unsaved changes are shared with the Policies tab. When you close the popup with unsaved changes, KopiaLens asks what to do with them, as the tab does. **Open in Policies** switches to the tab.
 
 ## Other actions
 

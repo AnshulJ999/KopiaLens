@@ -42,7 +42,9 @@ export const kopiaProgramQuery = queryOptions({ queryKey: appKey("repo-admin", "
 export type Provider = Answer<"/api/setup/providers", "get">["providers"][number];
 export const providersQuery = queryOptions({ queryKey: appKey("repo-admin", "providers"), queryFn: ({ signal }) => api.get("/api/setup/providers", { signal }) });
 export type FoundConnection = Answer<"/api/setup/detect-configs", "get">["configs"][number];
-export const connectionsQuery = queryOptions({ queryKey: appKey("repo-admin", "connections"), queryFn: ({ signal }) => api.get("/api/setup/detect-configs", { signal }), staleTime: 0 });
+export const connectionsQuery = queryOptions({ queryKey: appKey("repo-admin", "connections"), queryFn: ({ signal }) => api.get("/api/setup/detect-configs", { query: { folders: false }, signal }), staleTime: 0 });
+/** Repositories in the folders attached to a container. A big or sleeping share takes its time, so nothing waits for it. */
+export const attachedQuery = queryOptions({ queryKey: appKey("repo-admin", "attached"), queryFn: ({ signal }) => api.get("/api/setup/detect-folders", { signal }), retry: false });
 /** What a repository just added holds, and how long its first index will take. */
 export const contentsQuery = (repo: string) => queryOptions({
   queryKey: appKey("repo-admin", "contents", repo),

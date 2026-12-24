@@ -151,10 +151,12 @@ export function Rules({ e }: { e: Editing }) {
   const isTyping = asText === `${repo}|${target}`;
   const kept = rows.filter((r) => r.state !== "removed" && r.price && !r.price.error);
   const keptOut = kept.length > 0 && t("rules.keepingOut", { files: t("files:count", { count: kept.reduce((n, r) => n + (r.price?.files ?? 0), 0), shown: format.count(kept.reduce((n, r) => n + (r.price?.files ?? 0), 0)) }), size: format.size(kept.reduce((n, r) => n + (r.price?.bytes ?? 0), 0)) });
-  const priceOf = ({ price }: Row): string => {
-    if (!price) return t("rules.notSized");
-    if (price.error) return t("rules.error", { reason: price.error });
-    return [t("files:count", { count: price.files, shown: format.count(price.files) }), format.size(price.bytes), price.dirs ? t("remove:folders", { count: price.dirs, shown: format.count(price.dirs) }) : ""].filter(Boolean).join(" · ");
+  /** What a rule keeps out, and how many folders, which only show where there is room. */
+  const priceOf = ({ price }: Row): readonly [text: string, folders?: string] => {
+    if (!price) return [t("rules.notSized")];
+    if (price.error) return [t("rules.error", { reason: price.error })];
+    const text = `${t("files:count", { count: price.files, shown: format.count(price.files) })} · ${format.size(price.bytes)}`;
+    return price.dirs ? [text, ` · ${t("remove:folders", { count: price.dirs, shown: format.count(price.dirs) })}`] : [text];
   };
   const origin = detail?.rules.inherited_active ? detail.rules.inherited_origin ?? "" : "";
   const above = detail?.rules.inherited ?? [];
@@ -177,15 +179,15 @@ export function Rules({ e }: { e: Editing }) {
           )}
           {rows.length > 0 && (
             <List className="max-h-[max(12rem,calc(100vh-26rem))]" data-testid="rules">
-              {rows.map((r) => (
+              {rows.map((r) => { const [price, folders] = priceOf(r); return (
                 <ListRow key={`${r.state}|${r.nth}|${r.rule}`} className="phone:flex-wrap" data-testid="rule">
-                  <span translate="no" className={cn("min-w-24 flex-1 font-mono break-all phone:basis-full", r.state === "removed" && "line-through opacity-50")}>{r.rule}</span>
-                  <span className={cn("text-right text-(length:--fs-xs) text-muted tabular-nums", r.price?.error ? "text-danger" : "shrink-0 whitespace-nowrap")}>{priceOf(r)}</span>{r.state === "added" && <Pill tone="warn">{t("notSaved")}</Pill>}
+                  <span translate="no" className={cn("min-w-20 flex-1 font-mono break-all phone:basis-full", r.state === "removed" && "line-through opacity-50")}>{r.rule}</span>
+                  <span title={folders && price + folders} className={cn("text-right text-(length:--fs-xs) text-muted tabular-nums", r.price?.error ? "text-danger" : "shrink-0 whitespace-nowrap")}>{price}{folders && <span className="@max-lg:hidden phone:inline">{folders}</span>}</span>{r.state === "added" && <Pill tone="warn">{t("notSaved")}</Pill>}
                   <Button look="quiet" className={SMALL} onClick={() => showMatches({ repo, target, pattern: r.rule, mode: r.state === "added" ? "index" : "disk", rules: own })}>{t("rules.preview")}</Button>
                   {r.state === "own" ? <Button look="quiet" className={SMALL} onClick={() => removeRule(repo, target, r.rule)}>{t("remove")}</Button>
                     : <Button look="quiet" className={SMALL} onClick={() => (r.state === "added" ? undoAdd(repo, target, r.rule) : undoRemove(repo, target, r.rule, own))}>{t("undo")}</Button>}
                 </ListRow>
-              ))}
+              ); })}
             </List>
           )}
           {detail && !rows.length && <Note>{t("rules.none")}</Note>}

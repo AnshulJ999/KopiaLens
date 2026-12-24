@@ -210,8 +210,13 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
   const makeRoom = () => { if (lively.length) widen(naturalWidths(host, lively, rows, sort.column, rows.length)); };
 
   const measure = measurer(host);
-  const paths = spec.columns.filter((c) => c.cell.kind === "path" || c.cell.kind === "name").map((c) => `.tabulator-cell[data-column="${c.id}"]`);
-  const cut = () => { for (const cells of paths) cutPaths([...host.querySelectorAll<HTMLElement>(cells)], measure); };
+  const paths = spec.columns.filter((c) => c.cell.kind === "path" || c.cell.kind === "name").map((c) => c.id);
+  const cut = () => {
+    for (const id of paths) {
+      const column = table.getColumn(id);
+      if (column && column.isVisible()) cutPaths([...host.querySelectorAll<HTMLElement>(`.tabulator-cell[data-column="${id}"]`)], column.getWidth(), measure);
+    }
+  };
   // Once a drag or a window resize has come to rest; until then the browser's own "…" stands in.
   let resting: ReturnType<typeof setTimeout> | undefined;
   const cutSoon = () => {
@@ -242,8 +247,9 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     if (!built || !next.width || !next.height) return;
     if (next.height !== size.height) table.redraw();
     if (next.width !== size.width) fitGrowing();
+    // The first report only says what is known, and coming back to a tab changes no size.
+    if (next.height !== size.height || next.width !== size.width) cutSoon();
     size = next;
-    cutSoon();
     lookSoon();
   });
 
@@ -261,7 +267,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
   });
 
   table.on("scrollVertical", () => { cutSoon(); lookSoon(); }); // rows drawn on the way
-  table.on("dataSorted", () => { cutSoon(); if (built) lookSoon(); });
+  table.on("dataSorted", () => { if (built) { cutSoon(); lookSoon(); } });
   const picked = () => table.getSelectedRows().map((r) => itemOf(r).row);
   /** The rows that were picked before a menu highlighted another one for itself; null while none did. */
   let lent: string[] | null = null;

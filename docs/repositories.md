@@ -6,7 +6,7 @@ Open the repository menu at the top left to switch repositories, add one, or man
 
 Select **Add repository…**. It works the same way as [first-time setup](getting-started.md#1-connect-your-repositories): pick connections found on this computer, connect to an existing repository, or create a new one.
 
-A new repository is indexed at the next scheduled time, or when you select **Index now**.
+A new repository is indexed at the next scheduled time, or when you select **Index now** in the top bar.
 
 ### Where the connection file goes
 
@@ -23,10 +23,9 @@ Connections found on this computer stay where they are.
 Each repository in **Settings → Repositories** shows where it's stored and when it was last indexed.
 
 - **Order**: the arrows set the order of the repository menu.
-- **Check connection**: asks kopia whether the repository can be reached. If kopia no longer remembers the repository password, enter it here.
-- **Index now**: updates the index for that repository.
-- **Edit…**: rename the repository or change its short name.
-- **Counts as a backup**: when on, the Excluded tab treats files in this repository as backed up. Turn it off for a test or scratch repository.
+- **Check**: asks kopia whether the repository can be reached. If kopia no longer remembers the repository password, enter it here.
+- **Index**: updates the index for that repository.
+- **Edit…**: rename the repository or change its short name. **Move connection…** in the same window moves its [connection file](glossary.md#connection-file) into KopiaLens's folder.
 - **Read-only connection**: see below.
 - **Remove…**: see below.
 

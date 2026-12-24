@@ -29,7 +29,7 @@ Matching by file name removes every file with that name, including files outside
 - **Sources**: which sources hold the file, and which hold the same content at another path.
 - **Files**: the files that go, including other same-named files and identical copies.
 - **Versions** and **Reclaimable**: how many versions go, and the space that comes back.
-- **What gets removed**: the list of paths. **Show all** lists every one, and **Show as a table** shows them in a table.
+- **What gets removed**: the list of paths. **Show all** lists every one in a table.
 - **Identical files with other names**: copies the delete doesn't touch, which keep their data stored.
 
 ## Delete a folder
@@ -66,9 +66,11 @@ KopiaLens updates its index 5 minutes after the last delete, so the Tree and Sea
 
 **Exclude & delete…** does two things in order: it adds an exclusion rule, so future snapshots leave the files out, then it removes them from the old snapshots. Without the rule, the next snapshot backs the files up again.
 
-1. The first step is the [exclude dialog](exclude.md).
-2. Select **Next: delete**. The panel lists the files to delete and any source that still backs them up.
-3. Select **Dry run the delete**, then **Exclude and delete…**.
+One window goes through three steps: **Exclude**, **Delete** and **Review**. **Back** returns to a step without losing what you set.
+
+1. Set the rule, as in the [exclude dialog](exclude.md). Select **Next: delete**.
+2. Check the files to delete, and any source that still backs them up. Select **Dry run the delete** to check it first. Select **Next: review**.
+3. Check the rules and the delete together. Select **Exclude and delete…** and confirm.
 
 KopiaLens backs up the policies before it adds each rule. If a rule can't be added, the delete doesn't run.
 

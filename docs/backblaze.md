@@ -11,7 +11,7 @@ Backblaze Personal Backup runs on Windows and Mac. KopiaLens reads its data on t
 1. Open **Settings → Backblaze**.
 2. Select **Add Backblaze**. KopiaLens finds the client's data folder on its own.
 
-Backblaze then appears in the repository list at the top of the window. Select it there to open its tabs. If Backblaze isn't on this computer, select **Backblaze on another computer?** and enter the shared **bzdata** folder. You can also point at a folder by hand in **Backblaze data folder**.
+Backblaze then appears in the repository list at the top of the window. Select it there to open its tabs. While KopiaLens reads Backblaze's lists for the first time, the page shows which drive it is on and how far it is. If Backblaze isn't on this computer, select **Backblaze on another computer?** and enter the shared **bzdata** folder. You can also point at a folder by hand in **Backblaze data folder**.
 
 KopiaLens only reads the Backblaze folder. It never writes there, and it can't delete, restore or change anything in Backblaze.
 

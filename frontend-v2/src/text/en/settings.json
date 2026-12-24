@@ -157,7 +157,7 @@
     "table_align": "Every table starts here. A table's … menu (Table layout…) or a right-click on a column header changes one table or column.",
     "panel_layout": "Applies to the file and folder detail panels. Classic shows every section in order; Tabbed keeps the summary cards on screen and groups the rest under Overview / Storage / Versions / Actions.",
     "hide_overdue": "The Dashboard's Next snapshot column stops marking backups that didn't start on time.",
-    "policy_leave": "Drafts stay in this browser until you save or discard them. Closing the page always asks.",
+    "policy_leave": "Drafts stay in this browser until you save or discard them. Closing the page asks first.",
     "repo_labels": "How repositories are labelled in chips, headers and log columns. Pickers always show the full name.",
     "repo_status": "Where each repository's index state shows. Automatic gives every repository a chip beside the tabs and gathers them when there is no room.",
     "logo": "Next to the KopiaLens name in the header, and on the browser tab.",
