@@ -185,6 +185,7 @@
     "done": "Tab order reset"
   },
   "tabTips": {
+    "overview": "All your backups at a glance",
     "dashboard": "Every backup source in this repo",
     "snapshots": "Every snapshot of a source",
     "tree": "Browse backed-up snapshots",
@@ -198,6 +199,9 @@
   },
   "tabs": {
     "dashboard": "Dashboard",
+    "home": "Home",
+    "sources": "Sources",
+    "drives": "Drives",
     "snapshots": "Snapshots",
     "tree": "Tree",
     "search": "Search",

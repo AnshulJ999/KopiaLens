@@ -5,6 +5,7 @@ import { Churn } from "@/screens/churn/Churn";
 import { Dashboard } from "@/screens/dashboard/Dashboard";
 import { Excluded } from "@/screens/excluded/Excluded";
 import { Logs } from "@/screens/logs/Logs";
+import { Overview } from "@/screens/overview/Overview";
 import { Policies } from "@/screens/policies/Policies";
 import { Repository } from "@/screens/repository/Repository";
 import { Search } from "@/screens/search/Search";
@@ -17,6 +18,7 @@ const Backblaze = later(() => import("@/screens/backblaze/Backblaze").then((m) =
 
 /** The screen of a tab. */
 export function Screen({ place: { repo, tab } }: { place: Place }) {
+  if (tab === "overview") return <Overview repo={repo} />;
   if (repo === "bz") return <Backblaze repo={repo} tab={tab} />;
   if (tab === "dashboard") return <Dashboard repo={repo} />;
   if (tab === "snapshots") return <Snapshots key={repo} repo={repo} />;

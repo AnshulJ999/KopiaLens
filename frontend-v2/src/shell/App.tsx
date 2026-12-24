@@ -46,6 +46,7 @@ export function App() {
   // Tables measure their text and rows once, so what changes those builds them again.
   const look = useSettled(useAppearance(({ density, densityPct, densitySpace, font }) => `${density} ${densityPct} ${densitySpace} ${font}`));
   const rowHeight = useDesign("rowheight", "30");
+  const hasOverview = useDesign("newdash", "on") === "on";
   const icons = `${useDesign("fileicons", "setting")} ${String(usePref("file_icons"))}`;
   useStartNotes();
   const isShown = !setup?.needed && !!data?.repos.some((r) => r.id === open);
@@ -59,7 +60,9 @@ export function App() {
   if (!data) return <Starting />;
   const repo = data.repos.find((r) => r.id === open);
   const saved = data.settings.kopialens?.tab_order;
-  const tabs = repo ? tabsOf(repoKind(repo), Array.isArray(saved) ? saved.map(String) : []) : [];
+  const tabs = repo ? tabsOf(repoKind(repo), Array.isArray(saved) ? saved.map(String) : [], hasOverview) : [];
+  const [first] = tabs;
+  if (repo && first && tab && !tabs.some((x) => x.slug === tab)) return <Navigate to="/$repo/$tab" params={{ repo: repo.id, tab: first.slug }} search={{}} replace />;
   // The windows stand in one place whatever the page behind them is, so one stays open while the first repository is added.
   return (
     <div className="flex h-full flex-col">
