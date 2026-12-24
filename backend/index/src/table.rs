@@ -1,6 +1,7 @@
 //! Tables on disk: ordinary Parquet files, encrypted the standard way when a key is given.
 
 use std::fs::File;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -194,37 +195,57 @@ pub fn fixed(batch: &RecordBatch, column: &str) -> Result<FixedSizeBinaryArray> 
     values.as_fixed_size_binary_opt().cloned().ok_or_else(|| Error::Damaged(format!("column {column} holds no ids")))
 }
 
-/// A column to be written.
-pub fn column_u8(v: Vec<u8>) -> ArrayRef {
-    Arc::new(UInt8Array::from(v))
+/// A column to be written, made a block at a time, so that a large table is never held twice.
+pub struct Written<'a> {
+    name: &'static str,
+    of: Box<dyn Fn(Range<usize>) -> Result<ArrayRef> + Sync + Send + 'a>,
 }
-pub fn column_u16(v: Vec<u16>) -> ArrayRef {
-    Arc::new(UInt16Array::from(v))
-}
-pub fn column_u32(v: Vec<u32>) -> ArrayRef {
-    Arc::new(UInt32Array::from(v))
-}
-pub fn column_u64(v: Vec<u64>) -> ArrayRef {
-    Arc::new(UInt64Array::from(v))
-}
-pub fn column_i64(v: Vec<i64>) -> ArrayRef {
-    Arc::new(Int64Array::from(v))
-}
-pub fn column_text<'a>(v: impl Iterator<Item = &'a str>) -> ArrayRef {
-    Arc::new(StringArray::from_iter_values(v))
-}
-pub fn column_ids(ids: Vec<u8>, width: usize) -> Result<ArrayRef> {
-    Ok(Arc::new(FixedSizeBinaryArray::try_new(width as i32, ids.into(), None)?))
+
+impl<'a> Written<'a> {
+    fn new(name: &'static str, of: impl Fn(Range<usize>) -> ArrayRef + Sync + Send + 'a) -> Self {
+        Written { name, of: Box::new(move |rows| Ok(of(rows))) }
+    }
+
+    pub fn u8s(name: &'static str, get: impl Fn(usize) -> u8 + Sync + Send + 'a) -> Self {
+        Self::new(name, move |rows| Arc::new(UInt8Array::from_iter_values(rows.map(&get))))
+    }
+
+    pub fn u16s(name: &'static str, get: impl Fn(usize) -> u16 + Sync + Send + 'a) -> Self {
+        Self::new(name, move |rows| Arc::new(UInt16Array::from_iter_values(rows.map(&get))))
+    }
+
+    pub fn u32s(name: &'static str, get: impl Fn(usize) -> u32 + Sync + Send + 'a) -> Self {
+        Self::new(name, move |rows| Arc::new(UInt32Array::from_iter_values(rows.map(&get))))
+    }
+
+    pub fn u64s(name: &'static str, get: impl Fn(usize) -> u64 + Sync + Send + 'a) -> Self {
+        Self::new(name, move |rows| Arc::new(UInt64Array::from_iter_values(rows.map(&get))))
+    }
+
+    pub fn i64s(name: &'static str, get: impl Fn(usize) -> i64 + Sync + Send + 'a) -> Self {
+        Self::new(name, move |rows| Arc::new(Int64Array::from_iter_values(rows.map(&get))))
+    }
+
+    pub fn texts(name: &'static str, get: impl Fn(usize) -> &'a str + Sync + Send + 'a) -> Self {
+        Self::new(name, move |rows| Arc::new(StringArray::from_iter_values(rows.map(&get))))
+    }
+
+    pub fn ids(name: &'static str, ids: &'a [u8], width: usize) -> Self {
+        let of = move |rows: Range<usize>| -> Result<ArrayRef> {
+            Ok(Arc::new(FixedSizeBinaryArray::try_new(width as i32, ids[rows.start * width..rows.end * width].to_vec().into(), None)?))
+        };
+        Written { name, of: Box::new(of) }
+    }
 }
 
 /// Writes one table, packing each column in the way that comes out smallest on a sample of it.
-pub fn write(path: &Path, columns: Vec<(&str, ArrayRef)>, key: Option<&Key>) -> Result<u64> {
-    let table = RecordBatch::try_from_iter(columns)?;
+pub fn write(path: &Path, rows: usize, columns: &[Written], key: Option<&Key>) -> Result<u64> {
     let block = |g: usize| {
-        let from = (g * GROUP).min(table.num_rows());
-        Ok(table.slice(from, GROUP.min(table.num_rows() - from)))
+        let from = (g * GROUP).min(rows);
+        let made: Vec<(&str, ArrayRef)> = columns.iter().map(|c| Ok((c.name, (c.of)(from..rows.min(from + GROUP))?))).collect::<Result<_>>()?;
+        Ok(RecordBatch::try_from_iter(made)?)
     };
-    write_blocks(path, table.num_rows().div_ceil(GROUP).max(1), block, key)
+    write_blocks(path, rows.div_ceil(GROUP).max(1), block, key)
 }
 
 /// Writes a table once more, encrypted or not, and makes sure that the copy holds the same.

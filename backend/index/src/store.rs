@@ -8,15 +8,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use arrow_array::Array;
 use arrow_array::types::{Int64Type, UInt8Type, UInt32Type, UInt64Type};
-use arrow_array::{Array, ArrayRef};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::column::{Column, NONE, Sizes, counts, starts};
+use crate::column::{Column, NONE, Sizes, starts};
 use crate::error::{Error, Result};
-use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, Several, Snapshots, Splits, Summary};
-use crate::table::{Key, Table, column_i64, column_ids, column_text, column_u8, column_u16, column_u32, column_u64, copy, write};
+use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, Several, Snapshots, Splits};
+use crate::table::{Key, Table, Written, copy, write};
 use crate::text::Names;
 use crate::versions;
 
@@ -237,11 +237,22 @@ pub struct Ready {
     pub rows: Rows,
 }
 
-fn clock(times: &[i64], unit: u32) -> (ArrayRef, ArrayRef) {
-    // Seconds and the rest apart: many times are whole seconds, and the rest doesn't pack at all
-    let seconds = times.iter().map(|&t| if t == NO_TIME { NO_TIME } else { t.div_euclid(SECOND) }).collect();
-    let rest = times.iter().map(|&t| if t == NO_TIME { 0 } else { t.rem_euclid(SECOND) as u32 / unit }).collect();
-    (column_i64(seconds), column_u32(rest))
+// Seconds and the rest stand apart: many times are whole seconds, and the rest doesn't pack at all
+fn seconds(time: i64) -> i64 {
+    if time == NO_TIME { NO_TIME } else { time.div_euclid(SECOND) }
+}
+
+fn rest(time: i64, unit: u32) -> u32 {
+    if time == NO_TIME { 0 } else { time.rem_euclid(SECOND) as u32 / unit }
+}
+
+/// How many each one has, from where each begins.
+fn count<'a>(name: &'static str, starts: &'a [u32]) -> Written<'a> {
+    Written::u32s(name, |i| starts[i + 1] - starts[i])
+}
+
+fn ids(ids: &Ids) -> Vec<Written<'_>> {
+    vec![Written::ids("hash", &ids.hash, ids.width), Written::u8s("letters", |i| ids.letters[i])]
 }
 
 /// Windows counts in steps of 100 ns, other systems in single ones.
@@ -268,138 +279,140 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
 
     let objects = facts.contents.size.len();
     let (f, c, r) = (&facts.folders, &facts.contents, &ready.rows);
-    let summary = |get: fn(&Summary) -> i64| column_i64(facts.summaries.iter().map(get).collect());
     let time_unit = common_unit(&[&f.sub_time, &f.file_time]);
-    let (sub_seconds, sub_rest) = clock(&f.sub_time, time_unit);
-    let (file_seconds, file_rest) = clock(&f.file_time, time_unit);
-    let part = |v: &Column, from: usize, to: usize| column_u32((from..to).map(|i| v.get(i)).collect());
-    let ids = |ids: &Ids| -> Result<Vec<(&'static str, ArrayRef)>> { Ok(vec![("hash", column_ids(ids.hash.clone(), ids.width)?), ("letters", column_u8(ids.letters.clone()))]) };
-
-    let tables: Vec<(&str, Vec<(&str, ArrayRef)>)> = vec![
-        ("names", vec![("name", column_text((0..facts.names.len()).map(|i| facts.names.get(i as u32))))]),
-        ("sources", vec![("source", column_text(facts.sources.iter().map(String::as_str))), ("snapshots", column_u32(counts(&facts.snapshots.first)))]),
+    let several = r.several.rows();
+    let tables: Vec<(&str, usize, Vec<Written>)> = vec![
+        ("names", facts.names.len(), vec![Written::texts("name", |i| facts.names.get(i as u32))]),
+        ("sources", facts.sources.len(), vec![Written::texts("source", |i| &facts.sources[i]), count("snapshots", &facts.snapshots.first)]),
         (
             "snapshots",
-            vec![
-                ("id", column_text(facts.snapshots.id.iter().map(String::as_str))),
-                ("start", column_i64(facts.snapshots.start.clone())),
-                ("root", column_u32(facts.snapshots.root.clone())),
-            ],
+            facts.snapshots.id.len(),
+            vec![Written::texts("id", |i| &facts.snapshots.id[i]), Written::i64s("start", |i| facts.snapshots.start[i]), Written::u32s("root", |i| facts.snapshots.root[i])],
         ),
         (
             "folders",
+            f.len(),
             vec![
-                ("subs", column_u32(counts(&f.subs))),
-                ("files", column_u32(counts(&f.files))),
-                ("size", summary(|s| s.size)),
-                ("file_count", summary(|s| s.files)),
-                ("symlinks", summary(|s| s.symlinks)),
-                ("dirs", summary(|s| s.dirs)),
-                ("newest", summary(|s| s.newest)),
-                ("failed", summary(|s| s.failed)),
-                ("ignored", summary(|s| s.ignored)),
-                ("own_size", summary(|s| s.own_size)),
-                ("packed", column_u32(facts.folder_packed.clone())),
-                ("sources", column_u32(facts.folder_sources.clone())),
+                count("subs", &f.subs),
+                count("files", &f.files),
+                Written::i64s("size", |i| facts.summaries[i].size),
+                Written::i64s("file_count", |i| facts.summaries[i].files),
+                Written::i64s("symlinks", |i| facts.summaries[i].symlinks),
+                Written::i64s("dirs", |i| facts.summaries[i].dirs),
+                Written::i64s("newest", |i| facts.summaries[i].newest),
+                Written::i64s("failed", |i| facts.summaries[i].failed),
+                Written::i64s("ignored", |i| facts.summaries[i].ignored),
+                Written::i64s("own_size", |i| facts.summaries[i].own_size),
+                Written::u32s("packed", |i| facts.folder_packed[i]),
+                Written::u32s("sources", |i| facts.folder_sources[i]),
             ],
         ),
         (
             "folder_troubles",
-            vec![
-                ("folder", column_u32(facts.troubles.iter().map(|t| t.0).collect())),
-                ("incomplete", column_text(facts.troubles.iter().map(|t| t.1.as_str()))),
-                ("errors", column_text(facts.troubles.iter().map(|t| t.2.as_str()))),
-            ],
+            facts.troubles.len(),
+            vec![Written::u32s("folder", |i| facts.troubles[i].0), Written::texts("incomplete", |i| &facts.troubles[i].1), Written::texts("errors", |i| &facts.troubles[i].2)],
         ),
         (
             "oddities",
+            facts.oddities.len(),
             vec![
-                ("is_folder", column_u8(facts.oddities.iter().map(|o| o.is_folder as u8).collect())),
-                ("entry", column_u32(facts.oddities.iter().map(|o| o.entry).collect())),
-                ("text", column_text(facts.oddities.iter().map(|o| o.text.as_str()))),
+                Written::u8s("is_folder", |i| facts.oddities[i].is_folder as u8),
+                Written::u32s("entry", |i| facts.oddities[i].entry),
+                Written::texts("text", |i| &facts.oddities[i].text),
             ],
         ),
-        ("unread", vec![("entry", column_u32(facts.unread.iter().map(|u| u.0).collect())), ("id", column_text(facts.unread.iter().map(|u| u.1.as_str())))]),
+        ("unread", facts.unread.len(), vec![Written::u32s("entry", |i| facts.unread[i].0), Written::texts("id", |i| &facts.unread[i].1)]),
         (
             "subfolders",
+            f.sub_name.len(),
             vec![
-                ("name", column_u32(f.sub_name.clone())),
-                ("folder", column_u32(f.sub_folder.clone())),
-                ("mode", column_u8(f.sub_mode.clone())),
-                ("seconds", sub_seconds),
-                ("rest", sub_rest),
+                Written::u32s("name", |i| f.sub_name[i]),
+                Written::u32s("folder", |i| f.sub_folder[i]),
+                Written::u8s("mode", |i| f.sub_mode[i]),
+                Written::i64s("seconds", |i| seconds(f.sub_time[i])),
+                Written::u32s("rest", move |i| rest(f.sub_time[i], time_unit)),
             ],
         ),
         (
             "files",
+            f.file_name.len(),
             vec![
-                ("name", column_u32(f.file_name.clone())),
-                ("object", column_u32(f.file_object.clone())),
-                ("kind", column_u8(f.file_kind.clone())),
-                ("seconds", file_seconds),
-                ("rest", file_rest),
+                Written::u32s("name", |i| f.file_name[i]),
+                Written::u32s("object", |i| f.file_object[i]),
+                Written::u8s("kind", |i| f.file_kind[i]),
+                Written::i64s("seconds", |i| seconds(f.file_time[i])),
+                Written::u32s("rest", move |i| rest(f.file_time[i], time_unit)),
             ],
         ),
         (
             "objects",
+            objects,
             vec![
-                ("size", column_u64(c.size.iter().collect())),
-                ("packed", column_u32(c.packed[..objects].to_vec())),
-                ("sources", part(&c.sources, 0, objects)),
-                ("pairs", part(&c.pairs, 0, objects)),
+                Written::u64s("size", |i| c.size.get(i)),
+                Written::u32s("packed", |i| c.packed[i]),
+                Written::u32s("sources", |i| c.sources.get(i)),
+                Written::u32s("pairs", |i| c.pairs.get(i)),
             ],
         ),
         (
             "pieces",
-            vec![("packed", column_u32(c.packed[objects..].to_vec())), ("sources", part(&c.sources, objects, c.packed.len())), ("pairs", part(&c.pairs, objects, c.packed.len()))],
+            c.packed.len() - objects,
+            vec![
+                Written::u32s("packed", move |i| c.packed[objects + i]),
+                Written::u32s("sources", move |i| c.sources.get(objects + i)),
+                Written::u32s("pairs", move |i| c.pairs.get(objects + i)),
+            ],
         ),
-        ("splits", vec![("object", column_u32(c.splits.object.clone())), ("pieces", column_u32(counts(&c.splits.first)))]),
-        ("split_pieces", vec![("content", column_u32(c.splits.piece.clone()))]),
-        ("object_ids", ids(&facts.object_ids)?),
-        ("folder_ids", ids(&facts.folder_ids)?),
-        ("piece_ids", ids(&facts.piece_ids)?),
-        ("earlier", vec![("row", column_u32(facts.earlier.iter().map(|e| e.0).collect())), ("date", column_i64(facts.earlier.iter().map(|e| e.1).collect()))]),
+        ("splits", c.splits.object.len(), vec![Written::u32s("object", |i| c.splits.object[i]), count("pieces", &c.splits.first)]),
+        ("split_pieces", c.splits.piece.len(), vec![Written::u32s("content", |i| c.splits.piece[i])]),
+        ("object_ids", facts.object_ids.len(), ids(&facts.object_ids)),
+        ("folder_ids", facts.folder_ids.len(), ids(&facts.folder_ids)),
+        ("piece_ids", facts.piece_ids.len(), ids(&facts.piece_ids)),
+        ("earlier", facts.earlier.len(), vec![Written::u32s("row", |i| facts.earlier[i].0), Written::i64s("date", |i| facts.earlier[i].1)]),
         (
             "paths",
+            ready.paths.parent.len(),
             vec![
-                ("parent", column_u32(ready.paths.parent.clone())),
-                ("name", column_u32(ready.paths.name.clone())),
-                ("end", column_u32(ready.paths.end.clone())),
-                ("files", column_u32(counts(&r.first_of))),
+                Written::u32s("parent", |i| ready.paths.parent[i]),
+                Written::u32s("name", |i| ready.paths.name[i]),
+                Written::u32s("end", |i| ready.paths.end[i]),
+                count("files", &r.first_of),
             ],
         ),
         (
             "places",
+            ready.places.len(),
             vec![
-                ("path", column_u32(ready.places.iter().map(|p| p.path).collect())),
-                ("source", column_u16(ready.places.iter().map(|p| p.source as u16).collect())),
-                ("newest", column_u32(ready.places.iter().map(|p| p.newest).collect())),
-                ("oldest", column_u32(ready.places.iter().map(|p| p.oldest).collect())),
-                ("folder", column_u32(ready.places.iter().map(|p| p.folder).collect())),
+                Written::u32s("path", |i| ready.places[i].path),
+                Written::u16s("source", |i| ready.places[i].source as u16),
+                Written::u32s("newest", |i| ready.places[i].newest),
+                Written::u32s("oldest", |i| ready.places[i].oldest),
+                Written::u32s("folder", |i| ready.places[i].folder),
             ],
         ),
         (
             "rows",
+            r.name.len(),
             vec![
-                ("name", column_u32(r.name.clone())),
-                ("source", column_u32(r.source.iter().collect())),
-                ("object", column_u32(r.object.clone())),
-                ("latest", column_u8(r.latest.clone())),
-                ("first_seen", column_u32(r.first_seen.iter().collect())),
-                ("last_seen", column_u32(r.last_seen.iter().collect())),
-                ("versions", column_u32(r.versions.iter().collect())),
-                ("there", column_u32(r.there.clone())),
+                Written::u32s("name", |i| r.name[i]),
+                Written::u32s("source", |i| r.source.get(i)),
+                Written::u32s("object", |i| r.object[i]),
+                Written::u8s("latest", |i| r.latest[i]),
+                Written::u32s("first_seen", |i| r.first_seen.get(i)),
+                Written::u32s("last_seen", |i| r.last_seen.get(i)),
+                Written::u32s("versions", |i| r.versions.get(i)),
+                Written::u32s("there", |i| r.there[i]),
             ],
         ),
-        ("several", vec![("row", column_u32(r.several.rows())), ("object", column_u32(r.several.object.clone())), ("there", column_u32(r.several.there.clone()))]),
-        ("dates", vec![("date", column_i64(r.dates.clone()))]),
+        ("several", several.len(), vec![Written::u32s("row", |i| several[i]), Written::u32s("object", |i| r.several.object[i]), Written::u32s("there", |i| r.several.there[i])]),
+        ("dates", r.dates.len(), vec![Written::i64s("date", |i| r.dates[i])]),
     ];
     let written: Vec<Result<(String, Vec<String>)>> = tables
         .into_par_iter()
         .with_max_len(1)
-        .map(|(name, columns)| {
+        .map(|(name, rows, columns)| {
             let file = format!("{name}-{generation}.parquet");
-            write(&pool.join(&file), columns, key)?;
+            write(&pool.join(&file), rows, &columns, key)?;
             Ok((name.to_owned(), vec![format!("tables/{file}")]))
         })
         .collect();
