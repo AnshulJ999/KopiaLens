@@ -307,6 +307,7 @@ impl Builder {
             tops,
             drives,
             separator: self.separator,
+            order: Default::default(),
         }
     }
 }

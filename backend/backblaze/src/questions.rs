@@ -165,8 +165,7 @@ impl Files {
         out
     }
 
-    /// Each folder's place when full paths are sorted as plain text.
-    fn order(&self) -> Vec<u32> {
+    fn sorted(&self) -> Vec<u32> {
         let mut texts: Vec<(String, u32)> = (0..self.folders.parent.len() as u32)
             .into_par_iter()
             .map(|f| {
@@ -198,7 +197,8 @@ impl Files {
     pub fn search(&self, filter: &Filter, sort: Sort, descending: bool, offset: usize, limit: usize) -> (u64, Vec<(u32, usize)>) {
         let test = Test::new(self, filter);
         let keep = offset.saturating_add(limit);
-        let order = self.order();
+        // Before the work is shared out: a thread that waits here for the others would never end
+        let order = self.order.get_or_init(|| self.sorted());
         let extensions = (sort == Sort::Extension).then(|| {
             let mut all: Vec<&str> = (0..self.names.len() as u32).into_par_iter().map(|n| extension(self.names.folded(n))).collect::<ahash::HashSet<_>>().into_iter().collect();
             all.sort_unstable();
@@ -214,7 +214,7 @@ impl Files {
             Sort::Extension => extensions.as_ref().map_or(0, |e| e[self.name[file] as usize] as u64),
         };
         let compare = |a: &Hit, b: &Hit| {
-            let by_path = || self.compare(&order, a, b);
+            let by_path = || self.compare(order, a, b);
             let chosen = if sort == Sort::Path { by_path() } else { a.value.cmp(&b.value) };
             (if descending { chosen.reverse() } else { chosen }).then_with(by_path)
         };

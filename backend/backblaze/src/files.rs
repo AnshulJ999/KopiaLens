@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use kopialens_index::column::{Column, NONE, Sizes, starts};
 use kopialens_index::table::{Key, Table, Written, copy, write};
@@ -52,6 +53,8 @@ pub struct Files {
     pub tops: Vec<(u32, u32)>,
     pub drives: Vec<Drive>,
     pub separator: char,
+    /// Made by the first question that needs it: each folder's place when full paths are sorted as plain text.
+    pub(crate) order: OnceLock<Vec<u32>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -151,7 +154,9 @@ impl Files {
             },
         );
         let (names, folders, (name, rule, size), (top, drive, rules, drives)) = (names?, folders?, files?, rest?);
-        let out = Files { names, folders, name, size, rule, rules, tops: top.into_iter().zip(drive).collect(), drives, separator: if about.is_mac { '/' } else { '\\' } };
+        let tops = top.into_iter().zip(drive).collect();
+        let separator = if about.is_mac { '/' } else { '\\' };
+        let out = Files { names, folders, name, size, rule, rules, tops, drives, separator, order: OnceLock::new() };
         out.check()?;
         Ok(out)
     }
