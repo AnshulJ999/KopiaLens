@@ -245,6 +245,7 @@ fn drop_old(app: &App, say: Say) {
     let is_table = |p: &PathBuf| p.is_file() && p.extension().is_some_and(|e| e == "parquet");
     let mut old: Vec<PathBuf> = [data.clone(), data.join("cache")].iter().flat_map(|f| entries(f)).filter(is_table).collect();
     old.extend(app.repos.list().all.iter().filter(|r| r.kind == "kopia" && index_state(app, &r.id).is_some()).map(|r| app.indexes.old_folder(&r.id)).filter(|p| p.is_dir()));
+    old.extend(crate::backblaze::left_over(app));
     let mut bytes = 0;
     for path in &old {
         let size = size_of(path);
@@ -391,6 +392,7 @@ async fn with_vault(app: Shared, work: impl FnOnce(&App) -> Result<(), Refusal> 
 
 /// An index of an older version may have waited for the key.
 fn look_again(app: &Shared) {
+    crate::backblaze::unlocked(app);
     let indexes = app.indexes.clone();
     tokio::task::spawn_blocking(move || indexes.take_over());
 }
@@ -453,6 +455,7 @@ pub async fn lock(app: Shared, _: Asked) -> Answer {
     ours(&app)?;
     app.own.vault.close();
     app.indexes.close_all();
+    app.backblaze.forget();
     changed(&app)
 }
 

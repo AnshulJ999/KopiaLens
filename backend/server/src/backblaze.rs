@@ -18,6 +18,7 @@ use kopialens_backblaze::rules::{Rules, made};
 use kopialens_backblaze::{reports, takeover};
 use kopialens_index::table::Key;
 use kopialens_state::schedule::number;
+use kopialens_state::vault::{Sealing, Vault};
 use serde_json::{Value, json};
 
 use crate::asked::{Asked, Query};
@@ -33,6 +34,7 @@ const IDLE: Duration = Duration::from_secs(3 * 60);
 const SHORTEST_GAP: f64 = 300.0;
 const USUAL_GAP: f64 = 6.0 * 3600.0;
 const NAMED: usize = 300;
+const LOCKED: &str = "the Backblaze store is encrypted and locked - unlock KopiaLens";
 
 #[derive(Default)]
 pub struct Backblaze {
@@ -121,9 +123,19 @@ impl Backblaze {
     fn with<T>(&self, app: &App, place: &Place, change: impl FnOnce(&mut Kept) -> (T, bool)) -> T {
         let computer = place.computer();
         let mut kept = locked(&self.kept);
+        let (vault, file) = (&app.own.vault, state_file(app, &computer));
+        // What can't be read now must not be taken for nothing, and later be saved over what is there
+        if !vault.is_open() && (vault.is_shut() || Vault::sealing(&file) == Some(Sealing::Encrypted)) {
+            *kept = None;
+            return change(&mut Kept { computer, state: State::default(), days: None }).0;
+        }
         if kept.as_ref().is_none_or(|k| k.computer != computer) {
-            let file = state_file(app, &computer);
             let saved = app.own.vault.read_json(&file).and_then(|v| serde_json::from_value(v).inspect_err(|e| tracing::warn!("{}: {e}", file.display())).ok());
+            if saved.is_none() && file.is_file() {
+                let aside = file.with_extension("json.damaged");
+                tracing::error!("{} can't be read and is kept as {}", file.display(), aside.display());
+                let _ = std::fs::rename(&file, aside);
+            }
             *kept = Some(match saved {
                 Some(state) => Kept { computer: computer.clone(), state, days: None },
                 None => from_before(app, &computer),
@@ -252,7 +264,7 @@ fn build(app: &App, is_forced: bool) -> Result<(), String> {
     }
     let (is_covered, key) = (app.own.vault.covers_files(), key(app));
     if is_covered && key.is_none() {
-        return Err("the Backblaze store is encrypted and locked - unlock KopiaLens".into());
+        return Err(LOCKED.into());
     }
     let (at, begun) = (app.now(), Instant::now());
     let computer = place.computer();
@@ -262,6 +274,9 @@ fn build(app: &App, is_forced: bool) -> Result<(), String> {
     let (mut state, days) = me.with(app, &place, |k| ((k.state.clone(), k.days.clone()), false));
 
     let old = Manifest::read(&folder);
+    if key.is_none() && old.as_ref().is_some_and(|o| o.encrypted) {
+        return Err(LOCKED.into());
+    }
     let before = old.as_ref().and_then(|about| Files::load(&folder, about, key.as_ref()).inspect_err(|e| tracing::warn!("Backblaze's index is made anew: {e}")).ok());
     let is_same = !is_forced && before.is_some() && state.rules == rules.mark();
     let (mut read_again, mut seen) = (vec![], BTreeMap::new());
@@ -295,14 +310,10 @@ fn build(app: &App, is_forced: bool) -> Result<(), String> {
             before.drives.iter().filter(|d| read_again.iter().all(|v| v.key != d.key)).for_each(|d| builder.keep(before, &d.key));
         }
         let files = builder.finish();
-        let mut days = match (days, &old) {
-            (Some(days), _) => days,
-            (None, Some(about)) => files::days(&folder, about, key.as_ref()).unwrap_or_else(|e| {
-                tracing::warn!("the folder sizes of earlier days are lost: {e}");
-                Days::default()
-            }),
-            (None, None) => Days::default(),
-        };
+        // The index has them, if there is one; before that only an earlier version does
+        let of_index =
+            old.as_ref().and_then(|about| files::days(&folder, about, key.as_ref()).inspect_err(|e| tracing::warn!("the folder sizes of earlier days can't be read: {e}")).ok());
+        let mut days = of_index.or(days).unwrap_or_default();
         if let Some(today) = day_number(&read::day(at)).filter(|t| !days.has(*t)) {
             let keep = number(&setting(app, "history_days")).unwrap_or(90.0).max(0.0) as u32;
             days.add(files.backed_up_by_folder(2).into_iter().map(|(folder, files, bytes)| (today, folder, files, bytes)), today.saturating_sub(keep));
@@ -350,6 +361,14 @@ pub fn start(app: &Shared, is_forced: bool) -> bool {
         hand_back();
     });
     true
+}
+
+/// Makes up for a reading that was refused only because the key wasn't there yet.
+pub fn unlocked(app: &Shared) {
+    let was_refused = locked(&app.backblaze.work).last_error.take_if(|why| why == LOCKED).is_some();
+    if was_refused {
+        start(app, false);
+    }
 }
 
 /// Whether Backblaze belongs to this install and may be read without anybody asking.
@@ -442,6 +461,21 @@ fn all_folders(app: &App) -> Vec<PathBuf> {
 /// The indexes that are encrypted, for starting over.
 pub fn encrypted_folders(app: &App) -> Vec<PathBuf> {
     all_folders(app).into_iter().filter(|p| Manifest::read(p).is_some_and(|m| m.encrypted)).collect()
+}
+
+/// What an earlier version kept and nothing reads any more: its list of files, and each database whose history was taken
+/// over. One of a computer that wasn't read since stays, or its history would be lost.
+pub fn left_over(app: &App) -> Vec<PathBuf> {
+    let data = &app.own.data;
+    let mut out: Vec<PathBuf> = Some(data.join("bz")).filter(|p| p.is_dir() && !all_folders(app).is_empty()).into_iter().collect();
+    for database in takeover::databases(data) {
+        if takeover::computer(&database).is_some_and(|c| state_file(app, &c).is_file()) {
+            let beside = |end: &str| PathBuf::from(format!("{}{end}", database.display()));
+            out.extend(["-wal", "-shm"].map(beside).into_iter().filter(|p| p.is_file()));
+            out.push(database);
+        }
+    }
+    out
 }
 
 /// How the index stands against what the level asks.
