@@ -63,6 +63,8 @@ pub struct Server {
     sources: Mutex<Vec<Value>>,
     tasks: Mutex<HashMap<String, Value>>,
     recorded: Mutex<HashSet<String>>,
+    /// Sources this run was told to pause.
+    paused: Mutex<HashSet<String>>,
     /// kopia's log of each task as it was read last.
     seen: Mutex<HashMap<String, Vec<Value>>>,
     log: LogFile,
@@ -368,17 +370,30 @@ pub fn pause_source(app: &App, actor: &str, repo: &str, source: &str, hours: Opt
     shown.unwrap_or(json!({"on": false, "until": null}))
 }
 
+/// Makes kopia's server pause exactly the sources that are paused here. kopia works out a source's next backup only
+/// when it refreshes, every few hours by itself: without asking for that, a resumed source would have none till then.
 fn apply_pauses(app: &App, server: &Server) {
     let wanted = paused_sources(app, &server.repo.id);
+    let mut has_changed = false;
     for source in held(&server.sources).iter() {
         let key = source_key(&source["source"]);
-        let is_wanted = wanted.contains_key(&key);
-        if is_wanted != (source["status"] == "PAUSED") {
-            let what = if is_wanted { "pause-source" } else { "resume-source" };
-            if let Err(e) = server.control.post_to(&format!("/api/v1/control/{what}"), &source_query(&key)) {
+        let (is_wanted, was_asked) = (wanted.contains_key(&key), held(&server.paused).contains(&key));
+        if is_wanted == was_asked && (is_wanted || source["status"] != "PAUSED") {
+            continue;
+        }
+        let what = if is_wanted { "pause-source" } else { "resume-source" };
+        match server.control.post_to(&format!("/api/v1/control/{what}"), &source_query(&key)) {
+            Ok(_) if is_wanted => drop(held(&server.paused).insert(key)),
+            Ok(_) => drop(held(&server.paused).remove(&key)),
+            Err(e) => {
                 tracing::debug!("engine folder pause repo={}: {e}", server.repo.id);
+                continue;
             }
         }
+        has_changed = true;
+    }
+    if has_changed {
+        server.refresh();
     }
 }
 
@@ -450,6 +465,7 @@ fn start(app: &Shared, repo: &Repo) -> Result<Arc<Server>, String> {
         sources: Mutex::default(),
         tasks: Mutex::default(),
         recorded: Mutex::default(),
+        paused: Mutex::default(),
         seen: Mutex::default(),
         log: LogFile::new(logs(app).join(format!("engine_repo{}.log", repo.id)), app.own.vault.clone(), LOG_SIZE, 1),
         last_words: Mutex::default(),

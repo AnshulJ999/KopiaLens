@@ -94,8 +94,12 @@ fn export(app: &App, repo: &Repo) -> Result<String, Refusal> {
 pub fn make(app: &App, repo: &Repo, reason: &str) -> Result<Value, Refusal> {
     let content = export(app, repo)?;
     let folder = folder(app, repo);
-    let time = TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y%m%d_%H%M%S").to_string();
-    let name = format!("{time}_{reason}.json");
+    // Names count in seconds, and several policies can be saved within one. None may take another's place.
+    let (mut at, mut name) = (jiff::Timestamp::now(), String::new());
+    while name.is_empty() || folder.join(&name).exists() {
+        name = format!("{}_{reason}.json", TimeZone::system().to_datetime(at).strftime("%Y%m%d_%H%M%S"));
+        at += jiff::SignedDuration::from_secs(1);
+    }
     let path = folder.join(&name);
     fs::create_dir_all(&folder).map_err(|e| Refusal::failed(e.to_string()))?;
     if !app.own.vault.write_file(&path, content.as_bytes()) {
