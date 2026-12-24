@@ -1,0 +1,148 @@
+//! Everything, asked through its command line program `es`. It answers from its own index in no time, for local NTFS
+//! drives and what else somebody had it index. When it says nothing, nothing is made up.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use kopialens_state::variable;
+use serde_json::{Value, json};
+
+use crate::disk::{Entry, Hit};
+use crate::{App, run};
+
+const LIMIT: Duration = Duration::from_secs(60);
+/// `es` says so when Everything doesn't run, which is no fault where it isn't installed.
+const NOT_RUNNING: i32 = 8;
+
+fn program_folders() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|v| variable(v)).map(PathBuf::from).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// `es`: the one somebody chose, the one beside this program, the one on the PATH, or the one in Everything's folder.
+fn program(app: &App) -> String {
+    let chosen = app.own.settings.text("es_path");
+    if !chosen.is_empty() {
+        return chosen;
+    }
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("es.exe")));
+    let on_path = || std::env::var_os("PATH").and_then(|all| std::env::split_paths(&all).map(|f| f.join("es.exe")).find(|f| f.is_file()));
+    let installed = || program_folders().into_iter().map(|f| f.join("Everything").join("es.exe")).find(|f| f.is_file());
+    beside.filter(|f| f.is_file()).or_else(on_path).or_else(installed).map_or_else(|| "es".into(), |f| f.display().to_string())
+}
+
+fn ask(app: &App, args: &[&str]) -> String {
+    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    match run::finish(run::command(&program(app), &args), Some(LIMIT)) {
+        Ok(said) if said.code == Some(0) => said.out,
+        Ok(said) => {
+            if said.code != Some(NOT_RUNNING) {
+                tracing::warn!("es: code {:?}: {}", said.code, said.err.trim().chars().take(200).collect::<String>());
+            }
+            String::new()
+        }
+        Err(e) => {
+            tracing::warn!("es couldn't be started: {e}");
+            String::new()
+        }
+    }
+}
+
+/// Whether Everything itself is installed, whatever its version.
+fn is_installed() -> bool {
+    let folders = program_folders().into_iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten();
+    let starts = |p: &Path| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("everything"));
+    let has_program =
+        |f: PathBuf| std::fs::read_dir(f).into_iter().flatten().flatten().any(|e| starts(&e.path()) && e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")));
+    folders.map(|e| e.path()).filter(|p| starts(p)).any(has_program)
+}
+
+/// Whether it is there and answers.
+pub fn state(app: &App) -> Value {
+    if !cfg!(windows) {
+        return json!({"supported": false, "installed": false, "running": false, "es_path": ""});
+    }
+    let program = program(app);
+    let is_found = Path::new(&program).is_file();
+    let is_running = is_found && !ask(app, &["-n", "1", "-name", "*"]).trim().is_empty();
+    json!({"supported": true, "installed": is_running || is_installed(), "running": is_running, "es_path": program, "es_found": is_found})
+}
+
+/// A number stands on the last line.
+fn last_number(said: &str) -> Option<u64> {
+    said.lines().rev().map(str::trim).find(|l| !l.is_empty()).map(|l| l.parse().unwrap_or(0)).or(Some(0))
+}
+
+/// Files below a folder.
+pub fn count(app: &App, path: &str) -> Option<u64> {
+    last_number(&ask(app, &["-path", path, "file:", "-get-result-count"]))
+}
+
+/// Bytes of all files below a folder.
+pub fn size(app: &App, path: &str) -> Option<u64> {
+    last_number(&ask(app, &["-path", path, "file:", "-get-total-size"]))
+}
+
+/// Rows of comma-separated text without their first one, which names the columns. A value in quotes may hold commas,
+/// line breaks, and doubled quotes.
+fn rows(text: &str) -> Vec<Vec<String>> {
+    let (mut out, mut row, mut value) = (vec![], vec![], String::new());
+    let (mut is_quoted, mut letters) = (false, text.chars().peekable());
+    while let Some(c) = letters.next() {
+        match c {
+            '"' if is_quoted && letters.peek() == Some(&'"') => {
+                value.push('"');
+                letters.next();
+            }
+            '"' => is_quoted = !is_quoted,
+            ',' if !is_quoted => row.push(std::mem::take(&mut value)),
+            '\r' if !is_quoted => {}
+            '\n' if !is_quoted => {
+                row.push(std::mem::take(&mut value));
+                out.push(std::mem::take(&mut row));
+            }
+            c => value.push(c),
+        }
+    }
+    if !value.is_empty() || !row.is_empty() {
+        row.push(value);
+        out.push(row);
+    }
+    out.into_iter().skip(1).collect()
+}
+
+/// What is directly in a folder, folders with the size of all in them.
+pub fn children(app: &App, folder: &str) -> Vec<Entry> {
+    let said = ask(app, &["-parent", folder, "-csv", "-name", "-size", "-date-modified", "-attributes", "-size-format", "1", "-date-format", "1", "-n", "1000000"]);
+    let entry = |r: Vec<String>| {
+        let [name, size, changed, attributes, ..] = r.as_slice() else { return None };
+        let is_folder = attributes.contains('D');
+        Some(Entry {
+            name: name.clone(),
+            is_folder,
+            changed: changed.clone(),
+            size: Some(size.parse().unwrap_or(0)),
+            files: (!is_folder).then_some(1),
+            state: None,
+            counted_at: None,
+        })
+    };
+    rows(&said).into_iter().filter_map(entry).collect()
+}
+
+/// Everything below a folder whose name fits, the biggest first.
+pub fn find(app: &App, root: &str, name: &str, only_folders: bool, most: usize) -> Vec<Hit> {
+    let most = most.max(1).to_string();
+    let mut args = vec!["-path", root, "-csv", "-full-path-and-name", "-size", "-attributes", "-size-format", "1", "-sort", "size-descending", "-n", &most];
+    if only_folders {
+        args.push("folder:");
+    }
+    args.push(name);
+    let hit = |r: Vec<String>| {
+        let [path, size, attributes, ..] = r.as_slice() else { return None };
+        Some(Hit { path: path.clone(), is_folder: attributes.contains('D'), size: Some(size.parse().unwrap_or(0)) })
+    };
+    rows(&ask(app, &args)).into_iter().filter_map(hit).collect()
+}

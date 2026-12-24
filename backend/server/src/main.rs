@@ -13,7 +13,10 @@ mod coexist;
 mod cron;
 mod dashboard;
 mod deletes;
+mod disk;
 mod engine;
+mod everything;
+mod excluded;
 mod exports;
 mod gate;
 mod here;
@@ -42,6 +45,7 @@ mod restoring;
 mod retention;
 mod run;
 mod saved;
+mod scanner;
 mod search;
 mod shell;
 mod signing;
@@ -113,6 +117,8 @@ pub struct App {
     pub saved: saved::Saved,
     pub engine: engine::Engine,
     pub watch: coexist::Watch,
+    pub disk: disk::Disk,
+    pub excluded: excluded::Listings,
     /// What is being found out behind an answer that was already given.
     behind: Mutex<HashSet<String>>,
     me: OnceLock<Weak<App>>,
@@ -175,8 +181,8 @@ impl App {
     }
 
     /// What a folder takes on disk, if that can be found out quickly.
-    pub fn folder_size(&self, _path: &str) -> Option<u64> {
-        None
+    pub fn folder_size(&self, path: &str) -> Option<u64> {
+        disk::size_now(self, path)
     }
 
     /// The object a hidden id stands for.
@@ -431,6 +437,14 @@ fn routes() -> Router<Shared> {
         .route("/api/tasks/detail", read(starting::task))
         .route("/api/tasks/cancel", write(starting::cancel))
         .route("/api/stats", read(stats::stats))
+        .route("/api/excluded/drives", read(excluded::drives))
+        .route("/api/excluded/list", read(excluded::list))
+        .route("/api/excluded/include-cmds", read(excluded::commands))
+        .route("/api/disk-lookup", read(excluded::status))
+        .route("/api/disk-lookup/count", write(excluded::count))
+        .route("/api/disk-lookup/stop", write(excluded::stop))
+        .route("/api/disk-lookup/left", write(excluded::left))
+        .route("/api/disk-lookup/computers", read(excluded::computers))
         .route("/api/engine/status", read(backups::status))
         .route("/api/engine/repo", read(backups::repo))
         .route("/api/engine/sources", read(backups::sources))
@@ -509,6 +523,10 @@ fn routes() -> Router<Shared> {
 }
 
 fn main() -> std::process::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--scan") {
+        scanner::main();
+        return std::process::ExitCode::SUCCESS;
+    }
     logging::begin();
     // Half the processors: the computer has other things to do than answer quickly
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2)).max(2);
@@ -573,6 +591,8 @@ async fn serve() -> std::io::Result<()> {
         saved,
         engine: engine::Engine::default(),
         watch: coexist::Watch::default(),
+        disk: disk::Disk::default(),
+        excluded: excluded::Listings::default(),
         behind: Mutex::default(),
         me: OnceLock::new(),
         handle: tokio::runtime::Handle::current(),

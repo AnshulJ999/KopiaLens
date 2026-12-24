@@ -1,0 +1,332 @@
+//! What is on this computer but in none of its backups: each folder's size on disk beside what the newest snapshots
+//! hold of it.
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use axum::http::StatusCode;
+use kopialens_index::scope::{Per, Scope, children, total};
+use kopialens_index::search::{Filter, Test};
+use kopialens_index::source::separator_of;
+use serde_json::{Value, json};
+
+use crate::asked::Asked;
+use crate::disk::{self, Entry, Provider};
+use crate::refusal::Refusal;
+use crate::repos::Repo;
+use crate::{Answer, App, Shared, everything, kopia, sent, times};
+
+/// How long a listing is good for, so that going back and forth is immediate.
+const FRESH: Duration = Duration::from_secs(120);
+const KEPT: usize = 200;
+
+#[derive(Default)]
+pub struct Listings(Mutex<HashMap<String, (Instant, Value)>>);
+
+impl Listings {
+    /// Counting changes the disk's side of all of them.
+    fn forget(&self) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+}
+
+/// Repositories that count as a backup. One for trying things out must not make a folder look safe.
+fn counting(app: &App) -> Vec<Repo> {
+    app.repos.list().all.iter().filter(|r| r.kind == "kopia" && r.record.get("counts_as_backup").is_none_or(kopialens_state::settings::truth)).cloned().collect()
+}
+
+/// The sources whose files these are: those of a computer, or all for an empty name. `None`: this computer's, by the
+/// name the repository's snapshots know it under.
+fn of_computer(app: &App, repo: &Repo, computer: Option<&str>) -> String {
+    match computer {
+        Some(name) => name.to_lowercase(),
+        None => crate::policies::client_of(app, repo).ok().and_then(|c| c["host"].as_str().map(str::to_lowercase)).unwrap_or_default(),
+    }
+}
+
+/// What the newest snapshots hold of something.
+#[derive(Clone, Default)]
+struct Backed {
+    size: u64,
+    files: u64,
+    is_file: bool,
+    last: String,
+    repos: BTreeSet<String>,
+}
+
+/// Every file counts once, however many sources of a repository hold it.
+fn held_by(index: &kopialens_index::index::Index, computer: &str) -> Filter {
+    let sources = index.sources.iter().filter(|s| computer.is_empty() || s.host == computer).map(|s| s.key.clone()).collect();
+    Filter { latest_only: true, sources: Some(sources), ..Filter::default() }
+}
+
+/// What the backups hold of a folder, by the name of what is directly in it.
+fn backed_children(app: &App, folder: &str, computer: Option<&str>) -> Result<HashMap<String, Backed>, Refusal> {
+    let is_folded = separator_of(folder) == '\\';
+    let mut out: HashMap<String, Backed> = HashMap::new();
+    for repo in counting(app) {
+        let (path, computer) = (folder.to_owned(), of_computer(app, &repo, computer));
+        let found = app.wait(app.ask(&repo.id, move |index, stop| {
+            let filter = held_by(index, &computer);
+            let all = children(index, &Scope::path(index, &path), &Test::new(index, &filter), Per::Path, stop)?;
+            Ok(all.into_iter().map(|c| (c.name, c.is_folder, c.sum.files, c.sum.size, times::plain(index.rows.dates[c.sum.last_seen as usize]))).collect::<Vec<_>>())
+        }))?;
+        for (name, is_folder, files, size, last) in found {
+            let one = out.entry(if is_folded { name.to_lowercase() } else { name }).or_default();
+            one.size += size;
+            one.files += files;
+            one.is_file |= !is_folder;
+            let last: String = last.chars().take(19).collect();
+            if last > one.last {
+                one.last = last;
+            }
+            one.repos.insert(repo.id.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Bytes and files the newest snapshots hold below a path.
+fn backed_below(app: &App, path: &str, computer: Option<&str>) -> Result<(u64, u64), Refusal> {
+    let (mut size, mut files) = (0, 0);
+    for repo in counting(app) {
+        let (path, computer) = (path.to_owned(), of_computer(app, &repo, computer));
+        let sum = app.wait(app.ask(&repo.id, move |index, stop| Ok(total(index, &Scope::path(index, &path), &Test::new(index, &held_by(index, &computer)), Per::Path, stop)?)))?;
+        size += sum.size;
+        files += sum.files;
+    }
+    Ok((size, files))
+}
+
+/// When the newest snapshot was taken, over all repositories. A file changed since can't be in one yet.
+fn newest(app: &App) -> Result<String, Refusal> {
+    let mut out = String::new();
+    for repo in counting(app) {
+        let last = app.wait(app.ask(&repo.id, |index, _| Ok(index.snapshots.start.iter().max().copied())))?;
+        let last: String = last.map(times::plain).unwrap_or_default().chars().take(19).collect();
+        out = out.max(last);
+    }
+    Ok(out)
+}
+
+/// One line of the listing, and how many files its folder holds, where that is known.
+fn line(entry: &Entry, backed: Option<&Backed>, newest: &str, tolerance: f64) -> Value {
+    let nothing = Backed::default();
+    let held = backed.unwrap_or(&nothing);
+    let repos = held.repos.iter().cloned().collect::<Vec<_>>().join("+");
+    let (on_disk, tenth) = (entry.size.unwrap_or(0), |n: f64| (n * 10.0).round() / 10.0);
+    let mut out = json!({
+        "name": entry.name, "is_dir": entry.is_folder, "disk_bytes": on_disk, "last_backed": held.last, "repo": repos, "bz_backed_bytes": 0, "bz_backed_files": 0,
+        "mtime": entry.changed, "total_size": on_disk,
+    });
+    if entry.is_folder {
+        let missing = on_disk.saturating_sub(held.size);
+        let share = if on_disk > 0 { missing as f64 / on_disk as f64 } else { 0.0 };
+        let status = match (entry.size, entry.state) {
+            (None, Some("counting")) => "counting",
+            (None, Some("other_disk")) => "other_disk",
+            (None, _) => "not_counted",
+            (Some(0), _) => "empty",
+            _ if held.size == 0 => "excluded",
+            _ if share <= tolerance => "backed",
+            _ => "partial",
+        };
+        let is_known = entry.size.is_some();
+        out["backed_bytes"] = json!(held.size);
+        out["excluded_bytes"] = json!(if is_known { missing } else { 0 });
+        out["pct_excluded"] = json!(is_known.then(|| tenth(share * 100.0)));
+        out["backed_files"] = json!(held.files);
+        out["status"] = json!(status);
+        out["counted_at"] = json!(entry.counted_at);
+    } else {
+        let changed: String = entry.changed.replace('T', " ").chars().take(19).collect();
+        let status = if held.is_file {
+            "backed"
+        } else if !newest.is_empty() && changed.as_str() > newest {
+            "new"
+        } else {
+            "excluded"
+        };
+        out["backed_bytes"] = json!(if held.is_file { on_disk } else { 0 });
+        out["excluded_bytes"] = json!(if held.is_file { 0 } else { on_disk });
+        out["pct_excluded"] = json!(if held.is_file { 0 } else { 100 });
+        out["backed_files"] = json!(u8::from(held.is_file));
+        out["status"] = json!(status);
+    }
+    out
+}
+
+/// Files in each folder, asked a few at a time: Everything answers each at once, but starting `es` takes a moment.
+fn counts(app: &App, folder: &str, lines: &[Value], entries: &[Entry]) -> Vec<Option<u64>> {
+    let asks_everything = disk::provider(app) == Some(Provider::Everything);
+    let (separator, base) = (separator_of(folder), folder.trim_end_matches(separator_of(folder)));
+    let out: Vec<Mutex<Option<u64>>> = entries.iter().map(|e| Mutex::new(e.files)).collect();
+    let open: Vec<usize> = (0..entries.len())
+        .filter(|i| asks_everything && entries[*i].is_folder && entries[*i].files.is_none() && !["counting", "not_counted", "other_disk"].iter().any(|s| lines[*i]["status"] == *s))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|threads| {
+        for _ in 0..open.len().min(16) {
+            threads.spawn(|| {
+                while let Some(i) = open.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let found = everything::count(app, &format!("{base}{separator}{}", entries[*i].name));
+                    *out[*i].lock().unwrap_or_else(PoisonError::into_inner) = found;
+                }
+            });
+        }
+    });
+    out.into_iter().map(|c| c.into_inner().unwrap_or_else(PoisonError::into_inner)).collect()
+}
+
+fn listing(app: &App, folder: &str, tolerance: f64) -> Result<Value, Refusal> {
+    let is_folded = separator_of(folder) == '\\';
+    let key = format!("{tolerance} {}", if is_folded { folder.to_lowercase() } else { folder.to_owned() });
+    if let Some((at, kept)) = app.excluded.0.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
+        && at.elapsed() < FRESH
+    {
+        return Ok(kept.clone());
+    }
+    let entries = disk::children(app, folder);
+    // Another computer's files are compared with that computer's backups, by its own rules for names
+    let elsewhere = disk::backed_up_as(app, folder);
+    let (path, computer) = elsewhere.as_ref().map_or((folder, None), |(path, computer)| (path.as_str(), Some(computer.as_str())));
+    let backed = backed_children(app, path, computer)?;
+    let (newest, is_theirs_folded) = (newest(app)?, separator_of(path) == '\\');
+    let name = |e: &Entry| if is_theirs_folded { e.name.to_lowercase() } else { e.name.clone() };
+    let mut items: Vec<Value> = entries.iter().map(|e| line(e, backed.get(&name(e)), &newest, tolerance)).collect();
+    let files = counts(app, folder, &items, &entries);
+    for (item, count) in items.iter_mut().zip(files) {
+        let all = if item["is_dir"] == true { count.unwrap_or(0) } else { 1 };
+        item["total_files"] = json!(all);
+        item["excluded_files"] = json!(all.saturating_sub(item["backed_files"].as_u64().unwrap_or(0)));
+    }
+    items.sort_by_cached_key(|i| (i["is_dir"] != true, std::cmp::Reverse(i["excluded_bytes"].as_u64()), i["name"].as_str().unwrap_or_default().to_lowercase()));
+    let sum = |name: &str| items.iter().filter_map(|i| i[name].as_u64()).sum::<u64>();
+    let with = |status: &str| items.iter().filter(|i| i["status"] == status).count();
+    let oldest = items.iter().filter_map(|i| i["counted_at"].as_f64()).min_by(f64::total_cmp);
+    let is_unknown = entries.is_empty() && disk::provider(app) == Some(Provider::Everything) && disk::is_not_indexed(folder);
+    let out = json!({
+        "folder": folder, "total_excluded": sum("excluded_bytes"), "total_backed": sum("backed_bytes"), "count": items.len(), "counting": with("counting"), "not_counted": with("not_counted"),
+        "counted_at": oldest, "notes": app.disk.notes(folder), "not_indexed": is_unknown, "backed_up_as": elsewhere.map(|(path, computer)| json!({"path": path, "computer": computer})), "items": items,
+    });
+    if out["counting"] == 0 {
+        let mut kept = app.excluded.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.len() >= KEPT {
+            kept.retain(|_, (at, _)| at.elapsed() < FRESH);
+        }
+        kept.insert(key, (Instant::now(), out.clone()));
+    }
+    Ok(out)
+}
+
+/// Looking at the disk takes a moment, so it is done away from the threads that serve requests.
+async fn apart<T: Send + 'static>(app: &Shared, work: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || work(&app)).await.map_err(|e| Refusal::failed(e.to_string()))?
+}
+
+fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
+    let (size, files, state, at) = disk::drive(app, &d.path);
+    let elsewhere = d.place.as_ref().and_then(|_| disk::backed_up_as(app, &d.path));
+    let (backed, backed_files) = match &elsewhere {
+        Some((path, computer)) => backed_below(app, path, Some(computer))?,
+        None => backed_below(app, &d.path, None)?,
+    };
+    Ok(json!({
+        "path": d.path, "used": d.used, "total_size": size, "total_files": files, "counting": state == "counting", "state": state, "counted_at": at, "backed_bytes": backed,
+        "backed_files": backed_files, "excluded_bytes": size.unwrap_or(0).saturating_sub(backed), "excluded_files": files.unwrap_or(0).saturating_sub(backed_files), "bz_backed_bytes": 0,
+        "bz_backed_files": 0, "place": d.place.is_some(), "backed_up_as": elsewhere.map(|(path, computer)| json!({"path": path, "computer": computer})),
+    }))
+}
+
+/// Every drive with its real numbers. Backblaze's part is still the other server's to give.
+pub async fn drives(app: Shared, _: Asked) -> Answer {
+    ours(&app)?;
+    let state = apart(&app, |app| Ok(disk::status(app, false))).await?;
+    let all = if state["available"] == true { apart(&app, |app| disk::drives(app).iter().map(|d| drive(app, d)).collect::<Result<Vec<_>, _>>()).await? } else { vec![] };
+    sent(json!({"drives": all, "everything_ok": state["available"], "disk_lookup": state}))
+}
+
+pub async fn list(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let path = q.text_or("path", "");
+    q.checked()?;
+    if path.is_empty() {
+        return Err(Refusal::bad("path is required (use /excluded/drives for roots)"));
+    }
+    ours(&app)?;
+    let tolerance = app.own.settings.get("excluded_tolerance").as_f64().filter(|t| *t != 0.0).unwrap_or(0.05);
+    let mut out = apart(&app, move |app| listing(app, &path, tolerance)).await?;
+    out["scans"] = json!(app.disk.shown());
+    sent(out)
+}
+
+/// While Backblaze's index is read by the other server, only it can say what Backblaze holds of a folder.
+fn ours(app: &App) -> Result<(), Refusal> {
+    if app.stand_in.is_some() && !app.is_demo { Err(Refusal::NotOurs) } else { Ok(()) }
+}
+
+/// Commands that would back a path up, one for each repository.
+pub async fn commands(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let path = q.text_or("path", "");
+    q.checked()?;
+    if path.is_empty() {
+        return Err(Refusal::bad("path is required"));
+    }
+    let list = app.repos.list();
+    let one = |r: &Repo| -> Option<Value> {
+        let command = kopia::whole(&app.repo(&r.id).ok()?, &["snapshot", "create", &path]).ok()?;
+        Some(json!({"repo": r.id, "name": r.record["name"], "command": kopia::as_run(&[command])}))
+    };
+    sent(json!({"path": path, "commands": list.all.iter().filter(|r| r.kind == "kopia").filter_map(one).collect::<Vec<_>>()}))
+}
+
+// ---- the disk lookup
+
+pub async fn status(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let is_new = q.yes("refresh");
+    q.checked()?;
+    sent(apart(&app, move |app| Ok(disk::status(app, is_new))).await?)
+}
+
+pub async fn count(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let path = b.needed("path").trim().to_owned();
+    b.checked()?;
+    if apart(&app, |app| Ok(disk::provider(app))).await? != Some(Provider::Scan) {
+        return Err(Refusal::Said(StatusCode::CONFLICT, "The KopiaLens scanner is off.".into()));
+    }
+    if path.is_empty() {
+        return Err(Refusal::bad("path is required"));
+    }
+    app.excluded.forget();
+    sent(json!({"scan": apart(&app, move |app| Ok(disk::count(app, &path))).await?}))
+}
+
+pub async fn stop(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let id = b.whole("id");
+    b.checked()?;
+    app.excluded.forget();
+    sent(json!({"stopped": app.disk.stop(id as u64)}))
+}
+
+/// Somebody left the page: what it asked for needn't go on. What was asked for by hand does.
+pub async fn left(app: Shared, _: Asked) -> Answer {
+    app.disk.left();
+    sent(json!({"ok": true}))
+}
+
+/// Every computer the backups name.
+pub async fn computers(app: Shared, _: Asked) -> Answer {
+    let found = apart(&app, |app| {
+        let list = app.repos.list();
+        let listings: Vec<Arc<crate::listing::Listing>> = list.all.iter().filter(|r| r.kind == "kopia").filter_map(|r| app.listing(&r.id).ok()).collect();
+        let host = |key: &str| key.split(':').next().and_then(|who| who.split_once('@')).map(|(_, h)| h.to_lowercase()).filter(|h| !h.is_empty());
+        Ok(listings.iter().flat_map(|l| l.keys().into_iter().filter_map(host).collect::<Vec<_>>()).collect::<BTreeSet<String>>())
+    });
+    sent(json!({"computers": found.await?}))
+}
