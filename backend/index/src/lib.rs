@@ -4,7 +4,9 @@
 
 pub mod column;
 pub mod error;
+pub mod index;
 pub mod model;
+pub mod search;
 pub mod source;
 pub mod store;
 pub mod table;
