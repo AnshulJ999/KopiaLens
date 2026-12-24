@@ -27,6 +27,12 @@ export function valueIn(settings: All | undefined, key: Key): unknown {
   return (at === "top" ? settings as Record<string, unknown> : at === "backblaze" ? settings.backblaze as Record<string, unknown> : settings.kopialens as Record<string, unknown>)[key];
 }
 
+/** Whether this server knows a setting: older and newer ones have some of their own. Until its answer is there, it does. */
+export function useKnown(keys: readonly Key[]): boolean {
+  const { data: defaults } = useQuery(defaultsQuery);
+  return !defaults || !keys.length || keys.some((key) => valueIn(defaults, key) !== undefined || fieldOf(key).otherwise !== undefined);
+}
+
 /** "12" and 12 are the same choice, and an empty list the same as none. */
 const plain = (value: unknown): string => (Array.isArray(value) ? JSON.stringify(value) : value === undefined || value === null ? "" : String(value));
 export const isSame = (a: unknown, b: unknown): boolean => plain(a) === plain(b);

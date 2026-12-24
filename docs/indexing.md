@@ -23,6 +23,7 @@ After the first index, each run reads only what changed: the snapshots taken sin
 By default, KopiaLens updates the index once a day at 23:00. Change it in **Settings → Indexing → Kopia indexing**:
 
 - **Once a day, at a set time**.
+- **When there are new backups**: KopiaLens looks for new backups every 10 minutes and indexes them, at most once an hour. Set both times below it. A look takes kopia about a second. Online storage is asked less often.
 - **Every N hours**: every 4, 6, 12 or 24 hours.
 - **Off, only when I start it**.
 
@@ -36,7 +37,7 @@ To update the index now, select **Index** in the top bar. For a repository that 
 
 **Pause indexing** in **Settings → Indexing** (or the tray menu) stops automatic runs for a while, or until you resume. The top bar then shows **Indexing paused** with a **Resume** button. The pause is kept when KopiaLens restarts.
 
-While paused, these wait: scheduled index runs, the update after deletes, the daytime Dashboard rebuild and the Backblaze update. Anything you start yourself still runs. A run that was due during the pause starts soon after it ends.
+While paused, these wait: scheduled index runs, the update after deletes and the Backblaze update. Anything you start yourself still runs. A run that was due during the pause starts soon after it ends.
 
 ## How fresh the index is
 
@@ -61,16 +62,8 @@ The stages are:
 
 | Stage | What it does |
 |---|---|
-| Index snapshots | Reads the new snapshots' folders and files from kopia |
-| Dashboard numbers | Works out the Dashboard's space columns |
-| Snapshot analysis | Works out each snapshot's churn and reclaimable space |
-| Churn | Builds the Churn tab's figures |
-| Folder reclaimable space | Works out the biggest folders' reclaimable space ahead of time |
-| Policies | Reads the repository's policies and checks KopiaLens's copy of the retention rules |
-| Policy sizes | Works out what each exclusion rule keeps out |
-| Ignore files | Finds rule files such as `.kopiaignore` |
-| Biggest files | Ranks the files with the most stored space, for Search's sorting |
-| Next snapshot times | Works out when each source is backed up next |
+| Index snapshots | Reads the new snapshots' folders and files from kopia and puts the index together |
+| Policies | Reads the repository's policies and rule files such as `.kopiaignore`, and checks KopiaLens's copy of the retention rules |
 
 ## Stopping an index
 

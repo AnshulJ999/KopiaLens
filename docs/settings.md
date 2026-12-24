@@ -83,14 +83,12 @@ These apply to the KopiaLens desktop app and its tray icon.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Kopia indexing** | Once a day at 23:00 | When the index updates: **Once a day, at a set time**, **Every N hours**, or **Off, only when I start it** ([Indexing](indexing.md#when-the-index-updates)) |
+| **Kopia indexing** | Once a day at 23:00 | When the index updates: **Once a day, at a set time**, **When there are new backups**, **Every N hours**, or **Off, only when I start it** ([Indexing](indexing.md#when-the-index-updates)) |
 | **Pause indexing** | | Stops automatic index runs for a while |
-| **Dashboard numbers** | Rebuild with nightly indexing | Or **Also rebuild during the day**. The Dashboard's refresh button rebuilds them at any time |
 | **Full rebuild** | | **Rebuild full index** reads every snapshot again. Rarely needed, and much slower |
 | **Index backups** | | Older versions of the index and a copy in another folder ([Index backups](indexing.md#index-backups)) |
-| **Quick refresh** | 1 hour, while you use KopiaLens | How often next snapshot times and the Search start page are brought up to date. **While you use KopiaLens** skips it when nobody has used KopiaLens in that time; **Off, nightly only** leaves it to the nightly run. Repository details refresh once a day, and when you open them |
+| **Quick refresh** | 1 hour, while you use KopiaLens | How often next snapshot times are brought up to date. **While you use KopiaLens** skips it when nobody has used KopiaLens in that time; **Off, nightly only** leaves it to the nightly run. Repository details refresh once a day, and when you open them |
 | **Dashboard auto-refresh** | 30 minutes | How often an open Dashboard checks for new numbers |
-| **Dashboard rebuild interval** | 4 hours | With **Also rebuild during the day**: how often the size columns are rebuilt |
 
 ## Disk scanning
 
@@ -104,7 +102,6 @@ How KopiaLens reads your disks for the Excluded tab and rule previews, and the n
 | **Backblaze updates** | **When Backblaze's file lists change**, or **Off, only when I start it**. Separate from kopia indexing |
 | **Backblaze data folder** | Where the Backblaze client keeps its file lists, on this computer or a shared folder from another one. Empty finds it on its own. KopiaLens never writes there |
 | **Backblaze data is from** | **Detect automatically**, **This computer** or **Another computer**. Another computer turns off the comparison with this computer's Kopia backups |
-| **File index format** | **Parquet** (the default, smaller and faster) or **SQLite** (the older format). Switching rebuilds it at the next Backblaze update |
 | **Reindex minimum gap** | How long to wait after Backblaze's own scan changes before reading it again |
 | **History retention** | How many days of folder history to keep for the trends |
 | **Collapse prefixes** | Paths that show as one row in the Queue, Churn and folder views, instead of one row per subfolder |
@@ -149,8 +146,6 @@ These have sensible defaults. Change them when you have a reason.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Memory limit** | Automatic | The most memory each repository's index may use, in the app and while indexing. Automatic is based on the computer's memory (restart) |
-| **Processor threads** | Automatic | How many processor threads each repository's index may use, in the app and while indexing. Automatic is up to half the computer's processors in the app (fewer with a small memory limit) and up to 4 while indexing. More threads are faster but need more memory (restart) |
 | **Indexing time limit** | 4 hours | A run that takes longer is stopped. The next run continues where it left off |
 | **First index time limit** | 24 hours | The same for a first index |
 | **Give up on an unreachable repository after** | 30 minutes | The run stops, keeps its progress, and the next repository can index |
@@ -160,11 +155,7 @@ These have sensible defaults. Change them when you have a reason.
 | **Retry after a failed run** | 15 minutes | How long to wait before trying again |
 | **Retries per scheduled slot** | 1 | 0 means a failed run waits for the next scheduled one |
 | **When quitting KopiaLens** | Let indexing finish | Or **Stop indexing**. **Restart** always lets indexing finish |
-| **Folder reclaimable space ahead of time** | 15 minutes | How long each night's run spends working out folder sizes ahead of time, biggest folders first. Other folders are worked out when you open them. 0 turns it off |
 | **Quiet period after startup** | 5 minutes | How long after KopiaLens starts before background work begins (restart) |
-
-| **Ranked files** | 10000 | How many of the biggest files are ranked exactly for Search's sorting |
-| **Listing backend** | Run kopia when needed | How KopiaLens asks kopia for snapshot lists. **Keep a kopia server running** is the other choice (restart) |
 
 ### App
 

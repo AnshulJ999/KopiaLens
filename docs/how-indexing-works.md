@@ -51,7 +51,7 @@ An index run builds a complete new index beside the current one, then switches t
 
 Indexing runs in a separate process that ends when the run is done. Its memory is released then, so KopiaLens stays light the rest of the time. Repositories are indexed one at a time.
 
-**Settings → Advanced → Memory limit** caps the memory each repository's index may use. The default is based on your computer's memory ([Hardware and memory](hardware.md)).
+The index is only in memory while you use it, and a few minutes later it is let go ([Hardware and memory](hardware.md)).
 
 ## Snapshots taken after a run
 

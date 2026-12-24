@@ -4,28 +4,27 @@ KopiaLens runs on an ordinary desktop, laptop or home server. This page says how
 
 ## Memory
 
-KopiaLens limits the memory its index may use to an eighth of the computer's memory, between 512 MB and 3 GB:
+KopiaLens itself needs about 20 MB. While you use it, it also holds the index of the repositories you look at. With both repositories in [Tested setups](#tested-setups) in use, that was:
 
-| Computer's memory | Index memory limit |
+| | Memory |
 |---|---|
-| 4 GB | 512 MB |
-| 8 GB | 1 GB |
-| 16 GB | 2 GB |
-| 24 GB or more | 3 GB |
+| While you click around | up to 800 MB |
+| Half a minute later | about 400 MB |
+| Three minutes after the last click | about 80 MB |
 
-The limit is a ceiling, used only while big queries run: the memory is released after 30 minutes without use, and when an indexing run ends. It applies per repository, in the app and during indexing. To change it, set **Settings → Advanced → Memory limit** and restart KopiaLens.
+There is nothing to set. The first click after a break loads the index again, which takes about a tenth of a second.
 
-While you browse, KopiaLens uses at most half the computer's processor cores, and fewer with a small memory limit, so the computer stays responsive. Indexing uses up to 4. To change either, set **Settings → Advanced → Processor threads** and restart KopiaLens.
+An index run needs the most: about 1.6 GB at its peak for Repository A, and much less for smaller repositories. It runs in its own process, which ends when the run is done, so its memory is released afterwards.
 
-Both repositories in [Tested setups](#tested-setups) built their full first index within the smallest limit, 512 MB. A smaller limit makes some work slower, not impossible.
+KopiaLens uses at most half the computer's processor cores, so the computer stays responsive.
 
-Kopia itself also uses memory while KopiaLens reads from it, and while it runs backups. Indexing runs in its own process, which ends when the run is done, so its memory is released afterwards.
+Kopia itself also uses memory while KopiaLens reads from it, and while it runs backups.
 
 ## Disk space
 
 KopiaLens keeps its data in its data folder. What takes the space:
 
-- **The index**: its size depends on how many files and versions your backups hold, not on how big the files are. As a guide, about 1 to 1.5 GB per 20 million file versions.
+- **The index**: its size depends on how many files and versions your backups hold, not on how big the files are. As a guide, about 8 MB per million file versions.
 - **Index backups**: each older version kept takes up to the size of the index again. One is kept by default ([Index backups](indexing.md#index-backups)).
 - **Kopia's cache**: kopia keeps a local cache for each repository connection, up to 5000 MB for file data and 5000 MB for metadata by default. Kopia sets these, not KopiaLens.
 - **Logs**: small. Old job logs are cleaned up ([Logs](logs.md)).
@@ -36,7 +35,7 @@ An SSD makes indexing and searching faster. The data folder can live on any driv
 
 ## Processor
 
-Any recent processor works. Indexing uses up to 4 processor cores while it runs. After KopiaLens starts, it waits 5 minutes by default before any background work, so starting your computer isn't slowed down (**Settings → Advanced → Quiet period after startup**).
+Any recent processor works. After KopiaLens starts, it waits 5 minutes by default before any background work, so starting your computer isn't slowed down (**Settings → Advanced → Quiet period after startup**).
 
 ## Network
 
@@ -52,7 +51,9 @@ KopiaLens is measured on these repositories, both on local disks:
 | Snapshots | About 7,500 | About 3,500 |
 | Paths | About 5.4 million | About 3.2 million |
 | File versions | About 19.5 million | About 18.5 million |
-| Index size | About 1.35 GB | About 1.06 GB |
+| Index size | About 170 MB | About 145 MB |
+| Full index, on a fast desktop | About 2 minutes | About 1 minute |
+| Index run without new backups | About 7 seconds | About 5 seconds |
 
 ## Related
 

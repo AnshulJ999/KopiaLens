@@ -8,7 +8,7 @@ import { Note } from "@/ui/parts";
 import { Control } from "./controls";
 import { fieldOf, isKey, type Key, type SectionId } from "./fields";
 import { useNames } from "./names";
-import { resetSettings, useChanged, useValue } from "./values";
+import { resetSettings, useChanged, useKnown, useValue } from "./values";
 
 /** What is searched for in Settings, and who answers. */
 export interface Search {
@@ -61,10 +61,11 @@ export function Row({ name, also = [], children, note, below, stacked, hint }: {
   const { id, whole } = use(InSection);
   const keys = [...(isKey(name) ? [name] : []), ...also];
   const changed = useChanged(keys);
+  const known = useKnown(keys);
   const label = labelOf(name);
   const line = note === undefined ? noteOf(name) : note;
   const words = lower([label, noteOf(name), ...keys.flatMap((key) => [labelOf(key), ...choicesOf(key)])].join(" "));
-  const shows = !search || (search.changed ? changed.length > 0 : whole || find(words, search.text).tier > 0);
+  const shows = known && (!search || (search.changed ? changed.length > 0 : whole || find(words, search.text).tier > 0));
   useLayoutEffect(() => (search && shows ? count(id) : undefined), [search, shows, count, id]);
   if (!shows) return null;
   const restart = keys.some((key) => fieldOf(key).restart);
