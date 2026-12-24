@@ -413,7 +413,14 @@ impl Jobs {
         tracing::info!("JOB START {} repo={} {}", job.kind.name, job.repo.id, job.label);
         let (app, started, handle) = (app.clone(), job.clone(), tokio::runtime::Handle::current());
         let begun = std::thread::Builder::new().name("job".into()).spawn(move || {
-            run_all(&app, &started, order.steps, &handle);
+            // A job that never ends would keep every later one off its repository
+            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_all(&app, &started, order.steps, &handle)));
+            if run.is_err() {
+                tracing::error!("job {} broke off because of a fault in KopiaLens", started.id);
+                let mut now = started.now();
+                now.errors += 1;
+                (now.state, now.error) = (State::Failed, Some("A fault in KopiaLens broke this off. The app's log says more.".into()));
+            }
             finish(&app, &started, afterwards);
         });
         if let Err(e) = begun {

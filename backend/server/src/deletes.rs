@@ -155,7 +155,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     }
     let (Some(by), "remove" | "snapshots") = (by, method.as_str()) else { return Err(Refusal::bad("unknown method or match")) };
     if sources.as_ref().is_some_and(Vec::is_empty) {
-        return Err(Refusal::bad("pick at least one backup"));
+        return Err(Refusal::bad(kopia::NO_SOURCE));
     }
     let of = app.repo(&repo)?;
     let asks = Asks { repo: repo.clone(), files, by, sources };
@@ -216,7 +216,7 @@ fn removal(index: &Index, repo: &crate::repos::Repo, asks: &Asks, picked: &Picke
             row
         })
         .collect();
-    let commands = if items.is_empty() { vec![] } else { kopia::remove_files(repo, asks.by, &items, Some(&scope), true, kopia::PASTED)? };
+    let commands = if items.is_empty() || scope.is_empty() { vec![] } else { kopia::remove_files(repo, asks.by, &items, Some(&scope), true, kopia::PASTED)? };
     out["scope"] = json!(scope);
     out["match_total"] = json!(total);
     out["other_count"] = json!(total - marked);
@@ -375,6 +375,9 @@ pub async fn picked_items(app: &Shared, params: Value) -> Result<Items, Refusal>
     b.checked()?;
     if files.is_empty() {
         return Err(Refusal::bad("no files specified"));
+    }
+    if !everywhere && sources.as_ref().is_some_and(Vec::is_empty) {
+        return Err(Refusal::bad(kopia::NO_SOURCE));
     }
     let by = by.unwrap_or(Match::Content);
     app.ask(&repo, move |index, _| {

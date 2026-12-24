@@ -257,9 +257,15 @@ fn as_pattern(name: &str) -> String {
     out
 }
 
+/// What is said to a removal from no source at all.
+pub const NO_SOURCE: &str = "pick at least one backup";
+
 /// Takes contents or file names out of all snapshots of some sources (all when `None`), in as many commands
-/// as short lines need.
+/// as short lines need. An empty list is refused: without a source in the command kopia goes through all of them.
 pub fn remove_files(repo: &Repo, by: Match, items: &[String], sources: Option<&[String]>, commit: bool, longest: usize) -> Result<Vec<Vec<String>>, Refusal> {
+    if sources.is_some_and(<[String]>::is_empty) {
+        return Err(Refusal::bad(NO_SOURCE));
+    }
     let mut start = base(repo)?;
     start.extend(["snapshot", "fix", "remove-files"].map(String::from));
     let mut end: Vec<String> = sources.unwrap_or_default().iter().flat_map(|s| ["--source".to_owned(), s.clone()]).collect();
