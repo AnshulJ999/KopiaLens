@@ -43,11 +43,12 @@ def revoked() -> str:
 
 
 def compile_server(profile: str) -> str:
-    """The compiled program. Windows: with the C runtime inside, since a fresh Windows has none."""
+    """The compiled program. Windows: with the C runtime inside, since a fresh Windows has none. The builder's own folders
+    don't stand in it, as in release.py."""
+    flags = ["-C", "target-feature=+crt-static"] if build_server.WINDOWS else []
+    flags += [f"--remap-path-prefix={os.path.expanduser('~')}=~", f"--remap-path-prefix={KL_ROOT}=."]
     env = {**os.environ, "CARGO_TARGET_DIR": TARGET, "KOPIALENS_BUILD_VERSION": appversion.version(), "KOPIALENS_COMMIT": appversion.commit() or "",
-           "KOPIALENS_REVOKED": revoked()}
-    if build_server.WINDOWS:
-        env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS"), "-C target-feature=+crt-static"]))
+           "KOPIALENS_REVOKED": revoked(), "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}
     command = ["cargo", "build", "--profile", profile, "--locked", "-p", "kopialens-server"]
     log = os.path.join(OUT_DIR, "build.log")
     began = time.time()
