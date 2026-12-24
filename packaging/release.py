@@ -68,6 +68,8 @@ OUT_DIR = os.path.join(BUILD_ROOT, "out")
 STAGE = os.path.join(SHELL, "release-stage")
 SHELL_TARGET = os.path.join(BUILD_ROOT, "shell-target")
 PORTABLE_MARKER = "KopiaLens-portable.txt"
+# Which server the build ships: the Rust one (backend/), or the Python one compiled with Nuitka.
+RUST_SERVER = os.environ.get("KOPIALENS_SERVER") == "rust"
 KEYS_FILE = os.path.join(KL_ROOT, "app", "licensing", "keys.py")
 LICENSEKIT_DIR = os.path.join(REPO_ROOT, "LicenseKit")
 SYNC_MAX_AGE_DAYS = 7
@@ -431,7 +433,10 @@ def check_running(base: str, version: str, data_root: str, kopia_root: str) -> N
         fail(f"smoke: the server can't make an HTTPS request ({web.get('error') or status}); "
              f"certificates: {web.get('certificates')}{hint}")
     log(f"  smoke: HTTPS certificates: {web.get('certificates')}")
-    smoke_sample(base)
+    if RUST_SERVER:   # it doesn't make sample data yet
+        log("  smoke: WARNING: sample data not tested")
+    else:
+        smoke_sample(base)
 
 
 def smoke_sample(base: str) -> None:
@@ -604,8 +609,22 @@ def step_server() -> None:
         notes = notes_bundle.stage(os.path.join(BUILD_ROOT, "devnotes-stage"), testing=_ctx["testing"])
     else:
         log("WARNING: Notes widget sources not found; this build ships without Notes")
-    run([BUILD_PYTHON, os.path.join(KL_ROOT, "packaging", "build_server.py")], KL_ROOT, "nuitka.log",
+    script, log_name = ("build_rust_server.py", "server.log") if RUST_SERVER else ("build_server.py", "nuitka.log")
+    run([BUILD_PYTHON, os.path.join(KL_ROOT, "packaging", script)], KL_ROOT, log_name,
         {"KOPIALENS_BUILD_OUT": OUT_DIR, "KOPIALENS_BUILD_NOTES": notes})
+
+
+def stage_scanner(server: str) -> None:
+    """The disk scanner, next to the server program, where core/disklookup looks for it."""
+    scanner_target = os.path.join(BUILD_ROOT, "scanner-target")
+    run(["cargo", "build", "--release", "--manifest-path", os.path.join(KL_ROOT, "shell", "disk-scanner", "Cargo.toml")],
+        KL_ROOT, "scanner.log",
+        {"CARGO_TARGET_DIR": scanner_target, **rust_env(*(["-C", "target-feature=+crt-static"] if WINDOWS else []))})
+    scanner = os.path.join(server, "kopialens-scan" + EXE)
+    shutil.copy2(os.path.join(scanner_target, "release", "kopialens-scan" + EXE), scanner)
+    probe = subprocess.run([scanner, "--version"], capture_output=True, text=True, timeout=30)
+    if probe.returncode != 0:
+        fail(f"kopialens-scan --version failed ({probe.returncode}): {probe.stderr.strip()[:200]}")
 
 
 def step_stage() -> None:
@@ -630,16 +649,8 @@ def step_stage() -> None:
                 needs = sorted(set(re.findall(rb"(?i)(?:vcruntime|msvcp)\d+[a-z0-9_]*\.dll", fh.read())))
             if needs:
                 fail(f"bin/{name}.exe needs {b', '.join(needs).decode()}, which a fresh Windows doesn't have")
-    # The disk scanner sits next to the server program, where core/disklookup looks for it.
-    scanner_target = os.path.join(BUILD_ROOT, "scanner-target")
-    run(["cargo", "build", "--release", "--manifest-path", os.path.join(KL_ROOT, "shell", "disk-scanner", "Cargo.toml")],
-        KL_ROOT, "scanner.log",
-        {"CARGO_TARGET_DIR": scanner_target, **rust_env(*(["-C", "target-feature=+crt-static"] if WINDOWS else []))})
-    scanner = os.path.join(server, "kopialens-scan" + EXE)
-    shutil.copy2(os.path.join(scanner_target, "release", "kopialens-scan" + EXE), scanner)
-    probe = subprocess.run([scanner, "--version"], capture_output=True, text=True, timeout=30)
-    if probe.returncode != 0:
-        fail(f"kopialens-scan --version failed ({probe.returncode}): {probe.stderr.strip()[:200]}")
+    if not RUST_SERVER:   # that one has the scanner inside
+        stage_scanner(server)
     if WINDOWS:
         stage_es(server)
         # Logo icons for desktop shortcuts (Properties > Change Icon); built by build_logos.py.
@@ -650,7 +661,11 @@ def step_stage() -> None:
                "--parts", os.path.join(_ctx["dest"], f"{NOTICES_PART}{PLATFORM}-{ARCH}.json")]
     if WINDOWS:
         notices += ["--es-license", os.path.join(server, "es-LICENSE.txt")]
-    for crate in (SHELL, os.path.join(KL_ROOT, "shell", "cli-launcher"), os.path.join(KL_ROOT, "shell", "disk-scanner")):
+    if RUST_SERVER:
+        notices.append("--no-python")
+    crates = [SHELL, os.path.join(KL_ROOT, "shell", "cli-launcher"),
+              os.path.join(KL_ROOT, "backend") if RUST_SERVER else os.path.join(KL_ROOT, "shell", "disk-scanner")]
+    for crate in crates:
         notices += ["--cargo", os.path.join(crate, "Cargo.toml")]
     run(notices, KL_ROOT, "notices.log")
     log(f"  staged {server}")

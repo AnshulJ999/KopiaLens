@@ -707,7 +707,17 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::SUCCESS;
         }
         Some("--reset-password") => return reset::main(),
-        _ => {}
+        Some("--cli") => return kopialens_cli::main(std::env::args_os().skip(2), version::VERSION).into(),
+        Some("--version") => {
+            println!("kopialens-server {}", version::VERSION);
+            return std::process::ExitCode::SUCCESS;
+        }
+        None | Some("--server" | "--index") => {}
+        // A mistyped option mustn't start a second server
+        Some(other) => {
+            eprintln!("kopialens-server: unknown option {other}\nusage: kopialens-server --server | --reset-password | --cli <command>");
+            return std::process::ExitCode::from(2);
+        }
     }
     logging::begin();
     let args: Vec<String> = std::env::args().skip(1).collect();

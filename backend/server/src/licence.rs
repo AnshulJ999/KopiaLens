@@ -26,8 +26,10 @@ const CAPABILITY: &str = "reclaim";
 /// Compiled in on purpose: a file beside the program could be swapped for somebody's own keys. `m1` signs licences
 /// made by hand, `w1` those of the licence service. The key for test purchases is never trusted.
 const KEYS: [(&str, &str); 2] = [("m1", "k4.public.CA5tbNuOoF-1TmwqggfVSQrY_jkvDJFKXjo39QwYtDo"), ("w1", "k4.public.DzC7IkTuiro34R86DnVXzLvhH7ouhKL_ZuJhpSyPjZw")];
-/// Licences that were paid back or passed on, as far as they were known when this version was made.
+/// Licences that were paid back or passed on, as far as they were known when this version was made. A release adds
+/// the newest ones while it is built.
 const REVOKED: [&str; 3] = ["94X3-MG6G-7RN9", "AVEE-S6G7-PBFN", "L246-R3SJ-PXAY"];
+const ALSO_REVOKED: Option<&str> = option_env!("KOPIALENS_REVOKED");
 
 /// How long a licence is believed before its end is looked at again.
 const REMEMBERED: Duration = Duration::from_secs(60);
@@ -138,7 +140,8 @@ impl Licences {
     }
 
     fn rules(&self) -> Rules {
-        let banned = REVOKED.iter().map(|id| (*id).to_owned()).chain(self.revoked()).collect();
+        let newest = ALSO_REVOKED.into_iter().flat_map(|ids| ids.split(',')).filter(|id| !id.is_empty());
+        let banned = REVOKED.into_iter().chain(newest).map(str::to_owned).chain(self.revoked()).collect();
         let major = crate::version::major();
         Rules { product: PRODUCT.into(), keys: KEYS.iter().map(|(name, key)| ((*name).to_owned(), (*key).to_owned())).collect(), banned, major }
     }

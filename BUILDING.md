@@ -54,6 +54,17 @@ python packaging/build_server.py
 
 (`export KOPIALENS_BUILD_OUT=...` on macOS and Linux.) The output is `kopialens.dist/` in that folder.
 
+## The server in Rust
+
+A new server is being written in `backend`. It needs [Rust](https://rustup.rs) and Node.js, and no Python once it is built:
+
+```
+set KOPIALENS_BUILD_OUT=C:\path\to\build-output
+python packaging/build_rust_server.py
+```
+
+The output has the same shape as the one above. The Docker image with it is built with `-f packaging/docker/Dockerfile.rust`. How it is put together, and how to run it from source: `backend/README.md`.
+
 ## Build the Docker image
 
 ```
