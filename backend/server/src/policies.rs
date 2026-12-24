@@ -15,6 +15,7 @@ use kopialens_index::ignore::{self, Kept, Matcher, Rule, quoted};
 use kopialens_index::index::Index;
 use kopialens_index::matching::latest_called;
 use kopialens_index::scope::Scope;
+use kopialens_index::source::Source;
 use kopialens_index::text::lower;
 use kopialens_state::audit::Entry;
 use serde_json::{Map, Value, json};
@@ -30,7 +31,7 @@ use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::retention::kept;
 use crate::targets::{Shape, Wanted, targets, variants};
-use crate::{Answer, App, Shared, sent, times};
+use crate::{Answer, App, Shared, disk, sent, times};
 
 /// Rules priced in one request that a person waits for.
 const RULES_PRICED: usize = 32;
@@ -137,9 +138,91 @@ async fn ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<Ar
     Ok(files)
 }
 
-/// Reads the ignore files a new index brought, so that no page has to wait for them.
+/// Reads the ignore files a new index brought and looks for others on this computer's disk, so that no page has to wait
+/// for them.
 pub fn read_new_ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<(), Refusal> {
-    app.handle.block_on(ignore_files(app, repo, defined)).map(drop)
+    let all = app.handle.block_on(ignore_files(app, repo, defined))?;
+    if repo.demo {
+        return Ok(());
+    }
+    let index = app.handle.block_on(app.indexes.get(&repo.id))?;
+    let (before, backed_up): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|f| f.is_on_disk);
+    let now = on_this_disk(app, repo, &index, &Book::names_of_files(defined), &backed_up);
+    if now != before {
+        app.saved.put(&on_disk_name(repo), &json!(now));
+        app.policies.files.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
+    }
+    Ok(())
+}
+
+fn on_disk_name(repo: &Repo) -> String {
+    format!("ignore_files_on_disk_repo{}", repo.id)
+}
+
+/// No file with rules is larger.
+const LARGEST_FILE: u64 = 4 << 20;
+/// Files of one name that are looked for below one folder.
+const MOST_OF_A_NAME: usize = 1000;
+
+/// Ignore files in this computer's own sources that the backups don't hold. Everything is always asked, KopiaLens's own
+/// scanner only when somebody chose that, since it goes through every folder.
+fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_up: &[IgnoreFile]) -> Vec<IgnoreFile> {
+    let is_allowed = match disk::provider(app) {
+        Some(disk::Provider::Everything) => true,
+        Some(disk::Provider::Scan) => app.own.settings.get("disk_ignore_search") == json!(true),
+        None => false,
+    };
+    let here = client_of(app, repo).ok().and_then(|c| c["host"].as_str().map(str::to_lowercase)).filter(|h| !h.is_empty());
+    let Some(here) = here.filter(|_| is_allowed && !names.is_empty()) else { return vec![] };
+    let ours: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && std::path::Path::new(&s.root).is_dir()).collect();
+    let holds = |s: &Source, path: &str| is_in(path, &s.root, s.separator, !s.case_sensitive);
+    // One inside another is searched with it
+    let mut tops: Vec<&Source> = vec![];
+    for s in &ours {
+        if !tops.iter().any(|t| holds(t, &s.root)) {
+            tops.retain(|t| !holds(s, &t.root));
+            tops.push(s);
+        }
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut out = vec![];
+    for top in tops {
+        let (found, is_all) = disk::find(app, &top.root, &names, false, MOST_OF_A_NAME * names.len());
+        if !is_all {
+            tracing::warn!("repository {}: not all of {} was searched for ignore files, so some may be missing", repo.id, top.root);
+        }
+        for path in found.into_iter().filter(|h| !h.is_folder).map(|h| h.path) {
+            let name = path.rsplit(top.separator).next().unwrap_or_default().to_owned();
+            let fits = |s: &&&Source| holds(s, &path) && names.iter().any(|n| if s.case_sensitive { *n == name } else { lower(n) == lower(&name) });
+            let mut of: Vec<&&Source> = ours.iter().filter(fits).collect();
+            of.retain(|s| !backed_up.iter().any(|f| f.source == s.key && f.path == path));
+            if of.is_empty() {
+                continue;
+            }
+            let (rules, error) = match rules_on_disk(&path) {
+                Ok(rules) => (rules, None),
+                Err(why) => (vec![], Some(why)),
+            };
+            out.extend(of.iter().map(|s| IgnoreFile {
+                source: s.key.clone(),
+                path: path.clone(),
+                name: name.clone(),
+                rules: rules.clone(),
+                error: error.clone(),
+                is_on_disk: true,
+            }));
+        }
+    }
+    out.sort_by(|a: &IgnoreFile, b| (&a.source, &a.path).cmp(&(&b.source, &b.path)));
+    out
+}
+
+fn rules_on_disk(path: &str) -> Result<Vec<String>, String> {
+    let about = std::fs::metadata(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "not readable".into() } else { e.to_string() })?;
+    if about.len() > LARGEST_FILE {
+        return Err("file too large to be an ignore file".into());
+    }
+    std::fs::read(path).map(|text| rules_in(&String::from_utf8_lossy(&text))).map_err(|e| e.to_string())
 }
 
 fn read_ignore_files(app: &App, repo: &Repo, index: &Index, names: &[String]) -> Result<Vec<IgnoreFile>, Refusal> {
@@ -177,7 +260,13 @@ fn read_ignore_files(app: &App, repo: &Repo, index: &Index, names: &[String]) ->
             name: index.names.get(index.rows.name[row]).to_owned(),
             error: rules.as_ref().err().cloned(),
             rules: rules.unwrap_or_default(),
+            is_on_disk: false,
         });
+    }
+    if !repo.demo {
+        let on_disk: Vec<IgnoreFile> = app.saved.get(&on_disk_name(repo)).and_then(|(_, all)| serde_json::from_value(all).ok()).unwrap_or_default();
+        let missing: Vec<IgnoreFile> = on_disk.into_iter().filter(|f| !out.iter().any(|o| o.source == f.source && o.path == f.path)).collect();
+        out.extend(missing);
     }
     out.sort_by(|a, b| (&a.source, &a.path).cmp(&(&b.source, &b.path)));
     if !repo.demo && (used.len() != kept.len() || used.keys().any(|id| !kept.contains_key(id))) {
@@ -484,7 +573,7 @@ pub async fn files_with_rules(app: Shared, asked: Asked) -> Answer {
                     .map(|(p, kept)| json!({"source": p.source, "anchor": p.anchor, "files": kept.iter().map(|k| k.files).sum::<u64>(), "bytes": kept.iter().map(|k| k.size).sum::<u64>()}))
                     .collect();
                 lines.push(json!({
-                    "path": file.path, "name": file.name, "folder": file.folder(), "source": file.source, "from": "index",
+                    "path": file.path, "name": file.name, "folder": file.folder(), "source": file.source, "from": if file.is_on_disk { "disk" } else { "index" },
                     "readable": file.error.is_none(), "error": file.error, "rules": file.rules, "rule_count": file.rules.len(),
                     "in_effect": !reach.is_empty(), "files": total(|r| r.files), "bytes": total(|r| r.size), "dirs": total(|r| r.folders),
                     "by_source": by_source, "priced": is_priced, "ts": now,

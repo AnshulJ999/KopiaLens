@@ -22,7 +22,7 @@ const USUAL_NAME: &str = ".kopiaignore";
 const PROBE: &str = "__kl_probe__";
 
 /// A file with rules, as the newest snapshot of a source holds it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IgnoreFile {
     pub source: String,
     pub path: String,
@@ -30,6 +30,8 @@ pub struct IgnoreFile {
     pub rules: Vec<String>,
     /// Why its rules couldn't be read.
     pub error: Option<String>,
+    /// It lies on this computer's disk and is itself left out of the backups. kopia reads it all the same.
+    pub is_on_disk: bool,
 }
 
 impl IgnoreFile {

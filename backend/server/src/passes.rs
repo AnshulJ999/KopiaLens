@@ -308,7 +308,7 @@ fn launch(app: &Shared, repo: &Repo, is_full: bool, trigger: Trigger) -> Value {
         text
     });
     let (id, child) = (child.id(), Running::of(child));
-    let ended = watch(app, &repo.id, limit, || child.is_over(), || child.kill());
+    let ended = watch(app, &repo.id, limit, Duration::from_millis(100), || child.is_over(), || child.kill());
     let text = said.join().unwrap_or_default();
     let _ = fs::remove_file(result_file(&app.own.data, &repo.id));
     let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default();
@@ -358,8 +358,8 @@ fn explained(app: &App, repo: &str, said: Option<Value>, ended: Ended, id: u32) 
     summary
 }
 
-/// Stays with a run until it is over. Time in which the computer slept doesn't count.
-fn watch(app: &App, repo: &str, limit: f64, is_over: impl Fn() -> bool, kill: impl Fn()) -> Ended {
+/// Stays with a run until it is over, which is looked at `every` so often. Time in which the computer slept doesn't count.
+fn watch(app: &App, repo: &str, limit: f64, every: Duration, is_over: impl Fn() -> bool, kill: impl Fn()) -> Ended {
     let patience = number(&app.own.settings.get("index_stall_timeout")).unwrap_or(3600.0);
     let (mut worked, mut last) = (0.0, now());
     let mut asked: Option<(f64, Cause)> = None;
@@ -376,7 +376,7 @@ fn watch(app: &App, repo: &str, limit: f64, is_over: impl Fn() -> bool, kill: im
                 let _ = fs::remove_file(stop_file(&app.own.data, repo));
                 return Ended { asked: asked.map(|a| a.1), is_killed: false };
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(every);
         }
         let gap = now() - last;
         last += gap;
@@ -542,7 +542,8 @@ pub fn resume(app: &Shared) {
         taken.push(id.clone());
         let app = app.clone();
         std::thread::spawn(move || {
-            let ended = watch(&app, &id, time_limit(&app, &id), || !is_a_run(process), || end(process));
+            // Asking for a process that isn't a child goes through all of the computer's
+            let ended = watch(&app, &id, time_limit(&app, &id), Duration::from_secs(1), || !is_a_run(process), || end(process));
             let file = result_file(&app.own.data, &id);
             let said = app.own.vault.read_json(&file).filter(|s| s["pid"].as_u64() == Some(u64::from(process)));
             let _ = fs::remove_file(&file);
