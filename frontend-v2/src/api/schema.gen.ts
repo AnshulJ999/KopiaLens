@@ -4591,7 +4591,7 @@ export interface paths {
         /**
          * Changes
          * @description What changed, newest version first: in this version and those since the changes were last shown,
-         *     or in the update that is out. Empty when an update's notes can't be read right now.
+         *     or in the update that is out. ``read`` is false when an update's notes can't be read right now.
          */
         get: operations["changes_api_help_changes_get"];
         put?: never;
@@ -8905,6 +8905,8 @@ export interface components {
         };
         ReleaseNotes: {
             versions: components["schemas"]["VersionChanges"][];
+            /** @description False when an update's notes couldn't be read; true with no versions means nothing is listed. */
+            read: boolean;
         };
         RemoteAccess: {
             /** @enum {string} */

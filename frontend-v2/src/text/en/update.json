@@ -1,7 +1,7 @@
 {
   "title": "KopiaLens {{version}} is out",
   "none": "Updates",
-  "have": "You have",
+  "have": "You have {{version}}",
   "news": "What's new",
   "noNotes": "Couldn't load what's new. The release page has it.",
   "nothingNew": "Nothing listed for this version.",

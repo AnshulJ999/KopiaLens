@@ -50,12 +50,12 @@ export function Changes({ of }: { of: "installed" | "update" }) {
   const { data, isError } = useQuery(changesQuery(of));
   if (!data && !isError) return <Note aria-live="polite">{t("common:loading")}</Note>;
   const versions = data?.versions ?? [];
-  if (!versions.length) return <Note>{t(of === "update" ? "update:noNotes" : "update:nothingNew")}</Note>;
+  if (!versions.length) return <Note>{t(data?.read ? "update:nothingNew" : "update:noNotes")}</Note>;
   return (
     <div className="space-y-4" data-testid="changes">
       {versions.map(({ version, date, text }) => (
         <section key={version} className="space-y-3">
-          {(versions.length > 1 || of === "installed") && <h3 className="flex items-baseline gap-2 border-b border-bd-soft pb-1"><span className="font-semibold">{version}</span>{date && <span className="text-xs text-muted">{format.day(Date.parse(date) / 1000)}</span>}</h3>}
+          {versions.length > 1 && <h3 className="flex items-baseline gap-2 border-b border-bd-soft pb-1"><span className="font-semibold">{version}</span>{date && <span className="text-xs text-muted">{format.day(Date.parse(date) / 1000)}</span>}</h3>}
           <Version text={text} />
         </section>
       ))}
