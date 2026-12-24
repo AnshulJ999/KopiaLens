@@ -1,9 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { useOwnerFilter } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
+import { useRefresh } from "@/data/refresh";
+import { useTabQuery } from "@/data/tabQuery";
+import { usePref } from "@/state/prefs";
 import { Loading } from "@/ui/Loading";
 import { ViewError } from "@/ui/ViewError";
 import { notifyFailure } from "@/ui/notice";
@@ -13,20 +16,24 @@ import { useRows } from "./rows";
 import { dashboardTable } from "./table";
 import { DashboardToolbar } from "./toolbar";
 
+/** Seconds, until the setting is changed. */
+const USUALLY = 1800;
+
 export function Dashboard({ repo }: { repo: string }) {
   const { t } = useTranslation("dashboard");
   const client = useQueryClient();
-  const query = dashboardQuery(repo);
-  const { data, error, refetch } = useQuery(query);
+  const query = dashboardQuery(repo, Number(usePref("dashboard_refresh") ?? USUALLY));
+  const { data, error, refetch } = useTabQuery(query);
   const refresh = useMutation({
     mutationFn: () => askAnew(repo),
     onSuccess: (fresh) => client.setQueryData(query.queryKey, fresh),
     onError: notifyFailure,
   });
+  useRefresh(async () => client.setQueryData(query.queryKey, await askAnew(repo)));
   const may = usePermissions(repo);
   const owners = useOwnerFilter(repo);
   const rows = useRows(repo, data?.rows, owners);
-  const { data: pageSize = "all" } = useQuery({ ...appQuery, select: (s) => String(s.settings.kopialens?.dashboard_page_size ?? "all") });
+  const { data: pageSize = "all" } = useTabQuery({ ...appQuery, select: (s) => String(s.settings.kopialens?.dashboard_page_size ?? "all") });
   // A new description builds the table again, so it changes only with what it is made from.
   const spec = useMemo(() => dashboardTable(repo, Number(pageSize) || undefined), [repo, pageSize]);
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;

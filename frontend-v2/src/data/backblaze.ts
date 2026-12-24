@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import { create } from "zustand";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
@@ -6,6 +6,7 @@ import { appQuery } from "./app";
 import { repoKey } from "./areas";
 import { queryClient } from "./client";
 import { freshnessQuery } from "./freshness";
+import { useTabQuery } from "./tabQuery";
 
 export type BzStatus = Answer<"/api/backblaze/status", "get">;
 
@@ -60,7 +61,7 @@ const NONE: Volumes = { sep: "\\", drives: [], here: true, computer: "" };
 
 /** Stays the same object until a drive comes or goes, so tables made from it are not built again. */
 export function useVolumes(repo: string): Volumes {
-  const { data } = useQuery({ ...bzStatusQuery(repo), select: volumesOf });
+  const { data } = useTabQuery({ ...bzStatusQuery(repo), select: volumesOf });
   return data ?? NONE;
 }
 
@@ -113,13 +114,13 @@ export const parentOf = (v: Volumes, path: string): string => crumbsOf(v, path).
 const NO_FOLDERS: readonly string[] = [];
 /** Folders the user wants to see as one row each (Settings > Backblaze). */
 export function useCollapsedFolders(): readonly string[] {
-  const { data } = useQuery({ ...appQuery, select: (s) => s.settings.backblaze?.collapse_prefixes });
+  const { data } = useTabQuery({ ...appQuery, select: (s) => s.settings.backblaze?.collapse_prefixes });
   return data ?? NO_FOLDERS;
 }
 
 /** Whether a folder is, is in, or holds a repository KopiaLens knows, or a folder the user collapses. */
 export function useKnownFolders({ sep, here }: Volumes): (folder: string) => boolean {
-  const { data: repos = [] } = useQuery({
+  const { data: repos = [] } = useTabQuery({
     ...appQuery, select: (s) => s.repos.flatMap(({ storage }) => (storage?.type === "filesystem" && storage.config?.path) || []),
   });
   const own = useCollapsedFolders();

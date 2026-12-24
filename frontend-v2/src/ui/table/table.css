@@ -73,6 +73,10 @@ html.dark { --folder-ic: #f0b93a; --ft-image: #22d3ee; --ft-audio: #c084fc; --ft
 .kl-table .tabulator-frozen-rows-holder .tabulator-row { background: var(--surface); }
 .kl-table .tabulator-header .tabulator-frozen-rows-holder { background: var(--surface); border-color: var(--bd); font-weight: 400; }
 
+/* The first rows come in softly, instead of jumping into an empty table. */
+.kl-table .tabulator-tableholder { transition: opacity var(--kl-settling) ease-out; }
+.kl-first .kl-table .tabulator-tableholder { opacity: 0; }
+
 /* Rows that open among others come in softly. */
 .kl-table .tabulator-row.kl-arrives { animation: kl-row 160ms ease-out; }
 @keyframes kl-row { from { opacity: 0; translate: 0 -0.25rem; } }

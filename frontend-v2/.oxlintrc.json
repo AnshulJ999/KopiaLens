@@ -30,7 +30,13 @@
   },
   "overrides": [
     { "files": ["src/api/client.ts", "src/state/browser.ts", "vite/**", "scripts/**"], "rules": { "no-restricted-globals": "off" } },
-    { "files": ["src/ui/table/engine/**"], "rules": { "no-restricted-imports": "off" } }
+    { "files": ["src/ui/table/engine/**"], "rules": { "no-restricted-imports": "off" } },
+    { "files": ["src/screens/**"], "rules": { "no-restricted-imports": ["error", {
+      "paths": [
+        { "name": "tabulator-tables", "message": "Tables go through ui/table; no screen knows the engine." },
+        { "name": "@tanstack/react-query", "importNames": ["useQuery"], "message": "A screen asks with useTabQuery (data/tabQuery), so it asks for nothing behind another tab." }
+      ]
+    }] } }
   ],
   "ignorePatterns": ["dist", "src/**/*.gen.ts", "src/**/*.gen.d.ts"]
 }

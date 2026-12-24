@@ -107,11 +107,24 @@ const json = (body: unknown): RequestInit => (body === undefined ? {} : {
   body: JSON.stringify(body),
 });
 
+let unasked = false;
+
+/** What `run` asks for right away goes behind everything a click asks for, as the fills do. */
+export function inBackground<T>(run: () => T): T {
+  const before = unasked;
+  unasked = true;
+  try {
+    return run();
+  } finally {
+    unasked = before;
+  }
+}
+
 export const api = {
-  get: <P extends string>(route: P, options: RequestOptions = {}) =>
-    request("get", route, options) as Promise<Answer<P, "get">>,
-  post: <P extends string>(route: P, body?: Body<P, "post">, options: RequestOptions = {}) =>
-    request("post", route, options, json(body)) as Promise<Answer<P, "post">>,
+  get: <P extends string>(route: P, options: RequestOptions = {}): Promise<Answer<P, "get">> =>
+    (unasked ? api.fill.get(route, options) : request("get", route, options) as Promise<Answer<P, "get">>),
+  post: <P extends string>(route: P, body?: Body<P, "post">, options: RequestOptions = {}): Promise<Answer<P, "post">> =>
+    (unasked ? api.fill.post(route, body as Body<P, "post">, options) : request("post", route, options, json(body)) as Promise<Answer<P, "post">>),
   put: <P extends string>(route: P, body?: Body<P, "put">, options: RequestOptions = {}) =>
     request("put", route, options, json(body)) as Promise<Answer<P, "put">>,
   patch: <P extends string>(route: P, body?: Body<P, "patch">, options: RequestOptions = {}) =>

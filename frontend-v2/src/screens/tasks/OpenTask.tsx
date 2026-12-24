@@ -1,10 +1,10 @@
 import { ArrowsOut, SquareHalfBottom, X } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { useRepoLabel } from "@/data/repoNames";
 import { progressOf, secondsOf, stopTask, type TaskLog, taskQuery } from "@/data/tasks";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useIsPhone } from "@/look/layout";
 import { useNow } from "@/look/now";
@@ -30,13 +30,13 @@ const TOLD = 3;
 function useTask(id: string) {
   const { t } = useTranslation("tasks");
   const [log, setLog] = useState<TaskLog>("own");
-  const { data: task, error, refetch } = useQuery(taskQuery(id, log));
+  const { data: task, error, refetch } = useTabQuery(taskQuery(id, log));
   // The other log is read from its start, and meanwhile the task itself is known already.
-  const { data: own } = useQuery({ ...taskQuery(id, "own"), enabled: false });
+  const { data: own } = useTabQuery({ ...taskQuery(id, "own"), enabled: false });
   const label = useRepoLabel();
   const now = useNow(1000);
   const shown = task ?? own;
-  const { data: repoName = "" } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === shown?.repo)?.name });
+  const { data: repoName = "" } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === shown?.repo)?.name });
   const stop = async () => {
     if (!shown) return;
     const yes = await ask({

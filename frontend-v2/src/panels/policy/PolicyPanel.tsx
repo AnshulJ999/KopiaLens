@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openTab } from "@/address/view";
@@ -6,6 +5,7 @@ import { queryClient } from "@/data/client";
 import { ownerOf } from "@/data/owners";
 import { GLOBAL, overviewQuery } from "@/data/policies";
 import { appQuery } from "@/data/app";
+import { useTabQuery } from "@/data/tabQuery";
 import { Button } from "@/ui/Button";
 import { notifyFailure, notifyInfo } from "@/ui/notice";
 import { closePanels, showPanel } from "@/ui/panel/open";
@@ -42,7 +42,7 @@ function Tools({ repo, target }: { repo: string; target: string }) {
 
 function PolicyPanel({ repo, first, onClose }: { repo: string; first: string; onClose: () => void }) {
   const { t } = useTranslation("policy");
-  const { data: repoName } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo)?.name });
+  const { data: repoName } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo)?.name });
   const hasChanges = countAll(useDrafts(repo)) > 0;
   const [target, setTarget] = useState(first);
   const go = (next: string) => void mayLeave(repo, target).then((may) => { if (may) setTarget(next); });

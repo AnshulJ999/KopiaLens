@@ -1,9 +1,9 @@
 import { CaretRight, MagnifyingGlass, Prohibit } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useVolumes, type Volumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { ruleForFolder } from "@/panels/backblaze/GenerateRule";
 import { Button } from "@/ui/Button";
@@ -52,7 +52,7 @@ function NamingGaps({ repo }: { repo: string }) {
   const may = usePermissions(repo);
   const [typed, setTyped] = useState("");
   const [asked, setAsked] = useState("");
-  const { data, error, isFetching } = useQuery(namedQuery(repo, asked));
+  const { data, error, isFetching } = useTabQuery(namedQuery(repo, asked));
   const spec = useMemo(() => namedTable(repo, volumes), [repo, volumes]);
   return (
     <div className="shrink-0 rounded border border-bd bg-surface px-2.5 py-1.5">
@@ -88,7 +88,7 @@ function DormantRules({ folders }: { folders: readonly string[] }) {
 export function Exclusions({ repo }: { repo: string }) {
   const { t } = useTranslation("backblaze");
   const may = usePermissions(repo);
-  const { data, error, refetch } = useQuery(exclusionsQuery(repo));
+  const { data, error, refetch } = useTabQuery(exclusionsQuery(repo));
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;
   const { layers, impact, dormant_folders: dormant } = data;
   const figures = [

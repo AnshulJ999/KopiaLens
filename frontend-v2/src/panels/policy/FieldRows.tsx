@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldsQuery, type FieldChange, GLOBAL, targetOf } from "@/data/policies";
+import { useTabQuery } from "@/data/tabQuery";
 import { usePolicyName } from "@/panels/exclude/names";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -85,7 +85,7 @@ function OwnRow({ e, field }: { e: Editing; field: Field }) {
 /** Settings that change, as they were and as they will be. */
 export function FieldChanges({ repo, changes }: { repo: string; changes: readonly FieldChange[] }) {
   const { t } = useTranslation("policy");
-  const { data: fields = [] } = useQuery({ ...fieldsQuery(repo), select: (m) => m.fields });
+  const { data: fields = [] } = useTabQuery({ ...fieldsQuery(repo), select: (m) => m.fields });
   const { shown } = useShown();
   const policyName = usePolicyName(repo);
   const origin = (from: string) => (from === "(global)" ? t("from.globalOrKopia") : t("from.other", { policy: policyName(from) }));

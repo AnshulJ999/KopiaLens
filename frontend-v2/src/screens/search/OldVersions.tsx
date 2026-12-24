@@ -1,9 +1,9 @@
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { useSourceName } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import { useSearchText } from "@/state/searchText";
 import { Help } from "@/ui/Help";
 import { LateInput } from "@/ui/parts";
@@ -20,8 +20,8 @@ export function OldVersions({ repo, headerOnly, onBack }: { repo: string; header
   const [text, search] = useSearchText(repo);
   const sourceName = useSourceName(repo);
   const may = usePermissions(repo);
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
-  const { data, error, isFetching, refetch } = useQuery(oldVersionsQuery(repo));
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data, error, isFetching, refetch } = useTabQuery(oldVersionsQuery(repo));
   const wanted = text.trim().toLowerCase();
   const rows = (data?.rows ?? []).filter((r) => !wanted || r.full_path.toLowerCase().includes(wanted))
     .map((r): OldRow => ({ ...r, item: { repo, path: r.full_path, folder: false, source: r.source }, sourceName: sourceName(r.source) }));

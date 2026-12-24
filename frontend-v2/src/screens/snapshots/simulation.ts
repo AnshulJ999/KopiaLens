@@ -1,10 +1,11 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { appKey } from "@/data/areas";
 import { EVERY_SOURCE } from "@/data/owners";
 import { GLOBAL, policyQuery } from "@/data/policies";
 import { analyze, snapshotListQuery } from "@/data/snapshots";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { usePref } from "@/state/prefs";
 import { i18next } from "@/text/i18n";
@@ -27,7 +28,7 @@ const read = (of: (rule: (typeof RULES)[number]) => unknown): Policy =>
 /** The policy tried last on this repository, or else what its Global policy keeps. Undefined until that is known. */
 export function useFirstPolicy(repo: string): Policy | undefined {
   const saved = (usePref("sim_policy_by_repo") as Record<string, Partial<Policy>> | undefined)?.[repo];
-  const { data, isError } = useQuery({ ...policyQuery(repo, GLOBAL), enabled: !saved });
+  const { data, isError } = useTabQuery({ ...policyQuery(repo, GLOBAL), enabled: !saved });
   if (saved) return read((rule) => saved[rule]);
   if (!data) return isError ? KOPIA : undefined;
   const { retention = {} } = data.defined as { retention?: Record<string, unknown> };
@@ -53,14 +54,14 @@ export function useSimulation(repo: string, source: string, first: Policy | unde
   const run = useRuns((all) => all[runKey(repo, source)]);
   const every = source === EVERY_SOURCE;
   const policy = run?.policy ?? first ?? KOPIA;
-  const query = useQuery({ ...simulationQuery(repo, source, policy, run ? { ...run, savedOnly: false } : { at: 0, refresh: false, savedOnly: true }), enabled: !!first && (!!run || every) });
+  const query = useTabQuery({ ...simulationQuery(repo, source, policy, run ? { ...run, savedOnly: false } : { at: 0, refresh: false, savedOnly: true }), enabled: !!first && (!!run || every) });
   const { data } = query;
   const one = data && "snapshots" in data ? data : undefined;
   const all = data && "rows" in data ? data : undefined;
 
   // What each snapshot frees comes from the analysis; where that is missing it was started, and fills in.
   const waits = !!one && !one.frees_ready;
-  const { data: list, isFetching } = useQuery({ ...snapshotListQuery(repo, source), enabled: waits });
+  const { data: list, isFetching } = useTabQuery({ ...snapshotListQuery(repo, source), enabled: waits });
   const isOver = !!list && !list.analyzing && !isFetching;
   const known = new Map(isOver && list.analysis_fresh ? list.snapshots.map((s) => [s.id, s.reclaimable]) : []);
   const freed = (id: string, frees: number | null): Value<number> => frees ?? known.get(id) ?? (isOver || !waits ? FAILED : PENDING);

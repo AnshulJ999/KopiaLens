@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { mountItem } from "@/actions/fetchFile";
 import { appQuery } from "@/data/app";
 import { hostQuery } from "@/data/host";
 import { EVERY_SOURCE, folderKey, folderOf, sourcesQuery, useSourceName } from "@/data/owners";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useIsPhone } from "@/look/layout";
 import { savePrefs, usePref } from "@/state/prefs";
@@ -35,9 +35,9 @@ export function TreeToolbar({ repo, ask, inPlace, oneSnapshot, snapshots, crumbs
   const { t } = useTranslation(["tree", "shell"]);
   const phone = useIsPhone();
   const sourceName = useSourceName(repo);
-  const { data: sources = [] } = useQuery(sourcesQuery(repo));
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
-  const { data: host } = useQuery(hostQuery);
+  const { data: sources = [] } = useTabQuery(sourcesQuery(repo));
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: host } = useTabQuery(hostQuery);
   const remembered = usePref("tree_source_by_repo") as Record<string, string> | undefined;
   const weeks = useWeeks();
   const every = ask.source === EVERY_SOURCE;

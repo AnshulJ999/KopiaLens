@@ -1,10 +1,10 @@
 import { ArrowsInLineVertical, MagnifyingGlass, Prohibit, Warning } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Action } from "@/actions/action";
 import { useCollapsedFolders, useKnownFolders, useVolumes, type Volumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { ruleForFolder } from "@/panels/backblaze/GenerateRule";
@@ -87,7 +87,7 @@ export function Churn({ repo }: { repo: string }) {
   const canCollapse = useCollapsedFolders().length > 0;
   const [activeOnly, setActiveOnly] = useState(true);
   const [drive, setDrive] = useState("");
-  const { data, error, refetch, isPlaceholderData } = useQuery(churnQuery(repo, { top: 200, depth, collapse }));
+  const { data, error, refetch, isPlaceholderData } = useTabQuery(churnQuery(repo, { top: 200, depth, collapse }));
   const spec = useMemo(() => churnTable(repo, volumes), [repo, volumes]);
   const rows = (data?.rows ?? []).filter((r) => (!activeOnly || r.status === "active") && (!drive || r.drive === drive));
   const menu = useTableEntries(repo, spec, rows, t("shell:tabs.churn"));

@@ -1,5 +1,4 @@
 import { DownloadSimple, GridFour } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
@@ -7,6 +6,7 @@ import { appUrl } from "@/boot";
 import { useVolumes, type Volumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
 import { shortNameNow } from "@/data/repoNames";
+import { useTabQuery } from "@/data/tabQuery";
 import { exportName } from "@/format/exportName";
 import * as format from "@/format/format";
 import { showFile } from "@/panels/backblaze/FileDetails";
@@ -64,8 +64,8 @@ export function Search({ repo }: { repo: string }) {
   const page = all ? 1 : Math.max(1, view.page);
   const filters = { q: view.q, drive: view.drive || undefined, status: view.status, ext: view.ext || undefined, ext_exclude: view.hide || undefined };
   const order = { sort: view.sort, direction: view.down ? "desc" : "asc" };
-  const files = useQuery({ ...searchQuery(repo, { ...filters, ...order, limit, offset: (page - 1) * limit }), enabled: !view.folders });
-  const groups = useQuery({ ...foldersQuery(repo, { ...filters, depth: 2, top: 500 }), enabled: view.folders });
+  const files = useTabQuery({ ...searchQuery(repo, { ...filters, ...order, limit, offset: (page - 1) * limit }), enabled: !view.folders });
+  const groups = useTabQuery({ ...foldersQuery(repo, { ...filters, depth: 2, top: 500 }), enabled: view.folders });
   const asked = view.folders ? groups : files;
   const spec = useMemo(() => filesTable(repo, volumes), [repo, volumes]);
   const byFolder = useMemo(() => groupsTable(repo), [repo]);

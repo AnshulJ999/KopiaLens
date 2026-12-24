@@ -1,9 +1,9 @@
 import { Columns, Rows } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Permissions } from "@/actions/action";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { savePrefs, usePref } from "@/state/prefs";
 import { i18next } from "@/text/i18n";
@@ -65,7 +65,7 @@ const Part = <Row,>({ spec, rows, may, height }: { spec: TableSpec<Row>; rows: r
 export function Sessions({ repo }: { repo: string }) {
   const { t } = useTranslation("backblaze");
   const may = usePermissions(repo);
-  const { data, error, refetch } = useQuery(sessionsQuery(repo));
+  const { data, error, refetch } = useTabQuery(sessionsQuery(repo));
   const layout = usePref("bz_sessions_layout") === "beside" ? "beside" : "stacked";
   const beside = layout === "beside";
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;

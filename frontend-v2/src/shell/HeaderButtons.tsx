@@ -3,7 +3,8 @@ import { ArrowClockwise, CalendarDots, Check, Clock, GearSix, type Icon, Moon, S
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { indexStatusQuery, percentDone, refreshRepo, startIndex } from "@/data/indexStatus";
+import { indexStatusQuery, percentDone, startIndex } from "@/data/indexStatus";
+import { refreshRepo } from "@/data/refresh";
 import { type Styles, useStyles } from "@/format/styles";
 import { setTheme, switchSide, type Theme, THEMES, useAppearance } from "@/look/appearance";
 import { showIndexing } from "@/panels/indexing/Indexing";

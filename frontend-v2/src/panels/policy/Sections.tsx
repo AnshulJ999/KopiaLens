@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
@@ -8,6 +8,7 @@ import { engineQuery } from "@/data/engine";
 import { useSourceName } from "@/data/owners";
 import { fieldsQuery } from "@/data/policies";
 import { useWhyOff } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { Button } from "@/ui/Button";
@@ -38,7 +39,7 @@ export function RetentionImpact({ repo, impact }: { repo: string; impact: readon
 /** Who runs the schedules of a repository, in a sentence. */
 function useRunner(repo: string): string {
   const { t } = useTranslation(["policy", "backups"]);
-  const { data: engine } = useQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
+  const { data: engine } = useTabQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
   if (!engine) return t("runner.unknown");
   if (engine.choice === "kopialens") return t(engine.state === "paused" ? "runner.paused" : "runner.here");
   if (engine.engine === "none") return t("runner.nobody");
@@ -69,7 +70,7 @@ function ScriptsSwitch({ e }: { e: Editing }) {
   const { t } = useTranslation("policy");
   const client = useQueryClient();
   const off = useWhyOff(e.repo, "non_destructive");
-  const { data: repoName } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === e.repo)?.name });
+  const { data: repoName } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === e.repo)?.name });
   const { user, host, enable_actions: isOn } = e.meta?.client ?? {};
   const change = useMutation({
     mutationFn: (enable: boolean) => api.post("/api/client/scripts", { repo: e.repo, enable }) as Promise<{ restart_apps?: string[] }>,

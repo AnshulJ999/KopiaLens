@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { startingKey, useStarting } from "@/actions/backups";
 import { appQuery } from "@/data/app";
 import { type FolderBackup, folderBackupsQuery, runsHere } from "@/data/backups";
 import { engineQuery, type RepoEngine } from "@/data/engine";
 import { type Job, jobsQuery } from "@/data/jobs";
 import { folderOf, type OwnerFilter } from "@/data/owners";
+import { useTabQuery } from "@/data/tabQuery";
 import { useDesign } from "@/look/design";
 import type { DashboardRow } from "./data";
 
@@ -26,12 +26,12 @@ export type RunningAs = "circle" | "words" | "short";
 
 /** The rows the table shows. */
 export function useRows(repo: string, rows: readonly DashboardRow[] | undefined, { matches }: OwnerFilter): SourceRow[] {
-  const { data: engine } = useQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
-  const { data: live = [] } = useQuery(folderBackupsQuery(repo, runsHere(engine)));
-  const { data: jobs = [] } = useQuery({
+  const { data: engine } = useTabQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
+  const { data: live = [] } = useTabQuery(folderBackupsQuery(repo, runsHere(engine)));
+  const { data: jobs = [] } = useTabQuery({
     ...jobsQuery, select: (all) => all.filter((j) => j.repo === repo && j.kind === "snapshot_create" && j.state === "running"),
   });
-  const { data: hideOverdue = false } = useQuery({ ...appQuery, select: (s) => s.settings.kopialens?.hide_overdue === true });
+  const { data: hideOverdue = false } = useTabQuery({ ...appQuery, select: (s) => s.settings.kopialens?.hide_overdue === true });
   const starting = useStarting((s) => s.sources);
   const running = useDesign<RunningAs>("running", "circle");
   const bySource = new Map(runsHere(engine) ? live.map((l) => [l.source, l]) : []);

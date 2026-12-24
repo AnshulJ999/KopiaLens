@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
@@ -7,6 +7,7 @@ import { isHeld, newDataWaits } from "@/data/held";
 import { backupQuery, backupsQuery, restoreCommandQuery } from "@/data/policies";
 import { useWhyOff } from "@/data/permissions";
 import { markStale } from "@/data/stale";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { usePolicyName } from "@/panels/exclude/names";
 import { Button } from "@/ui/Button";
@@ -60,8 +61,8 @@ function RestoreReview({ repo, name, onClose }: { repo: string; name: string; on
   const { t } = useTranslation("policy");
   const policyName = usePolicyName(repo);
   const [mode, setMode] = useState<Mode>("merge");
-  const { data: policies, error, isPending } = useQuery(backupQuery(repo, name));
-  const command = useQuery(restoreCommandQuery(repo, name, mode));
+  const { data: policies, error, isPending } = useTabQuery(backupQuery(repo, name));
+  const command = useTabQuery(restoreCommandQuery(repo, name, mode));
   const problem = error ?? command.error;
   return (
     <Panel id="policy-restore" size="large" title={t("restore.title")} subtitle={<span translate="no" className="font-mono">{name}</span>} onClose={onClose}
@@ -103,7 +104,7 @@ function BackupsButtons({ repo }: { repo: string }) {
 
 function Backups({ repo, onClose }: { repo: string; onClose: () => void }) {
   const { t } = useTranslation("policy");
-  const { data, error } = useQuery(backupsQuery(repo));
+  const { data, error } = useTabQuery(backupsQuery(repo));
   const triggers = { "pre-write": t("backups.preWrite"), "pre-restore": t("backups.preRestore"), nightly: t("backups.nightly"), manual: t("backups.manual") };
   return (
     <Panel id="policy-backups" size="large" title={t("backups.title")} subtitle={t("backups.when")} onClose={onClose} footer={{ start: <Note className="phone:hidden">{t("backups.where")}</Note>, end: <BackupsButtons repo={repo} /> }}>

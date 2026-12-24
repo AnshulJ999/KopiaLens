@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
 import { openTab, useView } from "@/address/view";
 import { EVERY_SOURCE, type OwnerFilter, sourcesQuery, useOwnerFilter } from "@/data/owners";
 import { queryClient } from "@/data/client";
 import { appQuery } from "@/data/app";
+import { useTabQuery } from "@/data/tabQuery";
 import { savePrefs, usePref } from "@/state/prefs";
 import { notifyFailure } from "@/ui/notice";
 
@@ -30,7 +30,7 @@ interface Place {
 /** Which source the list and Simulate are about: both share it, and Tree keeps its own. */
 export function usePlace(repo: string): Place {
   const [view, change] = useView(repo, "snapshots", SNAPSHOTS);
-  const { data: sources } = useQuery(sourcesQuery(repo));
+  const { data: sources } = useTabQuery(sourcesQuery(repo));
   const saved = (usePref("snap_source_by_repo") as BySource)?.[repo];
   const owners = useOwnerFilter(repo);
   const simulating = view.view === "simulate";

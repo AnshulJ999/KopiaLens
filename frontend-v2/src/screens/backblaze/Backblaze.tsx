@@ -1,7 +1,8 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { type BzStatus, bzStatusQuery, isReading, readAgain } from "@/data/backblaze";
+import { useTabQuery } from "@/data/tabQuery";
 import { Button } from "@/ui/Button";
 import { Loading } from "@/ui/Loading";
 import { notifyFailure } from "@/ui/notice";
@@ -59,7 +60,7 @@ function NotIndexed({ repo, error }: { repo: string; error: string | null }) {
 /** A Backblaze tab, or what stands in its place while there is nothing to show. A later reading leaves the pages alone. */
 export function Backblaze({ repo, tab }: { repo: string; tab: string }) {
   const { t } = useTranslation("backblaze");
-  const { data: status, error, refetch } = useQuery(bzStatusQuery(repo));
+  const { data: status, error, refetch } = useTabQuery(bzStatusQuery(repo));
   if (!status) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;
   if (status.folder_change_pending || (!status.built && isReading(status))) return <Reading status={status} />;
   if (!status.built && status.waiting_for_scan) {

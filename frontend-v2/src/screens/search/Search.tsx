@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
@@ -8,9 +7,11 @@ import { indexStatusQuery } from "@/data/indexStatus";
 import { sourcesQuery, useSourceName } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
 import { shortNameNow, useRepoLabel } from "@/data/repoNames";
+import { useTabQuery } from "@/data/tabQuery";
 import { exportName } from "@/format/exportName";
 import * as format from "@/format/format";
 import { showDeleteFolder } from "@/panels/remove/DeleteFolder";
+import { useTabOpen } from "@/shell/tabOpen";
 import { savePrefs, usePref } from "@/state/prefs";
 import { Button } from "@/ui/Button";
 import { Help } from "@/ui/Help";
@@ -73,7 +74,7 @@ function SearchToolbar({ repo, asked, exports, total }: { repo: string; asked: A
   const { t } = useTranslation("search");
   const { ask: { view, recent, dedupe, dedupeBy, kind }, ask, change, everyRepo } = asked;
   const sourceName = useSourceName(repo);
-  const { data: sources = [] } = useQuery(sourcesQuery(repo));
+  const { data: sources = [] } = useTabQuery(sourcesQuery(repo));
   const headerOnly = usePref("header_search_only") === true;
   const setRecent = (days: string) => { save({ recent_backup: days }); change({}); };
   const filters = { view, change, recent, setRecent };
@@ -173,12 +174,12 @@ const NO_HITS: Page["hits"] = [];
 function Files({ repo, asked }: { repo: string; asked: Asked }) {
   const { t } = useTranslation(["search", "shell"]);
   const { ask, change, everyRepo, pageSize, page } = asked;
-  const query = useQuery(searchQuery(repo, ask));
+  const query = useTabQuery(searchQuery(repo, ask));
   const { data } = query;
   const names = { source: useSourceName(repo), repo: useRepoLabel() };
   const { rows, onVisible } = useRows(repo, ask.view, data?.hits ?? NO_HITS, names);
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
-  const { data: building } = useQuery({ ...indexStatusQuery(repo), select: (s) => !!s.building });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: building } = useTabQuery({ ...indexStatusQuery(repo), select: (s) => !!s.building });
   const may = usePermissions(repo);
   const [picked, setPicked] = useState<SearchRow[]>([]);
   const [cleared, setCleared] = useState(0);
@@ -186,7 +187,8 @@ function Files({ repo, asked }: { repo: string; asked: Asked }) {
   const spec = useMemo(() => filesTable(everyRepo, mode), [everyRepo, mode]);
   const line = useLine(asked, data);
   // Once per repository and order, since the list keeps its order until tomorrow.
-  const unranked = data?.unranked ? `${repo} ${ask.sort}` : "";
+  const open = useTabOpen();
+  const unranked = open && data?.unranked ? `${repo} ${ask.sort}` : "";
   useEffect(() => {
     if (!unranked || told.has(unranked)) return;
     told.add(unranked);
@@ -217,11 +219,11 @@ function Folders({ repo, asked }: { repo: string; asked: Asked }) {
   const { t } = useTranslation(["search", "shell"]);
   const { ask, change } = asked;
   const { mode } = ask.folders;
-  const query = useQuery(foldersQuery(repo, ask));
+  const query = useTabQuery(foldersQuery(repo, ask));
   const { data } = query;
   const label = useRepoLabel();
   const { rows, onVisible } = useFolderRows(repo, ask.view, data?.rows ?? [], label(repo));
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const may = usePermissions(repo);
   const [picked, setPicked] = useState<FolderRow[]>([]);
   const [cleared, setCleared] = useState(0);

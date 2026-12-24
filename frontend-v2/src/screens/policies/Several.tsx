@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldsQuery, severalQuery, targetOf } from "@/data/policies";
 import { useWhyOff } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import { useSettled } from "@/look/settled";
 import { usePolicyName } from "@/panels/exclude/names";
 import { SECTIONS } from "@/panels/policy/drafts";
@@ -25,14 +25,14 @@ export function Several({ repo, picked, onDone }: { repo: string; picked: readon
   const policyName = usePolicyName(repo);
   const { shown } = useShown();
   const off = useWhyOff(repo, "non_destructive");
-  const { data: meta } = useQuery(fieldsQuery(repo));
+  const { data: meta } = useTabQuery(fieldsQuery(repo));
   const [values, setValues] = useState<Values>({});
   // Ticks the user changed; the others follow from the plan.
   const [ticks, setTicks] = useState<Readonly<Record<string, boolean>>>({});
   const settled = useSettled(JSON.stringify([picked, values]), 300);
   const [targets, fields] = JSON.parse(settled) as [string[], Values];
   const isAsking = targets.length >= ENOUGH && Object.keys(fields).length > 0;
-  const { data, error } = useQuery({ ...severalQuery(repo, targets, fields), enabled: isAsking });
+  const { data, error } = useTabQuery({ ...severalQuery(repo, targets, fields), enabled: isAsking });
   const plans = isAsking && Object.keys(values).length ? data?.filter((p) => p.field in values) ?? [] : [];
   const fieldOf = (path: string): Field | undefined => meta?.fields.find((f) => f.path === path);
   const say = (path: string, value: unknown): string => { const field = fieldOf(path); return field ? shown(field, value) : String(value); };

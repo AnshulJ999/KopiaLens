@@ -1,11 +1,11 @@
 import { Desktop } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
 import { actionFor } from "@/actions/action";
 import { crumbsOf, joinPath, useVolumes, type Volumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useIsPhone } from "@/look/layout";
 import { say } from "@/text/text";
@@ -67,9 +67,9 @@ const NO_ROWS: Row[] = [];
 
 /** The rows of a folder, or of all drives, as soon as Backblaze's side is known. */
 function useRows(repo: string, v: Volumes, folder: string) {
-  const top = useQuery({ ...coverageDrivesQuery(repo), enabled: folder === "" });
-  const listed = useQuery({ ...coverageQuery(repo, folder), enabled: folder !== "" });
-  const { data: kopia, isError } = useQuery({ ...kopiaQuery(repo, folder), enabled: folder !== "" && v.here });
+  const top = useTabQuery({ ...coverageDrivesQuery(repo), enabled: folder === "" });
+  const listed = useTabQuery({ ...coverageQuery(repo, folder), enabled: folder !== "" });
+  const { data: kopia, isError } = useTabQuery({ ...kopiaQuery(repo, folder), enabled: folder !== "" && v.here });
   const rows = useMemo((): Row[] => {
     if (!folder) {
       return (top.data?.drives ?? []).map((d) => ({

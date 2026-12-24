@@ -1,10 +1,11 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { savePrefs } from "@/state/prefs";
 import { appQuery } from "./app";
 import { repoKey } from "./areas";
 import { queryClient } from "./client";
+import { useTabQuery } from "./tabQuery";
 
 /** "user@computer:folder" → its two halves. */
 export const ownerOf = (source: string): string => source.split(":")[0] ?? "";
@@ -24,7 +25,7 @@ const DRAFT = "BLINKDISK-DRAFT-";
 /** A source by its folder, with its owner where two computers back up the same one. */
 export function useSourceName(repo: string): (source: string) => string {
   const { t } = useTranslation("common");
-  const { data: sources = [] } = useQuery(sourcesQuery(repo));
+  const { data: sources = [] } = useTabQuery(sourcesQuery(repo));
   const holders = new Map<string, number>();
   for (const s of sources) holders.set(folderKey(s), (holders.get(folderKey(s)) ?? 0) + 1);
   return (source) => {
@@ -63,9 +64,9 @@ export interface OwnerFilter {
 
 /** Whose backups a repository's screens show. Remembered per repository. */
 export function useOwnerFilter(repo: string): OwnerFilter {
-  const { data: sources = [] } = useQuery(sourcesQuery(repo));
-  const { data: mine = "" } = useQuery(clientQuery(repo));
-  const { data: saved } = useQuery({ ...appQuery, select: (s) => s.settings.kopialens?.owner_filter_by_repo as Record<string, string> | undefined });
+  const { data: sources = [] } = useTabQuery(sourcesQuery(repo));
+  const { data: mine = "" } = useTabQuery(clientQuery(repo));
+  const { data: saved } = useTabQuery({ ...appQuery, select: (s) => s.settings.kopialens?.owner_filter_by_repo as Record<string, string> | undefined });
   const value = saved?.[repo] ?? "all";
   const owners = [...new Set(sources.map(ownerOf))].toSorted();
   return {

@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { i18next } from "@/text/i18n";
 import { appQuery } from "@/data/app";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { cn } from "@/ui/cn";
 import type { MenuEntry } from "@/ui/menu/entries";
@@ -41,7 +41,7 @@ export const filesText = (count: number): string => i18next.t("backblaze:filesOn
 
 /** The entries every table's "…" has: its rows as a file, and its layout. */
 export function useTableEntries<Row>(repo: string, spec: TableSpec<Row>, rows: readonly Row[], name: string): MenuEntry[] {
-  const { data: record } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: record } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const { exportCsv, layout } = tableEntries(spec, rows, { name, repo: record });
   return [exportCsv, "line", layout];
 }

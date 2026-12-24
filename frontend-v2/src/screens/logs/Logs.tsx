@@ -1,5 +1,5 @@
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { type QueryKey, useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryKey, useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
@@ -9,7 +9,8 @@ import { usePermissions } from "@/data/permissions";
 import { useRepoLabel } from "@/data/repoNames";
 import { useDesign } from "@/look/design";
 import { useIsPhone } from "@/look/layout";
-import { useTabOpen } from "@/shell/tabOpen";
+import { useRefresh } from "@/data/refresh";
+import { useTabQuery } from "@/data/tabQuery";
 import { savePrefs, usePref } from "@/state/prefs";
 import { cn } from "@/ui/cn";
 import { Help } from "@/ui/Help";
@@ -28,12 +29,12 @@ import { type AuditRow, auditTable, type JobRow, jobsTable, type NoticeRow, noti
 /** The rows of the open section. The others are asked for once they are looked at. */
 function useSection(view: View, of: string, groups: readonly Group[]) {
   const label = useRepoLabel();
-  const open = useTabOpen();
+
   const nameOf = (repo: string | null | undefined) => (repo ? label(repo) : "");
   const isOf = ({ repo }: { repo?: string | null }) => !of || repo === of;
-  const audit = useQuery({ ...auditQuery(of, groups), enabled: open && view === "audit" });
-  const jobs = useQuery({ ...pastJobsQuery, enabled: open && view === "activity" });
-  const runs = useQuery({ ...indexRunsQuery, enabled: open && view === "indexing" });
+  const audit = useTabQuery({ ...auditQuery(of, groups), enabled: view === "audit" });
+  const jobs = useTabQuery({ ...pastJobsQuery, enabled: view === "activity" });
+  const runs = useTabQuery({ ...indexRunsQuery, enabled: view === "indexing" });
   const notices = useNotices((s) => s.notices);
   return {
     counts: audit.data?.counts,
@@ -57,14 +58,16 @@ export function Logs({ repo }: { repo: string }) {
   const saved = usePref("audit_groups");
   const groups = Array.isArray(saved) ? GROUPS.filter((g) => saved.includes(g)) : (["changes"] as const);
   const small = useDesign<"small" | "table">("logstext", "small") === "small";
-  const { data: repos = [] } = useQuery({ ...appQuery, select: (s) => s.repos });
+  const { data: repos = [] } = useTabQuery({ ...appQuery, select: (s) => s.repos });
   const section = useSection(view, at.of, groups);
-  const { data: hasDebug = false } = useQuery({ ...appLogQuery(at.file, at.level), enabled: view === "app", select: (log) => log.debug_available });
+  const { data: hasDebug = false } = useTabQuery({ ...appLogQuery(at.file, at.level), enabled: view === "app", select: (log) => log.debug_available });
   const [asked, setAsked] = useState(false);
   const reading = useIsFetching({ queryKey: KEYS[view] }) > 0;
+  const readAgain = () => client.invalidateQueries({ queryKey: KEYS[view] });
+  useRefresh(readAgain);
   const refresh = async () => {
     setAsked(true);
-    await client.invalidateQueries({ queryKey: KEYS[view] });
+    await readAgain();
     setAsked(false);
   };
   const toggle = (group: Group) => void savePrefs({ audit_groups: (groups as readonly Group[]).includes(group) ? groups.filter((g) => g !== group) : [...groups, group] }).catch(notifyFailure);

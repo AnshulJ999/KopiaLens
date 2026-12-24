@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
 import { appQuery } from "@/data/app";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useIsPhone } from "@/look/layout";
 import { useTabOpen } from "@/shell/tabOpen";
@@ -11,7 +11,7 @@ import { Breadcrumbs } from "@/ui/Breadcrumbs";
 import { openSettings } from "@/panels/settings/openSettings";
 import { Button } from "@/ui/Button";
 import { Help } from "@/ui/Help";
-import { Loading } from "@/ui/Loading";
+
 import { tableEntries } from "@/ui/table/menu";
 import { Table } from "@/ui/table/Table";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
@@ -81,9 +81,9 @@ export function Excluded({ repo }: { repo: string }) {
   const [view, change] = useView(repo, "excluded", EXCLUDED);
   const { folder } = view;
   const show = SHOWN.find((s) => s === view.show) ?? "excluded";
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
-  const top = useQuery(drivesQuery(repo));
-  const listed = useQuery({ ...listQuery(repo, folder), enabled: folder !== "" });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const top = useTabQuery(drivesQuery(repo));
+  const listed = useTabQuery({ ...listQuery(repo, folder), enabled: folder !== "" });
   const scanning = top.data?.disk_lookup.provider === "scan";
   const open = useTabOpen();
   useEffect(() => (open && scanning ? leaveScans : undefined), [open, scanning]);
@@ -92,14 +92,14 @@ export function Excluded({ repo }: { repo: string }) {
   const { line, tip } = useLine(listed.data, top.data, folder);
   const asked = drives ? top : listed;
   if (asked.error && !asked.data) return <ViewError title={t("excluded:failed")} error={asked.error} onRetry={() => void asked.refetch()} />;
-  if (!top.data) return <Loading />;
-
+  const disk = top.data?.disk_lookup;
   const answer = drives ? undefined : listed.data;
-  const all = drives ? top.data.drives.map(driveRow) : (answer?.items ?? []).map(entryRow(answer?.folder ?? folder, answer?.backed_up_as ?? null));
+  const all = drives ? (top.data?.drives ?? []).map(driveRow) : (answer?.items ?? []).map(entryRow(answer?.folder ?? folder, answer?.backed_up_as ?? null));
   const rows = all.filter((row) => shows(show, row));
-  const scans = drives ? top.data.disk_lookup.scans : answer?.scans ?? [];
-  const canRead = top.data.everything_ok;
-  const path = <Breadcrumbs crumbs={[{ id: "", label: t("excluded:locations") }, ...crumbsOf(top.data.drives, folder)]} onOpen={(to) => openLocation(repo, to)} />;
+  const scans = drives ? disk?.scans ?? [] : answer?.scans ?? [];
+  // Until it is known, the table waits for its rows like any other.
+  const canRead = top.data?.everything_ok ?? true;
+  const path = <Breadcrumbs crumbs={[{ id: "", label: t("excluded:locations") }, ...crumbsOf(top.data?.drives ?? [], folder)]} onOpen={(to) => openLocation(repo, to)} />;
   const items: ToolItem[] = [
     { id: "show", choice: t("excluded:show.label"), beside: true, testId: "excluded-show", leaves: 2, value: show, choices: SHOWN.map((id) => ({ id, label: t(`excluded:show.${id}`) })), onChoose: (next) => change({ show: next }) },
     ...(phone ? [] : [{ id: "path", least: 13, node: path }]),
@@ -111,7 +111,7 @@ export function Excluded({ repo }: { repo: string }) {
     <section className="flex h-full flex-col gap-2">
       <Toolbar items={items} menu={canRead ? [exportCsv, layout] : []} label={t("shell:tabs.excluded")} />
       {phone && path}
-      {!canRead && <NoDisk disk={top.data.disk_lookup} />}
+      {!canRead && disk && <NoDisk disk={disk} />}
       {answer?.not_indexed && <div data-testid="not-indexed" className="flex shrink-0 flex-wrap items-center gap-3 rounded border border-bd p-3 text-sm"><p>{t("excluded:notIndexed")}</p><DiskSettings /></div>}
       {scans.map((scan) => <Counting key={scan.id} repo={repo} scan={scan} />)}
       {canRead && <Table spec={spec} rows={rows} may={may} about={folder} waiting={asked.isPlaceholderData || asked.isPending} />}

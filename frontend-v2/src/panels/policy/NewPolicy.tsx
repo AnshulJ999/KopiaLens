@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { hostQuery } from "@/data/host";
 import { ownerOf } from "@/data/owners";
 import { fieldsQuery, overviewQuery } from "@/data/policies";
+import { useTabQuery } from "@/data/tabQuery";
 import { Button } from "@/ui/Button";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
@@ -20,9 +20,9 @@ function Buttons({ onOpen }: { onOpen: () => boolean }) {
 
 function NewPolicy({ repo, onOpen, onClose }: { repo: string; onOpen: (target: string) => void; onClose: () => void }) {
   const { t } = useTranslation(["policy", "folders", "sources"]);
-  const { data: overview } = useQuery(overviewQuery(repo));
-  const { data: client } = useQuery({ ...fieldsQuery(repo), select: (m) => m.client });
-  const { data: windows } = useQuery({ ...hostQuery, select: (h) => h.os === "windows" });
+  const { data: overview } = useTabQuery(overviewQuery(repo));
+  const { data: client } = useTabQuery({ ...fieldsQuery(repo), select: (m) => m.client });
+  const { data: windows } = useTabQuery({ ...hostQuery, select: (h) => h.os === "windows" });
   const owners = [...new Set(overview?.sources.map((s) => ownerOf(s.source)))];
   const mine = client?.user && client.host ? `${client.user}@${client.host}` : owners[0] ?? "";
   const [chosen, setChosen] = useState<string | null>(null);

@@ -35,7 +35,8 @@ Add `?lang=stretched` in development to see every text a third longer, the way a
 ## Rules the pieces rely on
 
 - **Requests** go through `api`. Column values worked out in the background use `api.fill`, which leaves the browser's connections free for clicks.
-- **Answers** are kept under `repoKey(area, repo, ...inputs)`. After something changes, call `markStale` with what happened; never clear or reload by hand.
+- **Answers** are kept under `repoKey(area, repo, ...inputs)`. After something changes, call `markStale` with what happened; never clear or reload by hand. A screen asks with `useTabQuery` (`data/tabQuery.ts`): behind another tab it asks for nothing, and opened again it shows what it had and asks anew when that is more than a minute old. What the header's Refresh does beyond that, a screen says with `useRefresh`.
+- **Tabs that load before they are opened** (`shell/ahead.ts`): the one the pointer rests on when its first answer is slow, and quietly the ones that cost the server little. The server runs what they ask for behind everything a click asks for. A tab whose answer can start kopia or a disk scan never loads this way.
 - **Tables** are described with `Column` (`ui/table/columns.ts`). A cell says what it is, and the table draws it. Nothing outside `ui/table/engine` knows which table library is used.
 - **Actions** (`actions/action.ts`) carry their label, icon, permission, Pro feature and confirm. Menus, buttons and shortcuts are built from them.
 - **Panels** use `Panel` (`ui/panel`) for their frame and `ask()` (`ui/confirm`) for a question. While one is open, or rows are selected, new data waits (`data/held.ts`).
@@ -46,6 +47,6 @@ Add `?lang=stretched` in development to see every text a third longer, the way a
 - **Messages:** what a click did goes through `ui/notice`; a lasting problem is a banner (`shell/Banners.tsx`); a view that couldn't load says so in its own place (`ui/ViewError.tsx`).
 - **Texts** live in the text files, as whole sentences with plural forms (`_one`, `_other`). A wrong key or a missing value fails `npm run check`.
 - **Preferences** are saved with `savePrefs`, only what changed.
-- **Motion** (`look/motion.css`): a tab waits for its first content before it takes the place of the one before, so what stands in for something still loading is `Loading`, or calls `useStillLoading`. A choice inside a page or panel goes in `Settling`, what folds in `Fold` or a plain `<details>`. Nothing that a table has to be laid out again for is animated.
+- **Motion** (`look/motion.css`): a tab waits a moment for its first content before it takes the place of the one before, so what stands in for something still loading is `Loading`, or calls `useStillLoading`. A table's first rows come in softly. A choice inside a page or panel goes in `Settling`, what folds in `Fold` or a plain `<details>`. Nothing that a table has to be laid out again for is animated.
 - **Names for tests** are in `ui/testids.ts`.
 - **Two layouts:** `phone:` for the phone layout, `touch:` for larger hit areas and anything that would otherwise need a right-click or a hover.

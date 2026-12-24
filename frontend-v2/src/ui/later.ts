@@ -14,7 +14,7 @@ export const later: typeof lazy = (load) => {
 
 const SOON = 200;
 /** Safari has no requestIdleCallback. */
-const whenIdle = (run: () => void): unknown => ("requestIdleCallback" in window ? requestIdleCallback(run, { timeout: 5000 }) : setTimeout(run, SOON));
+export const whenIdle = (run: () => void): unknown => ("requestIdleCallback" in window ? requestIdleCallback(run, { timeout: 5000 }) : setTimeout(run, SOON));
 
 /** Fetches those parts one after another, while nothing else is going on. */
 export function fetchParts(): void {

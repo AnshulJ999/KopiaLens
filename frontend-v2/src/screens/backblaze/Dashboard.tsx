@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useVolumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { cn } from "@/ui/cn";
@@ -62,9 +62,9 @@ export function Dashboard({ repo }: { repo: string }) {
   const { t } = useTranslation("backblaze");
   const volumes = useVolumes(repo);
   const may = usePermissions(repo);
-  const overview = useQuery(overviewQuery(repo));
-  const { data: stats } = useQuery(statsQuery(repo));
-  const { data: churn } = useQuery(churnQuery(repo, { top: 40, depth: 2, collapse: true }));
+  const overview = useTabQuery(overviewQuery(repo));
+  const { data: stats } = useTabQuery(statsQuery(repo));
+  const { data: churn } = useTabQuery(churnQuery(repo, { top: 40, depth: 2, collapse: true }));
   const spec = useMemo(() => drivesTable(repo, volumes), [repo, volumes]);
   const beside = useDesign<"today" | "beside">("bzdashboard", "today") === "beside";
   if (!overview.data) return overview.error ? <ViewError title={t("failed")} error={overview.error} onRetry={() => void overview.refetch()} /> : null;

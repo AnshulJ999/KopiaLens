@@ -1,12 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import * as format from "@/format/format";
-import { useTabOpen } from "@/shell/tabOpen";
+
 import { cn } from "@/ui/cn";
 import { Loading } from "@/ui/Loading";
 import { Note } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
 import { appLogQuery } from "./data";
+import { useTabQuery } from "@/data/tabQuery";
 
 const isError = (level: string) => level === "ERROR" || level === "CRITICAL";
 const isWarning = (level: string) => level === "WARNING" || level === "WARN";
@@ -14,7 +14,7 @@ const isWarning = (level: string) => level === "WARNING" || level === "WARN";
 /** What KopiaLens wrote about itself. It stays a log: lines of any length, newest first. */
 export function AppLog({ file, level, small }: { file: string; level: string; small: boolean }) {
   const { t } = useTranslation("logs");
-  const { data, error, refetch } = useQuery({ ...appLogQuery(file, level), enabled: useTabOpen() });
+  const { data, error, refetch } = useTabQuery(appLogQuery(file, level));
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;
   return (
     <>

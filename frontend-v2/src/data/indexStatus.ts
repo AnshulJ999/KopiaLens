@@ -30,8 +30,4 @@ export async function startIndex(repo: string): Promise<void> {
   ]);
 }
 
-/** Reads kopia's snapshot list again, then loads the open view with it. */
-export async function refreshRepo(repo: string): Promise<void> {
-  await api.get("/api/sources", { query: { repo, force: true } });
-  await queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[1] === repo });
-}
+

@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { fieldsQuery } from "@/data/policies";
+import { useTabQuery } from "@/data/tabQuery";
 import { usePolicyName } from "@/panels/exclude/names";
 import { savePrefs } from "@/state/prefs";
 import { Button } from "@/ui/Button";
@@ -20,7 +20,7 @@ import { useShown } from "./values";
 /** A draft in words, one change per line. */
 export function useChangeLines(repo: string): (draft: Draft) => string[] {
   const { t } = useTranslation("policy");
-  const { data: fields = [] } = useQuery({ ...fieldsQuery(repo), select: (m) => m.fields });
+  const { data: fields = [] } = useTabQuery({ ...fieldsQuery(repo), select: (m) => m.fields });
   const { shown } = useShown();
   return (draft) => [
     ...Object.entries(draft.fields).map(([path, value]) => { const field = fields.find((f) => f.path === path); return `${field?.label ?? path}: ${value === null || !field ? t("inherit") : shown(field, value)}`; }),

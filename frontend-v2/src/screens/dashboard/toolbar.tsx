@@ -1,11 +1,11 @@
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { pauseAll, pauseChoices } from "@/actions/backups";
 import { useBackupsLine } from "@/actions/backupsLine";
 import { appQuery } from "@/data/app";
 import { engineQuery, resumeBackups } from "@/data/engine";
 import type { OwnerFilter } from "@/data/owners";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { showCommand } from "@/panels/command/CommandPanel";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
@@ -36,8 +36,8 @@ const PAGE_SIZES = ["all", "25", "50", "100"];
 
 export function DashboardToolbar({ repo, spec, rows, total, owners, pageSize, refreshing, onRefresh }: Props) {
   const { t } = useTranslation(["dashboard", "sources", "backups", "table", "shell"]);
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
-  const { data: allPaused = false } = useQuery({ ...engineQuery, select: (s) => !!s.pause?.on });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: allPaused = false } = useTabQuery({ ...engineQuery, select: (s) => !!s.pause?.on });
   const line = useBackupsLine(repo);
   const demo = !!here?.demo;
   const pauses: MenuEntry[] = allPaused

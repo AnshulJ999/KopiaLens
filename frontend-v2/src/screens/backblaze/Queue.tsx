@@ -1,8 +1,8 @@
 import { ArrowsInLineVertical } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { driveLabel, useCollapsedFolders, useVolumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useIsPhone } from "@/look/layout";
 import { savePrefs, usePref } from "@/state/prefs";
@@ -35,7 +35,7 @@ export function Queue({ repo }: { repo: string }) {
   const depth = Number(usePref("bz_queue_depth") ?? 1);
   const collapse = usePref("bz_queue_collapse") !== false;
   const canCollapse = useCollapsedFolders().length > 0;
-  const { data, error, refetch, isPlaceholderData } = useQuery(queueQuery(repo, { depth, collapse }));
+  const { data, error, refetch, isPlaceholderData } = useTabQuery(queueQuery(repo, { depth, collapse }));
   const rows = data?.by_folder ?? NO_ROWS;
   const menu = useTableEntries(repo, table, rows, t("shell:tabs.queue"));
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;

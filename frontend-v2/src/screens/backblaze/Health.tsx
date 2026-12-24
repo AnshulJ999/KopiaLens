@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useVolumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { cn } from "@/ui/cn";
 import { Help } from "@/ui/Help";
@@ -19,7 +19,7 @@ export function Health({ repo }: { repo: string }) {
   const { t } = useTranslation("backblaze");
   const volumes = useVolumes(repo);
   const may = usePermissions(repo);
-  const { data, error, refetch } = useQuery(healthQuery(repo));
+  const { data, error, refetch } = useTabQuery(healthQuery(repo));
   const spec = useMemo(() => countsTable(volumes), [volumes]);
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;
   const { ok, issues, notices, version, drives } = data;

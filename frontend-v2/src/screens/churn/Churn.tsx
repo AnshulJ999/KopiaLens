@@ -1,9 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { useSourceName } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
+import { useRefresh } from "@/data/refresh";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useIsPhone } from "@/look/layout";
 import { savePrefs, usePref } from "@/state/prefs";
@@ -40,10 +42,11 @@ export function Churn({ repo }: { repo: string }) {
   const view = VIEWS.find((v) => v === saved[0]) ?? "folder";
   const days = DAYS.find((d) => d === saved[1]) ?? "30";
   const depth = DEPTHS.find((d) => d === saved[2]) ?? "4";
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const query = churnQuery(repo, days, depth);
-  const { data, error, isPlaceholderData, refetch } = useQuery(query);
+  const { data, error, isPlaceholderData, refetch } = useTabQuery(query);
   const recompute = useMutation({ mutationFn: () => askAnew(repo, days, depth), onSuccess: (fresh) => client.setQueryData(query.queryKey, fresh), onError: notifyFailure });
+  useRefresh(async () => client.setQueryData(query.queryKey, await askAnew(repo, days, depth)));
   const { stored, onVisible } = useStored(repo);
   const folders = useMemo(() => folderTable(repo), [repo]);
   const sources = useMemo(() => sourceTable(repo), [repo]);

@@ -138,7 +138,7 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, pick, cleared = 0, o
   }, [layout]);
 
   return (
-    <div className={cn("relative min-h-0 flex-1", waiting && "kl-waiting")}>
+    <div className={cn("relative min-h-0 flex-1", waiting && (rows.length ? "kl-waiting" : "kl-first"))}>
       {/* The engine adds class names of its own to this element, so it never gets others here. */}
       <div ref={host} role="grid" aria-busy={waiting} data-testid={testId.table(spec.id)} tabIndex={0} className="kl-table h-full" />
       {rows.every((row) => spec.plain?.(row)) && !waiting && (

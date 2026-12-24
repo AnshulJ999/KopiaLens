@@ -1,9 +1,10 @@
 import { CaretDown, CaretRight, PencilSimple } from "@phosphor-icons/react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { folderOf } from "@/data/owners";
 import { GLOBAL, ignoreFilesQuery, type RulePrice, rulePricesQuery, storedPricesQuery } from "@/data/policies";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useSettled } from "@/look/settled";
 import { usePolicyName } from "@/panels/exclude/names";
@@ -26,11 +27,11 @@ interface Row { rule: string; state: State; price: RulePrice | undefined; nth: n
 /** What each rule keeps out: the nightly's figures, and for a small policy without them, worked out now. */
 function usePrices({ repo, target, detail, draft }: Editing) {
   const own = detail?.rules.own ?? [];
-  const stored = useQuery(storedPricesQuery(repo, target));
+  const stored = useTabQuery(storedPricesQuery(repo, target));
   const known = new Map(stored.data?.results.map((p) => [p.pattern, p]));
   const isMissing = own.some((rule) => known.get(rule)?.files === undefined);
   // At Global one question goes out to every source, so there the nightly's figures have to do.
-  const live = useQuery({ ...rulePricesQuery(repo, target, own), enabled: target !== GLOBAL && !stored.isPending && own.length > 0 && isMissing });
+  const live = useTabQuery({ ...rulePricesQuery(repo, target, own), enabled: target !== GLOBAL && !stored.isPending && own.length > 0 && isMissing });
   for (const p of live.data ?? []) known.set(p.pattern, p);
   const added = useQueries({ queries: draft.add.map((rule) => ({ ...rulePricesQuery(repo, target, [rule]), enabled: target !== GLOBAL })) });
   draft.add.forEach((rule, i) => { const [price] = added[i]?.data ?? []; if (price) known.set(rule, price); });
@@ -89,7 +90,7 @@ function AddRule({ e, own }: { e: Editing; own: readonly string[] }) {
   const isThere = draft.add.includes(rule) || own.includes(rule);
   const settled = useSettled(rule, 400);
   const isGlobal = target === GLOBAL;
-  const { data } = useQuery({ ...rulePricesQuery(repo, target, [settled]), enabled: !isGlobal && settled !== "" });
+  const { data } = useTabQuery({ ...rulePricesQuery(repo, target, [settled]), enabled: !isGlobal && settled !== "" });
   const price = rule && settled === rule ? data?.[0] : undefined;
   const add = () => {
     if (!rule || isThere) return;
@@ -113,7 +114,7 @@ function AddRule({ e, own }: { e: Editing; own: readonly string[] }) {
 
 function IgnoreFiles({ e: { repo, target, isNew } }: { e: Editing }) {
   const { t } = useTranslation(["policy", "files"]);
-  const { data } = useQuery({ ...ignoreFilesQuery(repo, target), enabled: !isNew });
+  const { data } = useTabQuery({ ...ignoreFilesQuery(repo, target), enabled: !isNew });
   if (!data) return null;
   return (
     <div>

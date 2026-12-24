@@ -56,28 +56,31 @@ export function App() {
   if (setup?.needed) return <><Suspense fallback={<Starting />}><Setup /></Suspense><DocsHost /></>;
   if (!data) return <Starting />;
   const repo = data.repos.find((r) => r.id === open);
-  // An address that names nothing here.
-  if (!repo && data.repos.length) return <Navigate to="/" search={{}} replace />;
-  if (!repo) return <div className="flex h-full flex-col"><NoRepository /><PanelHost /><JobPanelHost /><ConfirmHost /><ProNotice onEnter={enterLicence} /><DocsHost /></div>;
   const saved = data.settings.kopialens?.tab_order;
-  const tabs = tabsOf(repoKind(repo), Array.isArray(saved) ? saved.map(String) : []);
+  const tabs = repo ? tabsOf(repoKind(repo), Array.isArray(saved) ? saved.map(String) : []) : [];
+  // The windows stand in one place whatever the page behind them is, so one stays open while the first repository is added.
   return (
     <div className="flex h-full flex-col">
-      <Header repos={data.repos} open={repo} tabs={tabs} />
-      {tab && !phone && (
-        <div className="shrink-0 border-b border-bd-soft bg-chrome px-3">
-          <TabStrip open={{ repo: repo.id, tab }} tabs={tabs} repos={data.repos} />
-        </div>
-      )}
-      <main className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 phone:px-3">
-        <Banners open={repo} />
-        <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, rowHeight, icons])} open={{ repo: repo.id, tab }} tabs={tabs} />}</div>
-      </main>
-      {phone && <BottomBar tabs={tabs} open={repo} />}
-      <ThingHost />
+      {repo ? (
+        <>
+          <Header repos={data.repos} open={repo} tabs={tabs} />
+          {tab && !phone && (
+            <div className="shrink-0 border-b border-bd-soft bg-chrome px-3">
+              <TabStrip open={{ repo: repo.id, tab }} tabs={tabs} repos={data.repos} />
+            </div>
+          )}
+          <main className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 phone:px-3">
+            <Banners open={repo} />
+            <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, rowHeight, icons])} open={{ repo: repo.id, tab }} tabs={tabs} />}</div>
+          </main>
+          {phone && <BottomBar tabs={tabs} open={repo} />}
+          <ThingHost />
+          <Unlock />
+        </>
+        // An address that names nothing here leads to the first repository.
+      ) : data.repos.length ? <Navigate to="/" search={{}} replace /> : <NoRepository />}
       <PanelHost />
       <JobPanelHost />
-      <Unlock />
       <ConfirmHost />
       <ProNotice onEnter={enterLicence} />
       <DocsHost />

@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
 import { actionFor } from "@/actions/action";
 import { crumbsOf, driveRoot, joinPath, useVolumes, type Volumes } from "@/data/backblaze";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import { useIsPhone } from "@/look/layout";
 import { savePrefs, usePref } from "@/state/prefs";
 import { Breadcrumbs } from "@/ui/Breadcrumbs";
@@ -75,8 +75,8 @@ export function Tree({ repo }: { repo: string }) {
   const drive = [view.drive, saved].find((d) => d && known(d)) ?? volumes.drives[0]?.drive ?? "";
   const every = drive === EVERY_DRIVE;
   const folder = view.folder || (every || !drive ? "" : driveRoot(volumes, drive));
-  const listed = useQuery({ ...folderQuery(repo, folder), enabled: folder !== "" });
-  const top = useQuery({ ...overviewQuery(repo), enabled: folder === "" });
+  const listed = useTabQuery({ ...folderQuery(repo, folder), enabled: folder !== "" });
+  const top = useTabQuery({ ...overviewQuery(repo), enabled: folder === "" });
   const asked = folder ? listed : top;
   const drives = folder === "";
   const spec = useMemo(() => treeTable(repo, volumes, drives), [repo, volumes, drives]);

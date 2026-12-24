@@ -1,9 +1,9 @@
 import { ArrowClockwise, ArrowLeft } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
 import { GLOBAL, overviewQuery } from "@/data/policies";
+import { useTabQuery } from "@/data/tabQuery";
 import { useIsPhone } from "@/look/layout";
 import { showPolicyBackups } from "@/panels/policy/Backups";
 import { countAll, useCreated, useDrafts } from "@/panels/policy/drafts";
@@ -36,7 +36,7 @@ export function Policies({ repo }: { repo: string }) {
   const { t } = useTranslation("policy");
   const phone = useIsPhone();
   const [{ policy }, change] = useView(repo, "policies", POLICIES);
-  const { data: overview, error, isFetching, refetch } = useQuery(overviewQuery(repo));
+  const { data: overview, error, isFetching, refetch } = useTabQuery(overviewQuery(repo));
   const drafts = useDrafts(repo);
   const created = useCreated(repo);
   const [filter, setFilter] = useState("");

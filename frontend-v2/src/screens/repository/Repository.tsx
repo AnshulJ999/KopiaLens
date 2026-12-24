@@ -1,12 +1,14 @@
 import { ArrowClockwise, CaretRight, CheckCircle, Info, Warning } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { appQuery } from "@/data/app";
 import { jobsQuery } from "@/data/jobs";
 import { useWhyOff } from "@/data/permissions";
+import { useRefresh } from "@/data/refresh";
 import { readStatsAgain, type RepositoryStats, statsQuery } from "@/data/stats";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { showCommand } from "@/panels/command/CommandPanel";
 import { startJob } from "@/panels/job/job";
@@ -160,7 +162,7 @@ const RAW = "max-h-72 overflow-auto rounded bg-surface2 p-2 font-mono text-(leng
 
 function Raw({ repo, stats }: { repo: string; stats: RepositoryStats }) {
   const { t } = useTranslation("repository");
-  const { data: running = false } = useQuery({ ...jobsQuery, select: (all) => all.some((j) => j.kind === "blob_stats" && j.repo === repo && j.state === "running") });
+  const { data: running = false } = useTabQuery({ ...jobsQuery, select: (all) => all.some((j) => j.kind === "blob_stats" && j.repo === repo && j.state === "running") });
   const run = async () => {
     if (await ask({ title: t("blobs.ask"), note: t("blobs.note"), confirm: t("blobs.run") })) await startJob("blob_stats", repo, {}, t("blobs.job"));
   };
@@ -188,7 +190,7 @@ function useRetentionIssue({ status, checked, mismatches, failed, at, detail }: 
 }
 
 function Loaded({ repo, stats }: { repo: string; stats: RepositoryStats }) {
-  const { data: demo = false } = useQuery({ ...appQuery, select: (s) => !!s.repos.find((r) => r.id === repo)?.demo });
+  const { data: demo = false } = useTabQuery({ ...appQuery, select: (s) => !!s.repos.find((r) => r.id === repo)?.demo });
   const { parsed } = stats;
   const issue = useRetentionIssue(parsed.retention_check);
   return (
@@ -210,8 +212,9 @@ export function Repository({ repo }: { repo: string }) {
   const { t } = useTranslation(["repository", "shell"]);
   const client = useQueryClient();
   const query = statsQuery(repo);
-  const { data, error, refetch } = useQuery(query);
+  const { data, error, refetch } = useTabQuery(query);
   const again = useMutation({ mutationFn: () => readStatsAgain(repo), onSuccess: (fresh) => client.setQueryData(query.queryKey, fresh), onError: notifyFailure });
+  useRefresh(async () => client.setQueryData(query.queryKey, await readStatsAgain(repo)));
   if (!data) return error ? <ViewError title={t("repository:failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;
   const updated = t("repository:updated", { when: when(data.computed_at) });
   const items: ToolItem[] = [

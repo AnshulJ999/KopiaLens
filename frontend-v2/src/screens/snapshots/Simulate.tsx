@@ -1,11 +1,11 @@
 import { ArrowLeft, DotsThree } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openTab } from "@/address/view";
 import { appQuery } from "@/data/app";
 import { folderKey, folderOf, useSourceName } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import { pinPill, type RetentionChips, retentionPill, useRetentionChips } from "@/look/retention";
 import { savePrefs, usePref } from "@/state/prefs";
 import { say } from "@/text/text";
@@ -62,7 +62,7 @@ export function Simulate({ repo, place: { source, every, sources, choose, show }
   const sourceName = useSourceName(repo);
   const choices = useSourceChoices(repo, sources);
   const { chips, style } = useRetentionChips();
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const saved = usePref("sim_policy_by_repo") as Record<string, Policy> | undefined;
   const first = useFirstPolicy(repo);
   const [typed, setTyped] = useState<Partial<Record<keyof Policy, string>>>({});

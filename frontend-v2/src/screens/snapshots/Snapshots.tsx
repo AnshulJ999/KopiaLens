@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PickedSnapshot } from "@/actions/snapshots";
@@ -7,6 +7,7 @@ import { EVERY_SOURCE, folderOf, useSourceName } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
 import { usePicks } from "@/data/picks";
 import { analysisQuery, analyze, snapshotListQuery } from "@/data/snapshots";
+import { useTabQuery } from "@/data/tabQuery";
 import { useIsPhone } from "@/look/layout";
 import { useRetentionChips } from "@/look/retention";
 import { showCommand } from "@/panels/command/CommandPanel";
@@ -36,11 +37,11 @@ function List({ repo, place: { source, every, sources, owners, choose, show } }:
   const may = usePermissions(repo);
   const sourceName = useSourceName(repo);
   const { chips, style } = useRetentionChips();
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const server = !!here && repoKind(here) === "server";
   const demo = !!here?.demo;
-  const { data, error, isPlaceholderData, isPending, refetch } = useQuery({ ...snapshotListQuery(repo, source), placeholderData: keepPreviousData });
-  const { data: whole } = useQuery({ ...analysisQuery(repo), enabled: !server });
+  const { data, error, isPlaceholderData, isPending, refetch } = useTabQuery({ ...snapshotListQuery(repo, source), placeholderData: keepPreviousData });
+  const { data: whole } = useTabQuery({ ...analysisQuery(repo), enabled: !server });
   const pick = usePicks((all) => all[repo]);
   const [picked, setPicked] = useState<PickedSnapshot[]>([]);
   const owner = owners.value === "all" ? null : owners.value === "me" ? owners.mine : owners.value;

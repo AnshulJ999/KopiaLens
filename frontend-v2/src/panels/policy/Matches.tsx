@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSourceName } from "@/data/owners";
 import { matchesQuery } from "@/data/policies";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { nameOf, parentOf, separatorOf } from "@/format/paths";
 import { showPanel } from "@/ui/panel/open";
@@ -17,7 +17,7 @@ function Matches({ repo, target, pattern, mode: first, rules, onClose }: Asked &
   const sourceName = useSourceName(repo);
   const [mode, setMode] = useState(first);
   const [chosen, setChosen] = useState<string | null>(null);
-  const { data, error, isPending } = useQuery(matchesQuery(repo, { target, pattern, mode, source: chosen, rules: mode === "disk" && rules.length ? rules : null }));
+  const { data, error, isPending } = useTabQuery(matchesQuery(repo, { target, pattern, mode, source: chosen, rules: mode === "disk" && rules.length ? rules : null }));
   const byFolder = Object.entries(Object.groupBy(data?.items ?? [], (m) => parentOf(m.path) ?? m.path)).map(([folder, items = []]) => ({ folder, items, bytes: items.reduce((sum, m) => sum + (m.size ?? 0), 0) })).toSorted((a, b) => b.bytes - a.bytes);
   const note = error?.message ?? data?.error ?? data?.note;
   return (

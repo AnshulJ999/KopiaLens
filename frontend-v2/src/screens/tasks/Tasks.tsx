@@ -1,5 +1,4 @@
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { changeView, useView } from "@/address/view";
@@ -11,7 +10,8 @@ import { figuresOf, progressOf, secondsOf, type Task, tasksQuery } from "@/data/
 import { useIsPhone } from "@/look/layout";
 import { useNow } from "@/look/now";
 import { MountList } from "@/panels/mounts/MountList";
-import { useTabOpen } from "@/shell/tabOpen";
+import { useRefresh } from "@/data/refresh";
+import { useTabQuery } from "@/data/tabQuery";
 import { savePrefs, usePref } from "@/state/prefs";
 import { say } from "@/text/text";
 import { Help } from "@/ui/Help";
@@ -67,13 +67,14 @@ export function Tasks({ repo }: { repo: string }) {
   const may = usePermissions(repo);
   const label = useRepoLabel();
   const [view, change] = useView(repo, "tasks", TASKS);
-  const open = useTabOpen();
+
   const now = useNow(AGAIN);
   const hideRoutine = usePref("task_hide_routine") !== false;
-  const { data: repos = [] } = useQuery({ ...appQuery, select: (s) => s.repos.filter((r) => r.kind !== "backblaze") });
-  const { data: here } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
-  const { data: mounted = 0 } = useQuery({ ...mountsQuery, select: (all) => all.length });
-  const { data, error, isFetching, refetch } = useQuery({ ...tasksQuery, enabled: open, refetchInterval: AGAIN });
+  const { data: repos = [] } = useTabQuery({ ...appQuery, select: (s) => s.repos.filter((r) => r.kind !== "backblaze") });
+  const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
+  const { data: mounted = 0 } = useTabQuery({ ...mountsQuery, select: (all) => all.length });
+  const { data, error, isFetching, refetch } = useTabQuery({ ...tasksQuery, refetchInterval: AGAIN });
+  useRefresh(() => refetch());
   const [asked, setAsked] = useState(false);
   const [closed, setClosed] = useState(0);
   if (!data) return error ? <ViewError title={t("tasks:failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;

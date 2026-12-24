@@ -2,6 +2,9 @@ import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { repoKey } from "@/data/areas";
 
+/** What React Query tells about an answer that was asked for more than once. */
+interface Loads { data: DashboardData | undefined; dataUpdateCount: number }
+
 /** One folder kopia backs up, with its figures. */
 export interface DashboardRow {
   source: string;
@@ -37,13 +40,30 @@ const ask = (repo: string, refresh: boolean, signal?: AbortSignal) =>
 
 const SOON = 2000;
 const TRIES = 10;
+/** After this long without a try, waiting for new figures starts over. */
+const OVER = 60_000;
+const waits = new Map<string, { from: number; last: number }>();
 
-export const dashboardQuery = (repo: string) => queryOptions({
+/** Asks again soon while new figures are being worked out, a few times for each such wait. */
+function untilNew(repo: string, { data, dataUpdateCount }: Loads): number | false {
+  if (!data?.stale && !data?.stale_build_in_progress) {
+    waits.delete(repo);
+    return false;
+  }
+  const now = Date.now();
+  const before = waits.get(repo);
+  const from = before && now - before.last < OVER ? before.from : dataUpdateCount;
+  if (dataUpdateCount - from >= TRIES) return false;
+  waits.set(repo, { from, last: now });
+  return SOON;
+}
+
+/** `every`: how often an open Dashboard looks for new figures, in seconds; 0 never. */
+export const dashboardQuery = (repo: string, every = 0) => queryOptions({
   queryKey: repoKey("dashboard", repo),
   queryFn: ({ signal }) => ask(repo, false, signal),
   // Older figures show at once, and the new ones as soon as they are ready.
-  refetchInterval: ({ state }) =>
-    (state.data?.stale || state.data?.stale_build_in_progress) && state.dataUpdateCount <= TRIES ? SOON : false,
+  refetchInterval: ({ state }) => untilNew(repo, state) || (every > 0 && every * 1000),
 });
 
 /** Reads kopia's snapshot list again and works the figures out anew. */

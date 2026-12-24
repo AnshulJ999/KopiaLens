@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openTab } from "@/address/view";
 import { useSourceName } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
+import { useTabQuery } from "@/data/tabQuery";
 import { oldVersionsQuery } from "@/screens/search/data";
 import { type OldRow, oldVersionsTable } from "@/screens/search/tables";
 import { Button } from "@/ui/Button";
@@ -22,7 +22,7 @@ export function WorthPruning({ repo }: { repo: string }) {
   const [asked, setAsked] = useState(false);
   const may = usePermissions(repo);
   const sourceName = useSourceName(repo);
-  const { data, error, isFetching, refetch } = useQuery({ ...oldVersionsQuery(repo), enabled: asked });
+  const { data, error, isFetching, refetch } = useTabQuery({ ...oldVersionsQuery(repo), enabled: asked });
   const rows = (data?.rows ?? []).slice(0, LISTED).map((r): OldRow => ({ ...r, item: { repo, path: r.full_path, folder: false, source: r.source }, sourceName: sourceName(r.source) }));
   const said = error ? error.message : !data ? t("search:old.looking") : !data.ready ? t("search:old.later") : t("search:old.none");
   return (
