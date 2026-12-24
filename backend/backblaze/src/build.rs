@@ -62,6 +62,7 @@ fn read_block(block: &[u8], volume: &Volume, rules: &Rules) -> Part {
     let mut out = Part::default();
     let (separator, root) = (volume.separator(), lower(&volume.root()));
     let prefix = if separator == '/' { volume.mount.trim_end_matches('/') } else { "" };
+    let mount = lower(&volume.mount);
     let mut folder_now = String::new();
     let mut folded = String::new();
     for line in block.split(|b| *b == b'\n') {
@@ -85,7 +86,7 @@ fn read_block(block: &[u8], volume: &Volume, rules: &Rules) -> Part {
         }
         let keep = folded.len();
         folded.push_str(&lower(name));
-        out.rules.push(rules.of(&folded, &folded[keep..], &lower(&volume.mount)));
+        out.rules.push(rules.of(&folded, &folded[keep..], &mount));
         folded.truncate(keep);
         out.names.push(name);
         out.sizes.push(size);

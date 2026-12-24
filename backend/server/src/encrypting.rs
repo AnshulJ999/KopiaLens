@@ -367,6 +367,12 @@ pub fn catch_up_all(app: &App) {
     for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia") {
         catch_up(app, repo);
     }
+    // Backblaze's too, which only the highest level covers
+    if let Some(key) = app.own.vault.key().map(Key).filter(|_| crate::backblaze::is_pending(app, app.own.vault.covers_files()))
+        && let Err(e) = crate::backblaze::seal(app, &key, app.own.vault.covers_files())
+    {
+        tracing::error!("Backblaze's index doesn't stand as the encryption level asks: {e}");
+    }
 }
 
 /// Lets go of what a stopped run had saved when it stands otherwise than the level asks. It is only read again.
@@ -748,6 +754,7 @@ pub async fn reset(app: Shared, asked: Asked) -> Answer {
     let work = move || {
         // A run has its key from the start, and would write an index nobody can open any more
         let _closed = app.passes.keep_out(None).ok_or_else(|| conflict("an index pass is running - start over after it finishes"))?;
+        let _held = app.backblaze.hold().ok_or_else(|| conflict("Backblaze's data is being read - start over after it finishes"))?;
         Ok::<_, Refusal>(start_over(&app, &actor, with_copy))
     };
     sent(apart(work).await??)

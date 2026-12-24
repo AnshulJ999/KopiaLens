@@ -36,7 +36,7 @@ pub fn extension(folded_name: &str) -> &str {
 }
 
 fn given(value: Option<&String>) -> String {
-    value.filter(|v| *v != "*").map(|v| v.to_lowercase()).unwrap_or_default()
+    value.filter(|v| *v != "*").map(|v| lower(v)).unwrap_or_default()
 }
 
 fn patterns(xml: &str, source: &str, is_mac: bool) -> Vec<(Pattern, String)> {
@@ -83,7 +83,7 @@ impl Rules {
         for (at, _) in about.match_indices("<bzdirfilter") {
             let element = about[at..].split('>').next().unwrap_or_default();
             let Some(folder) = attribute(element, "dir").filter(|d| !d.is_empty() && attribute(element, "whichfiles") == Some("none")) else { continue };
-            let folder = folder.to_lowercase();
+            let folder = lower(folder);
             folders.push(match (is_mac, folder.get(1..2)) {
                 (true, _) if folder.ends_with('/') => folder,
                 (true, _) => folder + "/",
@@ -94,7 +94,7 @@ impl Rules {
         }
         folders.sort_unstable();
         folders.dedup();
-        let mut extensions: Vec<String> = attribute(&about, "excludefiletypes").unwrap_or_default().split(',').map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
+        let mut extensions: Vec<String> = attribute(&about, "excludefiletypes").unwrap_or_default().split(',').map(|e| lower(e.trim())).filter(|e| !e.is_empty()).collect();
         extensions.sort_unstable();
         extensions.dedup();
         let mut all = patterns(&text(&place.at(&["bzexcluderules_mandatory.xml"])), "mandatory", is_mac);

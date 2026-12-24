@@ -35,6 +35,8 @@ const SHORTEST_GAP: f64 = 300.0;
 const USUAL_GAP: f64 = 6.0 * 3600.0;
 const NAMED: usize = 300;
 const LOCKED: &str = "the Backblaze store is encrypted and locked - unlock KopiaLens";
+/// How long a change of the encryption level waits for a reading to end.
+const PATIENCE: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
 pub struct Backblaze {
@@ -43,8 +45,20 @@ pub struct Backblaze {
     loaded: Mutex<Option<(PathBuf, SystemTime, Arc<Files>)>>,
     asked: Mutex<Option<Instant>>,
     is_watched: AtomicBool,
+    /// Somebody works on the index. Two at once would write files of the same names.
     is_building: AtomicBool,
+    /// It has to be read once more when this reading ends, as when another folder was chosen meanwhile.
+    is_queued: AtomicBool,
     work: Mutex<Work>,
+}
+
+/// Keeps others from working on the index while this value lives.
+pub struct Held<'a>(&'a AtomicBool);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 struct Kept {
@@ -167,11 +181,32 @@ impl Backblaze {
         self.is_building.load(Ordering::Acquire)
     }
 
+    fn is_free_for_me(&self) -> bool {
+        !self.is_building.swap(true, Ordering::AcqRel)
+    }
+
+    /// `None`: somebody else works on the index.
+    pub fn hold(&self) -> Option<Held<'_>> {
+        self.is_free_for_me().then(|| Held(&self.is_building))
+    }
+
+    fn hold_patiently(&self) -> Option<Held<'_>> {
+        let begun = Instant::now();
+        loop {
+            let held = self.hold();
+            if held.is_some() || begun.elapsed() > PATIENCE {
+                return held;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
     /// The list of files. An empty one as long as there is none.
     fn files(&self, app: &App, place: &Place) -> Result<Arc<Files>, Refusal> {
         let folder = folder(app, &place.computer());
-        let Some(about) = Manifest::read(&folder) else { return Ok(Arc::default()) };
+        // The time first: a new index that comes in between is then read again instead of being missed
         let at = files::written(&folder).unwrap_or(SystemTime::UNIX_EPOCH);
+        let Some(about) = Manifest::read(&folder) else { return Ok(Arc::default()) };
         // Whoever comes second waits for the one that loads it
         let mut loaded = locked(&self.loaded);
         if let Some((path, when, files)) = loaded.as_ref().filter(|(path, when, _)| *path == folder && *when == at) {
@@ -339,12 +374,13 @@ fn build(app: &App, is_forced: bool) -> Result<(), String> {
 
 /// Reads it again behind the answer. `false`: that is going on already.
 pub fn start(app: &Shared, is_forced: bool) -> bool {
-    if app.backblaze.is_building.swap(true, Ordering::AcqRel) {
+    if !app.backblaze.is_free_for_me() {
         return false;
     }
     let app = app.clone();
     std::thread::spawn(move || {
         let me = &app.backblaze;
+        let held = Held(&me.is_building);
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&app, is_forced))).unwrap_or_else(|_| Err("reading Backblaze's data broke off".into()));
         let mut work = locked(&me.work);
         work.tried = app.now();
@@ -357,8 +393,11 @@ pub fn start(app: &Shared, is_forced: bool) -> bool {
             }
         }
         drop(work);
-        me.is_building.store(false, Ordering::Release);
+        drop(held);
         hand_back();
+        if me.is_queued.swap(false, Ordering::AcqRel) {
+            start(&app, false);
+        }
     });
     true
 }
@@ -478,19 +517,24 @@ pub fn left_over(app: &App) -> Vec<PathBuf> {
     out
 }
 
+/// Whether an index is encrypted that shouldn't be, or the other way round.
+pub fn is_pending(app: &App, encrypted: bool) -> bool {
+    all_folders(app).iter().filter_map(|p| Manifest::read(p)).any(|m| m.encrypted != encrypted)
+}
+
 /// How the index stands against what the level asks.
 pub fn sealing(app: &App) -> Value {
     let about = Manifest::read(&folder(app, &place(app).computer()));
-    let wanted = app.own.vault.covers_files();
-    let is_pending = all_folders(app).iter().filter_map(|p| Manifest::read(p)).any(|m| m.encrypted != wanted);
+    let is_pending = is_pending(app, app.own.vault.covers_files());
     json!({"repo": ID, "generation": about.as_ref().map(|a| a.generation), "encrypted": about.as_ref().is_some_and(|a| a.encrypted), "pending": is_pending, "exists": about.is_some()})
 }
 
-/// Encrypts or decrypts the indexes. How many tables were rewritten.
+/// Encrypts or decrypts the indexes, once nobody reads into them. How many tables were rewritten.
 pub fn seal(app: &App, key: &Key, encrypted: bool) -> Result<usize, String> {
-    if app.backblaze.is_building() {
-        return Err("Backblaze's data is being read".into());
+    if !app.backblaze.is_building() && !is_pending(app, encrypted) {
+        return Ok(0);
     }
+    let Some(_held) = app.backblaze.hold_patiently() else { return Err("Backblaze's data is still being read".into()) };
     let mut count = 0;
     for folder in all_folders(app) {
         if let Some(n) = files::reseal(&folder, key, encrypted).map_err(|e| e.to_string())? {
@@ -546,7 +590,8 @@ pub async fn status(app: Shared, _: Asked) -> Answer {
         let mut out = json!({
             "building": is_building, "progress": if is_building { now.progress } else { Value::Null }, "available": place.exists(), "last_run": now.last_run, "last_error": now.last_error,
             "last_check_ts": state.last_look, "last_reindex_ts": state.last_build, "pending": state.is_changed, "waiting_for_scan": state.waits_for_scan,
-            "folder_change_pending": is_building && state.last_build.is_none(), "last_scan": place.newest_scan(), "computer": place.computer(), "rebuild_queued": false,
+            "folder_change_pending": is_building && state.last_build.is_none(), "last_scan": place.newest_scan(), "computer": place.computer(),
+            "rebuild_queued": me.is_queued.load(Ordering::Acquire),
         });
         match drives(&app, &place) {
             Ok(all) => {
@@ -907,8 +952,8 @@ pub fn follow(app: &Shared, before: &Place) {
         return;
     }
     app.backblaze.forget();
-    if app.repos.list().get(ID).is_some() && place(app).exists() {
-        start(app, false);
+    if app.repos.list().get(ID).is_some() && place(app).exists() && !start(app, false) {
+        app.backblaze.is_queued.store(true, Ordering::Release);
     }
 }
 

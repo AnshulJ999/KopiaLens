@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use ahash::{AHashMap, AHashSet};
+use kopialens_index::text::lower;
 use serde_json::{Map, Value, json};
 
 use crate::history::{Record, State};
@@ -102,13 +103,13 @@ pub fn waiting(place: &Place) -> Vec<(String, u64)> {
 
 /// How a path counts in a list of folders: with one of those that count as a whole, or as a folder this deep.
 fn counts_for(path: &str, volumes: &Volumes, depth: usize, together: &[(String, String)]) -> String {
-    let folded = path.to_lowercase();
+    let folded = lower(path);
     let is_in = |t: &str| folded.strip_prefix(t).is_some_and(|rest| rest.is_empty() || rest.starts_with(volumes.separator()));
     together.iter().find(|(folded, _)| is_in(folded)).map_or_else(|| volumes.folder_at(path, depth), |(_, written)| written.clone())
 }
 
 fn in_lower_case(paths: &[String]) -> Vec<(String, String)> {
-    paths.iter().map(|p| (p.to_lowercase(), p.clone())).collect()
+    paths.iter().map(|p| (lower(p), p.clone())).collect()
 }
 
 pub fn queue(place: &Place, depth: usize, together: &[String]) -> Value {
