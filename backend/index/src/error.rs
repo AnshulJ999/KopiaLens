@@ -36,6 +36,12 @@ impl Error {
         Error::File { path: path.display().to_string(), source }
     }
 
+    /// Whether a file isn't what was once written.
+    pub fn is_damage(&self) -> bool {
+        matches!(self, Error::Damaged(_) | Error::Parquet(_) | Error::Arrow(_) | Error::Json(_))
+            || matches!(self, Error::File { source, .. } if source.kind() == std::io::ErrorKind::NotFound)
+    }
+
     pub fn table(path: &Path, source: impl std::fmt::Display) -> Self {
         Error::Damaged(format!("{}: {source}", path.display()))
     }

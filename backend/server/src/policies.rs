@@ -112,6 +112,11 @@ pub fn defined(app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
     app.policies.defined(app, repo)
 }
 
+/// The same from kopia, whatever is known already.
+pub fn read_again(app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+    app.policies.read(app, repo)
+}
+
 /// The ignore files in the newest snapshots, with their rules.
 async fn ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<Arc<Vec<IgnoreFile>>, Refusal> {
     let index = match app.indexes.get(&repo.id).await {

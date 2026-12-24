@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use kopialens_index::index::Index;
@@ -31,10 +31,13 @@ pub struct Indexes {
     /// Has the key of encrypted indexes.
     vault: Arc<Vault>,
     loaded: Mutex<HashMap<String, Loaded>>,
+    /// Indexes that were replaced, as long as a question still reads them.
+    older: Mutex<Vec<(String, Weak<Index>)>>,
     /// One load at a time per repository, so that several first questions share it.
     loading: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     taking_over: Mutex<HashSet<String>>,
     last_question: Mutex<Instant>,
+    began: Instant,
     /// Something waits for the questions to end.
     is_watched: AtomicBool,
 }
@@ -47,14 +50,17 @@ struct Loaded {
 
 impl Indexes {
     pub fn new(data: &Path, repos: Arc<Repos>, vault: Arc<Vault>) -> Self {
+        let began = Instant::now();
         Indexes {
+            began,
             data: data.to_path_buf(),
             repos,
             vault,
             loaded: Mutex::default(),
+            older: Mutex::default(),
             loading: Mutex::default(),
             taking_over: Mutex::default(),
-            last_question: Mutex::new(Instant::now()),
+            last_question: Mutex::new(began),
             is_watched: AtomicBool::new(false),
         }
     }
@@ -95,7 +101,10 @@ impl Indexes {
         let index = tokio::task::spawn_blocking(move || Index::load(Store::open(&folder, key)?, &rules)).await.map_err(|e| Refusal::failed(e.to_string()))??;
         let index = Arc::new(index);
         tracing::info!("loaded the index of repository {repo} in {} ms, {} MB", start.elapsed().as_millis(), index.bytes() / 1_000_000);
-        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), Loaded { index: index.clone(), written, asked: Instant::now() });
+        let before = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), Loaded { index: index.clone(), written, asked: Instant::now() });
+        if let Some(before) = before {
+            self.older.lock().unwrap_or_else(PoisonError::into_inner).push((repo.to_owned(), Arc::downgrade(&before.index)));
+        }
         // What loading needed on the way
         tokio::task::spawn_blocking(hand_back);
         Ok(index)
@@ -122,6 +131,31 @@ impl Indexes {
             std::thread::sleep(Duration::from_millis(50));
         }
         index.strong_count() == 0
+    }
+
+    /// Whether nobody reads a replaced index any more, so that its tables can go. Waits a while for that.
+    pub fn older_are_gone(&self, repo: &str) -> bool {
+        let written = std::fs::metadata(self.folder(repo).join("manifest.json")).and_then(|m| m.modified()).ok();
+        let replaced = {
+            let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+            if loaded.get(repo).is_some_and(|l| Some(l.written) != written) { loaded.remove(repo) } else { None }
+        };
+        let mut older = self.older.lock().unwrap_or_else(PoisonError::into_inner);
+        older.extend(replaced.map(|l| (repo.to_owned(), Arc::downgrade(&l.index))));
+        older.retain(|(_, index)| index.strong_count() > 0);
+        let mine: Vec<Weak<Index>> = older.iter().filter(|(r, _)| r == repo).map(|(_, i)| i.clone()).collect();
+        drop(older);
+        let until = Instant::now() + QUIET;
+        while mine.iter().any(|i| i.strong_count() > 0) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        mine.iter().all(|i| i.strong_count() == 0)
+    }
+
+    /// How long ago an index was asked last. `None`: not since the start.
+    pub fn since_last_question(&self) -> Option<Duration> {
+        let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
+        (last != self.began).then(|| last.elapsed())
     }
 
     /// The number of the index on disk.
@@ -201,6 +235,8 @@ impl Indexes {
             let Ok(generation) = v1::generation(&old) else { continue };
             let key = self.key();
             match Store::open(&new, key.clone()) {
+                // One of our own runs knows more than the old index, whatever that does since
+                Ok(s) if s.manifest.made_from["version"] == 2 => continue,
                 Ok(s) if s.manifest.made_from["generation"] == json!(generation) => continue,
                 // It can't be read now, and it isn't written in the clear instead
                 Err(Error::Locked) => continue,

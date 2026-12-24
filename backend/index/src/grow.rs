@@ -57,6 +57,19 @@ impl Base {
         self.contents.find(letters, hash).is_some()
     }
 
+    /// Contents and folder objects whose stored size no run has found yet, by their numbers in `g`, which has to speak
+    /// of the same letters.
+    pub fn without_size(&self, g: &mut Gathered) -> Result<(Vec<u32>, Vec<u32>)> {
+        let letters = &self.store.manifest.letters;
+        let of = |ids: &Ids, packed: Vec<u32>, into: &mut Numbered| -> Vec<u32> {
+            let is_whole = |i: &usize| !letters.get(ids.letters[*i] as usize).is_some_and(|l| l.starts_with(['I', '?']));
+            let without = (0..packed.len()).filter(|i| packed[*i] == 0).filter(is_whole);
+            without.map(|i| ids.parts(i)).map(|(letters, hash)| into.number(letters, hash)).collect()
+        };
+        let contents = [self.store.u32s("objects", "packed")?, self.store.u32s("pieces", "packed")?].concat();
+        Ok((of(&self.contents.ids, contents, &mut g.contents), of(&self.folders.ids, self.store.u32s("folders", "packed")?, &mut g.folders)))
+    }
+
     /// Split objects whose pieces kopia couldn't list before. `true`: a folder's.
     pub fn without_pieces(&self) -> Result<Vec<(bool, String)>> {
         let (splits, letters) = (self.store.splits()?, &self.store.manifest.letters);
@@ -127,8 +140,8 @@ pub struct Grown {
     pub earlier: usize,
 }
 
-/// Puts everything together. `sizes`: of what is new. `before`: an index whose first dates are kept although nothing
-/// else of it is taken over.
+/// Puts everything together. `sizes`: of what is new. `before`: the index first dates are taken from, when that isn't
+/// the base.
 pub fn assemble(
     base: Option<Base>,
     before: Option<Store>,
@@ -392,10 +405,16 @@ pub fn assemble(
         Some(s) => [s.u32s("objects", "packed")?, s.u32s("pieces", "packed")?].concat(),
         None => vec![],
     };
+    // Sizes that were missing before and have been found now
+    let found = |numbers: &[u32], sizes: &[u32], known: usize| -> AHashMap<u32, u32> {
+        numbers.iter().zip(sizes).filter(|(c, p)| (**c as usize) < known && **p != NONE).map(|(c, p)| (*c, *p)).collect()
+    };
+    let (found_contents, found_folders) = (found(&content, &sizes.of_content, known_contents), found(&folder_of_new, &sizes.of_folder, known));
     let packed: Vec<u32> = common
         .par_iter()
         .map(|c| match (*c as usize).checked_sub(known_contents) {
             _ if is_split(*c) => 0,
+            None if old_packed[*c as usize] == 0 => found_contents.get(c).copied().unwrap_or(0),
             None => old_packed[*c as usize],
             Some(n) => new_contents.get(n).and_then(|n| sizes.of_content.get(*n as usize)).copied().filter(|p| *p != NONE).unwrap_or(0),
         })
@@ -405,6 +424,7 @@ pub fn assemble(
     let folder_packed: Vec<u32> = order
         .iter()
         .map(|f| match (*f as usize).checked_sub(known) {
+            None if old_folder_packed[*f as usize] == 0 => found_folders.get(f).copied().unwrap_or(0),
             None => old_folder_packed[*f as usize],
             Some(n) => sizes.of_folder.get(g.read[n] as usize).copied().filter(|p| *p != NONE).unwrap_or(0),
         })
@@ -436,11 +456,17 @@ pub fn assemble(
 
     // ---- files at paths, and the first dates only the current index knows
     let without = rows(&out, &snapshots, paths.parent.len(), &places);
-    let earlier = match base.map(|b| b.store).or(before) {
+    let mut earlier = match before.or(base.map(|b| b.store)) {
         Some(store) => earlier(&Index::load(store, rules)?, &sources, &names, &paths, &without)?,
         None => vec![],
     };
     let rows = without.dated(&earlier);
+    let more = other_spellings(&sources, &names, &paths, &rows);
+    let rows = rows.dated(&more);
+    // Of two dates for one row the second is the older
+    earlier.extend(more);
+    earlier.sort_unstable();
+    earlier.dedup_by_key(|e| e.0);
     let grown = Grown { folders: order.len(), entries, pieces: contents.splits.piece.len(), dropped, rows: rows.name.len(), earlier: earlier.len() };
     let facts = Facts {
         names,
@@ -670,7 +696,9 @@ fn count(f: &Folders, snapshots: &Snapshots, splits: &Splits, objects: usize, co
     let mut sources: Vec<u32> = (0..contents as u32).into_par_iter().map(|c| number(of(c))).collect();
     // A split object is no content itself: its pieces count
     splits.object[..split_files].iter().for_each(|o| sources[*o as usize] = 0);
-    Counted { sources, pairs, of_folder: held.par_chunks(words).map(|set| set.iter().map(|w| w.count_ones()).sum()).collect() }
+    let mut of_folder: Vec<u32> = held.par_chunks(words).map(|set| set.iter().map(|w| w.count_ones()).sum()).collect();
+    splits.object[split_files..].iter().for_each(|o| of_folder[*o as usize] = 0);
+    Counted { sources, pairs, of_folder }
 }
 
 impl Folders {
@@ -693,6 +721,51 @@ impl Folders {
         order.reverse();
         order
     }
+}
+
+/// The first date of files that stand in the index under several spellings, where the source doesn't tell case apart:
+/// a file, or a folder above it, that only changed its case is still the same file.
+fn other_spellings(sources: &[Source], names: &Names, paths: &Paths, rows: &Rows) -> Vec<(u32, i64)> {
+    let hasher = ahash::RandomState::with_seeds(5, 6, 7, 8);
+    let folded: Vec<u64> = (0..names.len() as u32).into_par_iter().map(|n| hasher.hash_one(names.folded(n))).collect();
+    // Few names have a twin that differs only in case, and nothing else has to be looked at
+    let mut sorted = folded.clone();
+    sorted.par_sort_unstable();
+    let twins: ahash::AHashSet<u64> = sorted.windows(2).filter(|w| w[0] == w[1]).map(|w| w[0]).collect();
+    if twins.is_empty() {
+        return vec![];
+    }
+    let mut group: Vec<u32> = Vec::with_capacity(paths.parent.len());
+    let mut first: AHashMap<(u32, u64), u32> = AHashMap::with_capacity(paths.parent.len());
+    let mut has_twin = vec![false; paths.parent.len()];
+    for p in 0..paths.parent.len() {
+        let above = match paths.parent[p] {
+            NONE if p as u32 >= paths.first_posix => NONE - 1,
+            NONE => NONE,
+            above => group[above as usize],
+        };
+        let mine = *first.entry((above, folded[paths.name[p] as usize])).or_insert(p as u32);
+        if mine != p as u32 {
+            has_twin[mine as usize] = true;
+        }
+        group.push(mine);
+    }
+    let mut found: Vec<(u32, u32, u64, i64, u32)> = (0..paths.parent.len())
+        .into_par_iter()
+        .flat_map_iter(|p| {
+            let is_twin = has_twin[group[p] as usize];
+            let files = rows.first_of[p] as usize..rows.first_of[p + 1] as usize;
+            let (group, twins, folded) = (group[p], &twins, &folded);
+            files.filter_map(move |r| {
+                let (source, name) = (rows.source.get(r), folded[rows.name[r] as usize]);
+                let counts = !sources[source as usize].case_sensitive && (is_twin || twins.contains(&name));
+                counts.then(|| (group, source, name, rows.dates[rows.first_seen.get(r) as usize], r as u32))
+            })
+        })
+        .collect();
+    found.par_sort_unstable();
+    let same = found.chunk_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2));
+    same.flat_map(|same| same.iter().filter(|f| f.3 > same[0].3).map(|f| (f.4, same[0].3))).collect()
 }
 
 /// First dates from the current index that lie before every snapshot still there. The same file is the same path in the

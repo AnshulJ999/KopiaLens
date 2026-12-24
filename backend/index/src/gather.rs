@@ -543,6 +543,38 @@ pub fn pieces(text: &str) -> Result<Vec<String>> {
     Ok(list.entries.into_iter().filter_map(|p| p.o).filter(|o| !o.is_empty()).collect())
 }
 
+/// The stored size of every content of a repository, for when most of them will be needed.
+#[derive(Default)]
+pub struct AllSizes {
+    letters: Letters,
+    ids: Ids,
+    packed: Vec<u32>,
+}
+
+impl AllSizes {
+    pub fn add(&mut self, id: &str, packed: u64) {
+        let Some((letters, hash)) = parse_id(id) else { return };
+        if self.ids.width == 0 {
+            self.ids.width = hash.len();
+        }
+        // An id of another length can't belong to an object of this repository
+        let Ok(code) = self.letters.code(letters) else { return };
+        if hash.len() == self.ids.width {
+            self.ids.hash.extend_from_slice(&hash);
+            self.ids.letters.push(code);
+            self.packed.push(u32::try_from(packed).unwrap_or(NONE - 1));
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.packed.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.packed.is_empty()
+    }
+}
+
 /// Stored sizes by content, for the ids of a run. The list of a whole repository goes past here, and only what is
 /// needed is kept.
 pub struct Sizes<'a> {
@@ -551,30 +583,59 @@ pub struct Sizes<'a> {
     folders: &'a Numbered,
     pub of_content: Vec<u32>,
     pub of_folder: Vec<u32>,
+    /// Which of them the current index holds already, so that nothing is missing without them.
+    is_known: [Vec<bool>; 2],
 }
 
 impl<'a> Sizes<'a> {
-    pub fn of(g: &'a Gathered) -> Self {
-        Sizes { letters: &g.letters, contents: &g.contents, folders: &g.folders, of_content: vec![NONE; g.contents.len()], of_folder: vec![NONE; g.folders.len()] }
+    pub fn of(g: &'a Gathered, base: Option<&crate::grow::Base>) -> Self {
+        let known = |n: usize, has: &dyn Fn(&crate::grow::Base, u32) -> bool| (0..n as u32).map(|i| base.is_some_and(|b| has(b, i))).collect();
+        Sizes {
+            letters: &g.letters,
+            contents: &g.contents,
+            folders: &g.folders,
+            of_content: vec![NONE; g.contents.len()],
+            of_folder: vec![NONE; g.folders.len()],
+            is_known: [known(g.contents.len(), &|b, i| b.has_content(g, i)), known(g.folders.len(), &|b, i| b.has_folder(g, i))],
+        }
+    }
+
+    /// Asks for sizes the current index should hold but doesn't.
+    pub fn ask_again(&mut self, contents: &[u32], folders: &[u32]) {
+        contents.iter().for_each(|n| self.is_known[0][*n as usize] = false);
+        folders.iter().for_each(|n| self.is_known[1][*n as usize] = false);
+    }
+
+    /// Takes the sizes of a whole list that was read beside the folders.
+    pub fn take(&mut self, all: &AllSizes) {
+        let codes: Vec<Option<u8>> = all.letters.0.iter().map(|l| self.letters.0.iter().position(|x| x == l).map(|p| p as u8)).collect();
+        for (i, packed) in all.packed.iter().enumerate() {
+            if let Some(code) = codes[all.ids.letters[i] as usize] {
+                self.set_parts(code, &all.ids.hash[i * all.ids.width..(i + 1) * all.ids.width], *packed);
+            }
+        }
     }
 
     pub fn set(&mut self, id: &str, packed: u64) {
         let Some((letters, hash)) = parse_id(id) else { return };
         let Some(code) = self.letters.0.iter().position(|l| l == letters) else { return };
-        let packed = u32::try_from(packed).unwrap_or(NONE - 1);
-        if let Some(n) = self.contents.find(code as u8, &hash) {
+        self.set_parts(code as u8, &hash, u32::try_from(packed).unwrap_or(NONE - 1));
+    }
+
+    fn set_parts(&mut self, code: u8, hash: &[u8], packed: u32) {
+        if let Some(n) = self.contents.find(code, hash) {
             self.of_content[n as usize] = packed;
         }
-        if let Some(n) = self.folders.find(code as u8, &hash) {
+        if let Some(n) = self.folders.find(code, hash) {
             self.of_folder[n as usize] = packed;
         }
     }
 
-    /// How many contents have no size yet. Split objects have none of their own.
+    /// How many new contents have no size yet. Split objects have none of their own.
     pub fn missing(&self) -> usize {
         let whole = |ids: &Ids, n: usize| !self.letters.get(ids.letters[n]).starts_with(['I', '?']);
-        let count = |sizes: &[u32], ids: &Ids| sizes.iter().enumerate().filter(|(n, s)| **s == NONE && whole(ids, *n)).count();
-        count(&self.of_content, &self.contents.ids) + count(&self.of_folder, &self.folders.ids)
+        let count = |sizes: &[u32], ids: &Ids, known: &[bool]| sizes.iter().enumerate().filter(|(n, s)| **s == NONE && !known[*n] && whole(ids, *n)).count();
+        count(&self.of_content, &self.contents.ids, &self.is_known[0]) + count(&self.of_folder, &self.folders.ids, &self.is_known[1])
     }
 }
 

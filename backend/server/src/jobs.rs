@@ -185,6 +185,11 @@ impl Job {
         self.now().state == State::Running
     }
 
+    /// Whether it changes this repository.
+    pub fn is_changing(&self, repo: &str) -> bool {
+        self.changes && self.repo.id == repo
+    }
+
     pub fn state(&self) -> State {
         self.now().state
     }
@@ -350,6 +355,10 @@ impl Jobs {
         if order.steps.is_empty() {
             return Err("nothing to run for this job".into());
         }
+        let changes = (order.kind.changes || order.also_deletes) && !order.dry;
+        if changes && app.passes.is_running(&order.repo.id) {
+            return Err(format!("Repo {} is being indexed right now - start after the index pass finishes.", order.repo.id));
+        }
         let folder = app.own.data.join("logs").join("jobs");
         let id = random::hex(6);
         let time = TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y%m%d_%H%M%S").to_string();
@@ -364,7 +373,7 @@ impl Jobs {
         let job = Arc::new(Job {
             log: folder.join(format!("job_{}_repo{}_{time}_{id}.log", order.kind.name, order.repo.id)),
             id,
-            changes: (order.kind.changes || order.also_deletes) && !order.dry,
+            changes,
             kind: order.kind,
             repo: order.repo,
             label: order.label,
@@ -409,6 +418,9 @@ impl Jobs {
                 return Err(format!("{} is already running on repo {} - one write at a time per repo.", other.label_of_kind(), job.repo.id));
             }
             all.push(job.clone());
+        }
+        if job.changes && job.kind.name != "encryption_level" && !job.repo.demo {
+            crate::scheduler::put_off(app, &job.repo.id);
         }
         tracing::info!("JOB START {} repo={} {}", job.kind.name, job.repo.id, job.label);
         let (app, started, handle) = (app.clone(), job.clone(), tokio::runtime::Handle::current());

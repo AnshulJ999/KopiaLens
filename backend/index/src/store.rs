@@ -18,9 +18,10 @@ use crate::error::{Error, Result};
 use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, Several, Snapshots, Splits, Summary};
 use crate::table::{Key, Table, column_i64, column_ids, column_text, column_u8, column_u16, column_u32, column_u64, copy, write};
 use crate::text::Names;
+use crate::versions;
 
 pub const FORMAT: u32 = 2;
-const MANIFEST: &str = "manifest.json";
+pub(crate) const MANIFEST: &str = "manifest.json";
 const SECOND: i64 = 1_000_000_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -261,10 +262,7 @@ impl Manifest {
 
 /// Writes a whole index beside the current one and then points the manifest at it.
 pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made_from: serde_json::Value) -> Result<Manifest> {
-    let generation = match Store::open(folder, key.cloned()) {
-        Ok(s) => s.manifest.generation + 1,
-        Err(_) => 1,
-    };
+    let generation = versions::next(folder);
     let pool = folder.join("tables");
     std::fs::create_dir_all(&pool).map_err(|e| Error::file(&pool, e))?;
 
@@ -422,9 +420,7 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
 }
 
 fn publish(folder: &Path, manifest: &Manifest) -> Result<()> {
-    let (path, new) = (folder.join(MANIFEST), folder.join("manifest.json.new"));
-    std::fs::write(&new, serde_json::to_vec_pretty(manifest)?).map_err(|e| Error::file(&new, e))?;
-    std::fs::rename(&new, &path).map_err(|e| Error::file(&path, e))
+    versions::write(&folder.join(MANIFEST), &serde_json::to_vec_pretty(manifest)?)
 }
 
 /// What a copy of an index came to.
@@ -435,32 +431,51 @@ pub struct Resealed {
     pub bytes: u64,
 }
 
-/// Writes the index once more, encrypted or not, and points the manifest at the copy when all of it was read back
-/// and compared. `None`: it is in that state already. The key is needed either way.
+/// Writes the index and the versions kept of it once more, encrypted or not, and points each manifest at its copy
+/// when all of it was read back and compared. `None`: they are in that state already. The key is needed either way.
 pub fn reseal(folder: &Path, key: &Key, encrypted: bool, mut each: impl FnMut(&str)) -> Result<Option<Resealed>> {
+    let mut out = Resealed { generation: 0, files: 0, rows: 0, bytes: 0 };
+    let mut again = |store: &Store, generation: u64| -> Result<Manifest> {
+        // Counted on from the highest, or a kept version's copy could take another file's place
+        let number = versions::next(folder);
+        let mut manifest = Manifest { generation, encrypted, tables: BTreeMap::new(), ..store.manifest.clone() };
+        for name in store.manifest.tables.keys() {
+            let (table, file) = (store.open_table(name)?, format!("tables/{name}-{number}.parquet"));
+            out.bytes += copy(&table, &folder.join(&file), encrypted.then_some(key))?;
+            out.files += 1;
+            out.rows += table.rows();
+            manifest.tables.insert(name.clone(), vec![file]);
+            each(name);
+        }
+        out.generation = out.generation.max(generation);
+        Ok(manifest)
+    };
+    for kept in versions::kept(folder).iter().filter(|k| k.manifest.encrypted != encrypted) {
+        let store = Store { folder: folder.to_path_buf(), manifest: kept.manifest.clone(), key: Some(key.clone()), opened: Mutex::default() };
+        // A version that can't be read is no way back, and it may hold names in the clear
+        match again(&store, kept.manifest.generation) {
+            Ok(manifest) => versions::replace(kept, &manifest)?,
+            Err(e) => {
+                tracing::warn!("version {} of the index couldn't be rewritten and is dropped: {e}", kept.manifest.generation);
+                versions::remove(kept);
+            }
+        }
+    }
     let store = Store::open(folder, Some(key.clone()))?;
-    if store.manifest.encrypted == encrypted {
-        return Ok(None);
+    if store.manifest.encrypted != encrypted {
+        let manifest = again(&store, versions::next(folder))?;
+        publish(folder, &manifest)?;
     }
-    let mut manifest = Manifest { generation: store.manifest.generation + 1, encrypted, tables: BTreeMap::new(), ..store.manifest.clone() };
-    let mut out = Resealed { generation: manifest.generation, files: 0, rows: 0, bytes: 0 };
-    for name in store.manifest.tables.keys() {
-        let (table, file) = (store.open_table(name)?, format!("tables/{name}-{}.parquet", manifest.generation));
-        out.bytes += copy(&table, &folder.join(&file), encrypted.then_some(key))?;
-        out.files += 1;
-        out.rows += table.rows();
-        manifest.tables.insert(name.clone(), vec![file]);
-        each(name);
-    }
-    publish(folder, &manifest)?;
-    Ok(Some(out))
+    Ok(Some(out).filter(|o| o.files > 0))
 }
 
-/// Removes the tables the manifest doesn't name. Only for when nobody reads an older index any more. How many went.
+/// Removes the tables neither the current index nor a kept version needs. Only for when nobody reads an older one any
+/// more. How many went.
 pub fn tidy(folder: &Path) -> usize {
-    let Ok(text) = std::fs::read(folder.join(MANIFEST)) else { return 0 };
-    let Ok(manifest) = serde_json::from_slice::<Manifest>(&text) else { return 0 };
-    let named: std::collections::HashSet<PathBuf> = manifest.tables.values().flatten().map(|f| folder.join(f)).collect();
+    let named = versions::named(folder);
+    if named.is_empty() {
+        return 0;
+    }
     let found = std::fs::read_dir(folder.join("tables")).into_iter().flatten().flatten().map(|e| e.path());
     found.filter(|p| p.extension().is_some_and(|e| e == "parquet") && !named.contains(p)).filter(|p| std::fs::remove_file(p).is_ok()).count()
 }

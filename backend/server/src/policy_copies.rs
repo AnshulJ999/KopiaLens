@@ -92,7 +92,22 @@ fn export(app: &App, repo: &Repo) -> Result<String, Refusal> {
 
 /// Makes a copy of all policies, and lets go of the oldest of its kind.
 pub fn make(app: &App, repo: &Repo, reason: &str) -> Result<Value, Refusal> {
-    let content = export(app, repo)?;
+    keep(app, repo, reason, &export(app, repo)?)
+}
+
+/// The nightly copy: only when something changed since the last one, or the older ones would soon all be the same.
+pub fn make_if_changed(app: &App, repo: &Repo) -> Result<(), Refusal> {
+    const REASON: &str = "nightly";
+    let (content, folder) = (export(app, repo)?, folder(app, repo));
+    let names = fs::read_dir(&folder).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    let newest = names.filter(|n| read_name(n).is_some_and(|(_, r)| r == REASON)).max();
+    if newest.and_then(|n| app.own.vault.read(&folder.join(n))).is_some_and(|before| before == content.as_bytes()) {
+        return Ok(());
+    }
+    keep(app, repo, REASON, &content).map(drop)
+}
+
+fn keep(app: &App, repo: &Repo, reason: &str, content: &str) -> Result<Value, Refusal> {
     let folder = folder(app, repo);
     // Names count in seconds, and several policies can be saved within one. None may take another's place.
     let (mut at, mut name) = (jiff::Timestamp::now(), String::new());

@@ -351,6 +351,11 @@ fn name(repo: &Repo) -> String {
     format!("stats_repo{}", repo.id)
 }
 
+/// Seconds since kopia was asked last. `None`: never.
+pub fn age(app: &App, repo: &Repo) -> Option<f64> {
+    app.saved.get(&name(repo)).map(|(at, _)| app.now() - at)
+}
+
 /// Asks kopia again in the background, unless that is under way.
 pub fn refresh(app: &Shared, repo: &Repo) {
     if !app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone()) {

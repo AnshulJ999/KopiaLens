@@ -26,6 +26,11 @@ struct Files {
 }
 
 static FILES: OnceLock<Files> = OnceLock::new();
+/// The log of an index run, which has a file of its own.
+static RUN: OnceLock<LogFile> = OnceLock::new();
+/// How many warnings a run gave, and the first of them.
+static WARNED: Mutex<(usize, Vec<String>)> = Mutex::new((0, vec![]));
+const WARNINGS: usize = 10;
 /// What was said before it was known where to write.
 static EARLY: Mutex<Vec<(Level, String)>> = Mutex::new(vec![]);
 static IS_DETAILED: AtomicBool = AtomicBool::new(false);
@@ -58,6 +63,9 @@ impl<S: Subscriber> Layer<S> for ToFiles {
         let mut message = Message::default();
         event.record(&mut message);
         let time = jiff::tz::TimeZone::system().to_datetime(jiff::Timestamp::now());
+        if let Some(run) = RUN.get() {
+            return write_to_run(run, level, &time.strftime("%H:%M:%S").to_string(), &message.0);
+        }
         let place = place.rsplit("::").next().unwrap_or(place);
         let line = format!("{},{:03} {:<5} kopialens.{place} | {}", time.strftime("%Y-%m-%d %H:%M:%S"), time.millisecond(), name(level), message.0);
         match FILES.get() {
@@ -80,7 +88,7 @@ impl Files {
 
 /// From now on, everything said goes to the screen as far as `KOPIALENS_LOG` asks, and is kept for the files.
 pub fn begin() {
-    let screen = fmt::layer().with_ansi(false).with_filter(EnvFilter::try_from_env("KOPIALENS_LOG").unwrap_or_else(|_| "info".into()));
+    let screen = fmt::layer().with_ansi(false).with_writer(std::io::stderr).with_filter(EnvFilter::try_from_env("KOPIALENS_LOG").unwrap_or_else(|_| "info".into()));
     tracing_subscriber::registry().with(screen).with(ToFiles).init();
 }
 
@@ -97,6 +105,35 @@ pub fn write_files(own: &Own) {
         files.write(level, &line);
     }
     let _ = FILES.set(files);
+}
+
+fn write_to_run(run: &LogFile, level: Level, time: &str, message: &str) {
+    if level > Level::INFO {
+        return;
+    }
+    let is_warning = level <= Level::WARN;
+    if is_warning {
+        let mut warned = WARNED.lock().unwrap_or_else(PoisonError::into_inner);
+        warned.0 += 1;
+        if warned.1.len() < WARNINGS {
+            warned.1.push(message.lines().next().unwrap_or_default().chars().take(300).collect());
+        }
+    }
+    run.write(&format!("{time}  {}{message}", if is_warning { format!("{} ", name(level)) } else { String::new() }));
+}
+
+/// Writes the log of one index run, behind those of the runs before it.
+pub fn write_run(own: &Own, path: &std::path::Path, repo: &str, is_full: bool) {
+    crate::run::keep_kopia_logs_in(own.data.join("logs").join("kopia"));
+    EARLY.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    let file = LogFile::new(path.to_owned(), own.vault.clone(), LARGEST, 10);
+    let time = jiff::tz::TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y-%m-%d %H:%M:%S").to_string();
+    file.write(&format!("===== run started {time} repo={repo} full={is_full} ====="));
+    let _ = RUN.set(file);
+}
+
+pub fn warned() -> (usize, Vec<String>) {
+    WARNED.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// Forgets what was kept for files that aren't written here.

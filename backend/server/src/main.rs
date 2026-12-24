@@ -20,6 +20,7 @@ mod diagnostics;
 mod disk;
 mod encrypting;
 mod engine;
+mod estimates;
 mod everything;
 mod excluded;
 mod exports;
@@ -29,6 +30,7 @@ mod gate;
 mod help;
 mod here;
 mod host;
+mod index_copies;
 mod indexes;
 mod indexing;
 mod jobs;
@@ -45,6 +47,7 @@ mod overview;
 mod own;
 mod pages;
 mod panels;
+mod passes;
 mod playback;
 mod policies;
 mod policy;
@@ -53,12 +56,14 @@ mod policy_fields;
 mod programs;
 mod pruning;
 mod refusal;
+mod reporting;
 mod repos;
 mod restoring;
 mod retention;
 mod run;
 mod saved;
 mod scanner;
+mod scheduler;
 mod scripts;
 mod search;
 mod shell;
@@ -141,6 +146,7 @@ pub struct App {
     pub failures: web::Failures,
     pub checkin: checkin::Checkin,
     pub mounts: mounts::Mounts,
+    pub passes: Arc<passes::Passes>,
     pub is_restart_wished: AtomicBool,
     /// Rung when the server is to end by itself.
     pub end: tokio::sync::Notify,
@@ -197,6 +203,16 @@ impl App {
     /// kopia lists the snapshots again for the next question.
     pub fn forget_listing(&self, repo: &str) {
         self.listings.forget(repo);
+    }
+
+    /// Asks kopia for its snapshots now. A failure is noted and changes nothing else.
+    pub fn read_listing(&self, repo: &Repo) {
+        let _ = self.listings.read(&self.kopia, repo);
+    }
+
+    /// Why kopia couldn't list a repository's snapshots when it was asked last.
+    pub fn listing_failure(&self, repo: &str) -> Option<String> {
+        self.listings.failure(repo)
     }
 
     /// The folder of a repository that is on this computer.
@@ -285,6 +301,12 @@ impl App {
         overview::sample(self).is_some_and(|s| s.get("show").is_some())
     }
 
+    /// Whether an earlier version may take the place of a damaged index: not of sample data, and not while a run is
+    /// about to make a new one.
+    fn may_recover(&self, repo: &str) -> bool {
+        self.stand_in.is_none() && !self.is_demo && !self.passes.is_running(repo)
+    }
+
     /// Puts a question to a repository's index, away from the threads that serve requests. When the asker
     /// goes away, the question is told to stop.
     pub async fn ask<T: Send + 'static>(&self, repo: &str, work: impl FnOnce(&Index, &AtomicBool) -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
@@ -294,7 +316,16 @@ impl App {
                 self.0.store(true, Ordering::Relaxed);
             }
         }
-        let index = self.indexes.get(repo).await?;
+        let index = match self.indexes.get(repo).await {
+            Err(Refusal::Index(e)) if e.is_damage() && self.may_recover(repo) => {
+                let (app, id, why) = (self.me().ok_or(Refusal::NotOurs)?, repo.to_owned(), e.to_string());
+                if !help::apart(move || index_copies::recover(&app, &id, &why)).await? {
+                    return Err(Refusal::Index(e));
+                }
+                self.indexes.get(repo).await?
+            }
+            other => other?,
+        };
         let stop = Arc::new(AtomicBool::new(false));
         let _gone = Gone(stop.clone());
         let answer = tokio::task::spawn_blocking(move || work(&index, &stop)).await;
@@ -471,7 +502,14 @@ fn routes() -> Router<Shared> {
         .route("/api/index/runs", read(activity::runs))
         .route("/api/index/pause", get(ours(activity::pause)).post(ours(activity::begin_pause)).fallback(pass_on))
         .route("/api/index/resume", write(activity::end_pause))
-        .route("/api/index/pending", read(activity::waiting))
+        .route("/api/index/pending", read(scheduler::waiting))
+        .route("/api/index/pending/run", write(scheduler::run_waiting))
+        .route("/api/index/build", write(passes::build))
+        .route("/api/index/stop", write(passes::stop))
+        .route("/api/index/log", read(passes::log))
+        .route("/api/index/backups", read(index_copies::list))
+        .route("/api/index/backups/copy", write(index_copies::copy_now))
+        .route("/api/onboarding/start-indexing", write(scheduler::index_new))
         .route("/api/index/notices", read(activity::list_notices))
         .route("/api/index/notices/{notice_id}/dismiss", write(activity::dismiss))
         .route("/api/onboarding/begin", write(activity::begin_setup))
@@ -733,6 +771,7 @@ async fn serve() -> std::io::Result<()> {
         failures: web::Failures::default(),
         checkin: checkin::Checkin::default(),
         mounts: mounts::Mounts::default(),
+        passes: Arc::default(),
         is_restart_wished: AtomicBool::new(false),
         end: tokio::sync::Notify::new(),
         behind: Mutex::default(),
@@ -763,6 +802,7 @@ async fn serve() -> std::io::Result<()> {
         tokio::task::spawn_blocking(move || {
             encrypting::open_at_start(&app);
             app.indexes.take_over();
+            scheduler::begin(&app);
         });
     }
 

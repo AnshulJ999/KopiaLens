@@ -33,6 +33,26 @@ pub fn command(program: &str, args: &[String]) -> Command {
     command
 }
 
+/// The same for work that may take long and that nobody waits for: everything else goes first. What it starts itself
+/// inherits that.
+pub fn command_behind(program: &str, args: &[String]) -> Command {
+    #[cfg(unix)]
+    if PathBuf::from("/usr/bin/nice").is_file() {
+        let args: Vec<String> = ["-n", "5", program].into_iter().map(str::to_owned).chain(args.iter().cloned()).collect();
+        return command("/usr/bin/nice", &args);
+    }
+    #[allow(unused_mut)]
+    let mut command = command(program, args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL: u32 = 0x4000;
+        command.creation_flags(NO_WINDOW | BELOW_NORMAL);
+    }
+    command
+}
+
 /// What a finished program said.
 #[derive(Default)]
 pub struct Said {
@@ -48,6 +68,10 @@ pub struct Said {
 pub struct Running(Arc<Mutex<Child>>);
 
 impl Running {
+    pub fn of(child: Child) -> Running {
+        Running(Arc::new(Mutex::new(child)))
+    }
+
     /// Starts a program that goes on by itself.
     pub fn started(command: &mut Command) -> io::Result<Running> {
         Ok(Running(Arc::new(Mutex::new(command.spawn()?))))

@@ -81,18 +81,6 @@ pub async fn end_pause(app: Shared, _: Asked) -> Answer {
     set_pause(&app, None, None)
 }
 
-/// Index updates that wait for deleting to end.
-pub async fn waiting(app: Shared, _: Asked) -> Answer {
-    let kept = app.own.vault.read_json(&app.own.data.join("reindex_pending.json")).unwrap_or_default();
-    let one = |(repo, w): (&String, &Value)| {
-        let (requested, due) = (w["requested"].as_f64()?, w["due"].as_f64()?);
-        Some(json!({"repo": repo, "requested": requested, "due": due, "reason": w["reason"].as_str().filter(|r| !r.is_empty()).unwrap_or("delete")}))
-    };
-    let list: Vec<Value> = kept.as_object().into_iter().flatten().filter_map(one).collect();
-    let delay = app.own.settings.get("reindex_after_delete_delay").as_i64().unwrap_or(300).max(0);
-    sent(json!({"pending": list, "delay": delay, "now": app.now()}))
-}
-
 // ---- notices about a damaged index
 
 fn notices(app: &App) -> Vec<Value> {

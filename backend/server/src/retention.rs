@@ -10,9 +10,11 @@ use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::asked::Body;
-use crate::listing::Snapshot;
+use crate::listing::{Listing, Snapshot};
+use crate::policy::Defined;
 
 const HOUR: i64 = 3_600_000_000;
 /// Snapshots that were cut short stay for a while: those younger than this, and the three newest.
@@ -148,6 +150,32 @@ pub fn kept(snapshots: &[Snapshot], policy: &Policy) -> Kept {
         })
         .collect();
     Kept { ids: reasons.keys().cloned().collect(), reasons }
+}
+
+/// Which snapshots this keeps, compared with the reasons kopia itself gives in its list, for every source. That they
+/// agree is what every preview of a retention change rests on.
+pub fn compare(listing: &Listing, defined: &Defined) -> Value {
+    let (mut checked, mut mismatches) = (0, vec![]);
+    for source in listing.keys() {
+        let snapshots = listing.get(source).unwrap_or_default();
+        if snapshots.is_empty() {
+            continue;
+        }
+        let ours = kept(snapshots, &crate::policy::all_counts(&crate::policy::applied(defined, source, None).policy)).ids;
+        let theirs: HashSet<String> = snapshots.iter().filter(|s| !s.retention.is_empty() || s.is_pinned()).map(|s| s.id.clone()).collect();
+        checked += 1;
+        if ours != theirs {
+            let mut dropped: Vec<&String> = theirs.difference(&ours).collect();
+            let mut added: Vec<&String> = ours.difference(&theirs).collect();
+            dropped.sort_unstable();
+            added.sort_unstable();
+            mismatches.push(json!({
+                "source": source, "snapshots": snapshots.len(), "ours_keeps": ours.len(), "kopia_keeps": theirs.len(), "we_drop": dropped.len(), "we_keep": added.len(),
+                "sample": dropped.iter().chain(&added).take(3).collect::<Vec<_>>(),
+            }));
+        }
+    }
+    json!({"ts": kopialens_state::now(), "checked": checked, "mismatches": mismatches, "failed": []})
 }
 
 fn utc(micros: i64) -> Option<DateTime> {

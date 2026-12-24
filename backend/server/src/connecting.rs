@@ -1034,7 +1034,7 @@ fn removal_preview(app: &App, id: &str) -> Done<Value> {
 /// Takes a number out of the files that remember something about every repository.
 fn forget(app: &App, id: &str) -> Vec<&'static str> {
     let mut cleaned = vec![];
-    for (name, parts) in [("bg_worker_state.json", &["nightly", "attempts", "success", "errors"][..]), ("repo_size_history.json", &[]), ("reindex_pending.json", &[])] {
+    for (name, parts) in [("bg_worker_state.json", &["nightly", "attempts", "success", "errors"][..]), ("repo_size_history.json", &[])] {
         let file = app.own.data.join(name);
         let Some(mut all) = app.own.vault.read_json(&file) else { continue };
         let mut has_changed = false;
@@ -1047,6 +1047,9 @@ fn forget(app: &App, id: &str) -> Vec<&'static str> {
             cleaned.push(name);
         }
     }
+    if crate::scheduler::forget(app, id) {
+        cleaned.push("reindex_pending.json");
+    }
     cleaned
 }
 
@@ -1054,6 +1057,9 @@ fn forget(app: &App, id: &str) -> Vec<&'static str> {
 /// connection somebody else made isn't either.
 fn remove(app: &App, actor: &str, id: &str, with_connection: bool) -> Done<Value> {
     let repo = needed(app, id)?;
+    if app.passes.is_running(id) {
+        return Err(format!("repo {id} is being indexed right now - wait for the pass to finish").into());
+    }
     // First the list: files that are gone must not leave an entry behind
     let gone = app.repos.change(|all| {
         let highest = id.parse::<u64>().map_or(0, |n| n + 1);
@@ -1097,49 +1103,9 @@ fn remove(app: &App, actor: &str, id: &str, with_connection: bool) -> Done<Value
 
 // ---- what a repository holds
 
-/// How large the first index gets and how long it takes, as ranges. Measured on real repositories; what the listing
-/// can't tell is how much changed between the snapshots.
-fn estimate(sources: &[(u64, u64, u64, u64)]) -> Value {
-    const ENTRIES: [f64; 2] = [6.0, 12.0];
-    const FOLDERS: [f64; 2] = [1.8, 3.2];
-    const BYTES: [u64; 2] = [28, 40];
-    const SPREAD: [f64; 2] = [0.8, 1.25];
-    const STAGES: [(&str, f64); 10] = [
-        ("index", 0.657),
-        ("dashboard", 0.009),
-        ("analysis", 0.076),
-        ("churn", 0.047),
-        ("folders", 0.097),
-        ("policies", 0.020),
-        ("policy_prices", 0.065),
-        ("ignore_files", 0.010),
-        ("rank_paths", 0.020),
-        ("next_snapshots", 0.0),
-    ];
-    let sum = |i: usize, factors: [f64; 2], entries: bool| -> u64 {
-        sources
-            .iter()
-            .map(
-                |(newest, newest_folders, all, all_folders)| {
-                    if entries { (*all).min((*newest as f64 * factors[i]) as u64) } else { (*all_folders).min((*newest_folders as f64 * factors[i]) as u64) }
-                },
-            )
-            .sum()
-    };
-    let entries = [0, 1].map(|i| sum(i, ENTRIES, true));
-    let folders = [0, 1].map(|i| sum(i, FOLDERS, false));
-    let seconds = [0, 1].map(|i| (8.0 + (14.4 * entries[i] as f64 + 566.0 * folders[i] as f64) / 1e6) * SPREAD[i]);
-    let middle = (seconds[0] * seconds[1]).sqrt();
-    let stages: Map<String, Value> = STAGES.iter().map(|(name, share)| ((*name).to_owned(), json!((middle * share * 10.0).round_ties_even() / 10.0))).collect();
-    let bytes = [0, 1].map(|i| 1_000_000 + entries[i] * BYTES[i]);
-    let seconds = seconds.map(|s| s.round_ties_even() as u64);
-    json!({"entries": entries, "folders": folders, "exact": false, "bytes": bytes, "seconds": seconds, "stage_seconds": stages})
-}
-
 fn contents(app: &App, id: &str) -> Done<Value> {
     needed(app, id)?;
     let listing = app.listing(id).map_err(|e| Failed::Said(e.sentence()))?;
-    let mut sources = vec![];
     let (mut hosts, mut newest, mut count) = (std::collections::BTreeSet::new(), "", 0);
     for (key, snapshots) in &listing.sources {
         count += snapshots.len();
@@ -1147,13 +1113,8 @@ fn contents(app: &App, id: &str) -> Done<Value> {
             hosts.insert(host);
         }
         newest = snapshots.iter().map(|s| if s.end.is_empty() { s.start.as_str() } else { s.end.as_str() }).fold(newest, |a, b| a.max(b));
-        // Several can share a start time, when kopia saved an unfinished one on the way
-        if let Some(last) = snapshots.iter().max_by_key(|s| (&s.start, s.incomplete.is_empty())) {
-            let sum = |f: fn(&crate::listing::Snapshot) -> u64| snapshots.iter().map(f).sum::<u64>();
-            sources.push((last.files + last.dirs, last.dirs, sum(|s| s.files + s.dirs), sum(|s| s.dirs)));
-        }
     }
-    Ok(json!({"repo": id, "snapshots": count, "sources": listing.sources.len(), "hosts": hosts.len(), "newest": newest, "estimate": estimate(&sources)}))
+    Ok(json!({"repo": id, "snapshots": count, "sources": listing.sources.len(), "hosts": hosts.len(), "newest": newest, "estimate": crate::estimates::of(&listing)}))
 }
 
 // ---- the routes

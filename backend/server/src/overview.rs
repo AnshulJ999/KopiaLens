@@ -207,10 +207,19 @@ pub fn freshness_of(app: &App) -> Value {
                 // Its clock starts anew each time, so times saved earlier would read wrong
                 (last, tried) = (Some(app.started_at() - 7200.0), Some(app.started_at() - 7200.0));
             }
+            let (run, is_running) = crate::passes::now_and_last(app, &r.id);
+            if is_showcase && (is_running || run.is_object()) {
+                (last, tried) = (run["started"].as_f64(), run["started"].as_f64());
+            }
+            // What this server saw goes first, then what was saved, then a list kopia couldn't give
+            let error_now = [run["error"].clone(), error["reason"].clone(), json!(app.listing_failure(&r.id))].into_iter().find(truth).unwrap_or(Value::Null);
             let mut row = json!({
                 "repo": r.id, "name": r.record["name"].as_str().unwrap_or(&r.id), "kind": r.kind, "via_server": app.kopia.connection(r).is_through_server, "last_index": last,
-                "last_attempt": tried, "running": false, "started": null, "elapsed": null, "error": error["reason"], "error_at": error["at"],
+                "last_attempt": tried, "running": is_running, "started": run["started"], "elapsed": run["elapsed"], "error": error_now, "error_at": error["at"],
             });
+            if is_running {
+                row["progress"] = run["progress"].clone();
+            }
             if is_showcase || r.kind == "backblaze" {
                 row["pending"] = json!(false);
             }
@@ -241,6 +250,10 @@ pub async fn index_status(app: Shared, asked: Asked) -> Answer {
     }
     let listing = app.listing(&repo)?;
     let total: usize = listing.keys().iter().filter_map(|k| listing.get(k)).map(<[_]>::len).sum();
+    let is_indexed = written(&app, &repo).is_some();
+    if let Some(progress) = crate::passes::progress(&app, &repo, total, is_indexed) {
+        return sent(progress);
+    }
     let known = app.ask(&repo, move |index, _| {
         // Only those kopia still lists: one that was deleted since doesn't count
         let known: std::collections::HashSet<&str> = index.snapshots.id.iter().map(String::as_str).collect();

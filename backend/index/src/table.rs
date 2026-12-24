@@ -142,6 +142,12 @@ impl Table {
             .collect()
     }
 
+    /// Unpacks everything once, which finds any damage.
+    pub fn read_through(&self) -> Result<()> {
+        let columns: Vec<&str> = self.about.schema().fields().iter().map(|f| f.name().as_str()).collect();
+        (0..self.groups().len()).into_par_iter().try_for_each(|block| self.group(block, &columns, GROUP)?.try_for_each(|b| b.map(drop)))
+    }
+
     /// Some columns of one block, unpacked.
     pub fn block(&self, block: usize, columns: &[&str]) -> Result<RecordBatch> {
         let parts = self.group(block, columns, GROUP)?.collect::<Result<Vec<_>>>()?;
