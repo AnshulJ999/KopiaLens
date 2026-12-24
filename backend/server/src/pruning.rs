@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use axum::http::StatusCode;
 use kopialens_index::browse::per_source;
 use kopialens_index::column::NONE;
 use kopialens_index::history::IdTexts;
@@ -248,7 +249,7 @@ pub async fn price(app: Shared, asked: Asked) -> Answer {
     let token = b.needed("token");
     let ticked: BTreeSet<usize> = b.value["remove"].as_array().map(|r| r.iter().filter_map(Value::as_u64).map(|n| n as usize).collect()).unwrap_or_default();
     b.checked()?;
-    let Some(shown) = app.plans.get(&token) else { return Err(Refusal::NotOurs) };
+    let Some(shown) = app.plans.get(&token) else { return Err(Refusal::Said(StatusCode::GONE, "This plan is out of date. Open Prune versions again.".into())) };
     let ticked: Vec<usize> = ticked.into_iter().filter(|i| *i < shown.rows.len()).collect();
     let frees = shown.plan.freed(&shown.index, &ticked);
     // One entry per object with exactly the snapshots it goes from; whole snapshots are deleted instead

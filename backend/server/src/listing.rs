@@ -1,7 +1,7 @@
 //! The snapshots kopia lists for a repository. This is the truth about which snapshots exist; the index
 //! can be a night behind.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -95,22 +95,79 @@ pub fn in_index(index: &Index, source: &str, id: &str) -> Result<usize, Refusal>
 #[derive(Default)]
 pub struct Listings {
     known: Mutex<HashMap<String, (Instant, Arc<Listing>)>>,
+    /// One listing at a time per repository: a start brings many first questions at once.
+    turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Repositories something has changed in, whose list has to be read before the next answer.
+    changed: Mutex<HashSet<String>>,
+    failed: Mutex<HashMap<String, String>>,
 }
 
 impl Listings {
-    pub fn get(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
-        if let Some((at, listing)) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id)
-            && (repo.demo || at.elapsed() < FRESH)
-        {
-            return Ok(listing.clone());
+    /// The next question asks kopia again.
+    pub fn forget(&self, repo: &str) {
+        self.changed.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned());
+    }
+
+    /// The list in memory, however old. Never starts kopia.
+    pub fn known(&self, repo: &str) -> Option<Arc<Listing>> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|(_, l)| l.clone())
+    }
+
+    /// What went wrong when kopia was asked last.
+    pub fn failure(&self, repo: &str) -> Option<String> {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner).get(repo).cloned()
+    }
+
+    fn turn(&self, repo: &str) -> Arc<Mutex<()>> {
+        self.turns.lock().unwrap_or_else(PoisonError::into_inner).entry(repo.to_owned()).or_default().clone()
+    }
+
+    /// What is known, and whether kopia should be asked again behind it.
+    pub fn get(&self, kopia: &Kopia, repo: &Repo) -> Result<(Arc<Listing>, bool), Refusal> {
+        let has_changed = || self.changed.lock().unwrap_or_else(PoisonError::into_inner).contains(&repo.id);
+        let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|(at, l)| (l.clone(), !repo.demo && at.elapsed() >= FRESH));
+        if let Some(found) = known().filter(|_| !has_changed()) {
+            return Ok(found);
         }
-        let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
-        if reply.rc != 0 {
-            return Err(Refusal::failed(reply.err.trim().chars().take(300).collect::<String>()));
+        let turn = self.turn(&repo.id);
+        let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = known().filter(|_| !has_changed()) {
+            return Ok(found);
         }
-        let listing = Arc::new(parse(&reply.out).map_err(|e| Refusal::failed(e.to_string()))?);
-        self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (Instant::now(), listing.clone()));
-        Ok(listing)
+        match self.read(kopia, repo) {
+            Ok(listing) => Ok((listing, false)),
+            // An old list that is true is better than none
+            Err(e) => known().map(|(l, _)| (l, false)).ok_or(e),
+        }
+    }
+
+    /// Asks kopia. A failure never replaces a list that was read before.
+    pub fn read(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
+        self.changed.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
+        let read = || {
+            let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
+            if reply.rc != 0 {
+                let said: String = reply.err.trim().chars().take(300).collect();
+                let said = if said.is_empty() { format!("kopia stopped with exit code {}.", reply.rc) } else { crate::programs::explained(&said) };
+                return Err(Refusal::NoListing(said));
+            }
+            parse(if reply.out.trim().is_empty() { "[]" } else { &reply.out }).map_err(|e| Refusal::failed(e.to_string()))
+        };
+        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        match read() {
+            Ok(listing) => {
+                failed.remove(&repo.id);
+                let listing = Arc::new(listing);
+                self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (Instant::now(), listing.clone()));
+                Ok(listing)
+            }
+            Err(e) => {
+                if failed.insert(repo.id.clone(), e.sentence()).is_none() {
+                    tracing::warn!("repo={} snapshot listing failed, keeping the previous listing: {}", repo.id, e.sentence());
+                }
+                Err(e)
+            }
+        }
     }
 }
 

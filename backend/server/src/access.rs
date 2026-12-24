@@ -166,6 +166,29 @@ pub async fn write_modes(app: Shared, _: Asked) -> Answer {
     sent(modes(&app))
 }
 
+/// Gives a repository a write mode of its own, or lets it follow the app again.
+async fn set_mode_of(app: Shared, asked: Asked, id: &str, mode: Option<&str>, password: String) -> Answer {
+    let new = match mode {
+        None | Some("" | "default" | "follow") => None,
+        Some(name) => Some(Mode::named(name).ok_or_else(|| Refusal::bad("unknown write mode"))?),
+    };
+    let (caller, before) = (asked.caller(), app.mode(Some(id)));
+    if new.unwrap_or(app.app_mode()) == Mode::Full && before != Mode::Full {
+        let (own, who) = (app.clone(), caller.clone());
+        if !tokio::task::spawn_blocking(move || own.is_password_right(&who, &password)).await.map_err(|e| Refusal::failed(e.to_string()))? {
+            return Err(wrong("Enter your KopiaLens password to allow Full Access."));
+        }
+    }
+    app.repos.set(id, vec![("write_mode", new.map_or(Value::Null, |m| json!(m.name())))]).map_err(Refusal::bad)?;
+    let after = app.mode(Some(id));
+    tracing::info!("write mode of repo {id}: {} -> {}", before.name(), after.name());
+    let summary = json!({"from": before.name(), "to": after.name()});
+    app.own.audit.write(&caller.actor, Entry { event: "executed", action: "write-mode", repo: Some(id), summary, ..Entry::default() });
+    // Its backups stop or start with it
+    crate::engine::watch(&app);
+    sent(modes(&app))
+}
+
 /// Sets the app's write mode, or a repository's own. Stricter is always free; Full Access takes the password.
 pub async fn set_write_mode(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
@@ -175,8 +198,11 @@ pub async fn set_write_mode(app: Shared, asked: Asked) -> Answer {
         if app.repos.list().get(id).is_none_or(|r| r.kind != "kopia") {
             return Err(Refusal::missing(format!("unknown repository: {id}")));
         }
-        // The list of repositories is still the other server's to write
-        return Err(Refusal::NotOurs);
+        // The other server keeps the list of repositories in memory and would write over a change
+        if app.stand_in.is_some() {
+            return Err(Refusal::NotOurs);
+        }
+        return set_mode_of(app, asked, id, mode.as_deref(), password).await;
     }
     let new = mode.as_deref().and_then(Mode::named).ok_or_else(|| Refusal::bad("unknown write mode"))?;
     let (caller, before) = (asked.caller(), app.app_mode());

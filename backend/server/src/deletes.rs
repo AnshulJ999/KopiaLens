@@ -12,6 +12,7 @@ use kopialens_index::price;
 use kopialens_index::scope::Scope;
 use kopialens_index::search::{Filter, Test, split_extensions};
 use kopialens_index::source::{Source, separator_of};
+use kopialens_state::audit::Entry;
 use serde_json::{Map, Value, json};
 
 use crate::asked::{Asked, Body};
@@ -211,7 +212,7 @@ fn removal(index: &Index, repo: &crate::repos::Repo, asks: &Asks, picked: &Picke
             row
         })
         .collect();
-    let commands = if items.is_empty() { vec![] } else { kopia::remove_files(repo, asks.by, &items, Some(&scope), true)? };
+    let commands = if items.is_empty() { vec![] } else { kopia::remove_files(repo, asks.by, &items, Some(&scope), true, kopia::PASTED)? };
     out["scope"] = json!(scope);
     out["match_total"] = json!(total);
     out["other_count"] = json!(total - marked);
@@ -345,6 +346,130 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
         })
         .await?;
     sent(out)
+}
+
+/// What a removal takes out, and from where.
+pub struct Items {
+    pub by: Match,
+    pub all: Vec<String>,
+    /// `None`: from every source.
+    pub sources: Option<Vec<String>>,
+    /// Where the list comes from, for the record: what was shown, or the filter.
+    pub from: Option<&'static str>,
+    /// The index is another one than when the list was shown.
+    pub has_moved: bool,
+}
+
+/// The items of picked files.
+pub async fn picked_items(app: &Shared, params: Value) -> Result<Items, Refusal> {
+    let mut b = Body::of(params);
+    if b.value["files"].as_array().is_none_or(Vec::is_empty) {
+        b.value["files"] = json!([{"source": b.value["source"], "full_path": b.value["full_path"]}]);
+    }
+    let (repo, files, by, sources) = asked_files(&mut b);
+    let everywhere = b.yes("everywhere");
+    b.checked()?;
+    if files.is_empty() {
+        return Err(Refusal::bad("no files specified"));
+    }
+    let by = by.unwrap_or(Match::Content);
+    app.ask(&repo, move |index, _| {
+        let picked = Picked::new(index, files)?;
+        let sources = (!everywhere).then(|| picked.scope(index, by, &sources));
+        let all = match by {
+            Match::Name => picked.names.clone(),
+            Match::Content => id_texts(index, &picked.objects)?,
+        };
+        Ok(Items { by, all, sources, from: None, has_moved: false })
+    })
+    .await
+}
+
+/// Ids are read in the order they stand on disk, and listed as asked for.
+fn id_texts(index: &Index, objects: &[u32]) -> Result<Vec<String>, Refusal> {
+    let mut ids = IdTexts::contents(index)?;
+    let mut order: Vec<usize> = (0..objects.len()).collect();
+    order.sort_unstable_by_key(|i| objects[*i]);
+    let mut texts = vec![String::new(); objects.len()];
+    for i in order {
+        texts[i] = ids.get(objects[i])?;
+    }
+    Ok(texts)
+}
+
+/// The items of a plan that is worked out again, for a dry run only.
+pub async fn planned_items(app: &Shared, params: Value) -> Result<Items, Refusal> {
+    let mut b = Body::of(params);
+    let repo = b.needed("repo");
+    let asks = plan_asks(&mut b, app.own.settings.count("remove_plan_cap", 200_000).max(1))?;
+    app.ask(&repo, move |index, stop| {
+        let t = targets(index, &asks, stop)?;
+        let all = match asks.by {
+            Match::Name => distinct_names(index, &t.files),
+            Match::Content => id_texts(index, &distinct_objects(index, &t.files, asks.all_versions))?,
+        };
+        Ok(Items { by: asks.by, all, sources: (!asks.everywhere).then_some(t.sources), from: Some("filter"), has_moved: false })
+    })
+    .await
+}
+
+/// A plan somebody was shown, kept for as long as its ticket is good.
+pub struct Planned {
+    created: std::time::Instant,
+    repo: String,
+    by: Match,
+    items: Vec<String>,
+    sources: Option<Vec<String>>,
+    index: u64,
+    pub files: usize,
+    pub size: u64,
+    pub packed: u64,
+    /// Some of the files, for whoever has to approve it.
+    pub sample: Vec<String>,
+}
+
+impl Planned {
+    pub fn items(&self, index: Option<u64>) -> Items {
+        Items { by: self.by, all: self.items.clone(), sources: self.sources.clone(), from: Some("preview"), has_moved: index.is_some_and(|i| i != self.index) }
+    }
+
+    pub fn is_by_name(&self) -> bool {
+        self.by == Match::Name
+    }
+
+    pub fn is_everywhere(&self) -> bool {
+        self.sources.is_none()
+    }
+}
+
+/// How long a plan can be carried out, and how many are kept.
+const GOOD_FOR: std::time::Duration = std::time::Duration::from_secs(3600);
+const KEPT: usize = 20;
+
+/// Plans by ticket. A delete removes exactly what its plan listed, never what a filter finds later.
+#[derive(Default)]
+pub struct Removals(std::sync::Mutex<Vec<(String, std::sync::Arc<Planned>)>>);
+
+impl Removals {
+    fn keep(&self, ticket: String, plan: Planned) {
+        let mut all = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        all.retain(|(_, p)| p.created.elapsed() < GOOD_FOR);
+        if all.len() >= KEPT {
+            all.remove(0);
+        }
+        all.push((ticket, std::sync::Arc::new(plan)));
+    }
+
+    /// The plan of a ticket, if it is of this repository and still good.
+    pub fn get(&self, ticket: &str, repo: &str) -> Option<std::sync::Arc<Planned>> {
+        let all = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        all.iter().find(|(t, p)| t == ticket && p.repo == repo && p.created.elapsed() < GOOD_FOR).map(|(_, p)| p.clone())
+    }
+}
+
+/// The number of the index on disk, which a plan is compared with.
+pub fn newest_index(app: &App, repo: &str) -> Option<u64> {
+    app.indexes.number(repo)
 }
 
 // ---- the plan for folders and filters
@@ -482,7 +607,7 @@ fn too_many(total: usize, most: usize) -> Refusal {
     Refusal::bad(format!("{} files is more than one delete takes ({}). Delete fewer folders at once.", with_commas(total), with_commas(most)))
 }
 
-fn with_commas(n: usize) -> String {
+pub fn with_commas(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, d) in digits.chars().enumerate() {
@@ -596,7 +721,7 @@ fn grouped(index: &Index, files: &[FileRows], prefixes: &[String]) -> Value {
 }
 
 /// The number of the index a plan rests on, which a delete compares before it runs.
-fn generation(index: &Index) -> Value {
+pub fn generation(index: &Index) -> Value {
     match &index.manifest.made_from["generation"] {
         Value::Null => json!(index.manifest.generation),
         of_1x => of_1x.clone(),
@@ -617,7 +742,9 @@ pub async fn remove_plan(app: Shared, asked: Asked) -> Answer {
     let asks = plan_asks(&mut b, app.own.settings.count("remove_plan_cap", 200_000).max(1))?;
     let of = app.repo(&repo)?;
     let everywhere = reach(&app, &repo, asks.everywhere)?;
-    let out = app
+    let (is_shown_whole, id) = (b.value.get("extra_cap").is_some_and(|c| !c.is_null()), repo.clone());
+    let asked_for = json!({"by": b.value.get("by").cloned().unwrap_or(json!("object-id")), "query": b.text("query").unwrap_or_default(), "first_from": b.text("first_from")});
+    let (out, plan) = app
         .ask(&repo, move |index, stop| {
             let t = targets(index, &asks, stop)?;
             let names = distinct_names(index, &t.files);
@@ -633,25 +760,15 @@ pub async fn remove_plan(app: Shared, asked: Asked) -> Answer {
             });
             if t.files.is_empty() {
                 out["breakdown"] = grouped(index, &[], &[]);
-                return Ok(out);
+                return Ok((out, None));
             }
             let items: Vec<String> = match asks.by {
                 Match::Name => names.clone(),
-                Match::Content => {
-                    let mut ids = IdTexts::contents(index)?;
-                    // Read in the order they stand on disk, listed in the plan's
-                    let mut order: Vec<usize> = (0..objects.len()).collect();
-                    order.sort_unstable_by_key(|i| objects[*i]);
-                    let mut texts = vec![String::new(); objects.len()];
-                    for i in order {
-                        texts[i] = ids.get(objects[i])?;
-                    }
-                    texts
-                }
+                Match::Content => id_texts(index, &objects)?,
             };
             let scope = (!asks.everywhere).then(|| t.sources.clone());
-            let commit = kopia::remove_files(&of, asks.by, &items, scope.as_deref(), true)?;
-            let dry = kopia::remove_files(&of, asks.by, &items, scope.as_deref(), false)?;
+            let commit = kopia::remove_files(&of, asks.by, &items, scope.as_deref(), true, kopia::PASTED)?;
+            let dry = kopia::remove_files(&of, asks.by, &items, scope.as_deref(), false, kopia::PASTED)?;
             let prefixes: Vec<String> = asks.parts.as_ref().map_or_else(|| asks.prefix.iter().cloned().collect(), |p| p.iter().map(|p| p.1.clone()).collect());
             out["item_count"] = json!(items.len());
             out["sources_scope"] = json!(scope.clone().unwrap_or_default());
@@ -710,12 +827,34 @@ pub async fn remove_plan(app: Shared, asked: Asked) -> Answer {
                 out["content_extra_physical"] = json!(packed);
             }
             out["index_generation"] = generation(index);
-            Ok(out)
+            let plan = Planned {
+                created: std::time::Instant::now(),
+                repo: id,
+                by: asks.by,
+                items,
+                sources: scope,
+                index: index.manifest.generation,
+                files: t.files.len(),
+                size: t.files.iter().map(|f| f.size).sum(),
+                packed: t.files.iter().map(|f| f.packed).sum(),
+                sample: t.files.iter().take(10).map(|f| f.path(index)).collect(),
+            };
+            Ok((out, Some(plan)))
         })
         .await?;
     let mut out = out;
-    if out["file_count"] != json!(0) {
-        out["plan_token"] = json!(app.new_token(12));
+    if let Some(plan) = plan {
+        // Reading a list again in full is no new plan
+        if !is_shown_whole {
+            let summary = json!({
+                "items": plan.items.len(), "by": asked_for["by"], "batches": out["batches"], "sources": plan.sources.clone().unwrap_or_default(), "everywhere": plan.is_everywhere(),
+                "query": asked_for["query"], "first_from": asked_for["first_from"],
+            });
+            app.own.audit.write(&asked.caller().actor, Entry { event: "generated", action: "remove-plan", repo: Some(&repo), summary, ..Entry::default() });
+        }
+        let ticket = kopialens_state::random::hex(6);
+        out["plan_token"] = json!(ticket);
+        app.removals.keep(ticket, plan);
     }
     sent(out)
 }

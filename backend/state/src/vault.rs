@@ -354,6 +354,16 @@ impl Vault {
         content.is_some_and(|c| save(path, &c).inspect_err(|e| tracing::warn!("{name} couldn't be saved: {e}")).is_ok())
     }
 
+    /// The same for what is as private as the index: encrypted as soon as that is.
+    pub fn write_with_index(&self, path: &Path, content: &[u8]) -> bool {
+        let content = match (self.covers_index(), self.current()) {
+            (false, _) => Some(content.to_vec()),
+            (true, None) => None,
+            (true, Some(open)) => sealed(&open.files, content).map(|s| [FILE_MARK, &s].concat()),
+        };
+        content.is_some_and(|c| save(path, &c).inspect_err(|e| tracing::warn!("{} couldn't be saved: {e}", path.display())).is_ok())
+    }
+
     pub fn read_json(&self, path: &Path) -> Option<Value> {
         read_json(&self.read(path)?)
     }
@@ -379,13 +389,68 @@ impl Vault {
         let _ = self.add(path, line);
     }
 
-    fn add(&self, path: &Path, line: &str) -> std::io::Result<bool> {
-        let line = match (self.covers_files(), self.current()) {
+    /// A line as it is written. `None`: it may not be written now.
+    fn as_written(&self, line: &str) -> Option<String> {
+        match (self.covers_files(), self.current()) {
             (false, _) => Some(line.to_owned()),
             (true, None) => None,
             (true, Some(open)) => sealed(&open.files, line.as_bytes()).map(|s| format!("{LINE_MARK}{}", BASE64_STANDARD.encode(s))),
-        };
-        let Some(line) = line else { return Ok(false) };
+        }
+    }
+
+    /// A new text file that is written line by line.
+    pub fn lines(self: &Arc<Self>, path: &Path) -> std::io::Result<Lines> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        Ok(Lines { vault: self.clone(), file: fs::File::create(path)? })
+    }
+
+    /// Encrypts the lines another program wrote in the clear, where the level asks for it.
+    pub fn seal_lines(&self, path: &Path) {
+        let Ok(content) = fs::read(path) else { return };
+        let content = String::from_utf8_lossy(&content);
+        if !self.covers_files() || !self.is_open() || content.lines().all(|l| l.trim().is_empty() || l.starts_with(LINE_MARK)) {
+            return;
+        }
+        let lines: Vec<String> = content.lines().filter(|l| !l.trim().is_empty()).filter_map(|l| self.line(l)).collect();
+        if !self.write_lines(path, &lines) {
+            tracing::warn!("{} couldn't be encrypted", path.display());
+        }
+    }
+
+    /// One line of a history as it was. `None`: it can't be read.
+    pub fn opened_line(&self, line: &str) -> Option<String> {
+        self.line(line)
+    }
+
+    /// Every line of a history.
+    pub fn all_lines(&self, path: &Path) -> Vec<String> {
+        let content = fs::read(path).unwrap_or_default();
+        String::from_utf8_lossy(&content).lines().filter(|l| !l.trim().is_empty()).filter_map(|l| self.line(l)).collect()
+    }
+
+    /// Lets a history go on with its newest lines only. They stay as they are, encrypted or not.
+    pub fn keep_newest(&self, path: &Path, count: usize) {
+        let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let Ok(content) = fs::read(path) else { return };
+        let lines: Vec<&[u8]> = content.split_inclusive(|b| *b == b'\n').collect();
+        if lines.len() > count
+            && let Err(e) = save(path, &lines[lines.len() - count..].concat())
+        {
+            tracing::warn!("{} couldn't be shortened: {e}", path.display());
+        }
+    }
+
+    /// Replaces a history by some of its lines.
+    pub fn write_lines(&self, path: &Path, lines: &[String]) -> bool {
+        let Some(written) = lines.iter().map(|l| self.as_written(l)).collect::<Option<Vec<_>>>() else { return false };
+        let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        save(path, written.iter().flat_map(|l| [l.as_str(), "\n"]).collect::<String>().as_bytes()).is_ok()
+    }
+
+    fn add(&self, path: &Path, line: &str) -> std::io::Result<bool> {
+        let Some(line) = self.as_written(line) else { return Ok(false) };
         let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
@@ -414,6 +479,21 @@ impl Vault {
         let content = read().unwrap_or_default();
         let lines: Vec<String> = String::from_utf8_lossy(&content).lines().filter(|l| !l.trim().is_empty()).filter_map(|l| self.line(l)).collect();
         lines[lines.len().saturating_sub(count)..].to_vec()
+    }
+}
+
+/// A text file that grows line by line, each one encrypted if the level asks for it. A line that can't be written is
+/// lost, as what it tells about matters more than itself.
+pub struct Lines {
+    vault: Arc<Vault>,
+    file: fs::File,
+}
+
+impl Lines {
+    pub fn line(&mut self, line: &str) {
+        if let Some(line) = self.vault.as_written(line) {
+            let _ = self.file.write_all(format!("{line}\n").as_bytes());
+        }
     }
 }
 

@@ -87,6 +87,11 @@ impl Indexes {
         Ok(index)
     }
 
+    /// The number of the index on disk.
+    pub fn number(&self, repo: &str) -> Option<u64> {
+        Store::open(&self.folder(repo), None).ok().map(|s| s.manifest.generation)
+    }
+
     fn current(&self, repo: &str, written: SystemTime) -> Option<Arc<Index>> {
         let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
         let one = loaded.get_mut(repo).filter(|l| l.written == written)?;

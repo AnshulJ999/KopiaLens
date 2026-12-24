@@ -1,0 +1,385 @@
+//! What kopia tells about a repository as a whole: its settings, what it stores, its maintenance, and what is wrong
+//! with it. Asking takes several kopia commands, so the last answer is kept, also over a restart.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use kopialens_index::index::Index;
+use serde_json::{Map, Value, json};
+
+use crate::asked::Asked;
+use crate::coexist::{self, identity_check};
+use crate::deletes::with_commas;
+use crate::refusal::Refusal;
+use crate::repos::Repo;
+use crate::{Answer, App, Shared, kopia, sent};
+
+/// Seconds an answer is good for. An older one is still shown, while a new one is fetched.
+const FRESH: f64 = 3600.0;
+/// Sizes are noted once an hour, for 90 days.
+const SAMPLE: f64 = 3600.0;
+const SAMPLES: usize = 24 * 90;
+const DAY: f64 = 86400.0;
+const MAINTENANCE_LIMIT: Duration = Duration::from_secs(120);
+
+#[derive(Default)]
+pub struct Stats {
+    /// The output of the last `blob stats` somebody asked for.
+    blobs: Mutex<HashMap<String, String>>,
+    refreshing: Mutex<HashSet<String>>,
+    /// Two repositories read at once must not lose each other's sizes.
+    growing: Mutex<()>,
+}
+
+impl Stats {
+    pub fn keep_blobs(&self, repo: &str, text: String) {
+        let text = if text.is_empty() { "(empty)".to_owned() } else { text };
+        self.blobs.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), text);
+    }
+}
+
+fn read(app: &App, repo: &Repo, args: &[&str]) -> Option<Value> {
+    let reply = app.kopia.read(repo, args).ok()?;
+    serde_json::from_str(&reply.out).ok()
+}
+
+fn text(app: &App, repo: &Repo, args: &[&str]) -> String {
+    match app.kopia.read(repo, args) {
+        Ok(r) => (if r.out.is_empty() { r.err } else { r.out }).trim().to_owned(),
+        Err(e) => format!("(error running {}: {})", args.join(" "), e.sentence()),
+    }
+}
+
+/// Who and where the repository is, as kopia says.
+pub fn status(app: &App, repo: &Repo) -> Option<Value> {
+    read(app, repo, &["repository", "status", "--json"])
+}
+
+/// Reads kopia's maintenance facts now, and keeps them for the screens that only show them.
+pub fn read_maintenance(app: &App, repo: &Repo) -> Value {
+    let reply = app.kopia.read_within(repo, &["maintenance", "info", "--json"], Some(MAINTENANCE_LIMIT));
+    let info = reply.ok().filter(|r| r.rc == 0).and_then(|r| serde_json::from_str(&r.out).ok()).unwrap_or(json!({}));
+    app.saved.put(&format!("maintenance_repo{}", repo.id), &info);
+    info
+}
+
+/// `1.5 TB` in bytes, as kopia rounds them.
+fn size(text: &str) -> u64 {
+    let digits = |c: char| c.is_ascii_digit() || c == '.';
+    let Some(start) = text.find(digits) else { return 0 };
+    let rest = &text[start..];
+    let (number, unit) = rest.split_at(rest.find(|c| !digits(c)).unwrap_or(rest.len()));
+    let power = ["b", "kb", "mb", "gb", "tb", "pb"].iter().rposition(|u| unit.trim_start().to_lowercase().starts_with(u));
+    power.map_or(0, |p| (number.parse::<f64>().unwrap_or(0.0) * 1000f64.powi(p as i32)) as u64)
+}
+
+fn shown_size(n: u64) -> String {
+    for (unit, one) in [("TB", 1e12), ("GB", 1e9), ("MB", 1e6), ("KB", 1e3)] {
+        let v = n as f64 / one;
+        if v >= 1.0 {
+            return if v < 10.0 { format!("{v:.2} {unit}") } else { format!("{v:.0} {unit}") };
+        }
+    }
+    format!("{n} B")
+}
+
+fn after<'a>(text: &'a str, label: &str) -> &'a str {
+    text.lines().find_map(|l| l.split_once(label)).map_or("", |(_, rest)| rest)
+}
+
+fn contents(text: &str) -> Value {
+    let percent = text.split_once("compression ").and_then(|(_, rest)| rest.trim_start().split_once('%')).and_then(|(n, _)| n.trim().parse::<f64>().ok());
+    json!({
+        "count": after(text, "Count:").split_whitespace().next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0), "total_bytes": size(after(text, "Total Bytes:")),
+        "packed_bytes": size(after(text, "Total Packed:")), "compression_pct": percent,
+    })
+}
+
+/// A command for exactly this repository. Without its connection it would reach kopia's usual one.
+fn command(repo: &Repo, args: &[&str]) -> Value {
+    kopia::whole(repo, args).map_or(Value::Null, |c| json!(kopia::as_run(&[c])))
+}
+
+struct Run {
+    start: Timestamp,
+    end: Timestamp,
+    has_worked: bool,
+    is_full: bool,
+}
+
+pub fn moment(value: &Value) -> Option<Timestamp> {
+    value.as_str()?.parse().ok()
+}
+
+/// As kopia wrote it: with its own offset, in whole seconds.
+fn as_written(value: &Value) -> Option<String> {
+    let text = value.as_str()?;
+    let (head, tail) = text.split_at_checked(19)?;
+    let tail = tail.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    Some(format!("{head}{}", if tail == "Z" { "+00:00" } else { tail }))
+}
+
+/// The maintenance card, and what is wrong with the maintenance.
+fn maintenance(app: &App, repo: &Repo, info: &Value, status: &Value) -> (Value, Vec<Value>) {
+    let mut health = vec![];
+    let schedule = &info["schedule"];
+    let is_enabled = info["full"].get("enabled").is_none_or(kopialens_state::settings::truth);
+    let mut card = json!({
+        "owner": info.get("owner"), "full_enabled": is_enabled, "next_full": schedule.get("nextFullMaintenance"), "next_quick": schedule.get("nextQuickMaintenance"),
+        "last_run": null, "last_run_success": null,
+    });
+    // kopia doesn't say which kind a run was. Some tasks belong to a full one only, and what else ran around the same
+    // time belongs to it as well; the rest was quick.
+    let mut runs: Vec<(Run, &Value)> = vec![];
+    for (task, list) in schedule["runs"].as_object().into_iter().flatten() {
+        let is_full = task.starts_with("full-") || task == "snapshot-gc" || task == "extend-blob-retention-time";
+        for run in list.as_array().into_iter().flatten() {
+            let Some(start) = moment(&run["start"]) else { continue };
+            runs.push((Run { start, end: moment(&run["end"]).unwrap_or(start), has_worked: run["success"] == true, is_full }, &run["start"]));
+        }
+    }
+    let pad = jiff::SignedDuration::from_mins(30);
+    let full: Vec<(Timestamp, Timestamp)> = runs.iter().filter(|(r, _)| r.is_full).map(|(r, _)| (r.start - pad, r.end + pad)).collect();
+    let mut latest: HashMap<&str, (&Run, &Value)> = HashMap::new();
+    for (run, written) in &runs {
+        let is_in_full = run.is_full || full.iter().any(|(from, to)| (*from..=*to).contains(&run.start));
+        for key in ["any", if is_in_full { "full" } else { "quick" }] {
+            // A shared task doesn't tell when the full run was
+            if (key != "full" || run.is_full) && latest.get(key).is_none_or(|(l, _)| run.start > l.start) {
+                latest.insert(key, (run, written));
+            }
+        }
+    }
+    for (key, field) in [("any", "last_run"), ("quick", "last_quick"), ("full", "last_full")] {
+        let found = latest.get(key);
+        card[field] = json!(found.and_then(|(_, written)| as_written(written)));
+        card[format!("{field}_success")] = json!(found.map(|(r, _)| r.has_worked));
+    }
+
+    // Only the owner's computer ever runs maintenance, and nobody notices when that isn't this one
+    let client = &status["clientOptions"];
+    let me = client["hostname"].as_str().filter(|h| !h.is_empty()).map(|h| format!("{}@{h}", client["username"].as_str().unwrap_or_default())).unwrap_or_default();
+    let owner = info["owner"].as_str().unwrap_or_default();
+    let is_ours = owner.is_empty() || me.is_empty() || owner == me;
+    card["owner_match"] = json!(is_ours);
+    if !is_ours {
+        health.push(json!({
+            "id": "maintenance-owner", "status": "warn", "title": "This connection can't run maintenance",
+            "detail": format!("Owner is '{owner}', this connection is '{me}'. Garbage collection never runs from here - deleted data keeps consuming space until it is fixed."),
+            "fix_command": command(repo, &["maintenance", "info"]),
+        }));
+    }
+    match identity_check(app, repo) {
+        Some(names) if names.is_to_connect => health.push(json!({
+            "id": "identity-case", "status": "warn", "title": "Snapshots here use a different spelling of this computer's name",
+            "detail": format!("Snapshots were made as {}; this connection is {}. A snapshot from here starts a separate history. Fix it under Who runs backups on the Dashboard.", names.suggested, names.current),
+            "fix_command": command(repo, &["repository", "set-client", &format!("--hostname={}", names.host), &format!("--username={}", names.user)]),
+        })),
+        Some(coexist::Names { merge_from: Some(from), suggested, .. }) => health.push(json!({
+            "id": "identity-case", "status": "warn", "title": "Snapshots here are stored under two spellings of this computer's name",
+            "detail": format!("{from} and {suggested} each have their own histories. Merge them under Who runs backups on the Dashboard."),
+        })),
+        _ => {}
+    }
+    if !is_enabled {
+        health.push(json!({
+            "id": "maintenance-full-disabled", "status": "warn", "title": "Full maintenance is disabled",
+            "detail": "Without a full pass, deleted snapshots and removed files are never actually rewritten away - the repository only ever grows.",
+            "fix_command": command(repo, &["maintenance", "set-params", "--help"]),
+        }));
+    }
+    let age = latest.get("any").map(|(r, _)| ((app.now() - r.start.as_microsecond() as f64 / 1e6) / DAY * 10.0).round() / 10.0);
+    card["last_run_age_days"] = json!(age);
+    let fix = command(repo, &["maintenance", "run", "--full"]);
+    match age {
+        None => health.push(json!({
+            "id": "maintenance-never", "status": "warn", "title": "Maintenance has never run on this repository",
+            "detail": "No maintenance runs are recorded. Space from deleted data is not being freed.", "fix_command": fix,
+        })),
+        Some(days) if days > 7.0 => health.push(json!({
+            "id": "maintenance-stale", "status": "warn", "title": format!("Last maintenance ran {days:?} days ago"),
+            "detail": "Quick maintenance normally runs about hourly. A gap this long usually means an owner mismatch, a disabled schedule, or a machine that is rarely on.", "fix_command": fix,
+        })),
+        _ => {}
+    }
+    (card, health)
+}
+
+/// How much there is of the index: its size on disk and what it holds.
+fn index_facts(app: &App, repo: &Repo) -> (Value, u64) {
+    let folder = app.own.data.join("engine").join(format!("repo{}", repo.id));
+    let count = |index: &Index| (index.rows.name.len(), (0..index.rows.name.len()).map(|r| u64::from(index.rows.versions.get(r))).sum::<u64>());
+    let Ok((number, files, versions)) = app.wait(app.ask(&repo.id, move |index, _| Ok((crate::deletes::generation(index), count(index).0, count(index).1)))) else {
+        return (json!([{"id": "index-missing", "status": "warn", "title": "No index yet", "detail": "This repo has not been indexed. Run an index to populate it."}]), 0);
+    };
+    let all = json!([{
+        "id": "index-size", "status": "ok", "title": format!("Index: {}", shown_size(folder_size(&folder))), "tip": format!("Index generation {number}"),
+        "detail": format!("{} paths, {} file versions.", with_commas(files), with_commas(versions as usize)),
+    }]);
+    (all, versions)
+}
+
+fn folder_size(folder: &Path) -> u64 {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|e| e.metadata().map_or(0, |m| if m.is_dir() { folder_size(&e.path()) } else { m.len() })).sum()
+}
+
+/// What the last indexing found when it compared KopiaLens's own retention with kopia's.
+fn retention_check(app: &App, repo: &Repo) -> Value {
+    let kept = app.saved.get(&format!("retention_repo{}", repo.id)).map(|(_, v)| v).filter(|v| v.as_object().is_some_and(|v| !v.is_empty()));
+    let Some(kept) = kept else { return json!({"status": "none", "checked": 0, "mismatches": 0, "failed": 0, "at": null, "detail": []}) };
+    let count = |name: &str| kept[name].as_array().map_or(0, Vec::len);
+    let at = kept["ts"].as_f64().and_then(|t| Timestamp::from_microsecond((t * 1e6) as i64).ok());
+    let detail: Vec<String> = kept["mismatches"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(5)
+        .map(|m| format!("{}: {} kept by kopia that we drop, {} we keep that kopia drops", m["source"].as_str().unwrap_or_default(), m["we_drop"], m["we_keep"]))
+        .collect();
+    json!({
+        "status": if count("mismatches") > 0 { "mismatch" } else if count("failed") > 0 { "failed" } else { "ok" }, "checked": kept["checked"].as_u64().unwrap_or(0),
+        "mismatches": count("mismatches"), "failed": count("failed"), "at": at.map(|t| TimeZone::system().to_datetime(t).strftime("%Y-%m-%d %H:%M:%S").to_string()), "detail": detail,
+    })
+}
+
+/// Notes the size once an hour and returns all that were noted: time and bytes.
+fn growth(app: &App, repo: &Repo, packed: u64) -> Vec<(f64, f64)> {
+    let file = app.own.data.join("repo_size_history.json");
+    let _turn = app.stats.growing.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = app.own.vault.read_json(&file).filter(Value::is_object).unwrap_or(json!({}));
+    let mut samples: Vec<Value> = all[&repo.id].as_array().cloned().unwrap_or_default();
+    let now = app.now();
+    if samples.last().is_none_or(|s| now - s[0].as_f64().unwrap_or(0.0) >= SAMPLE) {
+        samples.push(json!([now.round() as i64, packed]));
+        samples.drain(..samples.len().saturating_sub(SAMPLES));
+        all[&repo.id] = json!(samples);
+        app.own.vault.write_json(&file, &all);
+    }
+    samples.iter().map(|s| (s[0].as_f64().unwrap_or(0.0), s[1].as_f64().unwrap_or(0.0))).collect()
+}
+
+/// The repository's settings one by one.
+fn details(status: &Value) -> Value {
+    let (client, content) = (&status["clientOptions"], &status["contentFormat"]);
+    let word = |of: &Value, name: &str| of[name].as_str().unwrap_or_default().to_owned();
+    let ecc = word(content, "ecc");
+    json!({
+        "config_file": word(status, "configFile"), "description": word(client, "description"), "connected_as": format!("{}@{}", word(client, "username"), word(client, "hostname")).trim_matches('@'),
+        "read_only": client["readOnly"] == true, "scripts": client["enableActions"] == true, "encryption": word(content, "encryption"), "hash": word(content, "hash"),
+        "splitter": word(&status["objectFormat"], "splitter"), "ecc": if ecc.is_empty() { String::new() } else { format!("{ecc} ({}% overhead)", content["eccOverheadPercent"]) },
+        "format_version": content.get("version"), "index_version": content.get("indexVersion"), "max_pack_size": content.get("maxPackSize"), "epochs": content["epochParameters"]["Enabled"] == true,
+    })
+}
+
+/// Asks kopia for everything and keeps the answer.
+pub fn compute(app: &App, repo: &Repo) -> Value {
+    let status = status(app, repo).filter(Value::is_object);
+    let info = read_maintenance(app, repo);
+    let has_info = info.as_object().is_some_and(|i| !i.is_empty());
+    let content_stats = text(app, repo, &["content", "stats"]);
+    let mut out = json!({
+        "repo": repo.id, "repository_status": status.clone().unwrap_or_else(|| json!(text(app, repo, &["repository", "status"]))), "content_stats": content_stats,
+        "cache_info": text(app, repo, &["cache", "info"]), "maintenance": if has_info { info.clone() } else { json!(text(app, repo, &["maintenance", "info"])) },
+    });
+    let content = contents(&content_stats);
+    let (card, mut health) = maintenance(app, repo, &info, status.as_ref().unwrap_or(&Value::Null));
+    let mut parsed = Map::new();
+    if let Some(status) = &status {
+        let (storage, volume) = (&status["storage"], &status["volume"]);
+        for (name, value) in [
+            ("unique_id", json!(status["uniqueIDHex"].as_str().unwrap_or_default().chars().take(16).collect::<String>())),
+            ("storage_type", storage["type"].clone()),
+            ("storage_path", storage["config"]["path"].clone()),
+            ("capacity", volume["capacity"].clone()),
+            ("available", volume["available"].clone()),
+            ("content", content.clone()),
+            ("maintenance", card),
+            ("details", details(status)),
+        ] {
+            parsed.insert(name.into(), value);
+        }
+        if let (Some(free), Some(all)) = (volume["available"].as_f64(), volume["capacity"].as_f64().filter(|c| *c > 0.0))
+            && free / all < 0.10
+        {
+            health.push(json!({
+                "id": "disk-space", "status": "warn", "title": format!("Storage volume is {:.0} GB from full", free / 1e9), "detail": "Backups and maintenance both fail on a full volume.", "fix_command": null,
+            }));
+        }
+    }
+    let (index, versions) = index_facts(app, repo);
+    health.extend(index.as_array().into_iter().flatten().filter(|h| h["status"] == "warn").cloned());
+    parsed.insert("duckdb_health".into(), index);
+    parsed.insert("index".into(), json!({"file_versions": versions}));
+    let check = retention_check(app, repo);
+    if check["status"] == "mismatch" {
+        let some: Vec<&str> = check["detail"].as_array().into_iter().flatten().filter_map(Value::as_str).take(3).collect();
+        health.push(json!({
+            "id": "retention-mismatch", "status": "warn", "title": format!("Retention check: {} of {} sources disagree with kopia", check["mismatches"], check["checked"]),
+            "detail": format!("The simulator and the delete panel's keep counts come from KopiaLens's retention replica, so a disagreement means those numbers can be wrong. {}", some.join("; ")), "fix_command": null,
+        }));
+    }
+    parsed.insert("retention_check".into(), check);
+    if let Some(packed) = content["packed_bytes"].as_u64().filter(|p| *p > 0) {
+        let samples = growth(app, repo, packed);
+        let week: Vec<f64> = samples.iter().filter(|s| s.0 >= app.now() - 7.0 * DAY).map(|s| s.1).collect();
+        parsed.insert("growth".into(), samples.iter().map(|s| json!([s.0 as i64, s.1 as i64])).collect());
+        if let [first, .., last] = week[..] {
+            let more = last - first;
+            parsed.insert("growth_7d".into(), json!(more as i64));
+            if more > 50e9 {
+                health.push(json!({
+                    "id": "growth", "status": "info", "title": format!("Repository grew {:+.0} GB in 7 days", more / 1e9),
+                    "detail": "Growth itself is normal; rapid growth with no new backups usually means GC is not running (see maintenance checks).", "fix_command": null,
+                }));
+            }
+        }
+    }
+    out["parsed"] = Value::Object(parsed);
+    out["health"] = json!(health);
+    out["audit_size"] = json!(fs::metadata(app.own.data.join("audit.jsonl")).map_or(0, |m| m.len()));
+    app.saved.put(&name(repo), &out);
+    out
+}
+
+fn name(repo: &Repo) -> String {
+    format!("stats_repo{}", repo.id)
+}
+
+/// Asks kopia again in the background, unless that is under way.
+pub fn refresh(app: &Shared, repo: &Repo) {
+    if !app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone()) {
+        return;
+    }
+    let (app, repo) = (app.clone(), repo.clone());
+    std::thread::spawn(move || {
+        compute(&app, &repo);
+        app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
+    });
+}
+
+pub async fn stats(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (repo, is_new) = (q.needed("repo"), q.yes("refresh"));
+    q.checked()?;
+    let repo = app.repo(&repo)?;
+    let kept = if is_new { None } else { app.saved.get(&name(&repo)) };
+    let (at, mut out) = match kept {
+        Some(kept) => kept,
+        None => {
+            let (state, of) = (app.clone(), repo.clone());
+            (app.now(), tokio::task::spawn_blocking(move || compute(&state, &of)).await.map_err(|e| Refusal::failed(e.to_string()))?)
+        }
+    };
+    if app.now() - at > FRESH {
+        refresh(&app, &repo);
+    }
+    out["blob_stats"] = json!(app.stats.blobs.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id));
+    out["computed_at"] = json!(at);
+    sent(out)
+}

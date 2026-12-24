@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use kopialens_index::source::PathRules;
+use kopialens_state::backups::Backups;
+use kopialens_state::document::Document;
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Repo {
@@ -31,6 +34,9 @@ pub struct Repo {
     /// Everything the list says about it.
     #[serde(skip)]
     pub record: serde_json::Value,
+    /// How every kopia command for it begins. Filled in where one is about to be made.
+    #[serde(skip)]
+    pub start: Vec<String>,
 }
 
 impl Repo {
@@ -72,12 +78,42 @@ impl Listed {
 /// Reads the file again whenever it has changed.
 pub struct Repos {
     file: PathBuf,
+    document: Document,
     read: Mutex<Option<(SystemTime, Arc<Listed>)>>,
 }
 
 impl Repos {
-    pub fn new(data: &Path) -> Self {
-        Repos { file: data.join("repos.json"), read: Mutex::default() }
+    pub fn new(data: &Path, kept: Arc<Backups>) -> Self {
+        let file = data.join("repos.json");
+        Repos { document: Document::new(file.clone(), Some(kept), Value::is_object), file, read: Mutex::default() }
+    }
+
+    /// Changes the whole list. `change` gets the file's content.
+    pub fn change<T>(&self, change: impl FnOnce(&mut Value) -> Result<T, String>) -> Result<T, String> {
+        let done = self.document.change(|all| {
+            if !all["repos"].is_array() {
+                all["repos"] = json!([]);
+            }
+            change(all).map_err(kopialens_state::Error::Refused)
+        });
+        done.map_err(|e| e.to_string())
+    }
+
+    /// Sets some facts about one repository. `null` takes a fact away.
+    pub fn set(&self, id: &str, facts: Vec<(&str, Value)>) -> Result<(), String> {
+        self.change(|all| {
+            let is_it = |r: &Value| r["id"].as_str().map_or_else(|| r["id"].to_string(), str::to_owned) == id;
+            let one = all["repos"].as_array_mut().and_then(|a| a.iter_mut().find(|r| is_it(r))).and_then(Value::as_object_mut);
+            let one = one.ok_or_else(|| format!("unknown repo: {id}"))?;
+            for (name, value) in facts {
+                if value.is_null() {
+                    one.shift_remove(name);
+                } else {
+                    one.insert(name.to_owned(), value);
+                }
+            }
+            Ok(())
+        })
     }
 
     pub fn list(&self) -> Arc<Listed> {

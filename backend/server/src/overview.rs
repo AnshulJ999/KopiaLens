@@ -20,7 +20,7 @@ use crate::{Answer, App, Shared, sent};
 const FORMAT: i64 = 5;
 
 /// What the sample copy says about itself. `None` for a real one.
-fn sample(app: &App) -> Option<Value> {
+pub fn sample(app: &App) -> Option<Value> {
     app.is_demo.then(|| app.own.vault.read_json(&app.own.data.join("demo.json"))).flatten()
 }
 

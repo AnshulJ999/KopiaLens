@@ -13,6 +13,8 @@ pub enum Refusal {
     /// Missing or unreadable values, each described.
     Wrong(Vec<Value>),
     Index(Error),
+    /// kopia couldn't list the snapshots, and no list was read before.
+    NoListing(String),
     /// Nothing here answers this; the stand-in may.
     NotOurs,
 }
@@ -24,6 +26,17 @@ impl Refusal {
 
     pub fn missing(text: impl Into<String>) -> Self {
         Refusal::Said(StatusCode::NOT_FOUND, text.into())
+    }
+
+    /// What it says to a person.
+    pub fn sentence(&self) -> String {
+        match self {
+            Refusal::Said(_, text) => text.clone(),
+            Refusal::Wrong(all) => all.iter().filter_map(|w| w["msg"].as_str()).collect::<Vec<_>>().join("; "),
+            Refusal::Index(e) => e.to_string(),
+            Refusal::NoListing(text) => text.clone(),
+            Refusal::NotOurs => "This isn't available here.".into(),
+        }
     }
 
     pub fn failed(text: impl Into<String>) -> Self {
@@ -68,6 +81,7 @@ impl IntoResponse for Refusal {
                 tracing::error!("a question failed: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, json!({"detail": e.to_string()}))
             }
+            Refusal::NoListing(text) => (StatusCode::SERVICE_UNAVAILABLE, json!({"detail": text, "offline": true, "reason": "listing failed"})),
             Refusal::NotOurs => (StatusCode::NOT_FOUND, json!({"detail": "Not Found"})),
         };
         (status, Json(body)).into_response()

@@ -4,11 +4,13 @@ use std::fs;
 use std::path::PathBuf;
 
 use axum::http::StatusCode;
+use jiff::tz::TimeZone;
+use kopialens_state::audit::Entry;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
 use crate::kopia::{as_text, for_screen};
-use crate::policies::check;
+use crate::policies::{check, run_write};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::{Answer, App, Shared, sent};
@@ -58,6 +60,114 @@ pub async fn content(app: Shared, asked: Asked) -> Answer {
     let content = app.own.vault.read(&file(&app, &repo, &name)?);
     let content = content.ok_or_else(|| Refusal::Said(StatusCode::CONFLICT, format!("backup {name} cannot be read - wrong or missing key?")))?;
     sent(json!({"repo": repo.id, "name": name, "content": String::from_utf8_lossy(&content)}))
+}
+
+/// How many copies of each kind are kept. Those made before a change are the last way back, so more of them stay.
+fn kept(reason: &str) -> usize {
+    if reason.starts_with("pre-") { 25 } else { 15 }
+}
+
+/// Hands some content to kopia in a file that is gone afterwards.
+pub fn with_file<T>(app: &App, name: &str, content: &[u8], run: impl FnOnce(&str) -> Result<T, Refusal>) -> Result<T, Refusal> {
+    let folder = app.own.data.join("tmp");
+    let file = folder.join(format!("{name}{}.json", kopialens_state::random::hex(6)));
+    fs::create_dir_all(&folder).and_then(|()| fs::write(&file, content)).map_err(|e| Refusal::failed(e.to_string()))?;
+    let done = run(&file.display().to_string());
+    let _ = fs::remove_file(&file);
+    done
+}
+
+/// Every policy as kopia exports it now. An export that can't be read again is no export.
+fn export(app: &App, repo: &Repo) -> Result<String, Refusal> {
+    let reply = app.kopia.read(repo, &["policy", "export"])?;
+    if reply.rc != 0 {
+        return Err(Refusal::failed(format!("kopia policy export failed rc={}: {}", reply.rc, reply.err.trim().chars().take(300).collect::<String>())));
+    }
+    match serde_json::from_str::<Value>(&reply.out) {
+        Ok(Value::Object(_)) => Ok(reply.out),
+        Ok(_) => Err(Refusal::failed("export failed verification: export is not a JSON object")),
+        Err(e) => Err(Refusal::failed(format!("export failed verification: {e}"))),
+    }
+}
+
+/// Makes a copy of all policies, and lets go of the oldest of its kind.
+pub fn make(app: &App, repo: &Repo, reason: &str) -> Result<Value, Refusal> {
+    let content = export(app, repo)?;
+    let folder = folder(app, repo);
+    let time = TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y%m%d_%H%M%S").to_string();
+    let name = format!("{time}_{reason}.json");
+    let path = folder.join(&name);
+    fs::create_dir_all(&folder).map_err(|e| Refusal::failed(e.to_string()))?;
+    if !app.own.vault.write_file(&path, content.as_bytes()) {
+        return Err(Refusal::failed(format!("could not write the backup file {name}")));
+    }
+    let size = fs::metadata(&path).map(|m| m.len()).unwrap_or_default();
+    tracing::info!("policy backup repo={} trigger={reason} file={name} ({size} bytes)", repo.id);
+    let mut names: Vec<String> = fs::read_dir(&folder).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    names.retain(|n| read_name(n).is_some_and(|(_, r)| r == reason));
+    names.sort_unstable_by(|a, b| b.cmp(a));
+    for old in names.iter().skip(kept(reason)) {
+        match fs::remove_file(folder.join(old)) {
+            Ok(()) => tracing::info!("pruned old policy backup {old}"),
+            Err(e) => tracing::warn!("could not prune {old}: {e}"),
+        }
+    }
+    Ok(json!({"name": name, "path": app.shown_path(&path), "verified": true, "size": size}))
+}
+
+/// Makes a copy because somebody asked for one.
+pub async fn copy_now(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let repo = b.needed("repo");
+    b.checked()?;
+    let repo = check(&app, &repo)?;
+    let (state, of) = (app.clone(), repo.clone());
+    let copy = tokio::task::spawn_blocking(move || make(&state, &of, "manual")).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let summary = json!({"trigger": "manual", "file": copy["name"]});
+    app.own.audit.write(&asked.caller().actor, Entry { event: "executed", action: "policy-backup", repo: Some(&repo.id), summary, code: Some(0), ..Entry::default() });
+    sent(json!({"ok": true, "backup": copy}))
+}
+
+/// Puts a copy back, after making one of what is there now.
+pub async fn restore(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, name, mode, confirmed) = (b.needed("repo"), b.needed("name"), b.text("mode").unwrap_or_else(|| "merge".into()), b.yes("confirmed"));
+    b.checked()?;
+    let repo = check(&app, &repo)?;
+    if !confirmed {
+        return Err(Refusal::Said(StatusCode::UNPROCESSABLE_ENTITY, "confirmed=false - the confirm dialog must run first".into()));
+    }
+    if mode != "merge" && mode != "mirror" {
+        return Err(Refusal::bad("mode must be merge or mirror"));
+    }
+    let (state, of, who) = (app.clone(), repo.clone(), asked.caller().actor);
+    let done = tokio::task::spawn_blocking(move || -> Result<Value, Refusal> {
+        let content = state.own.vault.read(&file(&state, &of, &name)?).ok_or_else(|| Refusal::failed(format!("backup {name} cannot be read - wrong or missing key?")))?;
+        if !serde_json::from_slice::<Value>(&content).is_ok_and(|v| v.is_object()) {
+            return Err(Refusal::failed(format!("backup {name} failed verification: backup is not a JSON object")));
+        }
+        let before = make(&state, &of, "pre-restore")?;
+        let start = std::time::Instant::now();
+        let (reply, command) = with_file(&state, "policy_restore_", &content, |file| run_write(&state, &of, crate::kopia::import_policies(&of, file, None, mode == "mirror")?))?;
+        state.policies.forget(&state, &of);
+        let summary = json!({"file": name, "mirror": mode == "mirror", "pre_restore_backup": before["name"]});
+        let entry = Entry {
+            event: "executed",
+            action: "policy-restore",
+            repo: Some(&of.id),
+            summary,
+            code: Some(i64::from(reply.rc)),
+            seconds: Some(start.elapsed().as_secs_f64()),
+            log_file: None,
+        };
+        state.own.audit.write(&who, entry);
+        let output: Vec<char> = format!("{}\n{}", reply.out, reply.err).trim().chars().collect();
+        Ok(json!({
+            "ok": reply.rc == 0, "returncode": reply.rc, "output_tail": output[output.len().saturating_sub(4000)..].iter().collect::<String>(), "command": as_text(&[command]),
+            "pre_restore_backup": before,
+        }))
+    });
+    sent(done.await.map_err(|e| Refusal::failed(e.to_string()))??)
 }
 
 /// The command that puts a copy back.

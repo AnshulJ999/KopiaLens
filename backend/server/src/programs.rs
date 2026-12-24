@@ -70,6 +70,41 @@ fn places(chosen: &str) -> Vec<(PathBuf, &'static str)> {
     out
 }
 
+/// The kopia inside each KopiaUI that could be installed.
+fn in_kopiaui() -> Vec<PathBuf> {
+    places("").into_iter().filter(|(_, source)| *source == "KopiaUI").map(|(p, _)| p).collect()
+}
+
+/// Whether KopiaUI is installed and keeps its connections in kopia's own folder. One with a folder `repositories`
+/// beside it is used from there, and reads that folder instead.
+pub fn has_kopiaui() -> bool {
+    in_kopiaui().iter().filter(|p| p.is_file()).any(|kopia| {
+        // <KopiaUI>/resources/server/kopia
+        let Some(app) = kopia.ancestors().nth(3) else { return false };
+        let beside: Vec<PathBuf> = if cfg!(target_os = "macos") {
+            app.ancestors().nth(2).map(|p| p.join("repositories")).into_iter().collect()
+        } else {
+            [Some(app), app.parent()].into_iter().flatten().map(|p| p.join("repositories")).collect()
+        };
+        !beside.iter().any(|p| p.is_dir())
+    })
+}
+
+/// kopia's own words, or plainer ones where they wouldn't help.
+pub fn explained(said: &str) -> String {
+    let low = said.to_lowercase();
+    let is_newer = ["can't handle repositories created using version", "unsupported format version", "index version"].iter().any(|w| low.contains(w)) && low.contains("supported");
+    if low.contains("repository is not connected") {
+        "KopiaLens can't find this repository's connection file, so it can't open it. Connect it again in Settings > Repositories.".into()
+    } else if is_newer {
+        "This repository uses a newer format than this kopia can read. Point KopiaLens at a newer kopia in Settings > Repositories.".into()
+    } else if low.contains("http response to https client") {
+        format!("{said} The server uses plain HTTP: tick Use plain HTTP under Advanced options.")
+    } else {
+        said.to_owned()
+    }
+}
+
 /// The first three numbers of a version.
 fn numbers(version: &str) -> Option<[u32; 3]> {
     let mut parts = version.trim_start_matches('v').split(|c: char| !c.is_ascii_digit());

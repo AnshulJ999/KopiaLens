@@ -1,7 +1,9 @@
 //! Which snapshots hold a path. A version's row in the index names only one of them, so this looks the path
 //! up in every snapshot, from its root down.
 
-use ahash::HashMap;
+use std::collections::hash_map::Entry;
+
+use ahash::{HashMap, HashSet};
 
 use crate::column::NONE;
 use crate::error::{Error, Result};
@@ -121,6 +123,50 @@ impl<'a> Finder<'a> {
         }
         Ok(found.map(|e| Held::File { object: e.object, is_link: e.is_link(), time: e.time }))
     }
+}
+
+/// Every snapshot that holds one of some rows with a wanted name or content: the snapshot and the file's path.
+pub fn places(index: &Index, rows: &[usize], names: &HashSet<u32>, objects: &HashSet<u32>) -> Result<Vec<(usize, String)>> {
+    let mut folders: Vec<(usize, u32)> = rows.iter().map(|r| (index.rows.source.get(*r) as usize, index.folder_of(*r))).collect();
+    folders.sort_unstable();
+    folders.dedup();
+    let (mut finder, mut lists, mut out) = (Finder::new(index)?, FileLists::new(index)?, vec![]);
+    for (source, path) in folders {
+        let (key, text) = (&index.sources[source], index.folder_path(path));
+        let Some(below) = names_below(key, &text) else { continue };
+        let snapshots: Vec<usize> = index.snapshots.of(source).filter(|s| index.snapshots.root[*s] != NONE).collect();
+        let roots: Vec<u32> = snapshots.iter().map(|s| index.snapshots.root[*s]).collect();
+        let held: Vec<Option<u32>> = if below.is_empty() {
+            roots.into_iter().map(Some).collect()
+        } else {
+            finder
+                .find(&roots, &below, !key.case_sensitive)?
+                .into_iter()
+                .map(|h| match h {
+                    Some(Held::Folder { folder, .. }) if folder != NONE => Some(folder),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut found: HashMap<u32, Vec<u32>> = HashMap::default();
+        for (snapshot, folder) in snapshots.into_iter().zip(held) {
+            let Some(folder) = folder else { continue };
+            let wanted = match found.entry(folder) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => {
+                    let mut wanted = vec![];
+                    lists.of(folder, |e| {
+                        if names.contains(&e.name) || objects.contains(&e.object) {
+                            wanted.push(e.name);
+                        }
+                    })?;
+                    new.insert(wanted)
+                }
+            };
+            out.extend(wanted.iter().map(|name| (snapshot, index.file_path(path, *name))));
+        }
+    }
+    Ok(out)
 }
 
 /// What kopia wrote about a subfolder entry: its summary and its own time.

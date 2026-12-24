@@ -7,15 +7,19 @@ mod access;
 mod activity;
 mod approving;
 mod asked;
+mod backups;
 mod churn;
+mod coexist;
 mod cron;
 mod dashboard;
 mod deletes;
+mod engine;
 mod exports;
 mod gate;
 mod here;
 mod host;
 mod indexes;
+mod jobs;
 mod keeping;
 mod kopia;
 mod layers;
@@ -25,6 +29,7 @@ mod overview;
 mod own;
 mod pages;
 mod panels;
+mod playback;
 mod policies;
 mod policy;
 mod policy_copies;
@@ -35,21 +40,27 @@ mod refusal;
 mod repos;
 mod restoring;
 mod retention;
+mod run;
+mod saved;
 mod search;
 mod shell;
 mod signing;
 mod snapshots;
 mod stand_in;
+mod starting;
+mod stats;
 mod targets;
 mod times;
 mod tree;
+mod web;
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::body::Body;
 use axum::extract::{Path, Request, State};
@@ -92,10 +103,20 @@ pub struct App {
     pub own: Own,
     pub imports: Imports,
     pub autostart: shell::Autostart,
-    pub programs: programs::Finder,
+    pub programs: Arc<programs::Finder>,
     pub plans: Plans,
     pub policies: Policies,
     pub checks: restoring::Checks,
+    pub jobs: jobs::Jobs,
+    pub removals: deletes::Removals,
+    pub stats: stats::Stats,
+    pub saved: saved::Saved,
+    pub engine: engine::Engine,
+    pub watch: coexist::Watch,
+    /// What is being found out behind an answer that was already given.
+    behind: Mutex<HashSet<String>>,
+    me: OnceLock<Weak<App>>,
+    handle: tokio::runtime::Handle,
     pub stand_in: Option<StandIn>,
 }
 
@@ -124,6 +145,45 @@ impl App {
         std::iter::once(root.as_str()).chain(parts.iter().copied()).collect::<Vec<_>>().join(std::path::MAIN_SEPARATOR_STR)
     }
 
+    /// A path as it is shown: in sample data a made-up place stands for this computer's.
+    pub fn shown_path(&self, path: &std::path::Path) -> String {
+        self.shown_text(&path.display().to_string())
+    }
+
+    pub fn shown_text(&self, path: &str) -> String {
+        let own = self.own.data.display().to_string();
+        match path.strip_prefix(own.as_str()).filter(|_| self.is_demo) {
+            Some(rest) => self.shown_folder(&[]) + rest,
+            None => path.to_owned(),
+        }
+    }
+
+    /// Whether the sample copy is to show something it leaves out when it is used for pictures.
+    pub fn sample_shows(&self, what: &str) -> bool {
+        overview::sample(self).is_none_or(|s| s.get("show").is_none_or(|show| show[what] == true))
+    }
+
+    /// kopia lists the snapshots again for the next question.
+    pub fn forget_listing(&self, repo: &str) {
+        self.listings.forget(repo);
+    }
+
+    /// The folder of a repository that is on this computer.
+    pub fn own_folder(&self, repo: &Repo) -> Option<String> {
+        let storage = &stats::status(self, repo)?["storage"];
+        storage["config"]["path"].as_str().filter(|_| storage["type"] == "filesystem").map(str::to_owned)
+    }
+
+    /// What a folder takes on disk, if that can be found out quickly.
+    pub fn folder_size(&self, _path: &str) -> Option<u64> {
+        None
+    }
+
+    /// The object a hidden id stands for.
+    pub fn release(&self, id: &str) -> Option<String> {
+        Some(id.to_owned())
+    }
+
     /// A ticket nobody can guess, in letters and digits.
     pub fn new_token(&self, length: usize) -> String {
         use std::hash::{BuildHasher, RandomState};
@@ -136,12 +196,57 @@ impl App {
     }
 
     pub fn repo(&self, id: &str) -> Result<Repo, Refusal> {
-        self.repos.list().get(id).cloned().ok_or(Refusal::NotOurs)
+        let mut repo = self.repos.list().get(id).cloned().ok_or(Refusal::NotOurs)?;
+        repo.start = self.kopia.start(&repo).unwrap_or_default();
+        Ok(repo)
     }
 
-    /// The snapshots kopia lists, from memory when they are fresh.
+    /// Waits for an answer on a thread that may wait. Never on one that serves requests.
+    pub fn wait<T>(&self, answer: impl Future<Output = T>) -> T {
+        self.handle.block_on(answer)
+    }
+
+    /// Itself, for work that goes on after an answer.
+    pub fn me(&self) -> Option<Shared> {
+        self.me.get()?.upgrade()
+    }
+
+    /// Finds something out behind an answer that was given from memory. The same thing only once at a time.
+    pub fn behind(&self, what: String, repo: &Repo, work: impl FnOnce(&Shared, &Repo) + Send + 'static) {
+        let Some(app) = self.me() else { return };
+        if !self.behind.lock().unwrap_or_else(PoisonError::into_inner).insert(what.clone()) {
+            return;
+        }
+        let repo = repo.clone();
+        std::thread::spawn(move || {
+            work(&app, &repo);
+            app.behind.lock().unwrap_or_else(PoisonError::into_inner).remove(&what);
+        });
+    }
+
+    /// The snapshots kopia lists, from memory if they were read before.
     pub fn listing(&self, repo: &str) -> Result<Arc<Listing>, Refusal> {
-        self.listings.get(&self.kopia, &self.repo(repo)?)
+        let repo = self.repo(repo)?;
+        let (listing, is_old) = self.listings.get(&self.kopia, &repo)?;
+        if is_old {
+            self.behind(format!("listing {}", repo.id), &repo, |app, repo| drop(app.listings.read(&app.kopia, repo)));
+        }
+        Ok(listing)
+    }
+
+    /// The same if it is in memory. Never starts kopia.
+    pub fn known_listing(&self, repo: &str) -> Option<Arc<Listing>> {
+        self.listings.known(repo)
+    }
+
+    /// Asks kopia for its maintenance facts again, behind an answer with the last ones.
+    pub fn look_again(&self, repo: &Repo) {
+        self.behind(format!("maintenance {}", repo.id), repo, |app, repo| drop(stats::read_maintenance(app, repo)));
+    }
+
+    /// A copy that is made for pictures.
+    pub fn is_showcase(&self) -> bool {
+        overview::sample(self).is_some_and(|s| s.get("show").is_some())
     }
 
     /// Puts a question to a repository's index, away from the threads that serve requests. When the asker
@@ -194,20 +299,6 @@ where
             response
         })
     }
-}
-
-/// Answers whose tickets start a job. While jobs are run by the stand-in, it has to give out the tickets, so
-/// these are only for whoever asks for this server's own (`x-kopialens-own`), such as a comparison.
-fn for_jobs<F, W>(answer: F) -> MethodRouter<Shared>
-where
-    F: Fn(Shared, Asked) -> W + Clone + Send + Sync + 'static,
-    W: Future<Output = Answer> + Send + 'static,
-{
-    write(move |app: Shared, asked: Asked| {
-        let theirs = app.stand_in.is_some() && !asked.parts.headers.contains_key("x-kopialens-own");
-        let answer = answer.clone();
-        async move { if theirs { Err(Refusal::NotOurs) } else { answer(app, asked).await } }
-    })
 }
 
 async fn pass_on(State(app): State<Shared>, request: Request) -> Response {
@@ -331,10 +422,33 @@ fn routes() -> Router<Shared> {
         .route("/api/encryption/status", read(overview::encryption))
         .route("/api/actions/batch-detail", write(panels::batch_detail))
         .route("/api/actions/remove-detail", write(deletes::remove_detail))
-        .route("/api/actions/remove-plan", for_jobs(deletes::remove_plan))
+        .route("/api/actions/remove-plan", write(deletes::remove_plan))
+        .route("/api/jobs/start", write(starting::start))
+        .route("/api/jobs/status", read(starting::status))
+        .route("/api/jobs/stop", write(starting::stop))
+        .route("/api/jobs/list", read(starting::list))
+        .route("/api/tasks", read(starting::tasks))
+        .route("/api/tasks/detail", read(starting::task))
+        .route("/api/tasks/cancel", write(starting::cancel))
+        .route("/api/stats", read(stats::stats))
+        .route("/api/engine/status", read(backups::status))
+        .route("/api/engine/repo", read(backups::repo))
+        .route("/api/engine/sources", read(backups::sources))
+        .route("/api/engine/alerts", read(backups::alerts))
+        .route("/api/engine/choice", write(backups::choose))
+        .route("/api/engine/pause", write(backups::pause))
+        .route("/api/engine/resume", write(backups::resume))
+        .route("/api/engine/source-pause", write(backups::pause_source))
+        .route("/api/engine/source-resume", write(backups::resume_source))
+        .route("/api/engine/snapshot", write(backups::snapshot))
+        .route("/api/engine/cancel", write(backups::cancel))
+        .route("/api/engine/identity", write(backups::rename))
         .route("/api/churn", read(churn::churn))
         .route("/api/client", read(policies::client))
         .route("/api/cli/equivalent", read(policy_copies::behind))
+        .route("/api/policies/save", write(policies::save_one))
+        .route("/api/policies/backup", write(policy_copies::copy_now))
+        .route("/api/policies/restore", write(policy_copies::restore))
         .route("/api/policies/backups", read(policy_copies::list))
         .route("/api/policies/backup-file", read(policy_copies::content))
         .route("/api/policies/restore-cmd", read(policy_copies::restore_command))
@@ -369,8 +483,8 @@ fn routes() -> Router<Shared> {
         .route("/api/path/disk", read(here::on_disk))
         .route("/api/newsnap/check", read(here::new_snapshot))
         .route("/api/newsnap/source", read(here::source_facts))
-        .route("/api/prune/plan", for_jobs(pruning::plan))
-        .route("/api/prune/price", for_jobs(pruning::price))
+        .route("/api/prune/plan", write(pruning::plan))
+        .route("/api/prune/price", write(pruning::price))
         .route("/api/folder/contents", read(panels::folder_contents))
         .route("/api/folder/detail", write(panels::folder_detail))
         .route("/api/folder/versions", read(snapshots::folder_versions))
@@ -433,8 +547,10 @@ async fn serve() -> std::io::Result<()> {
         Ok(command) => Some(StandIn::start(&command, &data).await?),
         Err(_) => None,
     };
-    let repos = Arc::new(Repos::new(&own.config));
+    let repos = Arc::new(Repos::new(&own.config, own.backups.clone()));
     let indexes = Arc::new(Indexes::new(&data, repos.clone()));
+    let programs = Arc::new(programs::Finder::default());
+    let saved = saved::Saved::new(&data, own.vault.clone());
     let clock = std::env::var("KOPIALENS_CLOCK").ok().and_then(|t| times::read(&t)).map(|t| t as f64 / 1e6);
     let app = Arc::new(App {
         repos,
@@ -442,18 +558,29 @@ async fn serve() -> std::io::Result<()> {
         is_demo: data.join("demo.json").is_file(),
         clock,
         disguise: Default::default(),
-        kopia: Kopia::new(&data),
+        kopia: Kopia::new(&data, programs.clone(), own.settings.clone()),
         listings: Listings::default(),
         own,
         imports: Imports::default(),
         autostart: shell::Autostart::default(),
-        programs: programs::Finder::default(),
+        programs,
         plans: Plans::default(),
         policies: Policies::default(),
         checks: restoring::Checks::default(),
+        jobs: jobs::Jobs::default(),
+        removals: deletes::Removals::default(),
+        stats: stats::Stats::default(),
+        saved,
+        engine: engine::Engine::default(),
+        watch: coexist::Watch::default(),
+        behind: Mutex::default(),
+        me: OnceLock::new(),
+        handle: tokio::runtime::Handle::current(),
         stand_in,
     });
 
+    let _ = app.me.set(Arc::downgrade(&app));
+    engine::watch(&app);
     if !app.is_demo {
         let app = app.clone();
         tokio::task::spawn_blocking(move || app.programs.ask_version(&app.own.settings));
@@ -478,6 +605,8 @@ async fn serve() -> std::io::Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
+    app.jobs.end_all();
+    app.engine.close();
     if let Some(other) = &app.stand_in {
         other.stop();
     }

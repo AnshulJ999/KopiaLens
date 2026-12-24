@@ -15,12 +15,13 @@ use serde_json::{Value, json};
 use crate::asked::Asked;
 use crate::cron::{next_and_missed, next_backup};
 use crate::layers::who;
-use crate::listing::Snapshot;
+use crate::listing::{Listing, Snapshot};
 use crate::panels::check_kopia;
 use crate::policies::local_time;
 use crate::refusal::Refusal;
+use crate::repos::Repo;
 use crate::snapshots::listed_in;
-use crate::{Answer, Shared, sent, times};
+use crate::{Answer, App, Shared, sent, times};
 
 /// A missed backup counts as overdue after this many microseconds.
 const GRACE: i64 = 15 * 60 * 1_000_000;
@@ -75,6 +76,60 @@ fn space(index: &Index, lists: &[(usize, Vec<usize>)]) -> Result<(HashMap<String
     Ok((by_source, all))
 }
 
+/// When a snapshot ended, or began when nobody knows its end.
+fn ended(s: &Snapshot) -> &str {
+    if s.end.is_empty() { &s.start } else { &s.end }
+}
+
+fn last_moment(snapshots: &[Snapshot]) -> Option<i64> {
+    snapshots.last().and_then(|s| times::read(ended(s)))
+}
+
+/// When each source's next backup is due, and which didn't come.
+struct Plans<'a> {
+    app: &'a App,
+    policies: &'a HashMap<String, Value>,
+    /// The newest snapshot of each user and computer.
+    newest: HashMap<&'a str, i64>,
+    now: DateTime,
+}
+
+impl<'a> Plans<'a> {
+    fn new(app: &'a App, listing: &'a Listing, policies: &'a HashMap<String, Value>, now: DateTime) -> Self {
+        let mut newest: HashMap<&str, i64> = HashMap::new();
+        for (key, snapshots) in &listing.sources {
+            let at = newest.entry(who(key)).or_insert(i64::MIN);
+            *at = (*at).max(last_moment(snapshots).unwrap_or(i64::MIN));
+        }
+        Plans { app, policies, newest, now }
+    }
+
+    fn due(&self, key: &str, snapshots: &[Snapshot]) -> Due {
+        let (nothing, now) = (Value::Null, self.now);
+        let schedule = self.policies.get(key).and_then(|p| p.get("scheduling")).unwrap_or(&nothing);
+        let last = snapshots.last().and_then(|s| s.started).and_then(|t| local_time(self.app, Some(t))).unwrap_or(now);
+        let (next, slot) = next_and_missed(schedule, last, now);
+        let slot = slot.and_then(|s| Some((s, as_moment(s)?)));
+        let missed = slot.filter(|(_, at)| last_moment(snapshots).is_none_or(|l| l < *at) && next_backup(schedule, now, now).is_some());
+        let is_quiet = missed.is_some_and(|(_, at)| self.newest.get(who(key)).is_some_and(|n| *n >= at));
+        let moment = (self.app.now() * 1e6) as i64;
+        Due { next, missed: missed.map(|m| m.0), is_quiet, is_overdue: !is_quiet && missed.is_some_and(|(_, at)| at < moment - GRACE) }
+    }
+}
+
+/// What the list of snapshots tells about backups another app runs: the newest, who made it, and whether one is
+/// overdue. Only from memory, as this is asked for all the time.
+pub fn evidence(app: &App, repo: &Repo) -> Value {
+    let Some(listing) = app.known_listing(&repo.id) else { return json!({}) };
+    let newest = listing.sources.iter().filter_map(|(key, s)| Some((ended(s.last()?), who(key)))).max();
+    let policies = crate::policies::applied_to_all(app, &repo.id).unwrap_or_default();
+    let is_overdue = local_time(app, None).is_some_and(|now| {
+        let plans = Plans::new(app, &listing, &policies, now);
+        listing.sources.iter().any(|(key, snapshots)| plans.due(key, snapshots).is_overdue)
+    });
+    json!({"known": true, "last_snapshot": newest.map(|n| n.0), "by": newest.map_or("", |n| n.1), "overdue": is_overdue})
+}
+
 pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let repo = q.needed("repo");
@@ -94,23 +149,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
         .await?;
 
     let ended = |s: &Snapshot| if s.end.is_empty() { s.start.clone() } else { s.end.clone() };
-    let last_moment = |snapshots: &[Snapshot]| snapshots.last().and_then(|s| times::read(&ended(s)));
-    let mut newest: HashMap<&str, i64> = HashMap::new();
-    for (key, snapshots) in &listing.sources {
-        let at = newest.entry(who(key)).or_insert(i64::MIN);
-        *at = (*at).max(last_moment(snapshots).unwrap_or(i64::MIN));
-    }
-    let moment = (app.now() * 1e6) as i64;
-    let due = |key: &str, snapshots: &[Snapshot]| {
-        let nothing = Value::Null;
-        let schedule = policies.get(key).and_then(|p| p.get("scheduling")).unwrap_or(&nothing);
-        let last = snapshots.last().and_then(|s| s.started).and_then(|t| local_time(&app, Some(t))).unwrap_or(now);
-        let (next, slot) = next_and_missed(schedule, last, now);
-        let slot = slot.and_then(|s| Some((s, as_moment(s)?)));
-        let missed = slot.filter(|(_, at)| last_moment(snapshots).is_none_or(|l| l < *at) && next_backup(schedule, now, now).is_some());
-        let is_quiet = missed.is_some_and(|(_, at)| newest.get(who(key)).is_some_and(|n| *n >= at));
-        Due { next, missed: missed.map(|m| m.0), is_quiet, is_overdue: !is_quiet && missed.is_some_and(|(_, at)| at < moment - GRACE) }
-    };
+    let plans = Plans::new(&app, &listing, &policies, now);
     let ratio = |a: u64, b: u64, ok: bool| if ok { json!(a as f64 / b as f64) } else { json!(0) };
     let shown = |t: Option<DateTime>| t.and_then(|t| TimeZone::UTC.to_timestamp(t).ok()).map(|t: Timestamp| times::iso(t.as_microsecond()));
 
@@ -123,7 +162,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
         .map(|(rank, (key, snapshots, (packed, alone, latest, files_now, files_ever)))| {
             let sum: u64 = snapshots.iter().map(|s| s.size).sum();
             let days: Vec<&str> = snapshots.iter().filter(|s| !s.start.is_empty()).map(|s| s.start.get(..10).unwrap_or(&s.start)).collect();
-            let due = due(key, snapshots);
+            let due = plans.due(key, snapshots);
             json!({
                 "rank": rank,
                 "source": key,

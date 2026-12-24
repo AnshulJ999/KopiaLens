@@ -295,6 +295,22 @@ impl<'a> IdTexts<'a> {
         Ok(IdTexts { index, first: Pages::new(&index.store, "folder_ids", ID)?, more: None, split: usize::MAX })
     }
 
+    /// The numbers of some ids. Reads through all of them.
+    pub fn numbers(&mut self, count: usize, wanted: &std::collections::HashSet<String>) -> Result<Vec<u32>> {
+        let mut out = vec![];
+        self.first.run(0..count, |b, rows, first| {
+            let (codes, hashes) = (numbers::<UInt8Type>(b, "letters")?, crate::table::fixed(b, "hash")?);
+            for (i, row) in rows.enumerate() {
+                let letters = self.index.manifest.letters.get(codes.value(row) as usize).map_or("", String::as_str);
+                if wanted.contains(&crate::model::id_text(letters, hashes.value(row))) {
+                    out.push((first + i) as u32);
+                }
+            }
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
     pub fn get(&mut self, number: u32) -> Result<String> {
         let number = number as usize;
         let (pages, row) = match &mut self.more {

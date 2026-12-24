@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use axum::http::StatusCode;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -15,6 +16,7 @@ use kopialens_index::index::Index;
 use kopialens_index::matching::latest_called;
 use kopialens_index::scope::Scope;
 use kopialens_index::text::lower;
+use kopialens_state::audit::Entry;
 use serde_json::{Map, Value, json};
 
 use crate::asked::{Asked, Body};
@@ -35,9 +37,14 @@ const RULES_PRICED: usize = 32;
 const EXAMPLES: usize = 5000;
 const SOURCES_SHOWN: usize = 200;
 
+/// Seconds the policies are good for. Older ones are still shown, while kopia is asked again.
+const FRESH: f64 = 3600.0;
+
 #[derive(Default)]
 pub struct Policies {
-    defined: Mutex<HashMap<String, Arc<Defined>>>,
+    /// With the time they were read.
+    defined: Mutex<HashMap<String, (f64, Arc<Defined>)>>,
+    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     files: Mutex<HashMap<String, Found>>,
 }
 
@@ -49,21 +56,60 @@ struct Found {
 }
 
 impl Policies {
+    /// One write at a time per repository.
+    fn turn(&self, repo: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.turns.lock().unwrap_or_else(PoisonError::into_inner).entry(repo.to_owned()).or_default().clone()
+    }
+
+    /// The next question reads the policies from kopia again.
+    pub fn forget(&self, app: &App, repo: &Repo) {
+        app.saved.forget(&saved_name(repo));
+        let repo = &repo.id;
+        self.defined.lock().unwrap_or_else(PoisonError::into_inner).remove(repo);
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).remove(repo);
+    }
+
     /// Every policy of a repository, as kopia exports them.
-    fn defined(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
-        if let Some(known) = self.defined.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id) {
+    fn defined(&self, app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+        if let Some((at, known)) = self.defined.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id) {
+            if !repo.demo && app.now() - at > FRESH {
+                app.behind(format!("policies {}", repo.id), repo, |app, repo| drop(app.policies.read(app, repo)));
+            }
             return Ok(known.clone());
         }
-        let reply = kopia.read(repo, &["policy", "export"])?;
+        if !repo.demo
+            && let Some((at, kept)) = app.saved.get(&saved_name(repo))
+            && let Ok(all) = serde_json::from_value::<Defined>(kept)
+        {
+            let all = Arc::new(all);
+            self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (at, all.clone()));
+            return Ok(all);
+        }
+        self.read(app, repo)
+    }
+
+    /// Asks kopia. What it can't export now doesn't replace what is known.
+    fn read(&self, app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+        let reply = app.kopia.read(repo, &["policy", "export"])?;
+        if reply.rc != 0 && !repo.demo {
+            return Err(Refusal::failed(format!("kopia couldn't export the policies: {}", crate::web::last_words(&reply.err))));
+        }
         let all: Defined = if reply.rc == 0 { serde_json::from_str(&reply.out).map_err(|e| Refusal::failed(e.to_string()))? } else { Defined::new() };
+        if !repo.demo {
+            app.saved.put(&saved_name(repo), &json!(all));
+        }
         let all = Arc::new(all);
-        self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), all.clone());
+        self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (app.now(), all.clone()));
         Ok(all)
     }
 }
 
+fn saved_name(repo: &Repo) -> String {
+    format!("policies_repo{}", repo.id)
+}
+
 pub fn defined(app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
-    app.policies.defined(&app.kopia, repo)
+    app.policies.defined(app, repo)
 }
 
 /// The ignore files in the newest snapshots, with their rules.
@@ -116,7 +162,7 @@ fn read_ignore_files(kopia: &Kopia, repo: &Repo, index: &Index, names: &[String]
 
 pub fn check(app: &App, repo: &str) -> Result<Repo, Refusal> {
     match app.repos.list().get(repo) {
-        Some(r) if r.kind == "kopia" => Ok(r.clone()),
+        Some(r) if r.kind == "kopia" => app.repo(&r.id),
         Some(_) => Err(Refusal::bad("the Backblaze repo has no kopia policies")),
         None => Err(Refusal::bad(format!("unknown repo: {repo}"))),
     }
@@ -551,9 +597,17 @@ pub async fn detail(app: Shared, asked: Asked) -> Answer {
 
 /// Who this computer is for the repository.
 pub fn client_of(app: &App, repo: &Repo) -> Result<Value, Refusal> {
-    let reply = app.kopia.read(repo, &["repository", "status", "--json"])?;
-    let status: Value = if reply.rc == 0 { serde_json::from_str(&reply.out).unwrap_or_default() } else { Value::Null };
-    let of = &status["clientOptions"];
+    let mut of = Value::Null;
+    if repo.demo {
+        let reply = app.kopia.read(repo, &["repository", "status", "--json"])?;
+        of = serde_json::from_str::<Value>(&reply.out).unwrap_or_default()["clientOptions"].take();
+    } else {
+        // The connection's file has it, so kopia needn't start
+        let connection = crate::coexist::read_connection(&crate::coexist::connection_file(repo));
+        for name in ["username", "hostname", "enableActions"] {
+            of[name] = connection[name].clone();
+        }
+    }
     Ok(
         json!({"user": of["username"].as_str().unwrap_or_default(), "host": of["hostname"].as_str().unwrap_or_default(), "enable_actions": of["enableActions"].as_bool() == Some(true)}),
     )
@@ -821,8 +875,14 @@ pub async fn diff(app: Shared, asked: Asked) -> Answer {
     b.checked()?;
     let record = check(&app, &repo)?;
     needs_target(&target, "target is required")?;
-    let (book, listing) = (book(&app, &record).await?, app.listing(&repo)?);
-    let (key, defined) = (key_of(&target).to_owned(), book.defined.clone());
+    sent(difference(&app, &record, &target, &changes, is_priced).await?)
+}
+
+/// What some changes do to a policy: its rules and values before and after, what is wrong with them, and what they cost.
+async fn difference(app: &Shared, record: &Repo, target: &str, changes: &Changes, is_priced: bool) -> Result<Value, Refusal> {
+    let repo = record.id.clone();
+    let (book, listing) = (book(app, record).await?, app.listing(&repo)?);
+    let (key, defined) = (key_of(target).to_owned(), book.defined.clone());
     let current = defined.get(&key).map(|p| texts(p, "files.ignore")).unwrap_or_default();
     let is_global = key == GLOBAL;
 
@@ -891,18 +951,18 @@ pub async fn diff(app: Shared, asked: Asked) -> Answer {
             impact = retention_impact(&listing, &defined, &changed, &key);
         }
     }
-    let of_target = (!is_global).then_some(target.as_str());
+    let of_target = (!is_global).then_some(target);
     let command = if changes.delete {
-        kopia::as_text(&[kopia::delete_policy(&record, of_target)?])
+        kopia::as_text(&[kopia::delete_policy(record, of_target)?])
     } else if !changes.fields.is_empty() || is_reordered || !has_rules {
         // The whole policy is written from a file then, which nobody could paste
         String::new()
     } else {
-        kopia::as_text(&[kopia::set_rules(&record, of_target, &changes.add, &changes.remove)?])
+        kopia::as_text(&[kopia::set_rules(record, of_target, &changes.add, &changes.remove)?])
     };
     let priced = |rules: &[String]| rules.iter().map(|r| prices.get(r).cloned().unwrap_or_default()).collect::<Vec<_>>();
     let is_new = !changes.delete && (has_rules || !changes.fields.is_empty() || is_reordered) && !defined.contains_key(&key);
-    sent(json!({
+    Ok(json!({
         "repo": repo,
         "target": target,
         "current_rules": current,
@@ -917,5 +977,142 @@ pub async fn diff(app: Shared, asked: Asked) -> Answer {
         "will_create_policy": is_new,
         "command": command,
         "backup_dir": app.shown_folder(&["policy-backups", &format!("repo{repo}")]),
+    }))
+}
+
+// ---- saving
+
+/// Changes to one policy, as a job saves them.
+pub struct Write {
+    pub target: String,
+    changes: Changes,
+}
+
+impl Write {
+    pub fn of(asked: &Value) -> Write {
+        let mut body = Body::of(asked.clone());
+        Write { target: asked["target"].as_str().unwrap_or_default().to_owned(), changes: Changes::asked(&mut body) }
+    }
+}
+
+/// What became of a saved policy.
+pub struct Saved {
+    pub code: i32,
+    pub output: String,
+    pub command: Vec<String>,
+    pub copy: Value,
+    pub difference: Value,
+    /// The rules kopia has now.
+    pub stored: Vec<String>,
+    /// They, and every changed value, are what was asked for.
+    pub matches: bool,
+}
+
+impl Saved {
+    pub fn is_ok(&self) -> bool {
+        self.code == 0
+    }
+}
+
+/// Makes a copy of all policies, saves one, and reads it back. Without a copy that can be read nothing is saved.
+/// `say` gets a line for every step.
+pub async fn save(app: &Shared, repo: &str, write: &Write, actor: &str, say: &(dyn Fn(&str) + Sync)) -> Result<Saved, Refusal> {
+    let record = check(app, repo)?;
+    let turn = app.policies.turn(repo);
+    // Each write replaces the whole policy, so two at a time would lose one of them
+    let _turn = turn.lock().await;
+    let is_global = key_of(&write.target) == GLOBAL;
+    let (key, changes) = (key_of(&write.target).to_owned(), &write.changes);
+    app.policies.forget(app, &record);
+    let mut difference = difference(app, &record, &write.target, changes, false).await?;
+    if let Some(errors) = difference["errors"].as_array().filter(|e| !e.is_empty()) {
+        let errors: Vec<&str> = errors.iter().filter_map(Value::as_str).collect();
+        return Err(Refusal::bad(format!("Kopia would refuse this policy: {}", errors.join(" "))));
+    }
+    if let Some(d) = difference.as_object_mut() {
+        d.shift_remove("impact");
+    }
+    let before = defined(app, &record)?;
+
+    say("Backing up policies");
+    let (state, of) = (app.clone(), record.clone());
+    let copy = apart(move || crate::policy_copies::make(&state, &of, "pre-write"))
+        .await
+        .map_err(|e| Refusal::failed(format!("pre-write policy backup failed; write refused (fail-closed): {}", e.sentence())))?;
+    let name = copy["name"].as_str().unwrap_or_default().to_owned();
+    say(format!("Backup {name}").trim_end());
+
+    let label = if is_global { "Global" } else { &write.target };
+    let target = (!is_global).then(|| write.target.clone());
+    let (count, new) = (|name: &str| difference[name].as_array().map_or(0, Vec::len), difference["order_changed"] == true);
+    let mut summary = json!({"target": if is_global { "global" } else { &write.target }});
+    let (action, draft) = if changes.delete {
+        say(&format!("Deleting the policy for {label}"));
+        summary["delete"] = json!(true);
+        ("policy-delete", None)
+    } else {
+        if !changes.fields.is_empty() {
+            say(&format!("Writing {} to {label}", crate::starting::counted(changes.fields.len(), "setting")));
+        }
+        if count("added") + count("removed") > 0 || new {
+            say(&format!("Writing {} rules to {label} (+{} -{}{})", count("resulting_rules"), count("added"), count("removed"), if new { ", new order" } else { "" }));
+        }
+        (summary["add"], summary["remove"]) = (json!(count("added")), json!(count("removed")));
+        ("policy-set", Some(changes.draft(&before, &key).map_err(Refusal::bad)?))
+    };
+    summary["backup"] = json!(name);
+    let (state, of, written, who) = (app.clone(), record.clone(), draft.clone().map(|d| json!({key.clone(): d})), actor.to_owned());
+    let (code, output, command) = apart(move || {
+        let start = std::time::Instant::now();
+        let (reply, command) = match written {
+            None => run_write(&state, &of, kopia::delete_policy(&of, target.as_deref())?)?,
+            // Setting single rules would sort the list; a policy read from a file keeps its order
+            Some(policy) => crate::policy_copies::with_file(&state, "policy_write_", policy.to_string().as_bytes(), |file| {
+                run_write(&state, &of, kopia::import_policies(&of, file, Some(target.as_deref()), false)?)
+            })?,
+        };
+        let entry = Entry { event: "executed", action, repo: Some(&of.id), summary, code: Some(i64::from(reply.rc)), seconds: Some(start.elapsed().as_secs_f64()), log_file: None };
+        state.own.audit.write(&who, entry);
+        Ok((reply.rc, format!("{}\n{}", reply.out, reply.err).trim().to_owned(), command))
+    })
+    .await?;
+
+    app.policies.forget(app, &record);
+    say("Re-reading from kopia");
+    let now = defined(app, &record)?.get(&key).cloned().unwrap_or_default();
+    let stored = texts(&now, "files.ignore");
+    let holds = draft.as_ref().is_none_or(|d| changes.fields.keys().all(|f| policy::get(&now, f) == policy::get(d, f)));
+    let matches = code == 0 && json!(stored) == difference["resulting_rules"] && holds;
+    Ok(Saved { code, output, command, copy, difference, stored, matches })
+}
+
+/// Runs a command that changes policies. With a sample it is only played.
+pub fn run_write(app: &Shared, repo: &Repo, command: Vec<String>) -> Result<(kopia::Reply, Vec<String>), Refusal> {
+    let whole = [command, vec!["--no-progress".to_owned()]].concat();
+    if repo.demo {
+        let what = whole.iter().skip_while(|a| *a != "policy").nth(1).cloned().unwrap_or_default();
+        let note = if app.sample_shows("job_note") { "Demo: nothing was changed." } else { "" };
+        return Ok((kopia::Reply { rc: 0, out: format!("Policy {what}: done."), err: note.into() }, whole));
+    }
+    tracing::info!("EXECUTING {} repo={}", whole.iter().skip(repo.start.len()).take(2).cloned().collect::<Vec<_>>().join(" "), repo.id);
+    Ok((kopia::answer(&whole, app.kopia.limit()), whole))
+}
+
+/// Saves a policy after a person confirmed it.
+pub async fn save_one(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, target, confirmed) = (b.needed("repo"), b.needed("target"), b.yes("confirmed"));
+    let changes = b.part("changes", true, Changes::asked);
+    b.checked()?;
+    check(&app, &repo)?;
+    if !confirmed {
+        return Err(Refusal::Said(StatusCode::UNPROCESSABLE_ENTITY, "confirmed=false - the confirm dialog must run first".into()));
+    }
+    needs_target(&target, "target is required")?;
+    let saved = save(&app, &repo, &Write { target, changes }, &asked.caller().actor, &|_| {}).await?;
+    let output: Vec<char> = saved.output.chars().collect();
+    sent(json!({
+        "ok": saved.is_ok(), "returncode": saved.code, "output_tail": output[output.len().saturating_sub(4000)..].iter().collect::<String>(), "command": kopia::as_text(&[saved.command]),
+        "backup": saved.copy, "diff": saved.difference, "stored_rules": saved.stored, "stored_matches": saved.matches,
     }))
 }

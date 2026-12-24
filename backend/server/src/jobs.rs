@@ -1,0 +1,1009 @@
+//! Everything long that somebody starts: deletes, restores, maintenance, snapshots, changed policies, and the dry
+//! runs of them. Each job runs on a thread of its own, keeps its newest lines in memory and all of them in a file,
+//! can be followed from any browser, and can be stopped.
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::Duration;
+
+use jiff::tz::TimeZone;
+use kopialens_state::audit::Entry;
+use kopialens_state::random;
+use kopialens_state::vault::Lines;
+use regex_lite::Regex;
+use serde_json::{Map, Value, json};
+
+use crate::policies::Write;
+use crate::repos::Repo;
+use crate::run::{self, From, Running};
+use crate::{App, Shared, kopia, playback};
+
+/// Lines kept in memory for each job. The file has them all.
+const IN_MEMORY: usize = 2000;
+/// Finished jobs kept in memory, and on disk.
+const FINISHED: usize = 50;
+const HISTORY: usize = 1000;
+/// Lines shown of a job from before the last start.
+const TAIL: usize = 400;
+/// Seconds before kopia's own log of a job is encrypted, for whoever is still reading it.
+const SETTLE: Duration = Duration::from_secs(15);
+
+pub struct Kind {
+    pub name: &'static str,
+    label: &'static str,
+    /// It changes the repository's data. Only one such job runs at a time per repository.
+    changes: bool,
+    audit: &'static str,
+    /// The word for it in the list of tasks.
+    pub task: &'static str,
+}
+
+const fn kind(name: &'static str, label: &'static str, changes: bool, audit: &'static str, task: &'static str) -> Kind {
+    Kind { name, label, changes, audit, task }
+}
+
+pub static KINDS: [Kind; 14] = [
+    kind("remove_files", "Removing files", true, "remove-files", "Remove files"),
+    kind("prune_versions", "Pruning versions", true, "prune-versions", "Prune versions"),
+    kind("snapshot_delete", "Deleting snapshots", true, "snapshot-delete", "Delete snapshots"),
+    kind("maintenance", "Running maintenance", true, "maintenance", "Maintenance"),
+    kind("restore", "Restoring", false, "restore", "Restore"),
+    kind("policy_write", "Saving policies", false, "policy-write", "Policies"),
+    kind("snapshot_create", "Taking a snapshot", false, "snapshot-create", "Snapshot"),
+    kind("snapshot_pin", "Changing pins", false, "snapshot-pin", "Pins"),
+    kind("snapshot_estimate", "Estimating a snapshot", false, "snapshot-estimate", "Estimate"),
+    kind("source_delete", "Deleting a source", true, "source-delete", "Delete source"),
+    kind("move_history", "Merging snapshot histories", true, "move-history", "Merge histories"),
+    kind("snapshot_verify", "Verifying backups", false, "snapshot-verify", "Verify"),
+    kind("encryption_level", "Changing encryption level", true, "encryption-level", "Encryption"),
+    kind("blob_stats", "Reading blob stats", false, "blob-stats", "Blob stats"),
+];
+
+impl Kind {
+    pub fn named(name: &str) -> Option<&'static Kind> {
+        KINDS.iter().find(|k| k.name == name)
+    }
+
+    /// Whether a failed command is a failure of the whole job. For the others some items may fail and the rest be done.
+    fn fails_as_a_whole(&self) -> bool {
+        matches!(self.name, "restore" | "maintenance" | "policy_write" | "encryption_level")
+    }
+}
+
+/// One thing a job does.
+pub enum Step {
+    /// A kopia command, without the program and the connection it begins with.
+    Kopia(Vec<String>),
+    SavePolicy(Write),
+    /// Something KopiaLens's own kopia server does, with the command that does the same if the server can't.
+    Server(OnServer, Vec<String>),
+}
+
+pub enum OnServer {
+    /// What a snapshot of a folder would hold.
+    Estimate(String),
+    /// A snapshot of a source.
+    Snapshot(String),
+}
+
+/// A job as it is asked for.
+pub struct Order {
+    pub kind: &'static Kind,
+    pub repo: Repo,
+    pub steps: Vec<Step>,
+    pub label: String,
+    pub dry: bool,
+    /// The delete that follows once the policies are saved.
+    pub also_deletes: bool,
+    pub detail: Value,
+    pub actor: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum State {
+    Running,
+    Done,
+    Failed,
+    Stopped,
+}
+
+impl State {
+    fn name(self) -> &'static str {
+        match self {
+            State::Running => "running",
+            State::Done => "done",
+            State::Failed => "failed",
+            State::Stopped => "stopped",
+        }
+    }
+}
+
+/// What changes while a job runs.
+struct Now {
+    state: State,
+    code: Option<i32>,
+    error: Option<String>,
+    started: Option<f64>,
+    finished: Option<f64>,
+    done: usize,
+    errors: usize,
+    lines: VecDeque<String>,
+    line_count: usize,
+    results: Vec<Value>,
+    held: bool,
+    percent: Option<f64>,
+    progress: String,
+    counters: Option<Value>,
+    /// What a dry run found, put together from its lines.
+    summary: Map<String, Value>,
+    snapshot: Option<Value>,
+    freed: Option<Value>,
+    folders: usize,
+    last_progress: Option<String>,
+    /// The server's task this job follows. The list of tasks shows that one.
+    server_task: Option<String>,
+}
+
+pub struct Job {
+    pub id: String,
+    pub kind: &'static Kind,
+    pub repo: Repo,
+    label: String,
+    dry: bool,
+    changes: bool,
+    also_deletes: bool,
+    detail: Value,
+    created: f64,
+    steps: usize,
+    log: PathBuf,
+    commands: String,
+    actor: String,
+    now: Mutex<Now>,
+    is_stopping: AtomicBool,
+    program: Mutex<Option<Running>>,
+}
+
+fn rounded(seconds: f64) -> f64 {
+    (seconds.max(0.0) * 10.0).round() / 10.0
+}
+
+fn clock() -> String {
+    TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%H:%M:%S").to_string()
+}
+
+impl Job {
+    fn now(&self) -> std::sync::MutexGuard<'_, Now> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.now().state == State::Running
+    }
+
+    pub fn state(&self) -> State {
+        self.now().state
+    }
+
+    /// Its output without the time of each line.
+    pub fn output(&self) -> Vec<String> {
+        self.now().lines.iter().map(|l| l.get(9..).unwrap_or_default().to_owned()).collect()
+    }
+
+    pub fn log(&self) -> &Path {
+        &self.log
+    }
+
+    /// The kind of the delete after the policies, or nothing.
+    pub fn then(&self) -> String {
+        self.detail["then"].as_str().unwrap_or_default().to_owned()
+    }
+
+    fn is_stopping(&self) -> bool {
+        self.is_stopping.load(Ordering::Acquire)
+    }
+
+    fn say(&self, log: &mut Option<Lines>, text: &str) {
+        let line = format!("{} {text}", clock());
+        if let Some(log) = log {
+            log.line(&line);
+        }
+        let mut now = self.now();
+        if now.lines.len() == IN_MEMORY {
+            now.lines.pop_front();
+        }
+        now.lines.push_back(line);
+        now.line_count += 1;
+    }
+
+    /// kopia's own logs of a job's commands, in the order they ran. kopia adds a number to the name it is given.
+    fn kopia_log(&self, command: usize) -> String {
+        format!("{}-kopia-{command}.log", self.log.with_extension("").display())
+    }
+
+    pub fn shown(&self, app: &App) -> Value {
+        let now = self.now();
+        let mut out = json!({
+            "job_id": self.id, "kind": self.kind.name, "repo": self.repo.id, "kind_label": self.label_of_kind(), "also_deletes": self.also_deletes, "label": self.label,
+            "mutating": self.changes, "dry": self.dry, "results": now.results, "held": now.held,
+            "target": if self.kind.name == "restore" { self.detail["target"].clone() } else { Value::Null }, "state": now.state.name(), "rc": now.code, "error": now.error,
+            "created": self.created, "started": now.started, "finished": now.finished, "total": self.steps, "done": now.done, "errors": now.errors, "line_count": now.line_count,
+            "log_path": app.shown_path(&self.log), "commands_text": self.commands, "dry_summary": now.summary, "progress_pct": now.percent, "progress_text": now.progress,
+            "stop_requested": self.is_stopping(), "actor": self.actor, "elapsed": rounded(now.finished.unwrap_or_else(kopialens_state::now) - now.started.unwrap_or(self.created)),
+        });
+        let mut add = |name: &str, value: Option<Value>| {
+            if let Some(value) = value {
+                out[name] = value;
+            }
+        };
+        add("counters", now.counters.clone());
+        add("snapshot_id", now.snapshot.clone());
+        add("freed", now.freed.clone());
+        add("server_task", now.server_task.clone().map(Value::from));
+        add("summary", (!now.summary.is_empty()).then(|| Value::Object(now.summary.clone())));
+        add("note", self.detail["note"].as_str().filter(|n| !n.is_empty()).map(Value::from));
+        out
+    }
+
+    fn label_of_kind(&self) -> &'static str {
+        if self.also_deletes { "Excluding and deleting" } else { self.kind.label }
+    }
+
+    /// The same with the lines after a place somebody has read up to.
+    fn followed(&self, app: &App, after: usize) -> Value {
+        let mut out = self.shown(app);
+        let now = self.now();
+        let gone = now.line_count - now.lines.len();
+        out["lines"] = now.lines.iter().skip(after.max(gone) - gone).cloned().collect();
+        out["cursor"] = json!(now.line_count);
+        out["line_count"] = json!(now.line_count);
+        out["skipped"] = json!(gone.saturating_sub(after));
+        out
+    }
+
+    /// The line of a finished job in the history.
+    fn record(&self) -> Value {
+        let now = self.now();
+        let end = now.finished.unwrap_or(self.created);
+        let mut detail = self.detail.clone();
+        if let Some(task) = &now.server_task {
+            detail["server_task"] = json!(task);
+        }
+        json!({
+            "job_id": self.id, "kind": self.kind.name, "kind_label": self.label_of_kind(), "also_deletes": self.also_deletes, "repo": self.repo.id, "label": self.label, "dry": self.dry,
+            "mutating": self.changes, "state": now.state.name(), "rc": now.code, "error": now.error, "detail": detail, "created": self.created, "started": now.started,
+            "finished": now.finished, "elapsed": rounded(end - now.started.unwrap_or(self.created)), "total": self.steps, "done": now.done, "errors": now.errors,
+            "log_path": self.log.display().to_string(), "counters": now.counters.clone().unwrap_or(json!({})),
+        })
+    }
+}
+
+/// Why a job didn't start. The words are for the person.
+pub type Refused = String;
+
+#[derive(Default)]
+pub struct Jobs {
+    all: Mutex<Vec<Arc<Job>>>,
+    /// One writer of the history at a time.
+    history: Mutex<()>,
+}
+
+/// What a job's last lines tell about it once it is over, for those that act on it.
+pub type Afterwards = fn(&Shared, &Arc<Job>);
+
+impl Jobs {
+    fn all(&self) -> std::sync::MutexGuard<'_, Vec<Arc<Job>>> {
+        self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn get(&self, id: &str) -> Option<Arc<Job>> {
+        self.all().iter().find(|j| j.id == id).cloned()
+    }
+
+    /// The newest first.
+    pub fn list(&self) -> Vec<Arc<Job>> {
+        self.all().iter().rev().cloned().collect()
+    }
+
+    /// Whether a job of this kind runs, on one repository or any.
+    pub fn runs(&self, kind: &str, repo: Option<&str>) -> bool {
+        self.all().iter().any(|j| j.kind.name == kind && repo.is_none_or(|r| r == j.repo.id) && j.is_running())
+    }
+
+    fn history_file(app: &App) -> PathBuf {
+        app.own.data.join("jobs_history.jsonl")
+    }
+
+    /// Finished jobs from the file, the newest first.
+    pub fn past(&self, app: &App, limit: usize) -> Vec<Value> {
+        let lines = app.own.vault.all_lines(&Self::history_file(app));
+        let mut out: Vec<Value> = lines[lines.len().saturating_sub(limit.max(1))..].iter().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        out.sort_by(|a: &Value, b| b["created"].as_f64().unwrap_or(0.0).total_cmp(&a["created"].as_f64().unwrap_or(0.0)));
+        out
+    }
+
+    fn remember(&self, app: &App, job: &Job) {
+        let _turn = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = Self::history_file(app);
+        app.own.vault.append(&file, &job.record().to_string());
+        // Counting lines means reading the file, so its size decides when that is worth it
+        if fs::metadata(&file).is_ok_and(|m| m.len() > HISTORY as u64 * 140) {
+            app.own.vault.keep_newest(&file, HISTORY);
+        }
+        let mut all = self.all();
+        let over: Vec<String> = all.iter().filter(|j| !j.is_running()).map(|j| j.id.clone()).collect();
+        let gone = over.len().saturating_sub(FINISHED);
+        all.retain(|j| !over[..gone].contains(&j.id));
+    }
+
+    /// Starts a job, unless another one is already changing this repository.
+    pub fn start(&self, app: &Shared, order: Order, afterwards: Afterwards) -> Result<Arc<Job>, Refused> {
+        if order.steps.is_empty() {
+            return Err("nothing to run for this job".into());
+        }
+        let folder = app.own.data.join("logs").join("jobs");
+        let id = random::hex(6);
+        let time = TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y%m%d_%H%M%S").to_string();
+        let commands: Vec<Vec<String>> = order
+            .steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Kopia(c) | Step::Server(_, c) => Some([order.repo.start.as_slice(), c].concat()),
+                Step::SavePolicy(_) => None,
+            })
+            .collect();
+        let job = Arc::new(Job {
+            log: folder.join(format!("job_{}_repo{}_{time}_{id}.log", order.kind.name, order.repo.id)),
+            id,
+            changes: (order.kind.changes || order.also_deletes) && !order.dry,
+            kind: order.kind,
+            repo: order.repo,
+            label: order.label,
+            dry: order.dry,
+            also_deletes: order.also_deletes,
+            detail: order.detail,
+            created: kopialens_state::now(),
+            steps: order.steps.len(),
+            commands: kopia::as_run(&commands),
+            actor: order.actor,
+            now: Mutex::new(Now {
+                state: State::Running,
+                code: None,
+                error: None,
+                started: None,
+                finished: None,
+                done: 0,
+                errors: 0,
+                lines: VecDeque::new(),
+                line_count: 0,
+                results: vec![],
+                held: false,
+                percent: None,
+                progress: String::new(),
+                counters: None,
+                summary: Map::new(),
+                snapshot: None,
+                freed: None,
+                folders: 0,
+                last_progress: None,
+                server_task: None,
+            }),
+            is_stopping: AtomicBool::new(false),
+            program: Mutex::default(),
+        });
+        {
+            // Looking for another one and adding this one are one step, or two quick starts could both pass
+            let mut all = self.all();
+            if job.changes
+                && let Some(other) = all.iter().find(|j| j.changes && j.repo.id == job.repo.id && j.is_running())
+            {
+                return Err(format!("{} is already running on repo {} - one write at a time per repo.", other.label_of_kind(), job.repo.id));
+            }
+            all.push(job.clone());
+        }
+        tracing::info!("JOB START {} repo={} {}", job.kind.name, job.repo.id, job.label);
+        let (app, started, handle) = (app.clone(), job.clone(), tokio::runtime::Handle::current());
+        let begun = std::thread::Builder::new().name("job".into()).spawn(move || {
+            run_all(&app, &started, order.steps, &handle);
+            finish(&app, &started, afterwards);
+        });
+        if let Err(e) = begun {
+            let mut now = job.now();
+            (now.state, now.error, now.finished) = (State::Failed, Some(e.to_string()), Some(kopialens_state::now()));
+        }
+        Ok(job)
+    }
+
+    /// Asks a job to stop: its kopia is ended, and no further command starts.
+    pub fn stop(&self, id: &str) -> Option<Value> {
+        let job = self.get(id)?;
+        let state = job.state();
+        if state != State::Running {
+            return Some(json!({"ok": false, "state": state.name()}));
+        }
+        job.is_stopping.store(true, Ordering::Release);
+        let program = job.program.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let how = match program.filter(|p| !p.is_over()) {
+            None => "flagged",
+            Some(program) if program.stop() => "event",
+            Some(_) => "terminated",
+        };
+        tracing::info!("JOB STOP {id} {} how={how}", job.kind.name);
+        Some(json!({"ok": true, "how": how, "state": job.state().name()}))
+    }
+
+    /// Ends what runs when the server closes, or kopia would go on with nobody watching.
+    pub fn end_all(&self) {
+        for job in self.all().iter().filter(|j| j.is_running()) {
+            job.is_stopping.store(true, Ordering::Release);
+            if let Some(program) = job.program.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                program.kill();
+            }
+            tracing::warn!("JOB SHUTDOWN {} {} repo={} terminated", job.id, job.kind.name, job.repo.id);
+        }
+    }
+
+    /// One job with its lines after a place, or what the history knows of it.
+    pub fn followed(&self, app: &App, id: &str, after: usize) -> Option<Value> {
+        self.get(id).map(|j| j.followed(app, after)).or_else(|| self.remembered(app, id, after))
+    }
+
+    fn remembered(&self, app: &App, id: &str, after: usize) -> Option<Value> {
+        let mut record = self.past(app, HISTORY).into_iter().find(|r| r["job_id"] == id)?;
+        let path = log_of(app, record["log_path"].as_str().unwrap_or_default(), "jobs");
+        let lines = path.as_deref().map(|p| app.own.vault.all_lines(p)).unwrap_or_default();
+        let is_timed = |l: &str| TIMED.is_match(l);
+        let lines: Vec<String> = lines[lines.len().saturating_sub(TAIL)..].iter().map(|l| if is_timed(l) { l.clone() } else { format!("--:--:-- {l}") }).collect();
+        for (name, value) in [
+            ("log_path", json!(path.as_deref().map(|p| app.shown_path(p)).unwrap_or_default())),
+            ("results", json!([])),
+            ("held", json!(false)),
+            ("freed", Value::Null),
+            ("target", Value::Null),
+            ("commands_text", json!("")),
+            ("from_history", json!(true)),
+            ("line_count", json!(lines.len())),
+            ("cursor", json!(lines.len())),
+            ("skipped", json!(0)),
+            ("lines", json!(lines.get(after..).unwrap_or_default())),
+        ] {
+            record[name] = value;
+        }
+        Some(record)
+    }
+}
+
+/// A log a record names. In a data folder that was moved, the file of that name is taken from here.
+pub fn log_of(app: &App, path: &str, folder: &str) -> Option<PathBuf> {
+    let path = Some(path).filter(|p| !p.is_empty()).map(PathBuf::from)?;
+    if path.is_file() {
+        return Some(path);
+    }
+    let name = path.to_str()?.rsplit(['\\', '/']).next()?.to_owned();
+    Some(app.own.data.join("logs").join(folder).join(name))
+}
+
+/// kopia's own logs beside the log of a job, in the order they were written.
+pub fn kopia_logs(log: &Path) -> Vec<PathBuf> {
+    let Some(start) = log.file_stem().and_then(|s| s.to_str()).map(|s| format!("{s}-kopia-")) else { return vec![] };
+    let names = fs::read_dir(log.parent().unwrap_or(Path::new("."))).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    let mut found: Vec<(Vec<u64>, String)> = names
+        .filter_map(|n| {
+            let numbers = n.strip_prefix(&start)?.strip_suffix(".log")?.split('.').map(|n| n.parse().unwrap_or(u64::MAX)).collect();
+            Some((numbers, n))
+        })
+        .collect();
+    found.sort_unstable();
+    found.into_iter().map(|(_, n)| log.with_file_name(n)).collect()
+}
+
+fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runtime::Handle) {
+    job.now().started = Some(kopialens_state::now());
+    let mut log = app.own.vault.lines(&job.log).inspect_err(|e| tracing::warn!("the log of job {} couldn't be made: {e}", job.id)).ok();
+    let mut write = |text: String| {
+        if let Some(log) = &mut log {
+            log.line(&text);
+        }
+    };
+    write(format!("=== job {} {} repo={} {} {} command(s) ===", job.id, job.kind.name, job.repo.id, if job.dry { "dry-run" } else { "execute" }, steps.len()));
+    let count = steps.len();
+    for (i, step) in steps.into_iter().enumerate() {
+        if job.is_stopping() {
+            break;
+        }
+        if !matches!(step, Step::SavePolicy(_)) && job.kind.name == "policy_write" && job.now().errors > 0 {
+            // Somebody has to decide whether to delete without the rule
+            job.now().held = true;
+            job.say(&mut log, "A rule was not added. The delete did not run.");
+            break;
+        }
+        if let Some(log) = &mut log {
+            log.line(&format!("--- command {}/{count} ---", i + 1));
+        }
+        let (code, complaint) = match step {
+            Step::Kopia(args) => run_kopia(app, job, &args, i + 1, &mut log, handle),
+            Step::SavePolicy(write) => save_policy(app, job, write, &mut log, handle),
+            Step::Server(what, otherwise) => match on_server(app, job, &what, &mut log) {
+                Some(done) => done,
+                None => run_kopia(app, job, &otherwise, i + 1, &mut log, handle),
+            },
+        };
+        let mut now = job.now();
+        now.done = i + 1;
+        if code != 0 {
+            now.errors += 1;
+            now.code = Some(code);
+            now.error = Some(if complaint.is_empty() { format!("exit {code}") } else { format!("exit {code}: {}", complaint.chars().take(280).collect::<String>()) });
+        }
+    }
+    let mut now = job.now();
+    if now.errors == 0 {
+        now.code = Some(0);
+    }
+    drop(now);
+    if job.kind.name == "maintenance" && !job.is_stopping() {
+        note_freed(app, job, &mut log);
+    }
+    let mut now = job.now();
+    now.state = if job.is_stopping() {
+        State::Stopped
+    } else if job.kind.fails_as_a_whole() && now.code != Some(0) {
+        State::Failed
+    } else {
+        State::Done
+    };
+}
+
+fn finish(app: &Shared, job: &Arc<Job>, afterwards: Afterwards) {
+    *job.program.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    let (state, code, done, errors, seconds) = {
+        let mut now = job.now();
+        let end = kopialens_state::now();
+        now.finished = Some(end);
+        (now.state, now.code, now.done, now.errors, end - now.started.unwrap_or(end))
+    };
+    app.jobs.remember(app, job);
+    // Saving a policy writes a line of its own
+    if job.kind.name != "policy_write" || job.also_deletes {
+        let mut summary = job.detail.clone();
+        for (name, value) in [("batches", json!(job.steps)), ("errors", json!(errors)), ("stopped", json!(job.is_stopping()))] {
+            summary[name] = value;
+        }
+        app.own.audit.write(
+            &job.actor,
+            Entry {
+                event: if job.dry { "generated" } else { "executed" },
+                action: job.kind.audit,
+                repo: Some(&job.repo.id),
+                summary,
+                code: Some(i64::from(code.unwrap_or(0))),
+                seconds: Some(seconds),
+                log_file: job.log.to_str(),
+            },
+        );
+    }
+    let line = format!("JOB {} {} repo={} done={done}/{} errors={errors}", state.name(), job.kind.name, job.repo.id, job.steps);
+    if errors > 0 || state == State::Failed {
+        tracing::warn!("{line}")
+    } else {
+        tracing::info!("{line}")
+    }
+    if !job.repo.demo && app.own.vault.covers_files() {
+        let (app, log) = (app.clone(), job.log.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(SETTLE);
+            kopia_logs(&log).iter().for_each(|f| app.own.vault.seal_lines(f));
+        });
+    }
+    afterwards(app, job);
+}
+
+fn save_policy(app: &Shared, job: &Arc<Job>, write: Write, log: &mut Option<Lines>, handle: &tokio::runtime::Handle) -> (i32, String) {
+    let target = write.target.clone();
+    let label = if target == "global" { "Global" } else { &target };
+    let done = {
+        let log = Mutex::new(&mut *log);
+        handle.block_on(crate::policies::save(app, &job.repo.id, &write, &job.actor, &|line| job.say(&mut log.lock().unwrap_or_else(PoisonError::into_inner), line)))
+    };
+    match done {
+        Err(e) => {
+            let why = e.sentence();
+            job.say(log, &format!("Not added to {label}: {why}"));
+            job.now().results.push(json!({"target": target, "ok": false, "error": why}));
+            (1, why)
+        }
+        Ok(saved) => {
+            let end = |n: usize| {
+                let text = saved.output.chars().rev().take(n).collect::<Vec<_>>();
+                text.into_iter().rev().collect::<String>()
+            };
+            job.now().results.push(json!({
+                "target": target, "ok": saved.is_ok(), "before": saved.difference["current_rules"], "after": saved.difference["resulting_rules"], "stored": saved.stored,
+                "fields": saved.difference["field_changes"], "matches": saved.matches, "backup": saved.copy["name"], "error": if saved.is_ok() { String::new() } else { end(300) },
+            }));
+            if !saved.is_ok() {
+                job.say(log, &format!("kopia exited {}: {}", saved.code, end(300)));
+                return (if saved.code == 0 { 1 } else { saved.code }, end(280));
+            }
+            job.say(log, &if saved.matches { format!("Saved to {label}") } else { format!("Kopia stored a different list for {label} than expected") });
+            (0, String::new())
+        }
+    }
+}
+
+/// How far a backup of kopia's server is. The server only counts, so the share and the time left come from its own
+/// estimate, which it makes while it works: never quite all of it.
+fn share(counters: &Value, seconds: f64) -> (Option<f64>, String) {
+    /// Before that the pace says nothing yet.
+    const SETTLING: f64 = 5.0;
+    let of = |name: &str| counters[name]["value"].as_f64().unwrap_or(0.0);
+    let done = if of("Processed Bytes") > 0.0 { of("Processed Bytes") } else { of("Hashed Bytes") + of("Cached Bytes") };
+    let all = of("Estimated Bytes");
+    if all == 0.0 || done == 0.0 {
+        return (None, String::new());
+    }
+    let share = (done / all).min(1.0);
+    let percent = (share * 100.0).floor().min(99.0);
+    if seconds <= SETTLING || share >= 1.0 {
+        return (Some(percent), format!("{percent}%"));
+    }
+    let left = (seconds * (1.0 - share) / share) as u64;
+    let (hours, minutes, rest) = (left / 3600, left / 60 % 60, left % 60);
+    let left = match (hours, minutes) {
+        (0, 0) => format!("{rest}s"),
+        (0, _) => format!("{minutes}m {rest}s"),
+        _ => format!("{hours}h {minutes}m"),
+    };
+    (Some(percent), format!("{percent}% · {left} left"))
+}
+
+/// Has KopiaLens's own kopia server do it, and follows its task to the end. `None`: the server can't, and the command
+/// line has to.
+fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lines>) -> Option<(i32, String)> {
+    let server = app.engine.running(&job.repo.id)?;
+    let tasks_of = |source: &str| -> Result<Vec<Value>, crate::web::Error> {
+        let start = format!("{source} at ");
+        let all = server.screens.get("/api/v1/tasks")?;
+        let is_its = |t: &&Value| t["kind"] == "Snapshot" && t["description"].as_str().is_some_and(|d| d.starts_with(&start));
+        Ok(all["tasks"].as_array().into_iter().flatten().filter(is_its).cloned().collect())
+    };
+    let begun = || -> Result<Option<String>, crate::web::Error> {
+        let id = |t: &Value| t["id"].as_str().map(str::to_owned);
+        match what {
+            OnServer::Estimate(path) => Ok(id(&server.screens.post("/api/v1/estimate", &json!({"root": path, "maxExamplesPerBucket": 3}))?)),
+            OnServer::Snapshot(source) => {
+                let before = tasks_of(source)?;
+                if let Some(live) = before.iter().find(|t| t["endTime"].as_str().is_none()) {
+                    return Ok(id(live));
+                }
+                server.trigger(source)?;
+                // The server doesn't say which task it made
+                for _ in 0..60 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    if let Some(new) = tasks_of(source)?.iter().find(|t| !before.iter().any(|b| b["id"] == t["id"])) {
+                        return Ok(id(new));
+                    }
+                }
+                Ok(None)
+            }
+        }
+    };
+    let task = match begun() {
+        Ok(Some(task)) => task,
+        Ok(None) => return Some((1, "KopiaLens's kopia server didn't start the snapshot.".into())),
+        Err(e) => {
+            tracing::warn!("kopia's server couldn't do it: {e} - using the command line");
+            return None;
+        }
+    };
+    let (name, is_estimate) = (format!("engine:{}:{}.{task}", job.repo.id, server.tag), matches!(what, OnServer::Estimate(_)));
+    if is_estimate {
+        // The job is the task; it isn't listed twice
+        app.engine.hide(name);
+    } else {
+        job.now().server_task = Some(name);
+    }
+    let (began, mut seen, mut is_cancelled) = (std::time::Instant::now(), vec![], false);
+    let state = loop {
+        if job.is_stopping() && !std::mem::replace(&mut is_cancelled, true) && server.screens.post(&format!("/api/v1/tasks/{task}/cancel"), &json!({})).is_err() {
+            return Some((1, "The task was cancelled.".into()));
+        }
+        let read = || Ok::<_, crate::web::Error>((server.screens.get(&format!("/api/v1/tasks/{task}"))?, server.screens.get(&format!("/api/v1/tasks/{task}/logs"))?));
+        let (state, lines) = match read() {
+            Ok(both) => both,
+            Err(e) => return Some((1, format!("KopiaLens's kopia server stopped answering: {e}"))),
+        };
+        let counters: Map<String, Value> = state["counters"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, c)| (k.clone(), counter(c["value"].as_u64().unwrap_or(0), c["units"].as_str().unwrap_or_default(), c["level"].as_str().unwrap_or_default())))
+            .collect();
+        let counters = Value::Object(counters);
+        {
+            let mut now = job.now();
+            if !is_estimate {
+                (now.percent, now.progress) = share(&counters, began.elapsed().as_secs_f64());
+            }
+            now.counters = Some(counters);
+        }
+        let is_over = state["endTime"].as_str().is_some();
+        // An estimate's lines come at once at its end, like the command line's
+        if !is_estimate || is_over {
+            let lines = lines["logs"].as_array().cloned().unwrap_or_default();
+            let (new, has_gap) = crate::engine::new_lines(&seen, &lines);
+            if has_gap {
+                job.say(log, "… kopia dropped some log lines before KopiaLens could read them");
+            }
+            for line in new {
+                let text = crate::engine::log_line(line);
+                job.say(log, text.split_once(' ').map_or(text.as_str(), |(_, rest)| rest));
+            }
+            seen = lines;
+        }
+        if is_over {
+            break state;
+        }
+        std::thread::sleep(Duration::from_millis(if is_estimate { 500 } else { 1000 }));
+    };
+    let is_done = state["status"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("success"));
+    if is_estimate && is_done {
+        let counters = job.now().counters.clone().unwrap_or_default();
+        let of = |name: &str| counters[name]["value"].as_u64().unwrap_or(0);
+        let size = |name: &str| playback::bytes(of(name) as f64);
+        job.say(log, &format!("Snapshot includes {} file(s), total size {}", of("Files"), size("Bytes")));
+        job.say(
+            log,
+            &if of("Excluded Files") > 0 {
+                format!("Snapshot excludes {} file(s), total size {}", of("Excluded Files"), size("Excluded Bytes"))
+            } else {
+                "Snapshot excludes no files.".into()
+            },
+        );
+        job.say(
+            log,
+            &if of("Excluded Directories") > 0 { format!("Snapshot excludes {} directories.", of("Excluded Directories")) } else { "Snapshot excludes no directories.".into() },
+        );
+        if of("Errors") > 0 {
+            job.say(log, &format!("Encountered {} error(s).", of("Errors")));
+        }
+    }
+    if !is_estimate {
+        let mut now = job.now();
+        now.progress.clear();
+        if is_done {
+            now.percent = Some(100.0);
+        }
+    }
+    let why = state["errorMessage"].as_str().filter(|e| !e.is_empty()).unwrap_or(if is_estimate { "The estimate was cancelled." } else { "The snapshot was cancelled." });
+    Some(if is_done { (0, String::new()) } else { (1, why.to_owned()) })
+}
+
+/// Runs one command and hands each of its lines to the job. The last complaint becomes the error's text.
+fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: &mut Option<Lines>, handle: &tokio::runtime::Handle) -> (i32, String) {
+    let mut complaint = String::new();
+    let mut each = |from: From, line: &str| {
+        if from == From::Errors && !line.trim().is_empty() {
+            complaint = line.to_owned();
+        }
+        if !line.is_empty() {
+            take_line(app, job, from, line, log);
+        }
+    };
+    let code = if job.repo.demo {
+        let with_note = app.sample_shows("job_note");
+        let args = args.to_vec();
+        match handle.block_on(app.ask(&job.repo.id, move |index, _| playback::lines(index, &args, with_note))) {
+            Err(e) => return (1, e.sentence()),
+            Ok(lines) => {
+                let pause = playback::pace(lines.len());
+                for (from, line) in lines.iter().take_while(|_| !job.is_stopping()) {
+                    each(*from, line);
+                    std::thread::sleep(pause);
+                }
+                Ok(Some(0))
+            }
+        }
+    } else {
+        let whole: Vec<String> = [job.repo.start.as_slice(), args, &flags(job, number)].concat();
+        let started = |running: Running| {
+            *job.program.lock().unwrap_or_else(PoisonError::into_inner) = Some(running.clone());
+            // Whoever stopped the job just before found no program to end
+            if job.is_stopping() {
+                running.kill();
+            }
+        };
+        run::stream(run::command(&whole[0], &whole[1..]), started, each)
+    };
+    if let Some(last) = job.now().last_progress.take()
+        && let Some(log) = log
+    {
+        log.line(&last);
+    }
+    match code {
+        Ok(code) => (code.unwrap_or(1), complaint),
+        Err(e) => (1, format!("kopia could not be started: {e}")),
+    }
+}
+
+/// What is added to a command only while it runs: kopia's full log beside the job's own, and for a snapshot its
+/// result as JSON with a progress line each second, which kopia otherwise prints to a terminal only.
+fn flags(job: &Job, number: usize) -> Vec<String> {
+    let mut out = vec!["--log-file".to_owned(), job.kopia_log(number), "--file-log-level=info".into()];
+    if job.kind.name == "snapshot_create" {
+        out.extend(["--json", "--progress", "--progress-update-interval=1s"].map(String::from));
+    }
+    out
+}
+
+#[allow(clippy::unwrap_used)]
+static TIMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d\d:\d\d:\d\d ").unwrap());
+
+/// kopia's progress line while it takes a snapshot.
+#[allow(clippy::unwrap_used)]
+static PROGRESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s*\S?\s*(\d+) hashing, (\d+) hashed \(([^)]*)\), (\d+) cached \(([^)]*)\), uploaded ([^,(]+?)(?: \((\d+) fatal errors\))?(?: \((\d+) errors ignored\))?(?:, estimated ([^(]+?) \(([\d.]+)%\) (.+?) left)?(?:, estimating\.\.\.)?\s*$",
+    )
+    .unwrap()
+});
+
+/// A size as kopia writes it (`9.2 MB`, `1.5 GiB`) in bytes.
+fn bytes(text: &str) -> u64 {
+    let text = text.trim();
+    let end = text.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(text.len());
+    let (number, unit) = (text[..end].parse::<f64>().unwrap_or(0.0), text[end..].trim_start());
+    let power = unit.chars().next().and_then(|u| "KMGTPE".find(u)).map_or(0, |p| p as i32 + 1);
+    let base: f64 = if unit.get(1..2) == Some("i") { 1024.0 } else { 1000.0 };
+    (number * base.powi(power)) as u64
+}
+
+fn counter(value: u64, unit: &str, level: &str) -> Value {
+    json!({"value": value, "units": unit, "level": level})
+}
+
+/// Reads a progress line into the job's counters. Whether it was one.
+fn progress(job: &Job, line: &str) -> bool {
+    let Some(found) = PROGRESS.captures(line) else { return false };
+    let text = |i: usize| found.get(i).map_or("", |m| m.as_str());
+    let number = |i: usize| text(i).parse::<u64>().unwrap_or(0);
+    let (hashed, cached) = (bytes(text(3)), bytes(text(5)));
+    let mut counters = json!({
+        "Hashing Files": counter(number(1), "", ""), "Hashed Files": counter(number(2), "", ""), "Hashed Bytes": counter(hashed, "bytes", ""),
+        "Cached Files": counter(number(4), "", ""), "Cached Bytes": counter(cached, "bytes", ""), "Processed Files": counter(number(2) + number(4), "", ""),
+        "Processed Bytes": counter(hashed + cached, "bytes", ""), "Uploaded Bytes": counter(bytes(text(6)), "bytes", ""), "Errors": counter(number(7), "", "error"),
+        "Ignored Errors": counter(number(8), "", "warning"),
+    });
+    let mut now = job.now();
+    if found.get(9).is_some() {
+        counters["Estimated Bytes"] = counter(bytes(text(9)), "bytes", "");
+        now.percent = Some(text(10).parse::<f64>().unwrap_or(0.0).min(100.0));
+        now.progress = format!("{}% · {} left", text(10), text(11));
+    }
+    now.counters = Some(counters);
+    now.last_progress = Some(line.trim().to_owned());
+    true
+}
+
+/// The totals of a saved snapshot, with kopia's statistics of the run, which only its list has.
+fn totals(app: &App, job: &Job, manifest: &Value) -> Value {
+    let (sum, id) = (&manifest["rootEntry"]["summ"], &manifest["id"]);
+    let listed = manifest["source"]["path"].as_str().and_then(|path| app.kopia.read(&job.repo, &["snapshot", "list", path, "--json"]).ok()).filter(|r| r.rc == 0);
+    let listed: Vec<Value> = listed.and_then(|r| serde_json::from_str(&r.out).ok()).unwrap_or_default();
+    let stats = listed.into_iter().find(|s| s["id"] == *id).map(|s| s["stats"].clone()).filter(|s| s.as_object().is_some_and(|s| !s.is_empty()));
+    let of = |from: &Value, name: &str| from[name].as_u64().unwrap_or(0);
+    let mut out = json!({"Size": counter(of(sum, "size"), "bytes", ""), "Files": counter(of(sum, "files"), "", ""), "Folders": counter(of(sum, "dirs"), "", "")});
+    if let Some(stats) = &stats {
+        for (name, field, unit, level) in [
+            ("Hashed Files", "nonCachedFiles", "", ""),
+            ("Cached Files", "cachedFiles", "", ""),
+            ("Excluded Files", "excludedFileCount", "", ""),
+            ("Excluded Directories", "excludedDirCount", "", ""),
+            ("Excluded Bytes", "excludedTotalSize", "bytes", ""),
+            ("Ignored Errors", "ignoredErrorCount", "", "warning"),
+        ] {
+            out[name] = counter(of(stats, field), unit, level);
+        }
+    }
+    let failed = [of(sum, "numFailed"), stats.as_ref().map_or(0, |s| of(s, "errorCount"))].into_iter().find(|n| *n > 0).unwrap_or(0);
+    out["Errors"] = counter(failed, "", "error");
+    out
+}
+
+fn add_to(summary: &mut Map<String, Value>, name: &str, more: u64) -> u64 {
+    let sum = summary.get(name).and_then(Value::as_u64).unwrap_or(0) + more;
+    summary.insert(name.into(), json!(sum));
+    sum
+}
+
+/// Counts what a dry run says it would do.
+fn sum_up(job: &Job, line: &str) {
+    let summary = &mut job.now().summary;
+    match job.kind.name {
+        "remove_files" | "prune_versions" => {
+            if line.contains("will remove file") {
+                add_to(summary, "entries", 1);
+            }
+            if line.contains("snapshot manifests were not updated") || line.contains("Fixed and committed") {
+                summary.insert("final_line".into(), json!(line.trim()));
+            }
+            // kopia says so once per command
+            if let Some(count) = line.split_once("Fixed ").and_then(|(_, rest)| rest.split_once(" snapshots")).and_then(|(n, _)| n.parse().ok()) {
+                add_to(summary, "snapshots", count);
+            }
+        }
+        "snapshot_delete" | "source_delete" if line.contains("Would delete") => {
+            let n = add_to(summary, "snapshots", 1);
+            summary.insert("final_line".into(), json!(format!("Would delete {n} snapshot{}", if n == 1 { "" } else { "s" })));
+        }
+        _ => {}
+    }
+}
+
+fn take_line(app: &App, job: &Job, from: From, line: &str, log: &mut Option<Lines>) {
+    let mut line = line.to_owned();
+    if job.kind.name == "snapshot_create" {
+        if from == From::Output
+            && line.starts_with('{')
+            && let Ok(manifest) = serde_json::from_str::<Value>(&line)
+        {
+            let mut counters = Map::new();
+            if let Some(Value::Object(live)) = &job.now().counters {
+                counters.extend(live.iter().filter(|(k, _)| matches!(k.as_str(), "Hashed Bytes" | "Cached Bytes" | "Uploaded Bytes")).map(|(k, v)| (k.clone(), v.clone())));
+            }
+            if let Value::Object(all) = totals(app, job, &manifest) {
+                counters.extend(all);
+            }
+            let mut now = job.now();
+            (now.counters, now.snapshot, now.percent, now.progress) = (Some(Value::Object(counters)), Some(manifest["id"].clone()), Some(100.0), String::new());
+            line = format!("Saved snapshot {}", manifest["id"].as_str().unwrap_or_default());
+        }
+        // One of these comes each second: numbers, not lines
+        if from == From::Errors && progress(job, &line) {
+            return;
+        }
+    }
+    if job.kind.name == "snapshot_estimate"
+        && from == From::Errors
+        && let Some(folder) = line.strip_prefix("Analyzing ").and_then(|l| l.strip_suffix("..."))
+    {
+        let mut now = job.now();
+        now.folders += 1;
+        let folder = if matches!(folder, "" | ".") { job.detail["path"].as_str().unwrap_or("the folder") } else { folder };
+        now.progress = format!("Scanning {folder} · {} folders", crate::deletes::with_commas(now.folders));
+        return;
+    }
+    job.say(log, &line);
+    if job.dry {
+        sum_up(job, &line);
+    }
+}
+
+/// How big the repository's folder is after maintenance, when it is on this computer and its size was known before.
+fn note_freed(app: &App, job: &Job, log: &mut Option<Lines>) {
+    let (Some(path), Some(before)) = (job.detail["measure_path"].as_str(), job.detail["size_before"].as_u64()) else { return };
+    // Everything takes a moment to notice what was deleted
+    std::thread::sleep(Duration::from_secs(3));
+    let Some(after) = app.folder_size(path) else { return };
+    job.now().freed = Some(json!({"before": before, "after": after, "freed": before.saturating_sub(after)}));
+    let shown = |n: u64| crate::deletes::with_commas(n as usize);
+    job.say(log, &format!("Repository folder: {} -> {} bytes", shown(before), shown(after)));
+}
+
+/// Memory and history together, each job once, the newest first.
+pub fn merged(app: &App) -> Vec<Value> {
+    let live: Vec<Value> = app.jobs.list().iter().map(|j| j.shown(app)).collect();
+    let known: HashMap<String, ()> = live.iter().map(|j| (j["job_id"].as_str().unwrap_or_default().to_owned(), ())).collect();
+    let mut out: Vec<Value> = live
+        .into_iter()
+        .chain(app.jobs.past(app, 300).into_iter().filter(|r| !known.contains_key(r["job_id"].as_str().unwrap_or_default())).map(|mut r| {
+            r["log_path"] = json!(app.shown_text(r["log_path"].as_str().unwrap_or_default()));
+            r
+        }))
+        .collect();
+    out.sort_by(|a, b| b["created"].as_f64().unwrap_or(0.0).total_cmp(&a["created"].as_f64().unwrap_or(0.0)));
+    out.truncate(300);
+    out
+}

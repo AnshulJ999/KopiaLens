@@ -569,3 +569,41 @@ pub async fn stop_check(app: Shared, asked: Asked) -> Answer {
     }
     sent(json!({"ok": true}))
 }
+
+/// The restore of one item with the choices of its panel. kopia writes over what is there unless told not to.
+pub fn command(repo: &crate::repos::Repo, from: &str, to: &str, options: &Value) -> Result<Vec<String>, Refusal> {
+    // A choice, its flag, and whether the flag stands for yes or for no
+    const FLAGS: [(&str, &str, bool); 11] = [
+        ("skip_existing", "--skip-existing", true),
+        ("ignore_errors", "--ignore-errors", true),
+        ("write_files_atomically", "--write-files-atomically", true),
+        ("write_sparse_files", "--write-sparse-files", true),
+        ("delete_extra", "--delete-extra", true),
+        ("restore_owners", "--skip-owners", false),
+        ("restore_permissions", "--skip-permissions", false),
+        ("restore_times", "--skip-times", false),
+        ("overwrite_files", "--no-overwrite-files", false),
+        ("overwrite_directories", "--no-overwrite-directories", false),
+        ("overwrite_symlinks", "--no-overwrite-symlinks", false),
+    ];
+    let chosen = |name: &str| kopialens_state::settings::truth(&options[name]);
+    let number = |name: &str| options[name].as_f64().or_else(|| options[name].as_str()?.trim().parse().ok());
+    let mut out = crate::kopia::whole(repo, &["restore", from, to])?;
+    out.extend(FLAGS.iter().filter(|(name, _, when)| chosen(name) == *when).map(|(_, flag, _)| (*flag).to_owned()));
+    if options["ignore_permission_errors"] == false {
+        out.push("--no-ignore-permission-errors".into());
+    }
+    if let Some(n) = number("parallel").filter(|n| *n >= 1.0) {
+        out.extend(["--parallel".to_owned(), (n as u64).to_string()]);
+    }
+    if let Some(depth) = number("shallow") {
+        out.push(format!("--shallow={}", depth as u64));
+        if let Some(least) = number("shallow_minsize_kb").filter(|n| *n > 0.0) {
+            out.push(format!("--shallow-minsize={}", ((least * 1024.0) as u64).min(i32::MAX as u64)));
+        }
+    }
+    if chosen("zip_uncompressed") && to.to_lowercase().ends_with(".zip") {
+        out.push("--mode=zip-nocompress".into());
+    }
+    Ok(out)
+}
