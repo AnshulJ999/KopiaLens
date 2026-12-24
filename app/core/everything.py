@@ -127,6 +127,18 @@ def find(root: str, name: str, folders_only: bool = False, limit: int = 20000) -
     return rows
 
 
+def find_named(root: str, regex: str, folders: bool, limit: int) -> list[dict]:
+    """The files, or the folders, under ``root`` whose name matches a regular expression (upper and
+    lower case alike), biggest first, like ``find``. Everything lists files before folders, whatever
+    their size, so a limit on both together would drop the folders."""
+    out = _run(["-path", root, "-csv", "-full-path-and-name", "-size", "-attributes", "-size-format", "1",
+                "-sort", "size-descending", "-n", str(max(1, int(limit))), "folder:" if folders else "file:", "-r", regex])
+    reader = csv.reader(io.StringIO(out))
+    next(reader, None)  # header: Filename,Size,Attributes
+    return [{"path": rec[0], "size": int(rec[1]) if rec[1].isdigit() else 0, "is_dir": "D" in (rec[2] or "")}
+            for rec in reader if len(rec) >= 3]
+
+
 def es_children(folder: str) -> list[dict]:
     """Direct children (files + folders) of `folder` from Everything: name, size (bytes), mtime,
     is_dir. Folders report their RECURSIVE size (Everything 1.5 folder-size index). One es call."""

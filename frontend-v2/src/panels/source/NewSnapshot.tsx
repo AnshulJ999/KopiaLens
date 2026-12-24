@@ -19,30 +19,22 @@ import { notifyFailure } from "@/ui/notice";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Facts, Field, Input, Note } from "@/ui/parts";
 import { pickFolder } from "@/ui/pickFolder";
-
-const UNITS = [[86_400, "day"], [3600, "hour"], [60, "minute"], [1, "second"]] as const;
+import { usePolicyWords } from "./policyWords";
 
 /** The policy a folder follows, in four lines. */
 function usePolicyFacts() {
   const { t } = useTranslation("sources");
-  const every = (seconds: number) => {
-    const [span, unit] = UNITS.find(([s]) => seconds % s === 0) ?? UNITS[3];
-    return t(`policy.every.${unit}`, { count: seconds / span });
-  };
-  return (p: PolicySummary): [string, string][] => {
-    const when = [...(p.interval ? [every(p.interval)] : []), ...(p.times ?? []).map((time) => t("policy.at", { time })), ...(p.cron ?? [])].join(", ");
-    const keeps = Object.entries(p.retention ?? {}).map(([kind, n]) => `${n} ${kind}`).join(", ");
-    return [
-      [t("policy.name"), p.own ? t("policy.own") : p.from === "global" ? t("policy.global") : t("policy.inherited", { folder: folderOf(p.from) })],
-      [t("policy.schedule"), p.manual ? t("policy.manual") : when || t("policy.none")],
-      [t("policy.keeps"), keeps || t("policy.everything")],
-      [t("policy.rules"), format.count(p.rules)],
-    ];
-  };
+  const words = usePolicyWords();
+  return (p: PolicySummary): [string, string][] => [
+    [t("policy.name"), p.own ? t("policy.own") : p.from === "global" ? t("policy.global") : t("policy.inherited", { folder: folderOf(p.from) })],
+    [t("policy.schedule"), words.schedule(p)],
+    [t("policy.keeps"), words.keeps(p)],
+    [t("policy.rules"), format.count(p.rules)],
+  ];
 }
 
 /** kopia's own estimate, which reads the folder without backing anything up. */
-function Estimate({ repo, path, before }: { repo: string; path: string; before: ReactNode }) {
+export function Estimate({ repo, path, before }: { repo: string; path: string; before: ReactNode }) {
   const { t } = useTranslation("sources");
   const [id, setId] = useState("");
   const { data: job } = useQuery({ ...jobQuery(id), enabled: id !== "" });

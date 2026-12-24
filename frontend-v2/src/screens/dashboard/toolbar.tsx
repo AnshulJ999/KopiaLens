@@ -9,13 +9,12 @@ import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { showCommand } from "@/panels/command/CommandPanel";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
-import { NewSnapshot } from "@/panels/source/NewSnapshot";
+import { openNewBackup, useNewBackupName } from "@/screens/newbackup/open";
 import { savePrefs } from "@/state/prefs";
 import { say } from "@/text/text";
 import { Help } from "@/ui/Help";
 import type { MenuEntry } from "@/ui/menu/entries";
 import { notify, notifyFailure } from "@/ui/notice";
-import { showPanel } from "@/ui/panel/open";
 import { tableEntries } from "@/ui/table/menu";
 import type { TableSpec } from "@/ui/table/columns";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
@@ -35,7 +34,8 @@ interface Props {
 const PAGE_SIZES = ["all", "25", "50", "100"];
 
 export function DashboardToolbar({ repo, spec, rows, total, owners, pageSize, refreshing, onRefresh }: Props) {
-  const { t } = useTranslation(["dashboard", "sources", "backups", "table", "shell"]);
+  const { t } = useTranslation(["dashboard", "sources", "backups", "table", "shell", "newbackup"]);
+  const newBackup = useNewBackupName();
   const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const { data: allPaused = false } = useTabQuery({ ...engineQuery, select: (s) => !!s.pause?.on });
   const line = useBackupsLine(repo);
@@ -44,7 +44,7 @@ export function DashboardToolbar({ repo, spec, rows, total, owners, pageSize, re
     ? [{ id: "resume-all", label: t("backups:pause.resumeAll"), run: () => void resumeBackups(null).then(() => notify(t("shell:chip.backupsResumed")), notifyFailure) }]
     : [{ heading: t("backups:pause.allHeading") }, ...pauseChoices.map(({ id, label }) => ({ id, label: say(label), run: () => void pauseAll(id) }))];
   const items: ToolItem[] = [
-    ...(demo ? [] : [{ id: "new", button: t("sources:new.open"), testId: "new-snapshot", leaves: 4, run: () => showPanel((close) => <NewSnapshot repo={repo} onClose={close} />) }]),
+    ...(demo ? [] : [{ id: "new", button: t(newBackup), testId: "new-snapshot", leaves: 4, run: () => openNewBackup(repo) }]),
     ...(demo || !line ? [] : [{ id: "backups", menu: line.text, tip: line.tip, tone: line.tone, testId: "backups-chip", leaves: 2, entries: [{ id: "who-runs", label: t("backups:whoRuns"), testId: "who-runs", run: () => showWhoRuns(repo) }, "line" as const, ...pauses] }]),
     ...(owners.offered ? [{
       id: "owner", choice: t("owners.label"), tip: t("owners.label"), testId: "owner-filter", leaves: 3, value: owners.value, onChoose: owners.choose,

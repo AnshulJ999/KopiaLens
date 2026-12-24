@@ -85,6 +85,11 @@
     "show": "Show",
     "details": "Details"
   },
+  "dismissed": {
+    "title": "No new problems",
+    "count": "{{count}} dismissed",
+    "back": "Show again"
+  },
   "arrange": {
     "open": "Arrange",
     "label": "Arrange the cards",

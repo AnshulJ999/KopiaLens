@@ -3,6 +3,8 @@
 /newsnap/check: is the path on this computer, which source it becomes, and the policy kopia will
 apply to it. The estimate and the snapshot itself run as jobs (snapshot_estimate, snapshot_create).
 /newsnap/source: snapshot and pin counts plus whether the source has its own policy.
+/newsnap/places and /newsnap/measure: what there is to back up on this computer, how big it is, and
+what exclusion rules would leave out of it. Both read the disk only, never a repository.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 import os
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 import config
 
@@ -17,7 +20,7 @@ from ..core import policyresolve
 from ..core.sources import sources_index
 from .policies import _defined, client_options
 from .answers import answers
-from .shapes.tools import NewSnapshotCheck, SourceFacts
+from .shapes.tools import BackupPlaces, FolderMeasure, NewSnapshotCheck, SourceFacts
 
 router = APIRouter(tags=["newsnapshot"])
 
@@ -79,6 +82,41 @@ def check(repo: str, path: str) -> dict:
     return {"ok": True, "path": norm, "kind": kind,
             "source": source, "identity": f"{client['user']}@{client['host']}",
             "snapshots": len(snaps), "policy": _policy_summary(repo, source)}
+
+
+@router.get("/newsnap/places")
+@answers(BackupPlaces)
+def places(repo: str = "") -> dict:
+    """The user's own folders and this computer's drives. ``repo``: where the backup would go; for
+    sample data there are none, since the disk is never looked at."""
+    from ..core import disklookup
+    from ..core.userfolders import user_folders
+    if disklookup.demo_now():
+        return {"home": "", "folders": [], "drives": []}
+    drives = [{"path": d["path"], "used": d["used"], "total": d["total"]} for d in disklookup.list_drives(local=True) if "place" not in d]
+    return {**user_folders(), "drives": drives}
+
+
+class RuleList(BaseModel):
+    id: str
+    rules: list[str] = Field(max_length=2000)
+
+
+class MeasureBody(BaseModel):
+    path: str
+    lists: list[RuleList] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/newsnap/measure")
+@answers(FolderMeasure)
+def measure(body: MeasureBody, repo: str = "") -> dict:
+    """How big a folder is and what lists of exclusion rules would leave out of it, read from the disk
+    with the rules as they would be written for that folder. ``repo`` as in /newsnap/places."""
+    from ..core import disklookup, leaveout
+    path = os.path.abspath(body.path.strip().strip('"')) if body.path.strip() else ""
+    if not path or (not disklookup.demo_now() and not os.path.exists(path)):
+        raise HTTPException(status_code=404, detail="That folder doesn't exist.")
+    return leaveout.measure(path, [(one.id, one.rules) for one in body.lists])
 
 
 @router.get("/newsnap/source")

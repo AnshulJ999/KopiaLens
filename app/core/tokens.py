@@ -351,6 +351,7 @@ _WRITES: dict[str, object] = {
         "remove-list", "remove-plan", "remove-plan-dry-run", "snapshot-delete-dry-run", "compact",
         "mount", "mount-browse", "mount-open", "unmount", "unmount-all")},
     **{f"POST /api/actions/{p}": PERSON for p in ("remove-bat", "remove-files", "snapshot-delete")},
+    "POST /api/newsnap/measure": READ,
     **{f"POST /api/policies/{p}": READ for p in (
         "diff", "exclusion-targets", "exclusion-variants", "multi-plan", "preview", "price", "resolve")},
     "POST /api/policies/backup": APP,

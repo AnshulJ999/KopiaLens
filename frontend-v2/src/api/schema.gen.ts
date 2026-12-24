@@ -2024,6 +2024,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/newsnap/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Places
+         * @description The user's own folders and this computer's drives. ``repo``: where the backup would go; for
+         *     sample data there are none, since the disk is never looked at.
+         */
+        get: operations["places_api_newsnap_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/newsnap/measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Measure
+         * @description How big a folder is and what lists of exclusion rules would leave out of it, read from the disk
+         *     with the rules as they would be written for that folder. ``repo`` as in /newsnap/places.
+         */
+        post: operations["measure_api_newsnap_measure_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/newsnap/source": {
         parameters: {
             query?: never;
@@ -5535,6 +5577,10 @@ export interface components {
             /** @default  */
             password?: string;
         };
+        MeasureBody: {
+            path: string;
+            lists?: components["schemas"]["RuleList"][];
+        };
         ModeRequest: {
             repo?: string | null;
             mode?: string | null;
@@ -5752,6 +5798,10 @@ export interface components {
             monthly?: number;
             /** @default 5 */
             annual?: number;
+        };
+        RuleList: {
+            id: string;
+            rules: string[];
         };
         SaveBody: {
             repo: string;
@@ -6527,6 +6577,13 @@ export interface components {
             by?: string;
             overdue?: boolean;
         };
+        /** @description What there is to back up on this computer. */
+        BackupPlaces: {
+            /** @description The user's folder; empty where there is none, as in a container. */
+            home: string;
+            folders: components["schemas"]["UserFolder"][];
+            drives: components["schemas"]["DriveSpace"][];
+        };
         /** @enum {string} */
         BackupState: "backed" | "excluded" | "mixed";
         BackupsDetail: {
@@ -6901,6 +6958,11 @@ export interface components {
         DocsPage: {
             title: string;
             md: string;
+        };
+        DriveSpace: {
+            path: string;
+            used: number;
+            total: number;
         };
         /** @description A dry run that finished. ``ok`` False still carries kopia's output. */
         DryRun: {
@@ -7293,6 +7355,24 @@ export interface components {
             depth: number;
             /** @enum {string} */
             mode: "deepest" | "nested" | "own";
+        };
+        /** @description How big a folder is, and what lists of exclusion rules would leave out of it. */
+        FolderMeasure: {
+            provider: ("everything" | "scan") | null;
+            available: boolean;
+            note: string;
+            size: number | null;
+            files: number | null;
+            complete: boolean;
+            /** @description False where only the number of finds is known. */
+            sized: boolean;
+            parts: components["schemas"]["LeftOutPart"][];
+            /** @description By list. */
+            found: {
+                [key: string]: components["schemas"]["LeftOutFinds"];
+            };
+            /** @description Rules that kopia couldn't read either. */
+            unread: string[];
         };
         FolderPolicy: {
             prefix: string;
@@ -8150,6 +8230,20 @@ export interface components {
             detail: string;
             /** @description Every kopia on this computer. */
             found: components["schemas"]["KopiaFound"][];
+        };
+        LeftOutFinds: {
+            count: number;
+            examples: components["schemas"]["LeftOutItem"][];
+        };
+        LeftOutItem: {
+            path: string;
+            size: number | null;
+            is_dir: boolean;
+        };
+        LeftOutPart: {
+            /** @description All the lists these bytes fall under. They are left out when one of them is on. */
+            lists: string[];
+            bytes: number;
         };
         Licence: {
             /** @enum {string} */
@@ -10123,6 +10217,11 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        UserFolder: {
+            /** @enum {string} */
+            id: "documents" | "pictures" | "desktop" | "music" | "videos" | "saves" | "downloads" | "apps";
+            path: string;
+        };
         VersionChanges: {
             version: string;
             /** @description YYYY-MM-DD, or null for a version without a release date. */
@@ -10212,6 +10311,7 @@ export type JoinRequest = components['schemas']['JoinRequest'];
 export type KeyBody = components['schemas']['KeyBody'];
 export type KopiaPathRequest = components['schemas']['KopiaPathRequest'];
 export type LevelRequest = components['schemas']['LevelRequest'];
+export type MeasureBody = components['schemas']['MeasureBody'];
 export type ModeRequest = components['schemas']['ModeRequest'];
 export type MountOpenRequest = components['schemas']['MountOpenRequest'];
 export type MountRequest = components['schemas']['MountRequest'];
@@ -10241,6 +10341,7 @@ export type ResolveBody = components['schemas']['ResolveBody'];
 export type RestoreBody = components['schemas']['RestoreBody'];
 export type RestoreItem = components['schemas']['RestoreItem'];
 export type RetentionPolicy = components['schemas']['RetentionPolicy'];
+export type RuleList = components['schemas']['RuleList'];
 export type SaveBody = components['schemas']['SaveBody'];
 export type ScriptsRequest = components['schemas']['ScriptsRequest'];
 export type SessionBody = components['schemas']['SessionBody'];
@@ -10342,6 +10443,7 @@ export type BackblazeWindow = components['schemas']['BackblazeWindow'];
 export type BackedUpAs = components['schemas']['BackedUpAs'];
 export type BackupComputers = components['schemas']['BackupComputers'];
 export type BackupEvidence = components['schemas']['BackupEvidence'];
+export type BackupPlaces = components['schemas']['BackupPlaces'];
 export type BackupState = components['schemas']['BackupState'];
 export type BackupsDetail = components['schemas']['BackupsDetail'];
 export type BackupsMessage = components['schemas']['BackupsMessage'];
@@ -10385,6 +10487,7 @@ export type DiskScanStop = components['schemas']['DiskScanStop'];
 export type Docs = components['schemas']['Docs'];
 export type DocsGroup = components['schemas']['DocsGroup'];
 export type DocsPage = components['schemas']['DocsPage'];
+export type DriveSpace = components['schemas']['DriveSpace'];
 export type DryRun = components['schemas']['DryRun'];
 export type DryRunSummary = components['schemas']['DryRunSummary'];
 export type EncryptionChange = components['schemas']['EncryptionChange'];
@@ -10430,6 +10533,7 @@ export type FolderEntry = components['schemas']['FolderEntry'];
 export type FolderFileType = components['schemas']['FolderFileType'];
 export type FolderGroup = components['schemas']['FolderGroup'];
 export type FolderGroups = components['schemas']['FolderGroups'];
+export type FolderMeasure = components['schemas']['FolderMeasure'];
 export type FolderPolicy = components['schemas']['FolderPolicy'];
 export type FolderSource = components['schemas']['FolderSource'];
 export type FolderSummary = components['schemas']['FolderSummary'];
@@ -10490,6 +10594,9 @@ export type KopiaPlace = components['schemas']['KopiaPlace'];
 export type KopiaPolicy = components['schemas']['KopiaPolicy'];
 export type KopiaProgram = components['schemas']['KopiaProgram'];
 export type KopiaPrograms = components['schemas']['KopiaPrograms'];
+export type LeftOutFinds = components['schemas']['LeftOutFinds'];
+export type LeftOutItem = components['schemas']['LeftOutItem'];
+export type LeftOutPart = components['schemas']['LeftOutPart'];
 export type Licence = components['schemas']['Licence'];
 export type ListedTask = components['schemas']['ListedTask'];
 export type LogRecord = components['schemas']['LogRecord'];
@@ -10684,6 +10791,7 @@ export type UpgradeRun = components['schemas']['UpgradeRun'];
 export type UpgradeStep = components['schemas']['UpgradeStep'];
 export type UploadProgress = components['schemas']['UploadProgress'];
 export type UsagePreview = components['schemas']['UsagePreview'];
+export type UserFolder = components['schemas']['UserFolder'];
 export type VersionChanges = components['schemas']['VersionChanges'];
 export type WorkerProgress = components['schemas']['WorkerProgress'];
 export type WriteMode = components['schemas']['WriteMode'];
@@ -13259,6 +13367,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewSnapshotCheck"];
+                };
+            };
+        };
+    };
+    places_api_newsnap_places_get: {
+        parameters: {
+            query?: {
+                repo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupPlaces"];
+                };
+            };
+        };
+    };
+    measure_api_newsnap_measure_post: {
+        parameters: {
+            query?: {
+                repo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeasureBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderMeasure"];
                 };
             };
         };
