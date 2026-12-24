@@ -16,6 +16,7 @@ use kopialens_index::prune::{Part, Plan};
 use kopialens_index::scope::Scope;
 use serde_json::{Value, json};
 
+use crate::free;
 use crate::asked::Asked;
 use crate::listing::{Listing, Snapshot, in_index};
 use crate::refusal::Refusal;
@@ -48,7 +49,9 @@ pub async fn suggestions(app: Shared, asked: Asked) -> Answer {
             Ok(out)
         })
         .await?;
-    sent(json!({"ready": true, "rows": rows}))
+    let mut out = json!({"ready": true, "rows": rows});
+    free::suggestions(&app, &repo, &mut out);
+    sent(out)
 }
 
 /// Plans shown lately, so that ticks are priced against what is on screen.
@@ -158,10 +161,11 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
             })
         })
         .collect();
-    let answer = json!({
+    let mut answer = json!({
         "found": true, "token": token, "kind": if made.is_folder { "folder" } else { "file" }, "full_path": path,
         "holders": made.holders, "other_machines": made.others, "stored": stored, "unknown": made.plan.unknown, "rows": rows,
     });
+    free::prune_plan(&app, &repo, &mut answer);
     app.plans.keep(token, Shown { repo, index, plan: made.plan, rows: made.rows, stored });
     sent(answer)
 }
@@ -266,8 +270,10 @@ pub async fn price(app: Shared, asked: Asked) -> Answer {
     }
     let commands: Vec<Value> = order.iter().map(|o| json!({"obj": o, "snapshot_ids": ids[o]})).collect();
     tracing::debug!("priced {} row(s) of a plan in repository {}", ticked.len(), shown.repo);
-    sent(json!({
+    let mut out = json!({
         "frees": frees, "unknown": shown.plan.unknown, "uncertain": false, "remove": ticked.len(), "keep": shown.rows.len() - ticked.len(),
         "stays": shown.stored - frees, "snapshots": ticked.iter().map(|i| shown.rows[*i].snapshots.len()).sum::<usize>(), "commands": commands,
-    }))
+    });
+    free::prune_price(&app, &shown.repo, &mut out);
+    sent(out)
 }

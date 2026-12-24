@@ -234,6 +234,11 @@ impl Body {
         self.text_field(name).filter(|t| !t.is_empty())
     }
 
+    /// A text that may be left out, but not be `null`.
+    pub fn text_or_empty(&mut self, name: &str) -> String {
+        self.text_field(name).unwrap_or_default()
+    }
+
     pub fn yes(&mut self, name: &str) -> bool {
         let (is_text, read) = match self.field(name) {
             None => return false,

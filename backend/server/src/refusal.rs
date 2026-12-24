@@ -6,6 +6,8 @@ use axum::response::{IntoResponse, Response};
 use kopialens_index::Error;
 use serde_json::{Value, json};
 
+use crate::licence::Feature;
+
 #[derive(Debug)]
 pub enum Refusal {
     /// The request can't be answered as it was asked: a status and a sentence for the person.
@@ -15,6 +17,8 @@ pub enum Refusal {
     Index(Error),
     /// kopia couldn't list the snapshots, and no list was read before.
     NoListing(String),
+    /// A Free install asked for something of Pro.
+    NeedsPro(Feature),
     /// Nothing here answers this; the stand-in may.
     NotOurs,
 }
@@ -35,6 +39,7 @@ impl Refusal {
             Refusal::Wrong(all) => all.iter().filter_map(|w| w["msg"].as_str()).collect::<Vec<_>>().join("; "),
             Refusal::Index(e) => e.to_string(),
             Refusal::NoListing(text) => text.clone(),
+            Refusal::NeedsPro(feature) => feature.sentence().into(),
             Refusal::NotOurs => "This isn't available here.".into(),
         }
     }
@@ -82,6 +87,11 @@ impl IntoResponse for Refusal {
                 (StatusCode::INTERNAL_SERVER_ERROR, json!({"detail": e.to_string()}))
             }
             Refusal::NoListing(text) => (StatusCode::SERVICE_UNAVAILABLE, json!({"detail": text, "offline": true, "reason": "listing failed"})),
+            Refusal::NeedsPro(feature) => {
+                // The page offers Pro when it sees this header
+                let name = [("x-kopialens-pro", feature.name())];
+                return (StatusCode::FORBIDDEN, name, Json(json!({"detail": feature.sentence()}))).into_response();
+            }
             Refusal::NotOurs => (StatusCode::NOT_FOUND, json!({"detail": "Not Found"})),
         };
         (status, Json(body)).into_response()

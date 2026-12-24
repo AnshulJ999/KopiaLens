@@ -18,6 +18,7 @@ mod engine;
 mod everything;
 mod excluded;
 mod exports;
+mod free;
 mod gate;
 mod here;
 mod host;
@@ -26,6 +27,7 @@ mod jobs;
 mod keeping;
 mod kopia;
 mod layers;
+mod licence;
 mod listing;
 mod logging;
 mod overview;
@@ -74,6 +76,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, delete, get, patch, post};
 use axum::{Json, RequestPartsExt, Router};
 use kopialens_index::index::Index;
+use kopialens_state::keychain::Keychain;
 use serde::Serialize;
 
 use asked::Asked;
@@ -119,6 +122,9 @@ pub struct App {
     pub watch: coexist::Watch,
     pub disk: disk::Disk,
     pub excluded: excluded::Listings,
+    pub licences: licence::Licences,
+    pub hidden: free::Hidden,
+    pub failures: web::Failures,
     /// What is being found out behind an answer that was already given.
     behind: Mutex<HashSet<String>>,
     me: OnceLock<Weak<App>>,
@@ -183,11 +189,6 @@ impl App {
     /// What a folder takes on disk, if that can be found out quickly.
     pub fn folder_size(&self, path: &str) -> Option<u64> {
         disk::size_now(self, path)
-    }
-
-    /// The object a hidden id stands for.
-    pub fn release(&self, id: &str) -> Option<String> {
-        Some(id.to_owned())
     }
 
     /// A ticket nobody can guess, in letters and digits.
@@ -397,6 +398,11 @@ fn routes() -> Router<Shared> {
         .route("/api/settings/tables", read(keeping::layouts))
         .route("/api/settings/table", write(keeping::save_layout))
         .route("/api/audit", read(keeping::audit))
+        .route("/api/licence", get(ours(licence::show)).post(ours(licence::add)).merge(delete(ours(licence::remove))).fallback(pass_on))
+        .route("/api/licence/activate", write(licence::activate))
+        .route("/api/licence/renew", write(licence::renew))
+        .route("/api/licence/patreon/start", write(licence::patreon_start))
+        .route("/api/licence/patreon/claim", write(licence::patreon_claim))
         .route("/api/logs/app", read(activity::log))
         .route("/api/index/runs", read(activity::runs))
         .route("/api/index/pause", get(ours(activity::pause)).post(ours(activity::begin_pause)).fallback(pass_on))
@@ -568,6 +574,8 @@ async fn serve() -> std::io::Result<()> {
     let repos = Arc::new(Repos::new(&own.config, own.backups.clone()));
     let indexes = Arc::new(Indexes::new(&data, repos.clone()));
     let programs = Arc::new(programs::Finder::default());
+    let keychain = Arc::new(Keychain::default());
+    let licences = licence::Licences::new(&data, keychain);
     let saved = saved::Saved::new(&data, own.vault.clone());
     let clock = std::env::var("KOPIALENS_CLOCK").ok().and_then(|t| times::read(&t)).map(|t| t as f64 / 1e6);
     let app = Arc::new(App {
@@ -593,6 +601,9 @@ async fn serve() -> std::io::Result<()> {
         watch: coexist::Watch::default(),
         disk: disk::Disk::default(),
         excluded: excluded::Listings::default(),
+        licences,
+        hidden: free::Hidden::default(),
+        failures: web::Failures::default(),
         behind: Mutex::default(),
         me: OnceLock::new(),
         handle: tokio::runtime::Handle::current(),
@@ -601,6 +612,7 @@ async fn serve() -> std::io::Result<()> {
 
     let _ = app.me.set(Arc::downgrade(&app));
     engine::watch(&app);
+    licence::begin(&app);
     if !app.is_demo {
         let app = app.clone();
         tokio::task::spawn_blocking(move || app.programs.ask_version(&app.own.settings));

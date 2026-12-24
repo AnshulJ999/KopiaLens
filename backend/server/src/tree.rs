@@ -85,7 +85,10 @@ pub async fn tree(app: Shared, asked: Asked) -> Answer {
         return Err(Refusal::NotOurs);
     }
     let listing = app.listing(&repo)?;
-    let (lines, mode) = app.ask(&repo, move |index, stop| lines(index, &listing, &asks, stop)).await?;
+    let (mut lines, mode) = app.ask(&repo, move |index, stop| lines(index, &listing, &asks, stop)).await?;
+    if crate::free::hides_ids(&app, &repo) {
+        lines.iter_mut().for_each(|l| l.content_id = None);
+    }
     sent(json!({"children": lines, "mode": mode}))
 }
 

@@ -7,6 +7,8 @@ pub mod audit;
 pub mod backups;
 pub mod document;
 pub mod files;
+pub mod keychain;
+pub mod licences;
 pub mod logs;
 pub mod permissions;
 pub mod random;

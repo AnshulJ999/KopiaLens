@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use kopialens_state::permissions::can_rehearse;
 use serde_json::{Map, Value, json};
 
+use crate::licence::{Feature, require};
 use crate::asked::{Asked, Body};
 use crate::jobs::{Job, Kind, OnServer, Order, State, Step, kopia_logs, merged};
 use crate::kopia::{self, Match};
@@ -160,7 +161,7 @@ fn restore(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refusal> {
             if from.is_empty() || to.is_empty() {
                 return Err(refused("restore needs a source and a target for every item"));
             }
-            let from = app.release(&from).ok_or_else(|| refused("This restore preview has expired. Preview it again."))?;
+            let from = app.hidden.find(&from).ok_or_else(|| refused("This restore preview has expired. Preview it again."))?;
             items.push((from, to));
         }
         if items.is_empty() {
@@ -341,6 +342,23 @@ async fn make(app: &Shared, kind: &Kind, repo: &Repo, params: &Value) -> Result<
     }
 }
 
+/// Pro is asked for before anything else, for a dry run too: its output lists the plan.
+fn require_pro(app: &App, kind: &str, repo: &str, params: &Value) -> Result<(), Refusal> {
+    // Exact items, folders, and typed rules are Free
+    const SMART: [&str; 3] = ["name", "extension", "similar"];
+    match kind {
+        "remove_files" => require(app, Feature::Remove, repo),
+        "prune_versions" => require(app, Feature::Prune, repo),
+        "policy_write" => {
+            if yes(params, "then") {
+                require(app, Feature::ExcludeDelete, repo)?;
+            }
+            if params["shape"].as_str().is_some_and(|s| SMART.contains(&s)) { require(app, Feature::ExcludeSmart, repo) } else { Ok(()) }
+        }
+        _ => Ok(()),
+    }
+}
+
 pub async fn start(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let (name, repo, label) = (b.needed("kind"), b.needed("repo"), b.text("label"));
@@ -350,6 +368,7 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
     if yes(&params, "dry") && !can_rehearse(&name) {
         return Err(refused(format!("{name} has no dry run.")));
     }
+    require_pro(&app, &name, &repo, &params)?;
     let record = match app.repos.list().get(&repo) {
         None => return Err(refused(format!("unknown repo: {repo}"))),
         Some(r) if r.kind != "kopia" => return Err(refused(format!("repo '{repo}' is not a kopia repo - refusing to build a kopia command"))),

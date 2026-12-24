@@ -16,6 +16,28 @@ pub fn in_container() -> bool {
     variable("KOPIALENS_IN_DOCKER").as_deref() == Some("1") || Path::new("/.dockerenv").exists()
 }
 
+/// Whether a folder is still there after an update. A container keeps only what lies on a volume.
+pub fn is_data_kept(folder: &Path) -> bool {
+    if !in_container() {
+        return true;
+    }
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    folder.ancestors().filter(|f| f.parent().is_some()).any(is_mounted)
+}
+
+/// Whether something else begins at this folder than what its parent lies on.
+#[cfg(unix)]
+fn is_mounted(folder: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let device = |f: &Path| std::fs::metadata(f).ok().map(|m| m.dev());
+    device(folder).is_some_and(|own| folder.parent().and_then(device).is_some_and(|above| above != own))
+}
+
+#[cfg(not(unix))]
+fn is_mounted(_: &Path) -> bool {
+    false
+}
+
 fn system() -> &'static str {
     if cfg!(windows) {
         "windows"

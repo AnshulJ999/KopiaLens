@@ -517,7 +517,9 @@ fn work_asked(app: &App, asked: &Asked) -> Result<Work, Refusal> {
 pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let work = work_asked(&app, &asked)?;
     let repo = work.repo.clone();
-    sent(app.ask(&repo, move |index, stop| work_out(index, &work, None, stop)).await?)
+    let mut out = app.ask(&repo, move |index, stop| work_out(index, &work, None, stop)).await?;
+    crate::free::restore_plan(&app, &repo, &mut out);
+    sent(out)
 }
 
 /// Compares every file in the background; the page asks how far it is.
@@ -539,6 +541,10 @@ pub async fn start_check(app: Shared, asked: Asked) -> Answer {
         let done = work_out(&index, &work, Some(&check), &AtomicBool::new(false)).map_err(|e| match e {
             Refusal::Said(_, text) => text,
             other => format!("{other:?}"),
+        });
+        let done = done.map(|mut plan| {
+            crate::free::restore_plan(&app, &work.repo, &mut plan);
+            plan
         });
         *check.done.lock().unwrap_or_else(PoisonError::into_inner) = Some(done);
     });

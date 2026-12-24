@@ -15,6 +15,8 @@ use kopialens_index::source::{Source, separator_of};
 use kopialens_state::audit::Entry;
 use serde_json::{Map, Value, json};
 
+use crate::free;
+use crate::licence::{Feature, allows};
 use crate::asked::{Asked, Body};
 use crate::kopia::{self, Match};
 use crate::listing::Listing;
@@ -158,7 +160,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let asks = Asks { repo: repo.clone(), files, by, sources };
     let removes = method == "remove";
     let listing = if removes { None } else { Some(app.listing(&repo)?) };
-    let out = app
+    let mut out = app
         .ask(&repo, move |index, _| {
             let picked = Picked::new(index, asks.files.clone())?;
             let with_content = keys(index, &sources_with(index, &picked.objects));
@@ -187,6 +189,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
             Ok(out)
         })
         .await?;
+    free::delete_plan(&app, &repo, &mut out);
     sent(out)
 }
 
@@ -852,10 +855,14 @@ pub async fn remove_plan(app: Shared, asked: Asked) -> Answer {
             });
             app.own.audit.write(&asked.caller().actor, Entry { event: "generated", action: "remove-plan", repo: Some(&repo), summary, ..Entry::default() });
         }
-        let ticket = kopialens_state::random::hex(6);
-        out["plan_token"] = json!(ticket);
-        app.removals.keep(ticket, plan);
+        out["plan_token"] = Value::Null;
+        if allows(&app, Feature::Remove, Some(&repo)) {
+            let ticket = kopialens_state::random::hex(6);
+            out["plan_token"] = json!(ticket);
+            app.removals.keep(ticket, plan);
+        }
     }
+    free::removal_plan(&app, &repo, &mut out);
     sent(out)
 }
 

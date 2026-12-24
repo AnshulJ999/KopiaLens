@@ -1,7 +1,9 @@
 //! Requests KopiaLens sends itself: to its own kopia servers on this computer, and to the few addresses outside that
 //! somebody switched on. And the certificates it makes.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use base64::prelude::{BASE64_STANDARD, Engine as _};
@@ -89,9 +91,62 @@ impl Client {
     }
 }
 
+/// Where Linux systems keep the certificates they trust. Small container images have none of these.
+#[cfg(target_os = "linux")]
+const TRUSTED: [&str; 5] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+];
+
+/// This computer's own certificates, or the ones that come with KopiaLens where it has none.
+fn trusted() -> (RootCerts, &'static str) {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("SSL_CERT_FILE").is_none() && std::env::var_os("SSL_CERT_DIR").is_none() && !TRUSTED.iter().any(|f| std::fs::metadata(f).is_ok_and(|m| m.len() > 0)) {
+        return (RootCerts::WebPki, "the ones that come with KopiaLens");
+    }
+    (RootCerts::PlatformVerifier, "this computer's own")
+}
+
+/// Whose certificates are believed, for people.
+pub fn trusts() -> &'static str {
+    trusted().1
+}
+
 /// For addresses outside, trusted as far as this computer trusts them.
 pub fn outside(limit: Duration) -> Agent {
-    agent(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build(), limit)
+    agent(TlsConfig::builder().root_certs(trusted().0).build(), limit)
+}
+
+/// The last failed request to each service, for a report about problems.
+#[derive(Default)]
+pub struct Failures(Mutex<BTreeMap<&'static str, Failure>>);
+
+#[derive(Clone)]
+pub struct Failure {
+    pub at: f64,
+    pub error: String,
+    pub is_about_https: bool,
+}
+
+impl Failures {
+    /// Being offline is normal and stays quiet. A certificate that isn't believed is something to put right.
+    pub fn note(&self, what: &'static str, error: &Error) {
+        let failure = Failure { at: kopialens_state::now(), error: error.to_string().chars().take(300).collect(), is_about_https: error.is_about_https() };
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_known = all.insert(what, failure.clone()).is_some_and(|before| before.is_about_https);
+        if failure.is_about_https && !is_known {
+            tracing::warn!("{what}: the certificate isn't believed ({}); certificates: {}", failure.error, trusts());
+        } else {
+            tracing::debug!("{what} failed: {}", failure.error);
+        }
+    }
+
+    pub fn all(&self) -> BTreeMap<&'static str, Failure> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }
 
 pub fn name_and_version() -> String {

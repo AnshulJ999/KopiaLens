@@ -15,6 +15,7 @@ use kopialens_index::source::Source;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::free;
 use crate::asked::{Asked, Body};
 use crate::refusal::Refusal;
 use crate::{Answer, App, Shared, sent, times};
@@ -73,7 +74,9 @@ pub async fn file_versions(app: Shared, asked: Asked) -> Answer {
             Ok((lines, different.len()))
         })
         .await?;
-    sent(json!({"versions": lines, "contents": contents}))
+    let mut out = json!({"versions": lines, "contents": contents});
+    free::versions(&app, &repo, &mut out);
+    sent(out)
 }
 
 pub async fn file_detail(app: Shared, asked: Asked) -> Answer {
@@ -82,7 +85,9 @@ pub async fn file_detail(app: Shared, asked: Asked) -> Answer {
     let others_cap = q.count("others_cap", 500).clamp(1, MOST_LISTED);
     q.checked()?;
     let (Some(source), Some(path)) = (q.text("source"), q.text("full_path")) else { return Err(no_file()) };
-    sent(app.ask(&repo, move |index, _| detail(index, &source, &path, others_cap)).await?)
+    let mut out = app.ask(&repo, move |index, _| detail(index, &source, &path, others_cap)).await?;
+    free::detail(&app, &repo, &mut out);
+    sent(out)
 }
 
 fn detail(index: &Index, source: &str, path: &str, others_cap: usize) -> Result<Value, Refusal> {
@@ -142,7 +147,7 @@ pub async fn storage(app: Shared, asked: Asked) -> Answer {
     let repo = q.needed("repo");
     q.checked()?;
     let (Some(source), Some(path)) = (q.text("source"), q.text("full_path")) else { return Err(no_file()) };
-    let body = app
+    let mut body = app
         .ask(&repo, move |index, _| {
             let Some(price) = row_of(index, &source, &path).map(|row| FilePrice::of(index, row)).transpose()?.flatten() else { return Ok(json!({"found": false})) };
             let b = breakdown(&price, FEW)?;
@@ -170,6 +175,7 @@ pub async fn storage(app: Shared, asked: Asked) -> Answer {
             }))
         })
         .await?;
+    free::breakdown(&app, &repo, &mut body);
     sent(body)
 }
 

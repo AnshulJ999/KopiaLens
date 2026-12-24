@@ -13,6 +13,7 @@ use kopialens_index::reach::{Figures, Reached, given};
 use kopialens_index::source::{Source, separator_of};
 use serde_json::{Value, json};
 
+use crate::free;
 use crate::asked::Asked;
 use crate::kopia;
 use crate::listing::{Listing, Snapshot, in_index};
@@ -59,9 +60,9 @@ fn two_decimals(x: f64) -> f64 {
     format!("{x:.2}").parse().unwrap_or(x)
 }
 
-fn line(app: &App, source: &str, s: &Snapshot, figures: Option<&Figures>) -> Value {
+fn line(app: &App, source: &str, s: &Snapshot, figures: Option<&Figures>, with_ids: bool) -> Value {
     let packed = figures.map_or(0, |f| f.packed);
-    json!({
+    let mut out = json!({
         "id": s.id,
         "source": source,
         "start_time": s.start,
@@ -72,14 +73,17 @@ fn line(app: &App, source: &str, s: &Snapshot, figures: Option<&Figures>) -> Val
         "pins": s.pins,
         "retention": s.retention,
         "description": s.description,
-        "root": s.root,
         // Equal for equal snapshots, and says nothing else
         "same": s.root.as_ref().map(|r| format!("{:012x}", app.disguise.hash_one(r) >> 16)),
         "physical": (packed > 0).then_some(packed),
         "accum": (packed > 0).then(|| two_decimals(s.size as f64 / packed as f64)),
         "churn": figures.map(|f| f.brought_in),
         "reclaimable": figures.map(|f| f.only_here),
-    })
+    });
+    if with_ids {
+        out["root"] = json!(s.root);
+    }
+    out
 }
 
 pub async fn snapshots(app: Shared, asked: Asked) -> Answer {
@@ -106,13 +110,14 @@ pub async fn snapshots(app: Shared, asked: Asked) -> Answer {
         Err(Refusal::Index(kopialens_index::Error::NoIndex)) => vec![HashMap::new(); keys.len()],
         other => other?,
     };
+    let with_ids = !free::hides_ids(&app, &repo);
     let mut lines = vec![];
     let (mut analyzed, mut fresh) = (false, true);
     for (key, figures) in keys.iter().zip(&figures) {
         analyzed |= !figures.is_empty();
         for s in listing.get(key).unwrap_or_default() {
             fresh &= figures.is_empty() || figures.contains_key(&s.id);
-            lines.push(line(&app, key, s, figures.get(&s.id)));
+            lines.push(line(&app, key, s, figures.get(&s.id), with_ids));
         }
     }
     if everywhere {
@@ -551,7 +556,9 @@ pub async fn purge_plan(app: Shared, asked: Asked) -> Answer {
     let items: Vec<Value> =
         held.iter().map(|h| json!({"id": h.snapshot.id, "retention": h.snapshot.retention, "pinned": h.snapshot.is_pinned(), "start_time": h.snapshot.start})).collect();
     let commands = kopia::delete_snapshots(&app.repo(&repo)?, &ids, false)?;
-    sent(json!({"repo": repo, "source": source, "full_path": path, "snapshot_ids": ids, "items": items, "commands": commands, "executes": false}))
+    let mut out = json!({"repo": repo, "source": source, "full_path": path, "snapshot_ids": ids, "items": items, "commands": commands, "executes": false});
+    free::purge_plan(&app, &repo, &mut out);
+    sent(out)
 }
 
 /// How many different states a folder was in: how many versions, in how many snapshots, of how many sources.
