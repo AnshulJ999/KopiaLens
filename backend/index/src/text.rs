@@ -46,6 +46,13 @@ impl Texts {
         self.ends.is_empty()
     }
 
+    pub fn truncate(&mut self, texts: usize) {
+        if texts < self.ends.len() {
+            self.ends.truncate(texts);
+            self.text.truncate(self.ends.last().map_or(0, |e| *e as usize));
+        }
+    }
+
     pub fn get(&self, i: usize) -> &str {
         let start = if i == 0 { 0 } else { self.ends[i - 1] as usize };
         &self.text[start..self.ends[i] as usize]
@@ -68,6 +75,15 @@ impl Texts {
     pub fn shrink(&mut self) {
         self.text.shrink_to_fit();
         self.ends.shrink_to_fit();
+    }
+}
+
+impl<'a> FromIterator<&'a str> for Texts {
+    fn from_iter<I: IntoIterator<Item = &'a str>>(texts: I) -> Self {
+        let mut out = Texts::default();
+        texts.into_iter().for_each(|t| out.push(t));
+        out.shrink();
+        out
     }
 }
 

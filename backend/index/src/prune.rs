@@ -19,16 +19,24 @@ pub enum Part {
     Folder(u32),
 }
 
+///
+/// It stays open on a screen for a while, so it takes what it needs from the index and doesn't hold on to it.
 pub struct Plan {
     rows: usize,
     words: usize,
-    /// (source, object) pairs with the rows that hold each, a bit per row.
-    pairs: Vec<(u32, u32)>,
+    /// The rows that hold each (source, object) pair, a bit per row.
     held: Vec<u64>,
     /// Pairs another path, or another source, holds too: they stay whatever is ticked.
     stays: Vec<bool>,
-    /// Every use of a content by a pair, sorted by content.
-    uses: Vec<(u32, u32)>,
+    /// The objects of those, sorted.
+    elsewhere: Vec<u32>,
+    /// Where each content's part of `uses` begins; one more than there are contents.
+    first: Vec<u32>,
+    /// The pairs that use each content.
+    uses: Vec<u32>,
+    packed: Vec<u32>,
+    /// Whether nothing outside the pairs uses the content.
+    is_ours: Vec<bool>,
     /// Objects whose pieces the index doesn't know.
     pub unknown: u64,
 }
@@ -90,7 +98,7 @@ impl Plan {
         elsewhere.sort_unstable();
         elsewhere.dedup();
 
-        let mut uses = vec![];
+        let mut uses: Vec<(u32, u32)> = vec![];
         let mut unknown = 0;
         for object in &objects {
             unknown += contents_of(index, object).is_none() as u64;
@@ -113,7 +121,29 @@ impl Plan {
         uses.dedup();
         let mut held = bits;
         held.resize(all.len() * words, 0);
-        Ok(Plan { rows: rows.len(), words, pairs: all, held, stays, uses, unknown })
+        let (mut first, mut packed, mut is_ours) = (vec![0], vec![], vec![]);
+        for same in uses.chunk_by(|a, b| a.0 == b.0) {
+            first.push(first.last().copied().unwrap_or(0) + same.len() as u32);
+            packed.push(index.contents.packed[same[0].0 as usize]);
+            // Pairs from the rows are sorted by source, and so are the uses of one content by them
+            let mut sources: Vec<u32> = same.iter().map(|u| all[u.1 as usize].0).collect();
+            sources.dedup();
+            is_ours.push(is_freed(index, same[0].0, sources.len() as u32, same.len() as u32));
+        }
+        let mut elsewhere: Vec<u32> = all.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(pair, _)| pair.1).collect();
+        elsewhere.sort_unstable();
+        elsewhere.dedup();
+        Ok(Plan { rows: rows.len(), words, held, stays, elsewhere, first, uses: uses.into_iter().map(|u| u.1).collect(), packed, is_ours, unknown })
+    }
+
+    /// Bytes held, roughly.
+    pub fn bytes(&self) -> usize {
+        self.held.len() * 8 + self.stays.len() + (self.elsewhere.len() + self.first.len() + self.uses.len() + self.packed.len()) * 4 + self.is_ours.len()
+    }
+
+    /// Each content's size, whether nobody else uses it, and the pairs that do.
+    fn contents(&self) -> impl Iterator<Item = (u64, bool, &[u32])> {
+        self.first.windows(2).zip(self.packed.iter().zip(&self.is_ours)).map(|(w, (packed, ours))| (*packed as u64, *ours, &self.uses[w[0] as usize..w[1] as usize]))
     }
 
     fn set(&self, pair: usize) -> &[u64] {
@@ -122,56 +152,36 @@ impl Plan {
 
     /// Whether another path or source holds an object as well.
     pub fn is_elsewhere(&self, object: u32) -> bool {
-        self.pairs.iter().zip(&self.stays).any(|(p, stays)| *stays && p.1 == object)
+        self.elsewhere.binary_search(&object).is_ok()
     }
 
     /// Bytes all rows' contents take together.
-    pub fn stored(&self, index: &Index) -> u64 {
-        self.uses
-            .chunk_by(|a, b| a.0 == b.0)
-            .filter(|same| same.iter().any(|u| self.set(u.1 as usize).iter().any(|w| *w != 0)))
-            .map(|same| index.contents.packed[same[0].0 as usize] as u64)
-            .sum()
-    }
-
-    fn freed_when(&self, index: &Index, goes: impl Fn(usize) -> bool) -> u64 {
-        let mut out = 0;
-        for same in self.uses.chunk_by(|a, b| a.0 == b.0) {
-            if same.iter().all(|u| !self.stays[u.1 as usize] && goes(u.1 as usize)) && self.nobody_else(index, same) {
-                out += index.contents.packed[same[0].0 as usize] as u64;
-            }
-        }
-        out
-    }
-
-    fn nobody_else(&self, index: &Index, uses: &[(u32, u32)]) -> bool {
-        // Pairs are sorted by source, and so are the uses of one content
-        let sources = uses.chunk_by(|a, b| self.pairs[a.1 as usize].0 == self.pairs[b.1 as usize].0).count() as u32;
-        is_freed(index, uses[0].0, sources, uses.len() as u32)
+    pub fn stored(&self) -> u64 {
+        self.contents().filter(|(_, _, pairs)| pairs.iter().any(|p| self.set(*p as usize).iter().any(|w| *w != 0))).map(|c| c.0).sum()
     }
 
     /// What each row gives back when it alone is removed.
-    pub fn alone(&self, index: &Index) -> Vec<u64> {
+    pub fn alone(&self) -> Vec<u64> {
         let mut out = vec![0; self.rows];
         // A content comes back with a row only if that row is the one that holds all pairs using it
         let only_row = |pair: usize| -> Option<usize> {
             let set = self.set(pair);
             (set.iter().map(|w| w.count_ones()).sum::<u32>() == 1).then(|| set.iter().position(|w| *w != 0).map(|w| w * 64 + set[w].trailing_zeros() as usize)).flatten()
         };
-        for same in self.uses.chunk_by(|a, b| a.0 == b.0) {
-            let first = only_row(same[0].1 as usize);
-            let Some(row) = first.filter(|_| same.iter().all(|u| !self.stays[u.1 as usize] && only_row(u.1 as usize) == first)) else { continue };
-            if self.nobody_else(index, same) {
-                out[row] += index.contents.packed[same[0].0 as usize] as u64;
+        for (packed, _, pairs) in self.contents().filter(|c| c.1) {
+            let first = pairs.first().and_then(|p| only_row(*p as usize));
+            if let Some(row) = first.filter(|_| pairs.iter().all(|p| !self.stays[*p as usize] && only_row(*p as usize) == first)) {
+                out[row] += packed;
             }
         }
         out
     }
 
     /// What removing these rows together gives back.
-    pub fn freed(&self, index: &Index, removed: &[usize]) -> u64 {
+    pub fn freed(&self, removed: &[usize]) -> u64 {
         let mut wanted = vec![0u64; self.words];
         removed.iter().filter(|r| **r < self.rows).for_each(|r| wanted[r / 64] |= 1 << (r % 64));
-        self.freed_when(index, |pair| self.set(pair).iter().zip(&wanted).all(|(held, gone)| held & !gone == 0))
+        let goes = |pair: usize| !self.stays[pair] && self.set(pair).iter().zip(&wanted).all(|(held, gone)| held & !gone == 0);
+        self.contents().filter(|(_, is_ours, pairs)| *is_ours && pairs.iter().all(|p| goes(*p as usize))).map(|c| c.0).sum()
     }
 }

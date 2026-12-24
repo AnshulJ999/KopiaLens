@@ -37,6 +37,7 @@ mod layers;
 mod licence;
 mod listing;
 mod logging;
+mod memory;
 mod mounts;
 mod notify;
 mod overview;
@@ -102,7 +103,7 @@ use repos::{Repo, Repos};
 use stand_in::StandIn;
 
 #[global_allocator]
-static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static MEMORY: memory::Memory = memory::Memory;
 
 const LARGEST_BODY: usize = 64 << 20;
 

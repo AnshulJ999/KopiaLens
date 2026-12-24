@@ -12,6 +12,7 @@ use kopialens_index::price;
 use kopialens_index::scope::Scope;
 use kopialens_index::search::{Filter, Test, split_extensions};
 use kopialens_index::source::{Source, separator_of};
+use kopialens_index::text::Texts;
 use kopialens_state::audit::Entry;
 use serde_json::{Map, Value, json};
 
@@ -453,7 +454,8 @@ pub struct Planned {
     created: std::time::Instant,
     repo: String,
     by: Match,
-    items: Vec<String>,
+    /// Up to many thousand, so in one piece.
+    items: Texts,
     sources: Option<Vec<String>>,
     index: u64,
     pub files: usize,
@@ -465,7 +467,13 @@ pub struct Planned {
 
 impl Planned {
     pub fn items(&self, index: Option<u64>) -> Items {
-        Items { by: self.by, all: self.items.clone(), sources: self.sources.clone(), from: Some("preview"), has_moved: index.is_some_and(|i| i != self.index) }
+        Items {
+            by: self.by,
+            all: (0..self.items.len()).map(|i| self.items.get(i).to_owned()).collect(),
+            sources: self.sources.clone(),
+            from: Some("preview"),
+            has_moved: index.is_some_and(|i| i != self.index),
+        }
     }
 
     pub fn is_by_name(&self) -> bool {
@@ -477,9 +485,11 @@ impl Planned {
     }
 }
 
-/// How long a plan can be carried out, and how many are kept.
+/// How long a plan can be carried out, and how many are kept. Older ones go when all of them take more than there is
+/// room for; the one shown last always stays.
 const GOOD_FOR: std::time::Duration = std::time::Duration::from_secs(3600);
 const KEPT: usize = 20;
+const ROOM: usize = 32 << 20;
 
 /// Plans by ticket. A delete removes exactly what its plan listed, never what a filter finds later.
 #[derive(Default)]
@@ -489,10 +499,10 @@ impl Removals {
     fn keep(&self, ticket: String, plan: Planned) {
         let mut all = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         all.retain(|(_, p)| p.created.elapsed() < GOOD_FOR);
-        if all.len() >= KEPT {
+        all.push((ticket, std::sync::Arc::new(plan)));
+        while all.len() > 1 && (all.len() > KEPT || all.iter().map(|(_, p)| p.items.bytes()).sum::<usize>() > ROOM) {
             all.remove(0);
         }
-        all.push((ticket, std::sync::Arc::new(plan)));
     }
 
     /// The plan of a ticket, if it is of this repository and still good.
@@ -866,7 +876,7 @@ pub async fn remove_plan(app: Shared, asked: Asked) -> Answer {
                 created: std::time::Instant::now(),
                 repo: id,
                 by: asks.by,
-                items,
+                items: items.iter().map(String::as_str).collect(),
                 sources: scope,
                 index: index.manifest.generation,
                 files: t.files.len(),

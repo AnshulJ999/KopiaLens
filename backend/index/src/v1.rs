@@ -256,9 +256,9 @@ pub fn read(folder: &Path, key: Option<&Key>, rules: &HashMap<String, PathRules>
     let (object_ids, folder_ids, piece_ids) = (ids(&object_cid)?, ids(&folder_cid)?, ids(&piece_cid)?);
 
     // --- files at paths, and the first dates only the old index knows
-    let without = rows(&f, &snapshots, paths.parent.len(), &places, &[]);
+    let without = rows(&f, &snapshots, paths.parent.len(), &places);
     let earlier = earlier(&open("pathx")?, &open("dir")?, &keys, &sources, &names, &paths, &without)?;
-    let rows = if earlier.is_empty() { without } else { rows(&f, &snapshots, paths.parent.len(), &places, &earlier) };
+    let rows = without.dated(&earlier);
 
     let facts = Facts {
         names,
@@ -268,6 +268,7 @@ pub fn read(folder: &Path, key: Option<&Key>, rules: &HashMap<String, PathRules>
         summaries,
         troubles,
         oddities,
+        unread: vec![],
         contents,
         folder_packed,
         folder_sources,

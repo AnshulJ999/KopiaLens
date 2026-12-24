@@ -145,6 +145,30 @@ pub struct Rows {
 }
 
 impl Rows {
+    /// The same with first dates that no snapshot can give any more, by row number.
+    pub fn dated(mut self, earlier: &[(u32, i64)]) -> Rows {
+        if earlier.is_empty() {
+            return self;
+        }
+        let mut dates: Vec<i64> = self.dates.iter().copied().chain(earlier.iter().map(|e| e.1)).collect();
+        dates.sort_unstable();
+        dates.dedup();
+        let place = |time: i64| dates.binary_search(&time).unwrap_or(0) as u32;
+        let moved: Vec<u32> = self.dates.iter().map(|d| place(*d)).collect();
+        let shifted = |c: &Column| c.iter().map(|d| moved[d as usize]).collect::<Vec<u32>>();
+        let mut first_seen = shifted(&self.first_seen);
+        for (row, time) in earlier {
+            if let Some(seen) = first_seen.get_mut(*row as usize) {
+                *seen = (*seen).min(place(*time));
+            }
+        }
+        self.last_seen = Column::new(shifted(&self.last_seen));
+        self.first_seen = Column::new(first_seen);
+        self.there.iter_mut().chain(&mut self.several.there).for_each(|d| *d = moved[*d as usize]);
+        self.dates = dates;
+        self
+    }
+
     /// The different contents of a row, sorted.
     #[inline]
     pub fn contents(&self, row: usize) -> &[u32] {
@@ -336,14 +360,13 @@ struct Block {
     several: Vec<(u32, u32, u32)>,
 }
 
-/// Finds every file that was ever at a path. `earlier` are first dates that no snapshot can give any
-/// more, by row number, sorted.
-pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Place], earlier: &[(u32, i64)]) -> Rows {
+/// Finds every file that was ever at a path.
+pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Place]) -> Rows {
     let mut at = vec![0u32; paths];
     places.iter().for_each(|p| at[p.path as usize] += 1);
     let first_place = starts(at.into_iter());
 
-    let mut dates: Vec<i64> = snapshots.start.iter().copied().chain(earlier.iter().map(|e| e.1)).collect();
+    let mut dates: Vec<i64> = snapshots.start.clone();
     dates.sort_unstable();
     dates.dedup();
     let date = |time: i64| dates.binary_search(&time).unwrap_or(0) as u32;
@@ -403,12 +426,6 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
         blocks.iter().for_each(|b| out.extend_from_slice(part(b)));
         out
     }
-    let mut first_seen = join(&blocks, |b| &b.first_seen);
-    for (row, time) in earlier {
-        if let Some(seen) = first_seen.get_mut(*row as usize) {
-            *seen = (*seen).min(date(*time));
-        }
-    }
     let name = join(&blocks, |b| &b.name);
     let mut several: Vec<(u32, u32, u32)> = vec![];
     let mut before = 0;
@@ -423,7 +440,7 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
         source: Column::new(join(&blocks, |b| &b.source)),
         object: join(&blocks, |b| &b.object),
         latest: join(&blocks, |b| &b.latest),
-        first_seen: Column::new(first_seen),
+        first_seen: Column::new(join(&blocks, |b| &b.first_seen)),
         last_seen: Column::new(join(&blocks, |b| &b.last_seen)),
         versions: Column::new(join(&blocks, |b| &b.versions)),
         there: join(&blocks, |b| &b.there),
@@ -537,6 +554,8 @@ pub struct Facts {
     /// "incomplete" and "errors" of the few folders that have them.
     pub troubles: Vec<(u32, String, String)>,
     pub oddities: Vec<Oddity>,
+    /// Subfolder entries whose folder object kopia couldn't read, with its id. The next run asks again.
+    pub unread: Vec<(u32, String)>,
     pub contents: Contents,
     /// Bytes each folder object takes, and how many sources use it.
     pub folder_packed: Vec<u32>,

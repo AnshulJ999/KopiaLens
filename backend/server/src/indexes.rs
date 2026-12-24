@@ -14,6 +14,7 @@ use kopialens_index::{Error, v1};
 use kopialens_state::vault::Vault;
 use serde_json::json;
 
+use crate::memory::hand_back;
 use crate::refusal::Refusal;
 use crate::repos::Repos;
 
@@ -226,13 +227,4 @@ impl Indexes {
             hand_back();
         }
     }
-}
-
-/// Freed memory stays with the thread that freed it until it is told to return it.
-#[allow(unsafe_code)]
-pub fn hand_back() {
-    // SAFETY: the call only asks the allocator to tidy up; it takes no pointers and may be made at any time.
-    let tidy = || unsafe { libmimalloc_sys::mi_collect(true) };
-    rayon::broadcast(|_| tidy());
-    tidy();
 }

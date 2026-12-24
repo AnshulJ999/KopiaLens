@@ -24,6 +24,8 @@ use crate::snapshots::{Holder, holding, sources_with_file};
 use crate::{Answer, Shared, sent, times};
 
 const KEPT_PLANS: usize = 8;
+/// Older plans go when all of them take more than this. The one shown last always stays.
+const ROOM_FOR_PLANS: usize = 32 << 20;
 
 /// Old versions of big files that would give back the most.
 pub async fn suggestions(app: Shared, asked: Asked) -> Answer {
@@ -60,7 +62,6 @@ pub struct Plans(Mutex<VecDeque<(String, Arc<Shown>)>>);
 
 struct Shown {
     repo: String,
-    index: Arc<Index>,
     plan: Plan,
     rows: Vec<Row>,
     stored: u64,
@@ -70,7 +71,7 @@ impl Plans {
     fn keep(&self, token: String, shown: Shown) {
         let mut plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         plans.push_back((token, Arc::new(shown)));
-        if plans.len() > KEPT_PLANS {
+        while plans.len() > 1 && (plans.len() > KEPT_PLANS || plans.iter().map(|p| p.1.plan.bytes()).sum::<usize>() > ROOM_FOR_PLANS) {
             plans.pop_front();
         }
     }
@@ -130,12 +131,12 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     }
     let listing = app.listing(&repo)?;
     let index = app.indexes.get(&repo).await?;
-    let (target, of) = (path.clone(), index.clone());
-    let made = tokio::task::spawn_blocking(move || work_out(&of, &listing, source.as_deref(), &target)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let target = path.clone();
+    let made = tokio::task::spawn_blocking(move || work_out(&index, &listing, source.as_deref(), &target)).await.map_err(|e| Refusal::failed(e.to_string()))??;
     let Some(made) = made else { return sent(json!({"found": false})) };
     let token = app.new_token(32);
-    let alone = made.plan.alone(&index);
-    let stored = made.plan.stored(&index);
+    let alone = made.plan.alone();
+    let stored = made.plan.stored();
     let rows: Vec<Value> = made
         .rows
         .iter()
@@ -166,7 +167,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
         "holders": made.holders, "other_machines": made.others, "stored": stored, "unknown": made.plan.unknown, "rows": rows,
     });
     free::prune_plan(&app, &repo, &mut answer);
-    app.plans.keep(token, Shown { repo, index, plan: made.plan, rows: made.rows, stored });
+    app.plans.keep(token, Shown { repo, plan: made.plan, rows: made.rows, stored });
     sent(answer)
 }
 
@@ -255,7 +256,7 @@ pub async fn price(app: Shared, asked: Asked) -> Answer {
     b.checked()?;
     let Some(shown) = app.plans.get(&token) else { return Err(Refusal::Said(StatusCode::GONE, "This plan is out of date. Open Prune versions again.".into())) };
     let ticked: Vec<usize> = ticked.into_iter().filter(|i| *i < shown.rows.len()).collect();
-    let frees = shown.plan.freed(&shown.index, &ticked);
+    let frees = shown.plan.freed(&ticked);
     // One entry per object with exactly the snapshots it goes from; whole snapshots are deleted instead
     let mut order: Vec<Option<String>> = vec![];
     let mut ids: HashMap<Option<String>, Vec<String>> = HashMap::new();

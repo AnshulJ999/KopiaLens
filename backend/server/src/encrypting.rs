@@ -264,7 +264,7 @@ fn change_files(app: &App, encrypted: bool, say: Say) {
     let (mut done, mut skipped, mut failed) = (0, 0, 0);
     for (path, is_whole) in covered(app) {
         let name = path.file_name().unwrap_or_default().display();
-        if matches!(Vault::sealing(&path), None) || Vault::sealing(&path) == Some(wanted) {
+        if Vault::sealing(&path).is_none_or(|now| now == wanted) {
             continue;
         }
         if in_use.contains(&path) {

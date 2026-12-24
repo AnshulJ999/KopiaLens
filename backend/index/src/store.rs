@@ -153,13 +153,28 @@ impl Store {
             packed: both("packed")?,
             sources: Column::new(both("sources")?),
             pairs: Column::new(both("pairs")?),
-            splits: Splits {
-                object: self.u32s("splits", "object")?,
-                first_folder: self.manifest.first_split_folder,
-                first: self.starts("splits", "pieces")?,
-                piece: self.u32s("split_pieces", "content")?,
-            },
+            splits: self.splits()?,
         })
+    }
+
+    pub fn splits(&self) -> Result<Splits> {
+        Ok(Splits {
+            object: self.u32s("splits", "object")?,
+            first_folder: self.manifest.first_split_folder,
+            first: self.starts("splits", "pieces")?,
+            piece: self.u32s("split_pieces", "content")?,
+        })
+    }
+
+    pub fn unread(&self) -> Result<Vec<(u32, String)>> {
+        let t = self.table("unread")?;
+        Ok(t.numbers::<UInt32Type>("entry", 0)?.into_iter().zip(t.texts("id")?).collect())
+    }
+
+    /// Folder objects a snapshot could only save in part: "incomplete" and "errors" as kopia wrote them.
+    pub fn troubles(&self) -> Result<Vec<(u32, String, String)>> {
+        let t = self.table("folder_troubles")?;
+        Ok(t.numbers::<UInt32Type>("folder", 0)?.into_iter().zip(t.texts("incomplete")?).zip(t.texts("errors")?).map(|((f, i), e)| (f, i, e)).collect())
     }
 
     pub fn places(&self) -> Result<Vec<Place>> {
@@ -306,6 +321,7 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
                 ("text", column_text(facts.oddities.iter().map(|o| o.text.as_str()))),
             ],
         ),
+        ("unread", vec![("entry", column_u32(facts.unread.iter().map(|u| u.0).collect())), ("id", column_text(facts.unread.iter().map(|u| u.1.as_str())))]),
         (
             "subfolders",
             vec![
