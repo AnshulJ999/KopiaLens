@@ -35,6 +35,7 @@ mod repos;
 mod restoring;
 mod retention;
 mod search;
+mod shell;
 mod signing;
 mod snapshots;
 mod stand_in;
@@ -89,6 +90,7 @@ pub struct App {
     listings: Listings,
     pub own: Own,
     pub imports: Imports,
+    pub autostart: shell::Autostart,
     pub programs: programs::Finder,
     pub plans: Plans,
     pub policies: Policies,
@@ -269,6 +271,9 @@ fn routes() -> Router<Shared> {
         .route("/login/recover", read(signing::recover_page))
         .route("/shell/open", read(signing::open_window))
         .route("/api/shell/open-code", write(signing::window_code))
+        .route("/api/shell/autostart", write(shell::report_autostart))
+        .route("/api/shell/prefs", write(shell::set_preferences))
+        .route("/api/app/autostart", get(ours(shell::autostart)).post(ours(shell::set_autostart)).fallback(pass_on))
         .route("/api/auth/login", write(signing::sign_in))
         .route("/api/auth/logout", write(signing::sign_out))
         .route("/api/auth/recover", write(signing::recover))
@@ -436,6 +441,7 @@ async fn serve() -> std::io::Result<()> {
         listings: Listings::default(),
         own,
         imports: Imports::default(),
+        autostart: shell::Autostart::default(),
         programs: programs::Finder::default(),
         plans: Plans::default(),
         policies: Policies::default(),
