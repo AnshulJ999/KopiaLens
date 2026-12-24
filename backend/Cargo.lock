@@ -1919,11 +1919,13 @@ version = "0.0.0"
 name = "kopialens-index"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
  "ahash",
  "arrow-array",
  "arrow-cast",
  "arrow-schema",
  "arrow-select",
+ "bytes",
  "hashbrown 0.17.2",
  "kopialens-files",
  "memchr",

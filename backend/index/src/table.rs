@@ -9,15 +9,17 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::ArrowPrimitiveType;
 use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int64Array, PrimitiveArray, RecordBatch, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array};
 use arrow_schema::DataType;
-use parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReaderBuilder};
+use parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
 use parquet::arrow::{ArrowWriter, ProjectionMask};
 use parquet::basic::{Compression, Encoding, ZstdLevel};
 use parquet::encryption::decrypt::FileDecryptionProperties;
 use parquet::encryption::encrypt::FileEncryptionProperties;
 use parquet::file::properties::{WriterProperties, WriterPropertiesBuilder};
+use parquet::file::reader::ChunkReader;
 use parquet::schema::types::ColumnPath;
 use rayon::prelude::*;
 
+use crate::duckdb;
 use crate::error::{Error, Result};
 use crate::text::Names;
 
@@ -33,6 +35,8 @@ const READ_BATCH: usize = 16_384;
 pub struct Table {
     path: std::path::PathBuf,
     about: ArrowReaderMetadata,
+    /// Of a table that DuckDB encrypted: its blocks are unlocked before the library sees them.
+    duckdb: Option<Key>,
 }
 
 impl Table {
@@ -44,7 +48,17 @@ impl Table {
             options = options.with_file_decryption_properties(FileDecryptionProperties::builder(key.0.to_vec()).build()?);
         }
         let about = ArrowReaderMetadata::load(&file, options).map_err(|e| Error::table(path, e))?;
-        Ok(Table { path: path.to_path_buf(), about })
+        Ok(Table { path: path.to_path_buf(), about, duckdb: None })
+    }
+
+    /// A table written by DuckDB, encrypted or not.
+    pub fn open_duckdb(path: &Path, key: Option<&Key>) -> Result<Table> {
+        if !is_encrypted(path)? {
+            return Self::open(path, None);
+        }
+        let key = key.ok_or(Error::Locked)?;
+        let about = ArrowReaderMetadata::try_new(Arc::new(duckdb::describe(path, key)?), ArrowReaderOptions::new()).map_err(|e| Error::table(path, e))?;
+        Ok(Table { path: path.to_path_buf(), about, duckdb: Some(key.clone()) })
     }
 
     pub fn rows(&self) -> usize {
@@ -65,10 +79,14 @@ impl Table {
                 return Err(Error::Damaged(format!("{} has no column {c}", self.path.display())));
             }
         }
-        let file = File::open(&self.path).map_err(|e| Error::file(&self.path, e))?;
-        let builder = ParquetRecordBatchReaderBuilder::new_with_metadata(file, self.about.clone());
-        let mask = ProjectionMask::columns(builder.parquet_schema(), columns.iter().copied());
-        let reader = builder.with_projection(mask).with_row_groups(vec![group]).with_batch_size(batch).build()?;
+        let reader = if let Some(key) = &self.duckdb {
+            let (about, bytes) = duckdb::block(&self.path, self.about.metadata(), key, group, columns)?;
+            let about = ArrowReaderMetadata::try_new(Arc::new(about), ArrowReaderOptions::new()).map_err(|e| Error::table(&self.path, e))?;
+            batches(bytes, about, 0, columns, batch)?
+        } else {
+            let file = File::open(&self.path).map_err(|e| Error::file(&self.path, e))?;
+            batches(file, self.about.clone(), group, columns, batch)?
+        };
         Ok(reader.map(|b| b.map_err(|e| Error::table(&self.path, e))))
     }
 
@@ -158,6 +176,12 @@ impl Table {
             [first, ..] => Ok(arrow_select::concat::concat_batches(&first.schema(), &parts)?),
         }
     }
+}
+
+fn batches(from: impl ChunkReader + 'static, about: ArrowReaderMetadata, group: usize, columns: &[&str], batch: usize) -> Result<ParquetRecordBatchReader> {
+    let builder = ParquetRecordBatchReaderBuilder::new_with_metadata(from, about);
+    let mask = ProjectionMask::columns(builder.parquet_schema(), columns.iter().copied());
+    Ok(builder.with_projection(mask).with_row_groups(vec![group]).with_batch_size(batch).build()?)
 }
 
 pub fn is_encrypted(path: &Path) -> Result<bool> {

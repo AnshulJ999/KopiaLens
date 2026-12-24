@@ -5,6 +5,7 @@
 pub mod browse;
 pub mod churn;
 pub mod column;
+mod duckdb;
 pub mod error;
 pub mod gather;
 pub mod groups;

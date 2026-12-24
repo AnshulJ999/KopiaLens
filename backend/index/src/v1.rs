@@ -74,7 +74,7 @@ pub fn read(folder: &Path, key: Option<&Key>, rules: &HashMap<String, PathRules>
     let man = manifest(folder)?;
     let open = |name: &str| -> Result<Old> {
         let files = man["artifacts"][name].as_array().ok_or_else(|| Error::Damaged(format!("the old index has no {name}")))?;
-        let tables = files.iter().filter_map(|f| f.as_str()).map(|f| Table::open(&folder.join(f), key)).collect::<Result<_>>()?;
+        let tables = files.iter().filter_map(|f| f.as_str()).map(|f| Table::open_duckdb(&folder.join(f), key)).collect::<Result<_>>()?;
         Ok(Old { tables })
     };
     let has = |name: &str| man["artifacts"][name].is_array();

@@ -1,17 +1,23 @@
-//! Turns a 1.x index folder into a new one: `convert <old folder> <new folder>`.
+//! Turns a 1.x index folder into a new one: `convert <old folder> <new folder> [<key of the old one, 32 characters>]`.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+use kopialens_index::table::Key;
+
 fn main() -> kopialens_index::Result<()> {
-    let folders: Vec<String> = std::env::args().skip(1).collect();
-    let [old, new] = folders.as_slice() else {
-        eprintln!("convert <old folder> <new folder>");
-        std::process::exit(2);
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    let (old, new, key) = match given.as_slice() {
+        [old, new] => (old, new, None),
+        [old, new, key] if key.len() == 32 => (old, new, key.as_bytes().try_into().ok().map(Key)),
+        _ => {
+            eprintln!("convert <old folder> <new folder> [<key of the old one, 32 characters>]");
+            std::process::exit(2);
+        }
     };
     let start = Instant::now();
-    let (facts, ready) = kopialens_index::v1::read(Path::new(old), None, &HashMap::new())?;
+    let (facts, ready) = kopialens_index::v1::read(Path::new(old), key.as_ref(), &HashMap::new())?;
     let read = start.elapsed();
     let manifest =
         kopialens_index::store::save(Path::new(new), &facts, &ready, None, serde_json::json!({"version": 1, "generation": kopialens_index::v1::generation(Path::new(old))?}))?;
