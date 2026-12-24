@@ -39,7 +39,7 @@ KopiaLens runs backups only while it's open. The desktop app starts when you sig
 
 ## Hand it back
 
-Open **Who runs backups** again and choose **Another app, or nothing**. If you moved the repository out of KopiaUI, KopiaLens moves it back. Restart KopiaUI afterwards.
+Open **Who runs backups** again and choose **Another app, or nobody**. If you moved the repository out of KopiaUI, KopiaLens moves it back. Restart KopiaUI afterwards.
 
 ## Related
 

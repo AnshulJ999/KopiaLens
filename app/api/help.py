@@ -7,6 +7,7 @@ import re
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
@@ -14,12 +15,12 @@ from pydantic import BaseModel
 
 from config import APP_VERSION, DISCORD_URL, DOCS_URL, FEEDBACK_URL, REPO_URL, SUPPORT_EMAIL, SUPPORT_LINKS
 
-from ..core import checkin, diagnostics, exportname, netaccess
+from ..core import changelog, checkin, diagnostics, exportname, netaccess
 from ..core.kopia import page_kopia_ok
 from .answers import answers
 from .shapes.common import Ok
 from .shapes.start import HelpInfo
-from .shapes.upkeep import DiagnosticsPreview, Docs, UpdateCheck, UsagePreview
+from .shapes.upkeep import DiagnosticsPreview, Docs, ReleaseNotes, UpdateCheck, UsagePreview
 
 router = APIRouter(tags=["help"])
 
@@ -78,7 +79,41 @@ def info() -> dict:
         "links": {"docs": DOCS_URL, "repo": REPO_URL, "issues": REPO_URL.rstrip("/") + "/issues/new/choose",
                   "support_email": SUPPORT_EMAIL, "discord": DISCORD_URL, "support": SUPPORT_LINKS},
         "update": checkin.status(),
+        "changes_unseen": checkin.changes_unseen(),
     }
+
+
+@router.get("/help/changes")
+@answers(ReleaseNotes)
+def changes(of: Literal["installed", "update"] = "installed") -> dict:
+    """What changed, newest version first: in this version and those since the changes were last shown,
+    or in the update that is out. Empty when an update's notes can't be read right now."""
+    if of == "installed":
+        return {"versions": changelog.between(changelog.own(), checkin.changes_since() if checkin.changes_unseen() else None, APP_VERSION)}
+    latest = checkin.status()["latest"]
+    text = changelog.of_release(latest) if latest else None
+    return {"versions": changelog.between(text, APP_VERSION, latest) if text else []}
+
+
+@router.post("/help/changes/seen")
+@answers(Ok)
+def changes_seen() -> dict:
+    checkin.note_changes_seen()
+    return {"ok": True}
+
+
+class SkipRequest(BaseModel):
+    version: str
+
+
+@router.post("/help/skip-update")
+@answers(UpdateCheck)
+def skip_update(payload: SkipRequest) -> dict:
+    """No more reminders about this version; the next one is announced again."""
+    if payload.version != checkin.status()["latest"]:
+        raise HTTPException(status_code=400, detail="Another version is out by now. Look again.")
+    checkin.skip_version(payload.version)
+    return {"ok": True, "update": checkin.status()}
 
 
 @router.post("/help/check-updates")

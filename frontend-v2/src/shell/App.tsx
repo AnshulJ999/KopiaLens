@@ -10,6 +10,7 @@ import { useIsPhone } from "@/look/layout";
 import { useSettled } from "@/look/settled";
 import { DocsHost } from "@/panels/help/docs/DocsHost";
 import { startTour } from "@/panels/help/startTour";
+import { useVersionNews } from "@/panels/help/WhatsNew";
 import { JobPanelHost } from "@/panels/job/JobPanel";
 import { openSettings } from "@/panels/settings/openSettings";
 import { ThingHost } from "@/panels/thing/ThingPanel";
@@ -53,6 +54,7 @@ export function App() {
     if (takeAfterSetup() === "tour") setTimeout(startTour, TOUR_AFTER);
     fetchParts();
   }, [isShown]);
+  useVersionNews(isShown);
   if (setup?.needed) return <><Suspense fallback={<Starting />}><Setup /></Suspense><DocsHost /></>;
   if (!data) return <Starting />;
   const repo = data.repos.find((r) => r.id === open);

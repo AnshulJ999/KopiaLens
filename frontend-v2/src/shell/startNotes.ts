@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { appQuery } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { hostQuery } from "@/data/host";
 import { openRepo, openTab } from "@/address/view";
@@ -25,10 +26,11 @@ export function useStartNotes(): void {
     if (left) notify(left);
     void queryClient.ensureQueryData(hostQuery).then((host) => { if (!host.data_persistent) notifyWarning(i18next.t("shell:start.noVolume")); }).catch(() => { /* the page says what is wrong */ });
     void aboutKopia().catch(() => { /* Settings, About shows it */ });
-    const [waiting] = waitingNow();
-    if (waiting) {
+    void queryClient.ensureQueryData(appQuery).then(({ repos }) => {
+      const [waiting] = waitingNow().filter(([repo]) => repos.some(({ id }) => id === repo));
+      if (!waiting) return;
       const [repo, count] = waiting;
       notifyInfo(i18next.t("policy:keptForLater", { count }), { label: i18next.t("policy:openPolicies"), run: () => { openRepo(repo); openTab(repo, "policies"); } });
-    }
+    }).catch(() => { /* the page says what is wrong */ });
   }, []);
 }

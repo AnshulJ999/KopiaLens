@@ -23,6 +23,7 @@ The list updates every few seconds while the tab is open.
 
 - **All**, **Running** or **Failed**. Failed also lists tasks that finished with errors.
 - A kind and a repository, in the two lists.
+- **Hide routine** leaves out short tasks that finished without errors.
 - **Filter by folder or text** matches the task's description and its error.
 
 ## Open a task

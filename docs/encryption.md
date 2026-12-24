@@ -52,7 +52,7 @@ With the recovery key you can:
 
 ## Lost the password and the recovery key
 
-Without either, the encrypted data can't be read, not even by KopiaLens. **Start over…** in **Settings → Encryption** (or **Lost the recovery key too?** on the unlock box) resets KopiaLens:
+Without either, the encrypted data can't be read, not even by KopiaLens. **Start over…** in **Settings → Encryption** (or **Lost the key too? Start over…** on the unlock box) resets KopiaLens:
 
 - you choose what happens to the encrypted files: **delete them permanently**, or **move them aside** into a new `encryption-reset-…` folder in the data folder in case the password turns up. **Settings → Encryption** shows moved files until you delete that folder.
 - encryption is turned off.

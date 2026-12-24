@@ -11,7 +11,7 @@ Pick **All sources** or one source in the list at the top left. KopiaLens rememb
 | Column | What it means |
 |---|---|
 | **Source** | The folder the snapshot is of (only with **All sources**) |
-| **Start** | When the snapshot started |
+| **Snap time** | When the snapshot started |
 | **Description** | The snapshot's description, if it has one |
 | **Logical** | The snapshot's size, as on disk |
 | **Physical** | The space this snapshot takes in the repository |
@@ -56,6 +56,7 @@ Click a row to select it. Hold Ctrl or Shift to select several. Right-click open
 | Delete | Select one or more and select **Delete snapshot…** at the top right ([Deleting snapshots and sources](delete-snapshots.md)) |
 | Try a retention policy | Select **Simulate retention…** ([Simulate](simulate.md)) |
 | Copy IDs | Right-click and select **Copy snapshot ID** |
+| Look inside a snapshot behind a kopia server | Double-click it, or right-click it and select **Browse files** |
 
 Kopia saves a pinned or re-described snapshot under a new ID. KopiaLens reloads the list afterwards.
 

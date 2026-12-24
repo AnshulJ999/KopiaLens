@@ -132,6 +132,7 @@ def nuitka_args(notes: str | None) -> list[str]:
         f"--include-data-dir={os.path.join(KL_ROOT, 'frontend-v2', 'dist')}=frontend-v2/dist",
         f"--include-data-dir={tracked('docs')}=docs",
         f"--include-data-files={os.path.join(KL_ROOT, 'VERSION')}=VERSION",
+        f"--include-data-files={os.path.join(KL_ROOT, 'CHANGELOG.md')}=CHANGELOG.md",
         *([f"--include-data-files={COMMIT_FILE}=COMMIT"] if appversion.commit() else []),
         f"--include-data-files={os.path.join(KL_ROOT, 'app', 'core', 'sample_profile.json')}=app/core/sample_profile.json",
         *[f"--include-module={m}" for m in upgrade_step_modules()],

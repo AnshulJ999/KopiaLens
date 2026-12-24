@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from ..core import kopiabin, repoconnect, repos
 from ..settings import mutate_settings
 from .answers import answers
-from .shapes.repositories import (BackblazeAdded, BackblazeSetup, ConnectionCheck, ConnectionMove, ConnectionMoved, ConnectionRestored,
+from .shapes.repositories import (BackblazeAdded, BackblazeSetup, ConnectionCheck, ConnectionMove, ConnectionMoved, ConnectionRestored, ContainerFolders,
                                   FoundConnections, KopiaPrograms, Providers, RepoRemovePreview, RepoRemoved, RepoSaved, RepositoryContents,
                                   SampleData)
 from .shapes.start import KopiaProgram
@@ -136,11 +136,19 @@ def get_providers() -> dict:
 
 @router.get("/setup/detect-configs")
 @answers(FoundConnections)
-def detect_configs() -> dict:
+def detect_configs(folders: bool = True) -> dict:
     """kopia connections already on this machine (KopiaUI's, the CLI default) - the zero-typing
-    path. Reads the config files only; a reachability check is a separate, explicit probe."""
+    path. Reads the config files only; a reachability check is a separate, explicit probe.
+    ``folders=false`` leaves searching a container's attached folders to /setup/detect-folders."""
     return {"dir": repoconnect.kopia_config_dir(), "configs": repoconnect.detect_configs(),
-            "container": repoconnect.detect_folders()}
+            "container": repoconnect.detect_folders(search=folders)}
+
+
+@router.get("/setup/detect-folders")
+@answers(ContainerFolders)
+def detect_folders() -> dict:
+    """The kopia repositories in the folders attached to a container. A big or sleeping share can take seconds."""
+    return repoconnect.detect_folders()
 
 
 @router.post("/setup/probe")

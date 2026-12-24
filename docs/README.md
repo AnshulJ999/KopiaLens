@@ -76,7 +76,8 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 - [Indexing](indexing.md): when the index updates, the indexing panel, and index backups.
 - [Disk scanning](disk-scanning.md): how KopiaLens reads your disks, and checking network shares and other computers.
 - [Settings](settings.md): every section and its defaults.
-- [Tables](tables.md): columns, alignment, widths, times and rows per page in any table.
+- [Tables](tables.md): columns, alignment, widths, times, the keyboard and rows per page in any table.
+- [KopiaLens on a phone or tablet](phone.md): how to open it there, and what looks different.
 
 ## Panels
 

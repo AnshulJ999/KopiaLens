@@ -8,6 +8,8 @@ KopiaLens never installs anything by itself. When a newer version is out, it say
 
 When you click **Install and restart**, the app asks the update service for the installer's details, sending only its version, platform (`windows-x86_64`) and, on the beta channel, `channel=beta`. If the service can't be reached, it asks GitHub instead.
 
+When you open **Update available**, KopiaLens reads what's new in that version from its public GitHub page. The request holds only the version you're looking at.
+
 ## What's sent
 
 **Update check:**

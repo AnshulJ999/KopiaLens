@@ -40,7 +40,7 @@ export function useHeaderNews(open: Repo): HeaderNews {
   const { data: pending = [] } = useQuery(pendingQuery);
   const { data: mounts = [] } = useQuery(mountsQuery);
   const mounted = mounts.length;
-  const { data: newer = "" } = useQuery({ ...helpQuery, select: ({ update }) => (update.available ? versionName({ version: update.latest ?? "", beta: update.latest_beta }) : "") });
+  const { data: newer = "" } = useQuery({ ...helpQuery, select: ({ update }) => (update.available && !update.skipped ? versionName({ version: update.latest ?? "", beta: update.latest_beta }) : "") });
   const waiting = useHeld((s) => s.waiting);
   const jobs = worthShowing(all, useSeenJobs(), dataUpdatedAt);
   const ids: ChipId[] = [

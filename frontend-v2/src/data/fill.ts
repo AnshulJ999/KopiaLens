@@ -1,11 +1,16 @@
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { isAbort } from "@/api/client";
+import { ApiError, isAbort } from "@/api/client";
 import { queryClient } from "@/data/client";
 import { useTabOpen } from "@/shell/tabOpen";
 import { FAILED, PENDING } from "@/ui/table/columns";
 
 export type Filled<V> = V | typeof PENDING | typeof FAILED;
+
+/** This work gives way to every click, and now and then the server answers that with an error. Then it is asked again. */
+const TRIES = 3;
+const REST = 1000;
+const isSlip = (error: unknown): boolean => error instanceof ApiError && error.status === 500;
 
 interface Fill<Row, V> {
   /** Where the values are kept. Give it an area made from the index, so a new index clears them. */
@@ -32,6 +37,7 @@ export function useFill<Row, V>({ key, idOf, needs, batch, ask }: Fill<Row, V>):
   const { data: values = {} } = useQuery<Record<string, Filled<V>>>({ queryKey: key, queryFn: () => ({}), staleTime: Infinity, structuralSharing: false });
   const seen = useRef<readonly Row[]>([]);
   const work = useRef<AbortController | null>(null);
+  const slips = useRef(new Map<string, number>());
 
   // `_why`: what changed, so that each change asks again.
   const run = useEffectEvent(async (_why: string) => {
@@ -50,7 +56,12 @@ export function useFill<Row, V>({ key, idOf, needs, batch, ask }: Fill<Row, V>):
         const found = await ask(next, mine.signal);
         put(ids, (id) => found[id] ?? FAILED);
       } catch (error) {
-        put(ids, () => (isAbort(error) ? undefined : FAILED));
+        const first = ids[0] ?? "";
+        const count = (slips.current.get(first) ?? 0) + 1;
+        const again = isSlip(error) && count < TRIES;
+        slips.current.set(first, again ? count : 0);
+        put(ids, () => (isAbort(error) || again ? undefined : FAILED));
+        if (again) await new Promise((resolve) => setTimeout(resolve, REST));
       }
     }
     if (work.current === mine) work.current = null;

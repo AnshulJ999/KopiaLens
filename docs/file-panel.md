@@ -28,7 +28,7 @@ This section breaks the file's stored data down across all its versions:
 
 **Content chunks** counts the [pieces](glossary.md#piece) the file is made of: in total, used only by this file, and shared.
 
-**Identical copies** lists the other paths and sources that hold the same content. **Show all** lists every one.
+**Identical copies** lists the other paths that hold the same content, with the source each one is backed up from. **Show all** lists every one.
 
 ## Versions
 
@@ -61,7 +61,7 @@ Both are [Pro](licensing.md) actions. The figures they show are free.
 
 ## Other actions
 
-At the bottom of the panel: **Mount** (the latest snapshot holding the file), **Restore**, **Download** (the latest backed-up copy), **Copy path**, **Show files** and **Policy…** (the policy that rules this file, in a popup).
+At the bottom of the panel: **Mount & open** (the latest snapshot holding the file), **Restore**, **Download** (the latest backed-up copy), **Copy path**, **Show files** and **Policy…** (the policy that rules this file, in a popup).
 
 ## Layout
 

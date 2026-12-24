@@ -198,6 +198,8 @@ class UpdateStatus(TypedDict):
     checks_enabled: bool
     stats_enabled: bool
     available: bool
+    skipped: bool
+    """The user doesn't want to be reminded of this version."""
     latest: str | None
     latest_beta: bool
     url: str | None
@@ -226,6 +228,8 @@ class HelpInfo(TypedDict):
     access: str
     links: HelpLinks
     update: UpdateStatus
+    changes_unseen: bool
+    """KopiaLens was updated and nobody has seen what is new yet."""
 
 
 class OtherLicence(TypedDict):

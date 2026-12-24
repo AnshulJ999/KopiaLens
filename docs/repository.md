@@ -25,7 +25,7 @@ Where a fix is a kopia command, **Copy fix** copies it.
 | **Storage** | The storage type (for example `filesystem`, `s3`), where the repository is, and the free space where KopiaLens can read it |
 | **Content** | How many pieces the repository stores, their total size before and after compression, and the change over 7 days |
 | **Maintenance** | The maintenance owner, when maintenance last ran, and when the next quick and full runs are due. **Run maintenance…** starts one ([Maintenance](maintenance.md)) |
-| **KopiaLens index** | The size of KopiaLens's index for this repository, how many paths and file versions it holds, and the size of the audit trail |
+| **KopiaLens index** | The size of KopiaLens's index for this repository, how many paths and file versions it holds, and the size of the audit log |
 
 Select **Refresh** to read the numbers again from kopia.
 

@@ -32,7 +32,8 @@ The other sections are described below.
 | **Dates**, **Times** | How dates and clock times are written. **Automatic** (the default) shows how long ago for recent activity (Dashboard, Tasks, backups) and dates for history (Snapshots, Search, Tree, versions). **Relative** always shows how long ago. **Exact** always shows the time. The clock button in the header switches between them. Right-click a time column's header to give it its own choice, including date and how long ago together |
 | **Search boxes** | **Header and Search tab**, or **Header only**: the Search tab then uses the box at the top of the window |
 | **Dedupe in Search merges** | What **Dedupe** in Search merges: **Same path** or **Identical content** ([Search](search.md#filters)) |
-| **Ask before Snapshot now** | On by default. Off: **Snapshot now** starts straight away, as in KopiaUI |
+| **Snapshot now** | What a click on **Snapshot now** does: **Ask first** (the default), **Start, and show its progress window**, or **Start, and show progress in the row**, as in KopiaUI |
+| **Address follows the page** | On by default. The browser's address names the open repository and tab, so Back and bookmarks work |
 | **Folder picker** | What **Browse…** opens in a browser: the KopiaLens folder list, or the Windows dialog (only for a browser on the computer running KopiaLens). The desktop app always uses the Windows dialog |
 | **Snapshot mount folder** | On Linux and macOS, mounted snapshots appear in folders inside this one |
 | **Mount folder on the host** | In Docker: the host folder mapped to the container's mount folder, so mount paths show as you see them on the host |
@@ -42,7 +43,7 @@ The other sections are described below.
 | Setting | What it does |
 |---|---|
 | **Theme** | A light and a dark theme. **System** follows your computer's light or dark setting. Saved on the server, so it follows you between browsers |
-| **Density** | Row height and text size. **Custom** shows a slider in 1% steps |
+| **Density** | Row height and text size. **Custom** shows two sliders: one for the text, one for the space around things |
 | **Table alignment** | How table columns line up unless a table or column has its own choice ([Tables](tables.md#table-layout)). **Auto**, the default, puts numbers on the right and text on the left |
 | **Tab order** | **Reset to default** puts the tabs back in their first order. To move a tab, drag it in the tab row |
 | **Font** | The font for the whole app |
@@ -51,8 +52,11 @@ The other sections are described below.
 | **Detail panel layout** | **Classic** shows every section of the file and folder panels in one scroll. **Tabbed** keeps the summary on screen and groups the rest |
 | **Documentation opens as** | **A popup** or **A side panel** |
 | **Policy editor layout** | **Tabs** (one section at a time) or **Scroll** (every section stacked) |
-| **Leaving a policy with unsaved changes** | **Ask first**, or **Keep the changes as a draft** |
+| **Hide overdue badges** | Off by default. On: the Dashboard no longer marks backups that didn't start on time |
+| **Leaving a policy with unsaved changes** | **Ask first**, or **Keep the changes as a draft**. Drafts stay in this browser until you save or discard them |
 | **Repo labels** | **Short** (Repo 1, Repo 2, BZ) or **Full** (the repository's name) in chips, headers and log columns |
+| **Repository status** | Where each repository's index state shows: **Automatic** (a chip each beside the tabs, joined into one when there is no room), **Always one chip**, or **In the top bar** |
+| **Clicking a repository's status** | **Shows its details**, or **Switches to it** |
 | **Logo** | The mark next to the KopiaLens name |
 | **Retention chips** | The colours of retention reasons in the Snapshots tab: **One colour**, **By type, like KopiaUI**, or **Custom colour** |
 | **Pro badge** | The small Pro mark next to the KopiaLens name while a licence is active |
@@ -187,5 +191,6 @@ Shown when **Experimental features** is on (Advanced). These features are still 
 About shows the KopiaLens and kopia versions, whether KopiaLens runs as the desktop app or a server, where its data folder is, the data format version and the system it runs on.
 
 - **Check now** checks for a newer version ([Getting help](getting-help.md#updates)).
+- **What's new** lists what changed in the version you have.
 - **Copy details** copies these facts for a bug report.
 - **Create diagnostics bundle…** collects logs and details into one file ([Getting help](getting-help.md#diagnostics-bundle)).

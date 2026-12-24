@@ -144,6 +144,18 @@ class UpdateCheck(TypedDict):
     update: UpdateStatus
 
 
+class VersionChanges(TypedDict):
+    version: str
+    date: str | None
+    """YYYY-MM-DD, or null for a version without a release date."""
+    text: str
+    """Markdown."""
+
+
+class ReleaseNotes(TypedDict):
+    versions: list[VersionChanges]
+
+
 class UsagePreview(TypedDict):
     sends: bool
     payload: dict[str, Any] | None

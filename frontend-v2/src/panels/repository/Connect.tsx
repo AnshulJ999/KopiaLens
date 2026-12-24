@@ -4,7 +4,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { appQuery, type Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
-import { addBackblaze, attach, connectionsQuery, contentsQuery, foundBackblazeQuery, type FoundConnection, forgetRepo, reloadRepos, savePassword, saveRepo, sizeRange, storageName, timeRange, whereOf } from "@/data/repoAdmin";
+import { addBackblaze, attach, attachedQuery, connectionsQuery, contentsQuery, foundBackblazeQuery, type FoundConnection, forgetRepo, reloadRepos, savePassword, saveRepo, sizeRange, storageName, timeRange, whereOf } from "@/data/repoAdmin";
 import * as format from "@/format/format";
 import { showDocs } from "@/panels/help/openDocs";
 import { i18next } from "@/text/i18n";
@@ -123,7 +123,8 @@ export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
   const works = !setup?.kopiaMissing;
   const connections = works ? (found.data?.configs ?? []).filter((c) => !c.in_store) : [];
   const container = found.data?.container;
-  const folders = works ? (container?.folders ?? []).filter((f) => !f.in_store) : [];
+  const { data: attached, isLoading: isSearching } = useQuery({ ...attachedQuery, enabled: !!container?.attached.length });
+  const folders = works ? (attached ?? container)?.folders.filter((f) => !f.in_store) ?? [] : [];
   const offered = !!backblaze?.found && !backblaze.added;
   const wantsBackblaze = offered && !skipBackblaze;
   const count = picked.length + (wantsBackblaze ? 1 : 0);
@@ -192,7 +193,8 @@ export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
         </Section>
       )}
       {!mode && works && (
-        <Section title={t(connections.length || folders.length || others ? "another.title" : "another.none")}>
+        <Section title={t(connections.length || folders.length || others || isSearching ? "another.title" : "another.none")}>
+          {isSearching && <Note aria-live="polite">{t("lookingInside")}</Note>}
           <div className="grid gap-2 sm:grid-cols-2">
             <Tile title={t("existing.tile")} note={t("existing.note")} data-testid="connect-existing" onClick={() => open("existing")} />
             <Tile title={t("create.title")} note={t("create.note")} data-testid="connect-create" className={cn(setup?.newcomer && "order-first")} mark={setup?.newcomer && <Pill tone="ok">{t("recommended")}</Pill>} onClick={() => open("create")} />

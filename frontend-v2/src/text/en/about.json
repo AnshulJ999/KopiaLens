@@ -11,6 +11,8 @@
   "certificates": "HTTPS certificates",
   "updates": "Updates",
   "isOut": "{{version}} is out",
+  "isSkipped": "{{version}} is out, skipped",
+  "whatsNew": "What's new",
   "upToDate": "Up to date",
   "notChecked": "Not checked yet",
   "seeUpdate": "See update",

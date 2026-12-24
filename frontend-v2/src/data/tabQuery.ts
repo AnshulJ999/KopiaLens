@@ -2,8 +2,12 @@ import { useQuery, type UseQueryOptions, type UseQueryResult } from "@tanstack/r
 import { inBackground } from "@/api/client";
 import { type TabUse, useTabUse } from "@/shell/tabOpen";
 
+const AWAY = 5 * 60_000;
+/** Back at a window that was hidden for a while: what it shows is asked for again. A quick look elsewhere costs nothing. */
+const whenBack: UseQueryOptions["refetchOnWindowFocus"] = ({ state }) => Date.now() - state.dataUpdatedAt > AWAY;
+
 function fitted(options: UseQueryOptions, tab: TabUse): UseQueryOptions {
-  if (tab === "open") return options;
+  if (tab === "open") return { refetchOnWindowFocus: whenBack, ...options };
   if (tab === "kept") return { ...options, enabled: false };
   const { queryFn } = options;
   return typeof queryFn === "function" ? { ...options, queryFn: (context) => inBackground(() => queryFn(context)) } : options;

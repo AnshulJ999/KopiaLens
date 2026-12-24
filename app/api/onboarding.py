@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from config import is_demo
 
-from ..core import auth, basepath, host, kopiabin, repos, users
+from ..core import auth, basepath, checkin, host, kopiabin, repos, users
 from ..index import crypto
 from ..settings import load_settings, mutate_settings, raw_kopialens_settings
 from .answers import answers
@@ -167,6 +167,7 @@ def skip(payload: SkipRequest, request: Request) -> dict:
         auth.set_enabled(False)
     _update(onboarded=True, setup_skipped=True, setup_rerun=None,
             setup_step=payload.step if payload.step in _STEPS else None)
+    checkin.note_changes_seen()
     return {"ok": True}
 
 
@@ -200,6 +201,7 @@ def finish() -> dict:
     if not repos.all_records():
         raise HTTPException(status_code=400, detail="Connect a repository first.")
     _update(onboarded=True, setup_skipped=None, setup_step=None, setup_rerun=None)
+    checkin.note_changes_seen()
     return {"ok": True}
 
 
