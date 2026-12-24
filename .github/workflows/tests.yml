@@ -71,3 +71,53 @@ jobs:
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Tests
         run: python -m pytest -q --ignore=app/tests/ui
+
+  # Compiles the Rust server and starts it on an empty data folder.
+  server:
+    name: Rust server, ${{ matrix.name }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - id: has
+        name: Look for the Rust server
+        run: echo "server=$([ -f backend/Cargo.toml ] && echo yes || echo no)" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.has.outputs.server == 'yes'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-10-18
+        with:
+          toolchain: stable
+          components: clippy
+      - if: steps.has.outputs.server == 'yes'
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: backend
+      - name: Compile
+        if: steps.has.outputs.server == 'yes'
+        working-directory: backend
+        run: |
+          cargo clippy --locked --profile quick --workspace -- -D warnings
+          cargo build --locked --profile quick -p kopialens-server
+      - name: Start it
+        if: steps.has.outputs.server == 'yes'
+        env:
+          KOPIALENS_DATA_DIR: ${{ runner.temp }}/data
+          KOPIALENS_PORT: "7123"
+          KOPIALENS_HTTPS: "off"
+          KOPIALENS_KEYCHAIN: "off"
+          KOPIALENS_NO_UPDATE_CHECK: "1"
+          KOPIALENS_NO_USAGE_STATS: "1"
+        run: |
+          mkdir -p "$KOPIALENS_DATA_DIR"
+          backend/target/quick/kopialens-server --server > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:7123/health && break; sleep 0.5; done
+          curl -fsS http://127.0.0.1:7123/api/onboarding/state || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          backend/target/quick/kopialens-server --cli --url http://127.0.0.1:7123 version
+          kill "$pid"

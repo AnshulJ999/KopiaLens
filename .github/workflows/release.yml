@@ -6,6 +6,8 @@
 # Publishing, Docker's moving tags and the update service are handled outside this workflow.
 # A beta has a plain version like any other release; the "beta" input marks its draft pre-release.
 #
+# A commit with a backend/ folder gets the Rust server, an earlier one (1.x) the Python server.
+#
 # Most of a build is compiling, so the compiled Python and Rust are kept between runs. GitHub deletes
 # a cache nobody used for 7 days, so scheduled-build.yml uses them twice a week.
 #
@@ -219,6 +221,7 @@ jobs:
       KOPIALENS_RELEASE_DIR: ${{ github.workspace }}/klrelease
       KOPIALENS_BUILD_PYTHON: python
       KOPIALENS_BUILD_ALLOW_DOWNLOADS: "1"   # Nuitka's own helper downloads; no one is there to confirm
+      KOPIALENS_BUILD_TARGET: ${{ github.workspace }}/klbuild/server-target
       KOPIALENS_BANNED_FROM: service
       PYTHONUTF8: "1"
       NUITKA_CACHE_DIR: ${{ github.workspace }}/klnuitka
@@ -227,6 +230,8 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
+      - name: Which server this commit has
+        run: echo "KOPIALENS_SERVER=$([ -f backend/Cargo.toml ] && echo rust || echo python)" | tee -a "$GITHUB_ENV"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -234,6 +239,7 @@ jobs:
           cache-dependency-path: requirements.txt
       # Always a new key, so every build saves what it compiled; the newest earlier one is restored.
       - name: Compiled Python from earlier builds
+        if: env.KOPIALENS_SERVER == 'python'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.NUITKA_CACHE_DIR }}
@@ -253,7 +259,7 @@ jobs:
           workspaces: |
             shell/src-tauri -> ../../klbuild/shell-target
             shell/cli-launcher -> ../../klbuild/launcher-target
-            shell/disk-scanner -> ../../klbuild/scanner-target
+            ${{ env.KOPIALENS_SERVER == 'rust' && 'backend -> ../klbuild/server-target' || 'shell/disk-scanner -> ../../klbuild/scanner-target' }}
           cache-bin: true
       # Tauri's own build of its tool; compiling it takes 4-15 minutes. New checksums come with a new
       # TAURI_CLI_VERSION (the release page of tauri-cli-v<version> lists them). ARM Linux has none.
@@ -276,7 +282,9 @@ jobs:
           chmod +x "$HOME"/.cargo/bin/cargo-tauri*
           cargo tauri --version
       - name: Python packages
-        run: python -m pip install -r requirements.txt "nuitka==$NUITKA_VERSION"
+        run: |
+          python -m pip install -r requirements.txt
+          [ "$KOPIALENS_SERVER" = rust ] || python -m pip install "nuitka==$NUITKA_VERSION"
       - name: Build
         env:   # the updater key reaches this step only, never the third-party actions above
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -314,6 +322,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+      - name: Which server this commit has
+        run: echo "DOCKERFILE=packaging/docker/Dockerfile$([ -f backend/Cargo.toml ] && echo .rust)" | tee -a "$GITHUB_ENV"
       - name: Version file, banned licences and the Notes widget
         run: |
           python -m pip install -r requirements.txt
@@ -337,7 +347,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: packaging/docker/Dockerfile
+          file: ${{ env.DOCKERFILE }}
           platforms: linux/${{ matrix.arch }}
           push: ${{ inputs.push_images }}
           load: ${{ !inputs.push_images }}

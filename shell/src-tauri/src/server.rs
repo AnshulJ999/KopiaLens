@@ -1,8 +1,8 @@
 // Starting, stopping and talking to the KopiaLens server.
 //
 // Two layouts: an install or portable copy ships the compiled server in `server/` beside this
-// program (Tauri's resource folder) and runs it with `--server`; a source checkout runs
-// `python main.py` from the KopiaLens folder.
+// program (Tauri's resource folder) and runs it with `--server`; a source checkout runs the server
+// compiled last in its `backend` folder, or `python main.py` where none is compiled.
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
@@ -23,6 +23,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub enum Layout {
     Installed { exe: PathBuf },
+    Compiled { root: PathBuf, exe: PathBuf },
     Source { root: PathBuf, python: String },
 }
 
@@ -127,10 +128,7 @@ fn installed_in(dir: &Path) -> Option<(Layout, PathBuf)> {
 fn find_layout(resource_dir: Option<PathBuf>) -> Option<(Layout, PathBuf)> {
     if let Some(home) = env("KOPIALENS_HOME") {
         let root = PathBuf::from(home);
-        if let Some(found) = installed_in(&root) {
-            return Some(found);
-        }
-        return Some((Layout::Source { root: root.clone(), python: python() }, root));
+        return Some(installed_in(&root).unwrap_or_else(|| checkout(root)));
     }
     let me = std::env::current_exe().ok()?;
     let dir = me.parent()?.to_path_buf();
@@ -139,14 +137,23 @@ fn find_layout(resource_dir: Option<PathBuf>) -> Option<(Layout, PathBuf)> {
             return Some(found);
         }
     }
-    // Source checkout: the shell is built inside KopiaLens/shell/, so walk up to main.py.
-    for anc in dir.ancestors() {
-        if anc.join("main.py").is_file() && anc.join("config.py").is_file() {
-            let root = anc.to_path_buf();
-            return Some((Layout::Source { root: root.clone(), python: python() }, root));
-        }
-    }
-    None
+    // Source checkout: the shell is built inside KopiaLens/shell/, so walk up to the server's code.
+    let is_checkout = |d: &&Path| d.join("backend").join("Cargo.toml").is_file() || (d.join("main.py").is_file() && d.join("config.py").is_file());
+    dir.ancestors().find(is_checkout).map(|d| checkout(d.to_path_buf()))
+}
+
+/// KOPIALENS_PYTHON asks for the Python server, even where the other one is compiled.
+fn checkout(root: PathBuf) -> (Layout, PathBuf) {
+    let compiled = |profile: &str| {
+        let exe = root.join("backend").join("target").join(profile).join(server_exe_name());
+        Some((exe.metadata().ok()?.modified().ok()?, exe))
+    };
+    let newest = ["ship", "release", "quick", "debug"].into_iter().filter_map(compiled).max_by_key(|(at, _)| *at);
+    let layout = match newest {
+        Some((_, exe)) if env("KOPIALENS_PYTHON").is_none() => Layout::Compiled { root: root.clone(), exe },
+        _ => Layout::Source { root: root.clone(), python: python() },
+    };
+    (layout, root)
 }
 
 fn python() -> String {
@@ -217,7 +224,7 @@ impl Server {
         let app_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
         let portable = portable_dir(&app_dir);
         let dev = match &layout {
-            Layout::Source { root, .. } => dev_env(root, "KOPIALENS_DATA_DIR").map(PathBuf::from),
+            Layout::Source { root, .. } | Layout::Compiled { root, .. } => dev_env(root, "KOPIALENS_DATA_DIR").map(PathBuf::from),
             Layout::Installed { .. } => None,
         };
         let (data_dir, cfg_dir) = data_dirs(&root, portable.as_ref(), dev.as_ref());
@@ -309,6 +316,14 @@ impl Server {
                 c.arg("--server");
                 c
             }
+            Layout::Compiled { root, exe } => {
+                let mut c = Command::new(exe);
+                // Beside an installed server lie its pages and docs; here they are in the checkout
+                c.arg("--server")
+                    .env("KOPIALENS_UI", root.join("frontend-v2").join("dist"))
+                    .env("KOPIALENS_DOCS", root.join("docs"));
+                c
+            }
             Layout::Source { root, python } => {
                 let mut c = Command::new(python);
                 c.arg(root.join("main.py"));
@@ -393,7 +408,7 @@ impl Server {
     /// line, never by PID alone (PIDs get recycled).
     fn is_server_cmd(&self, cmd: &str) -> bool {
         match &self.layout {
-            Layout::Installed { exe } => {
+            Layout::Installed { exe } | Layout::Compiled { exe, .. } => {
                 cmd.contains(&exe.to_string_lossy().to_lowercase()) && cmd.contains("--server")
             }
             Layout::Source { root, .. } => cmd.contains(&root.join("main.py").to_string_lossy().to_lowercase()),
