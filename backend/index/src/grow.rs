@@ -12,7 +12,7 @@ use crate::column::{Column, NONE, Sizes};
 use crate::error::Result;
 use crate::gather::{Gathered, Numbered};
 use crate::index::Index;
-use crate::model::{Contents, Facts, Folders, Ids, LINK, NO_TIME, Oddity, Paths, Rows, Snapshots, Splits, Summary, places, rows};
+use crate::model::{Contents, Facts, Folders, Ids, LINK, NO_TIME, Oddity, Paths, Rows, SUMMARY, Snapshots, Splits, Summary, Unread, places, rows};
 use crate::source::{PathRules, Source};
 use crate::store::{Ready, Store};
 use crate::text::Names;
@@ -23,8 +23,8 @@ pub struct Base {
     folders: Numbered,
     /// File objects, and after them the pieces of split objects.
     contents: Numbered,
-    /// Subfolder entries whose folder object kopia couldn't read, with its id.
-    pub unread: Vec<(u32, String)>,
+    /// Subfolder entries whose folder object no run has read yet.
+    pub unread: Vec<Unread>,
 }
 
 impl Base {
@@ -185,18 +185,19 @@ pub fn assemble(
         Some(b) => b.store.folders()?,
         None => Folders { subs: vec![0], files: vec![0], ..Default::default() },
     };
-    // Folder objects kopia couldn't read before and has given now
-    let mut still_unread: Vec<(u32, &str)> = vec![];
-    if let Some(b) = &base {
-        for (entry, id) in &b.unread {
-            let now = crate::model::parse_id(id).and_then(|(letters, hash)| {
-                let code = g.letters.0.iter().position(|l| l == letters)? as u8;
-                Some(folder[g.folders.find(code, &hash)? as usize]).filter(|f| *f != NONE)
-            });
-            match (now, old.sub_folder.get_mut(*entry as usize)) {
-                (Some(now), Some(slot)) => *slot = now,
-                _ => still_unread.push((*entry, id)),
+    // Folder objects that weren't read before and are there now
+    let (mut still_unread, mut read_since): (Vec<&Unread>, Vec<(u32, &Unread)>) = (vec![], vec![]);
+    for u in base.iter().flat_map(|b| &b.unread) {
+        let now = crate::model::parse_id(&u.id).and_then(|(letters, hash)| {
+            let code = g.letters.0.iter().position(|l| l == letters)? as u8;
+            Some(folder[g.folders.find(code, &hash)? as usize]).filter(|f| *f != NONE)
+        });
+        match (now, old.sub_folder.get_mut(u.entry as usize)) {
+            (Some(now), Some(slot)) => {
+                *slot = now;
+                read_since.push((now, u));
             }
+            _ => still_unread.push(u),
         }
     }
     let both = Both { base: &old, g: &g, known, folder };
@@ -293,21 +294,23 @@ pub fn assemble(
     drop((name_of_old, name_of_new, graph));
 
     // What of the old entries is no longer needed by itself goes before the times come
-    let mut unread: Vec<(u32, String)> = vec![];
+    let mut unread: Vec<Unread> = vec![];
     let mut new_entry_of = EntryMap::new(&sub_from, &file_from, old_subs, old_files);
-    for (entry, id) in still_unread {
-        if let Some(e) = new_entry_of.sub(entry) {
-            unread.push((e, id.to_owned()));
+    for u in still_unread {
+        if let Some(entry) = new_entry_of.sub(u.entry) {
+            unread.push(Unread { entry, ..u.clone() });
         }
     }
     for (e, f) in g.sub_folder.iter().enumerate() {
         if both.folder[*f as usize] == NONE
-            && let Some(now) = new_entry_of.sub((old_subs + e) as u32)
+            && let Some(entry) = new_entry_of.sub((old_subs + e) as u32)
         {
-            unread.push((now, g.folder_text(*f)));
+            let trouble = g.troubles.binary_search_by_key(&(e as u32), |t| t.0).ok().map(|i| g.troubles[i].clone());
+            let (_, cut_short, errors) = trouble.unwrap_or_default();
+            unread.push(Unread { entry, id: g.folder_text(*f), summary: g.summaries[e], cut_short, errors });
         }
     }
-    unread.sort_unstable();
+    unread.sort_unstable_by_key(|u| u.entry);
     let folder_of_new = both.folder;
     let old_splits = base.as_ref().map(|b| b.store.splits()).transpose()?.unwrap_or_default();
     drop(old);
@@ -335,7 +338,7 @@ pub fn assemble(
     out.sub_mode = pick(&sub_from, old_subs, |e| old_modes[e], |e| g.sub_mode[e]);
     drop((sub_from, file_from, old_modes));
 
-    let (summaries, troubles) = summaries(store, &g, &order, &new_folder, &folder_of_new, known)?;
+    let (summaries, troubles) = summaries(store, &g, &order, &new_folder, &folder_of_new, known, &read_since)?;
 
     // ---- what is stored
     let entries = out.sub_name.len() + out.file_name.len();
@@ -369,8 +372,18 @@ pub fn assemble(
             lists.push((*is_folder, now, pieces.iter().map(|p| content[*p as usize]).collect()));
         }
     }
-    let known_lists: ahash::AHashSet<u32> = lists.iter().filter(|l| !l.0).map(|l| l.1).collect();
-    lists.extend(objects.iter().enumerate().filter(|(i, c)| is_split(**c) && !known_lists.contains(&(*i as u32))).map(|(i, _)| (false, i as u32, vec![])));
+    let is_split_folder = |f: u32| {
+        let code = match (f as usize).checked_sub(known) {
+            Some(n) => g.folders.ids.letters[g.read[n] as usize],
+            None => base.as_ref().map_or(0, |b| b.folders.ids.letters[f as usize]),
+        };
+        g.letters.get(code).starts_with('I')
+    };
+    // A split object without a list is noted too, so that the next run asks for it
+    let known_lists: ahash::AHashSet<(bool, u32)> = lists.iter().map(|l| (l.0, l.1)).collect();
+    let split_files = objects.iter().enumerate().filter(|(_, c)| is_split(**c)).map(|(i, _)| (false, i as u32));
+    let split_folders = order.iter().enumerate().filter(|(_, f)| is_split_folder(**f)).map(|(i, _)| (true, i as u32));
+    lists.extend(split_files.chain(split_folders).filter(|s| !known_lists.contains(s)).map(|(is_folder, i)| (is_folder, i, vec![])));
     lists.sort_unstable();
     lists.dedup_by_key(|l| (l.0, l.1));
     let mut pieces: Vec<u32> = vec![];
@@ -584,24 +597,22 @@ impl<'a> EntryMap<'a> {
 
 type Troubles = Vec<(u32, String, String)>;
 
-/// A folder's summary stands in the entries that point at it, always the same.
-fn summaries(store: Option<&Store>, g: &Gathered, order: &[u32], new_folder: &[u32], folder_of_new: &[u32], known: usize) -> Result<(Vec<Summary>, Troubles)> {
+/// A folder's summary stands in the entries that point at it, always the same. `read_since`: folder objects that were
+/// only listed in the index before, with what the entry said then.
+fn summaries(
+    store: Option<&Store>,
+    g: &Gathered,
+    order: &[u32],
+    new_folder: &[u32],
+    folder_of_new: &[u32],
+    known: usize,
+    read_since: &[(u32, &Unread)],
+) -> Result<(Vec<Summary>, Troubles)> {
     let mut out = vec![Summary::default(); order.len()];
     let mut troubles: AHashMap<u32, (String, String)> = AHashMap::new();
     if let Some(store) = store {
-        type Field = fn(&mut Summary) -> &mut i64;
-        let fields: [(&str, Field); 8] = [
-            ("size", |s| &mut s.size),
-            ("file_count", |s| &mut s.files),
-            ("symlinks", |s| &mut s.symlinks),
-            ("dirs", |s| &mut s.dirs),
-            ("newest", |s| &mut s.newest),
-            ("failed", |s| &mut s.failed),
-            ("ignored", |s| &mut s.ignored),
-            ("own_size", |s| &mut s.own_size),
-        ];
         let table = store.table("folders")?;
-        for (column, field) in fields {
+        for (column, field) in SUMMARY {
             let values = table.numbers::<Int64Type>(column, -1)?;
             out.iter_mut().zip(order).filter(|(_, f)| (**f as usize) < known).for_each(|(s, f)| *field(s) = values[*f as usize]);
         }
@@ -611,16 +622,22 @@ fn summaries(store: Option<&Store>, g: &Gathered, order: &[u32], new_folder: &[u
             }
         }
     }
-    let at = |e: usize| Some(folder_of_new[g.sub_folder[e] as usize]).filter(|f| *f != NONE && *f as usize >= known).map(|f| new_folder[f as usize]).filter(|n| *n != NONE);
+    // Also for a folder object the index knew only as the root of a snapshot, which no entry describes
+    let at = |f: u32| Some(f).filter(|f| *f != NONE).map(|f| new_folder[f as usize]).filter(|n| *n != NONE);
+    let mut note = |folder: u32, summary: &Summary, trouble: Option<(&String, &String)>| {
+        let Some(n) = at(folder) else { return };
+        if out[n as usize] == Summary::default() {
+            out[n as usize] = *summary;
+        }
+        if let Some((cut_short, errors)) = trouble.filter(|t| !t.0.is_empty() || !t.1.is_empty()) {
+            troubles.entry(n).or_insert_with(|| (cut_short.clone(), errors.clone()));
+        }
+    };
+    read_since.iter().for_each(|(folder, u)| note(*folder, &u.summary, Some((&u.cut_short, &u.errors))));
+    let mut more = g.troubles.iter().peekable();
     for (e, s) in g.summaries.iter().enumerate() {
-        if let Some(n) = at(e) {
-            out[n as usize] = *s;
-        }
-    }
-    for (e, cut_short, errors) in &g.troubles {
-        if let Some(n) = at(*e as usize) {
-            troubles.insert(n, (cut_short.clone(), errors.clone()));
-        }
+        let trouble = more.next_if(|t| t.0 as usize == e);
+        note(folder_of_new[g.sub_folder[e] as usize], s, trouble.map(|t| (&t.1, &t.2)));
     }
     let mut troubles: Troubles = troubles.into_iter().map(|(n, (a, b))| (n, a, b)).collect();
     troubles.sort_unstable();

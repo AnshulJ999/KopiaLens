@@ -15,12 +15,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::column::{Column, NONE, Sizes, starts};
 use crate::error::{Error, Result};
-use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, Several, Snapshots, Splits};
+use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, SUMMARY, Several, Snapshots, Splits, Summary, Unread};
 use crate::table::{Key, Table, Written, copy, write};
 use crate::text::Names;
 use crate::versions;
 
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 pub(crate) const MANIFEST: &str = "manifest.json";
 const SECOND: i64 = 1_000_000_000;
 
@@ -167,9 +167,16 @@ impl Store {
         })
     }
 
-    pub fn unread(&self) -> Result<Vec<(u32, String)>> {
+    pub fn unread(&self) -> Result<Vec<Unread>> {
         let t = self.table("unread")?;
-        Ok(t.numbers::<UInt32Type>("entry", 0)?.into_iter().zip(t.texts("id")?).collect())
+        let (entries, troubles) = (t.numbers::<UInt32Type>("entry", 0)?.into_iter().zip(t.texts("id")?), t.texts("incomplete")?.into_iter().zip(t.texts("errors")?));
+        let mut out: Vec<Unread> = entries.zip(troubles).map(|((entry, id), (cut_short, errors))| Unread { entry, id, cut_short, errors, summary: Summary::default() }).collect();
+        for (column, field) in SUMMARY {
+            for (u, value) in out.iter_mut().zip(t.numbers::<Int64Type>(column, -1)?) {
+                *field(&mut u.summary) = value;
+            }
+        }
+        Ok(out)
     }
 
     /// Folder objects a snapshot could only save in part: "incomplete" and "errors" as kopia wrote them.
@@ -251,6 +258,10 @@ fn count<'a>(name: &'static str, starts: &'a [u32]) -> Written<'a> {
     Written::u32s(name, |i| starts[i + 1] - starts[i])
 }
 
+fn summaries<'a>(of: impl Fn(usize) -> Summary + Copy + Send + Sync + 'a) -> impl Iterator<Item = Written<'a>> {
+    SUMMARY.into_iter().map(move |(name, field)| Written::i64s(name, move |i| *field(&mut of(i))))
+}
+
 fn ids(ids: &Ids) -> Vec<Written<'_>> {
     vec![Written::ids("hash", &ids.hash, ids.width), Written::u8s("letters", |i| ids.letters[i])]
 }
@@ -281,6 +292,12 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
     let (f, c, r) = (&facts.folders, &facts.contents, &ready.rows);
     let time_unit = common_unit(&[&f.sub_time, &f.file_time]);
     let several = r.several.rows();
+    let mut of_folders = vec![count("subs", &f.subs), count("files", &f.files)];
+    of_folders.extend(summaries(|i| facts.summaries[i]));
+    of_folders.extend([Written::u32s("packed", |i| facts.folder_packed[i]), Written::u32s("sources", |i| facts.folder_sources[i])]);
+    let mut of_unread = vec![Written::u32s("entry", |i| facts.unread[i].entry), Written::texts("id", |i| &facts.unread[i].id)];
+    of_unread.extend(summaries(|i| facts.unread[i].summary));
+    of_unread.extend([Written::texts("incomplete", |i| &facts.unread[i].cut_short), Written::texts("errors", |i| &facts.unread[i].errors)]);
     let tables: Vec<(&str, usize, Vec<Written>)> = vec![
         ("names", facts.names.len(), vec![Written::texts("name", |i| facts.names.get(i as u32))]),
         ("sources", facts.sources.len(), vec![Written::texts("source", |i| &facts.sources[i]), count("snapshots", &facts.snapshots.first)]),
@@ -289,24 +306,7 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
             facts.snapshots.id.len(),
             vec![Written::texts("id", |i| &facts.snapshots.id[i]), Written::i64s("start", |i| facts.snapshots.start[i]), Written::u32s("root", |i| facts.snapshots.root[i])],
         ),
-        (
-            "folders",
-            f.len(),
-            vec![
-                count("subs", &f.subs),
-                count("files", &f.files),
-                Written::i64s("size", |i| facts.summaries[i].size),
-                Written::i64s("file_count", |i| facts.summaries[i].files),
-                Written::i64s("symlinks", |i| facts.summaries[i].symlinks),
-                Written::i64s("dirs", |i| facts.summaries[i].dirs),
-                Written::i64s("newest", |i| facts.summaries[i].newest),
-                Written::i64s("failed", |i| facts.summaries[i].failed),
-                Written::i64s("ignored", |i| facts.summaries[i].ignored),
-                Written::i64s("own_size", |i| facts.summaries[i].own_size),
-                Written::u32s("packed", |i| facts.folder_packed[i]),
-                Written::u32s("sources", |i| facts.folder_sources[i]),
-            ],
-        ),
+        ("folders", f.len(), of_folders),
         (
             "folder_troubles",
             facts.troubles.len(),
@@ -321,7 +321,7 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
                 Written::texts("text", |i| &facts.oddities[i].text),
             ],
         ),
-        ("unread", facts.unread.len(), vec![Written::u32s("entry", |i| facts.unread[i].0), Written::texts("id", |i| &facts.unread[i].1)]),
+        ("unread", facts.unread.len(), of_unread),
         (
             "subfolders",
             f.sub_name.len(),

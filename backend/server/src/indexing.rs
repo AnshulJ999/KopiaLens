@@ -640,8 +640,8 @@ impl Run {
                 taken.push(Taken { source: source.clone(), id: s.id.clone(), start: s.started.unwrap_or(0), root });
             }
         }
-        for (_, id) in base.map_or(&[][..], |b| &b.unread) {
-            asked.push(g.folder(id)?);
+        for unread in base.iter().flat_map(|b| &b.unread) {
+            asked.push(g.folder(&unread.id)?);
         }
         asked.sort_unstable();
         asked.dedup();

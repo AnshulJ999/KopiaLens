@@ -44,6 +44,31 @@ impl Default for Summary {
     }
 }
 
+type Field = fn(&mut Summary) -> &mut i64;
+
+/// The numbers of a summary, each under the name its column has in the tables.
+pub const SUMMARY: [(&str, Field); 8] = [
+    ("size", |s| &mut s.size),
+    ("file_count", |s| &mut s.files),
+    ("symlinks", |s| &mut s.symlinks),
+    ("dirs", |s| &mut s.dirs),
+    ("newest", |s| &mut s.newest),
+    ("failed", |s| &mut s.failed),
+    ("ignored", |s| &mut s.ignored),
+    ("own_size", |s| &mut s.own_size),
+];
+
+/// A subfolder entry whose folder object wasn't read, and what the entry says about it: nobody says that again when the
+/// folder object is read later.
+#[derive(Clone, Debug, Default)]
+pub struct Unread {
+    pub entry: u32,
+    pub id: String,
+    pub summary: Summary,
+    pub cut_short: String,
+    pub errors: String,
+}
+
 /// Folder objects and what they list. Subfolders and files are kept apart, each in the order of their
 /// names, which is the order kopia lists them in.
 #[derive(Default)]
@@ -554,8 +579,8 @@ pub struct Facts {
     /// "incomplete" and "errors" of the few folders that have them.
     pub troubles: Vec<(u32, String, String)>,
     pub oddities: Vec<Oddity>,
-    /// Subfolder entries whose folder object kopia couldn't read, with its id. The next run asks again.
-    pub unread: Vec<(u32, String)>,
+    /// The next run asks for these again.
+    pub unread: Vec<Unread>,
     pub contents: Contents,
     /// Bytes each folder object takes, and how many sources use it.
     pub folder_packed: Vec<u32>,

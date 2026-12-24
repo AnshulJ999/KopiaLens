@@ -1,8 +1,9 @@
 //! Makes an index again from what an index holds, as if kopia had said it: `refeed <index folder> <new folder> [days]`.
 //! With days, first an index without the snapshots of the last days, and then the next one on top of it, as a run at
-//! night does. First dates of files whose snapshots are gone come from the index given.
+//! night does. With "stopped", first what a run leaves behind that was ended while it read folders, and then the run
+//! that goes on from there. First dates of files whose snapshots are gone come from the index given.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Instant;
@@ -92,8 +93,9 @@ struct All {
 }
 
 impl All {
-    /// One run: everything kopia would be asked for on top of `base`, for the snapshots before `until`.
-    fn run(&self, base: Option<Base>, before: Option<Store>, until: i64, to: &Path) -> Result<()> {
+    /// One run: everything kopia would be asked for on top of `base`, for the snapshots before `until`. One that is
+    /// stopped has a tenth of the folder objects still to read, no piece list, and no size.
+    fn run(&self, base: Option<Base>, before: Option<Store>, until: i64, is_stopped: bool, to: &Path) -> Result<()> {
         let begun = Instant::now();
         let mut g = base.as_ref().map_or_else(|| Gathered::new(vec![], 0), |b| Gathered::new(b.store.manifest.letters.clone(), b.width()));
         let (mut listing, snapshots) = (vec![], &self.index.snapshots);
@@ -104,7 +106,7 @@ impl All {
             }
         }
         let folders = self.folder_ids.len();
-        let mut is_new = vec![true; folders];
+        let mut is_new: Vec<bool> = (0..folders).map(|f| !is_stopped || f % 10 != 3).collect();
         if let Some(b) = &base {
             for (f, id) in self.folder_ids.iter().enumerate() {
                 let n = g.folder(id)?;
@@ -142,18 +144,24 @@ impl All {
             took += start.elapsed().as_secs_f64();
         }
         let splits = &self.index.contents.splits;
-        for i in 0..splits.object.len() {
+        let again: HashSet<(bool, String)> = base.as_ref().map(Base::without_pieces).transpose()?.unwrap_or_default().into_iter().collect();
+        for i in (0..splits.object.len()).filter(|_| !is_stopped) {
             let is_folder = i >= splits.first_folder as usize;
             let id = &if is_folder { &self.folder_ids } else { &self.ids }[splits.object[i] as usize];
             let object = if is_folder { g.folder(id)? } else { g.content(id)? };
+            let is_known = base.as_ref().is_some_and(|b| if is_folder { b.has_folder(&g, object) } else { b.has_content(&g, object) });
             let pieces: Vec<String> = splits.pieces(i).iter().map(|p| self.ids[*p as usize].clone()).collect();
-            if !pieces.is_empty() {
+            if !pieces.is_empty() && (!is_known || again.contains(&(is_folder, id.clone()))) {
                 g.take_pieces(is_folder, object, &pieces)?;
             }
         }
+        let without = base.as_ref().map(|b| b.without_size(&mut g)).transpose()?.unwrap_or_default();
         let mut sizes = Sizes::of(&g, base.as_ref());
-        self.ids.iter().zip(&self.index.contents.packed).for_each(|(id, p)| sizes.set(id, u64::from(*p)));
-        self.folder_ids.iter().zip(&self.folder_packed).for_each(|(id, p)| sizes.set(id, u64::from(*p)));
+        sizes.ask_again(&without.0, &without.1);
+        if !is_stopped {
+            self.ids.iter().zip(&self.index.contents.packed).for_each(|(id, p)| sizes.set(id, u64::from(*p)));
+            self.folder_ids.iter().zip(&self.folder_packed).for_each(|(id, p)| sizes.set(id, u64::from(*p)));
+        }
         let missing = sizes.missing();
         let stored = Stored { of_content: sizes.of_content, of_folder: sizes.of_folder };
         println!(
@@ -181,12 +189,19 @@ fn main() -> Result<()> {
     drop((contents, folders));
     let folder_packed = index.store.u32s("folders", "packed")?;
     let all = All { index, ids, folder_ids, folder_packed };
-    let days: Option<i64> = args.get(2).and_then(|d| d.parse().ok());
+    let before = || Store::open(from, None).map(Some);
+    let on_top = || Base::open(Store::open(to, None)?).map(Some);
     let newest = all.index.snapshots.start.iter().max().copied().unwrap_or(0);
-    let cut = days.map_or(i64::MAX, |d| newest - d * 86_400_000_000);
-    all.run(None, Some(Store::open(from, None)?), cut, to)?;
-    if days.is_some() {
-        all.run(Some(Base::open(Store::open(to, None)?)?), None, i64::MAX, to)?;
+    match args.get(2).map(String::as_str) {
+        None => all.run(None, before()?, i64::MAX, false, to),
+        Some("stopped") => {
+            all.run(None, None, i64::MAX, true, to)?;
+            all.run(on_top()?, before()?, i64::MAX, false, to)
+        }
+        Some(days) => {
+            let days: i64 = days.parse().expect("a number of days, or \"stopped\"");
+            all.run(None, before()?, newest - days * 86_400_000_000, false, to)?;
+            all.run(on_top()?, None, i64::MAX, false, to)
+        }
     }
-    Ok(())
 }
