@@ -703,7 +703,7 @@ fn poll(app: &Shared, server: &Arc<Server>) -> bool {
     }
     if has_changed {
         if has_backed_up {
-            app.forget_listing(&server.repo.id);
+            app.refresh_listing(&server.repo);
         }
         *held(&app.engine.finished).entry(server.repo.id.clone()).or_default() += 1;
     }

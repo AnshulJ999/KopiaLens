@@ -1,13 +1,13 @@
 //! Index runs as the server sees them: one at a time over all repositories, each a process of its own. The server
 //! starts it, watches it, can stop it, and takes over one that was left running by the server before.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kopialens_index::store::tidy;
@@ -35,7 +35,7 @@ const GRACE: f64 = 120.0;
 /// Seconds a sample copy's pretended run takes.
 const PRETENDED: Duration = Duration::from_secs(6);
 /// The steps of a run, in their order.
-const STEPS: [&str; 2] = ["index", "policies"];
+pub const STEPS: [&str; 2] = ["index", "policies"];
 const INTERRUPTED: &str = "Indexing stopped before it finished (KopiaLens was closed or restarted)";
 
 #[derive(Default)]
@@ -47,6 +47,8 @@ pub struct Passes {
     /// One writer of the scheduler's file at a time.
     keeping: Mutex<()>,
     pub waiting: crate::scheduler::Waiting,
+    /// Repositories no run may begin for right now. An empty name: none at all.
+    closed: Mutex<HashSet<String>>,
     pub is_copying: AtomicBool,
     pub bell: Bell,
 }
@@ -107,6 +109,14 @@ impl Trigger {
     }
 }
 
+pub struct KeptOut(Arc<Passes>, String);
+
+impl Drop for KeptOut {
+    fn drop(&mut self) {
+        held(&self.0.closed).remove(&self.1);
+    }
+}
+
 impl Passes {
     /// The repository that is being indexed now.
     pub fn running(&self) -> Option<String> {
@@ -117,8 +127,22 @@ impl Passes {
         held(&self.now).as_ref().is_some_and(|n| n.repo == repo)
     }
 
+    /// Keeps runs of a repository, or of all of them, from beginning for as long as the answer lives. `None`: one is
+    /// on, or somebody else keeps them out.
+    pub fn keep_out(self: &Arc<Self>, repo: Option<&str>) -> Option<KeptOut> {
+        let now = held(&self.now);
+        if now.as_ref().is_some_and(|n| repo.is_none_or(|r| r == n.repo)) {
+            return None;
+        }
+        let name = repo.unwrap_or_default().to_owned();
+        held(&self.closed).insert(name.clone()).then(|| KeptOut(self.clone(), name))
+    }
+
     fn reserve(&self, repo: &str, started: f64, is_full: bool) -> Result<(), String> {
         let mut slot = held(&self.now);
+        if [repo, ""].iter().any(|r| held(&self.closed).contains(*r)) {
+            return Err("the encryption is being changed".into());
+        }
         match slot.as_ref() {
             Some(n) if n.repo == repo => Err("already indexing".into()),
             Some(n) => Err(format!("repo {} is indexing", n.repo)),
@@ -248,7 +272,7 @@ fn time_limit(app: &App, repo: &str) -> f64 {
 fn launch(app: &Shared, repo: &Repo, is_full: bool, trigger: Trigger) -> Value {
     let failed = |why: String| json!({"ok": false, "reason": why});
     let vault = &app.own.vault;
-    if vault.covers_index() && !vault.is_open() {
+    if !vault.is_open() && crate::encrypting::needs_key(app, &repo.id) {
         tracing::error!("repository {} isn't indexed: the index is encrypted and locked", repo.id);
         return json!({"ok": false, "skipped": true, "reason": LOCKED});
     }
@@ -408,6 +432,7 @@ fn complete(app: &Shared, repo: &Repo, mut summary: Value, trigger: &str, is_ful
         note_result(app, repo, ok, reason.as_deref());
     }
     *held(&app.passes.now) = None;
+    crate::encrypting::catch_up(app, repo);
     let steps: Vec<String> = summary["stages"].as_object().into_iter().flatten().map(|(name, s)| format!("{name} {s}s")).collect();
     let told = [if ok { format!("OK in {elapsed:.0}s") } else { format!("FAILED in {elapsed:.0}s") }, steps.join(", "), reason.unwrap_or_default()];
     let told = told.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" - ");
@@ -431,6 +456,9 @@ fn afterwards(app: &Shared, repo: &Repo) {
         Ok(d) => d,
         Err(e) => return tracing::warn!("repository {}: the policies couldn't be read again: {}", repo.id, e.sentence()),
     };
+    if let Err(e) = policies::read_new_ignore_files(app, &repo, &defined) {
+        tracing::warn!("repository {}: its ignore files weren't read: {}", repo.id, e.sentence());
+    }
     if let Err(e) = policy_copies::make_if_changed(app, &repo) {
         tracing::error!("repository {}: the policies couldn't be copied: {}", repo.id, e.sentence());
     }
@@ -631,7 +659,7 @@ pub fn progress(app: &App, repo: &str, listed: usize, is_indexed: bool) -> Optio
     Some(json!({
         "repo": repo, "snapshots": total, "indexed_snapshots": progress["indexed"].as_u64().unwrap_or(0), "files": null, "building": true, "never_indexed": !is_indexed, "offline": false,
         "offline_reason": null, "offline_since": null, "stage": on.step, "current_source": null, "targets": null, "error": null, "phase": progress["phase"], "sync": progress["sync"], "seed": null,
-        "pct": null, "run": run, "log_tail": log_lines(app, repo, 0, 200).0, "queued_repo": next_in_line(app, repo), "progress": block,
+        "pct": null, "run": run, "log_tail": log_lines(app, repo, 0, 200).0, "queued_repo": next_in_line(app, repo), "progress": block, "steps": STEPS,
     }))
 }
 

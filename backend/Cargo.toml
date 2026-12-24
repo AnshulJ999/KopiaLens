@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["backblaze", "index", "server", "state"]
+members = ["backblaze", "files", "index", "server", "state"]
 
 [workspace.package]
 version = "0.0.0"
@@ -34,3 +34,7 @@ opt-level = 2
 codegen-units = 256
 incremental = true
 debug = false
+
+# The work that takes time lies in the libraries
+[profile.quick.package.kopialens-server]
+opt-level = 1

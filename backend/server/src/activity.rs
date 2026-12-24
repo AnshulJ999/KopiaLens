@@ -214,6 +214,7 @@ pub async fn skip_setup(app: Shared, asked: Asked) -> Answer {
         }
         app.own.accounts.switch(false)?;
     }
+    crate::checkin::note_changes_seen(&app);
     note(&app, json!({"onboarded": true, "setup_skipped": true, "setup_rerun": null, "setup_step": if STEPS.contains(&step) { step } else { Value::Null }}))
 }
 
@@ -233,5 +234,6 @@ pub async fn finish_setup(app: Shared, _: Asked) -> Answer {
     if app.repos.list().all.is_empty() {
         return Err(Refusal::bad("Connect a repository first."));
     }
+    crate::checkin::note_changes_seen(&app);
     note(&app, json!({"onboarded": true, "setup_skipped": null, "setup_step": null, "setup_rerun": null}))
 }

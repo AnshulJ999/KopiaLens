@@ -9,18 +9,16 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
-use kopialens_index::browse::{Listed, What, listing, time_of};
-use kopialens_index::column::NONE;
 use kopialens_index::history::IdTexts;
-use kopialens_index::holding::{Held, about_folder, names_below};
-use kopialens_index::index::Index;
+use kopialens_index::holding::names_below;
 use kopialens_index::panel::versions;
 use kopialens_index::source::Source;
 use kopialens_state::audit::Entry;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
-use crate::listing::{Listing, in_index};
+use crate::fresh::{Folder, Reader, Thing};
+use crate::listing::Listing;
 use crate::refusal::Refusal;
 use crate::snapshots::holding;
 use crate::{Answer, App, Shared, sent, times};
@@ -66,7 +64,7 @@ impl Plan {
         let folder = b.text("target").unwrap_or_default().trim().to_owned();
         let is_compared = b.value.get("preview").is_none() || b.yes("preview");
         let shown = b.count("paths_shown", PATHS_SHOWN).clamp(1, PATHS_LISTED);
-        let delete_extra = b.map("options").get("delete_extra").is_some_and(|v| *v == Value::Bool(true));
+        let delete_extra = b.map("options").get("delete_extra").is_some_and(kopialens_state::settings::truth);
         let items = b.objects("items", |b| Item {
             source: b.needed("source"),
             path: b.needed("full_path"),
@@ -95,8 +93,7 @@ impl Plan {
 struct Found {
     name: String,
     object: String,
-    /// The folder object's number, for folders.
-    folder: Option<u32>,
+    folder: Option<Folder>,
     size: u64,
     files: u64,
     changed: String,
@@ -113,7 +110,8 @@ fn name_of(source: &Source, path: &str) -> String {
     path.trim_end_matches(source.separator).rsplit(source.separator).next().unwrap_or_default().to_owned()
 }
 
-fn resolve(index: &Index, listing: &Listing, source: &Source, item: &Item) -> Result<Found, Refusal> {
+fn resolve(reader: &mut Reader, listing: &Listing, source: &Source, item: &Item) -> Result<Found, Refusal> {
+    let index = reader.index();
     let name = name_of(source, &item.path);
     let snapshots = listing.get(&source.key).unwrap_or_default();
     let place = |snapshot: &str| std::iter::once(snapshot).chain(names_below(source, &item.path).unwrap_or_default()).collect::<Vec<_>>().join("/");
@@ -133,7 +131,7 @@ fn resolve(index: &Index, listing: &Listing, source: &Source, item: &Item) -> Re
             let size = pick.map_or(0, |p| p.2);
             let (mut snapshot, mut time) = pick.map_or_else(|| (item.snapshot.clone().unwrap_or_default(), String::new()), |p| (p.0.clone(), times::plain(p.3)));
             let mut is_live = snapshots.iter().any(|s| s.id == snapshot);
-            if !is_live && let Some(h) = holding(index, listing, &source.key, &item.path)?.into_iter().find(|h| h.object == content) {
+            if !is_live && let Some(h) = holding(reader, listing, source, &item.path)?.holders.into_iter().find(|h| h.object == content) {
                 (is_live, snapshot, time) = (true, h.snapshot.id, h.snapshot.start);
             }
             return Ok(Found {
@@ -158,7 +156,7 @@ fn resolve(index: &Index, listing: &Listing, source: &Source, item: &Item) -> Re
         return Ok(Found {
             name: if plain.is_empty() { root.to_owned() } else { plain.to_owned() },
             object: s.root.clone().unwrap_or_default(),
-            folder: Some(index.snapshots.root[in_index(index, &source.key, &s.id)?]),
+            folder: Some(reader.roots(&source.key, &[s])?.remove(0)),
             size: s.root_size,
             files: s.files,
             changed: s.root_changed.clone(),
@@ -168,20 +166,23 @@ fn resolve(index: &Index, listing: &Listing, source: &Source, item: &Item) -> Re
             is_expired: None,
         });
     }
-    let held = holding(index, listing, &source.key, &item.path)?;
-    let h =
-        held.into_iter().find(|h| item.snapshot.as_ref().is_none_or(|i| *i == h.snapshot.id)).ok_or_else(|| Refusal::missing(format!("{name} is not in any current snapshot.")))?;
-    let (folder, time, files) = match h.held {
-        Held::Folder { entry, folder } => (Some(folder), about_folder(index, entry, folder)?.1, h.files),
-        Held::File { time, .. } => (None, time, 1),
+    let held = holding(reader, listing, source, &item.path)?;
+    let is_asked = |id: &String| item.snapshot.as_ref().is_none_or(|i| i == id);
+    let h = held.holders.into_iter().find(|h| is_asked(&h.snapshot.id)).ok_or_else(|| match held.unknown.iter().find(|(id, _)| is_asked(id)) {
+        Some((_, why)) => Refusal::failed(why),
+        None => Refusal::missing(format!("{name} is not in any current snapshot.")),
+    })?;
+    let (folder, files) = match h.entry.thing {
+        Thing::Folder { at, files } => (Some(at), files),
+        Thing::File { .. } => (None, 1),
     };
     Ok(Found {
         name,
         object: h.object,
         folder,
-        size: h.size,
+        size: h.entry.size,
         files,
-        changed: time_of(time).map(times::kopia).unwrap_or_default(),
+        changed: h.entry.time.map(times::kopia).unwrap_or_default(),
         restored_from: place(&h.snapshot.id),
         snapshot: h.snapshot.id,
         snapshot_time: h.snapshot.start,
@@ -333,24 +334,21 @@ impl Comparing<'_> {
     }
 
     /// Goes through a folder of the backup level by level.
-    fn folder(&mut self, index: &Index, folder: u32) -> Result<(), Refusal> {
+    fn folder(&mut self, reader: &mut Reader, folder: Folder) -> Result<(), Refusal> {
         let mut level = vec![(folder, String::new())];
         while !level.is_empty() {
+            reader.prepare(level.iter().map(|l| &l.0))?;
             let mut next = vec![];
             for (folder, at) in level {
-                if folder == NONE {
-                    return Err(Refusal::NotOurs);
-                }
-                for Listed { name, time, what, .. } in listing(index, folder)? {
-                    let name = index.names.get(name);
-                    let path = if at.is_empty() { name.to_owned() } else { format!("{at}{MAIN_SEPARATOR}{name}") };
-                    if is_refused_here(name) {
+                for e in reader.entries(&folder)? {
+                    let path = if at.is_empty() { e.name.clone() } else { format!("{at}{MAIN_SEPARATOR}{}", e.name) };
+                    if is_refused_here(&e.name) {
                         self.out.refused.push(path.clone());
                     }
-                    match what {
-                        What::Folder { folder, .. } => next.push((folder, path)),
-                        What::File { object, .. } => {
-                            if !self.file(&path, index.contents.size.get(object as usize), time_of(time))? {
+                    match e.thing {
+                        Thing::Folder { at, .. } => next.push((at, path)),
+                        Thing::File { .. } => {
+                            if !self.file(&path, e.size, e.time)? {
                                 return Ok(());
                             }
                         }
@@ -393,15 +391,15 @@ fn is_archive(target: &str) -> bool {
     ARCHIVES.iter().any(|a| target.to_lowercase().ends_with(a))
 }
 
-fn compare(index: &Index, found: &Found, target: &str, plan: &Plan, limit: usize, check: Option<&Check>, stop: &AtomicBool) -> Result<Value, Refusal> {
+fn compare(reader: &mut Reader, found: &Found, target: &str, plan: &Plan, limit: usize, check: Option<&Check>, stop: &AtomicBool) -> Result<Value, Refusal> {
     let mut c = Comparing { out: Compared::default(), target, limit, shown: plan.shown, wanted: plan.delete_extra.then(HashSet::new), check, stop };
     let archive = is_archive(target);
     if !archive {
         if is_refused_here(&found.name) {
             c.out.refused.push(target.to_owned());
         }
-        match found.folder {
-            Some(folder) => c.folder(index, folder)?,
+        match &found.folder {
+            Some(folder) => c.folder(reader, folder.clone())?,
             None => {
                 c.file("", found.size, times::read(&found.changed).map(|t| t * 1000))?;
             }
@@ -443,9 +441,9 @@ struct Work {
 }
 
 /// Everything about a plan. `check`: every file is compared, however many there are.
-fn work_out(index: &Index, work: &Work, check: Option<&Check>, stop: &AtomicBool) -> Result<Value, Refusal> {
+fn work_out(reader: &mut Reader, work: &Work, check: Option<&Check>, stop: &AtomicBool) -> Result<Value, Refusal> {
     let Work { repo, plan, listing, sources, today } = work;
-    let found = plan.items.iter().zip(sources).map(|(i, s)| resolve(index, listing, s, i)).collect::<Result<Vec<_>, _>>()?;
+    let found = plan.items.iter().zip(sources).map(|(i, s)| resolve(reader, listing, s, i)).collect::<Result<Vec<_>, _>>()?;
     if plan.target == Target::Beside && found.iter().any(|f| f.folder.is_some()) {
         return Err(Refusal::bad("Next to the original works for files only."));
     }
@@ -484,7 +482,7 @@ fn work_out(index: &Index, work: &Work, check: Option<&Check>, stop: &AtomicBool
             line["expired"] = json!(is_expired);
         }
         if (plan.is_compared || check.is_some())
-            && let (Value::Object(line), Value::Object(more)) = (&mut line, compare(index, f, &target, plan, limit, check, stop)?)
+            && let (Value::Object(line), Value::Object(more)) = (&mut line, compare(reader, f, &target, plan, limit, check, stop)?)
         {
             line.extend(more);
         }
@@ -519,17 +517,17 @@ fn work_asked(app: &App, asked: &Asked) -> Result<Work, Refusal> {
 
 pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let work = work_asked(&app, &asked)?;
-    let repo = work.repo.clone();
-    let mut out = app.ask(&repo, move |index, stop| work_out(index, &work, None, stop)).await?;
+    let (repo, mine) = (work.repo.clone(), app.clone());
+    let mut out = app.ask(&repo, move |index, stop| work_out(&mut Reader::new(&mine, &work.repo, index)?, &work, None, stop)).await?;
     crate::free::restore_plan(&app, &repo, &mut out);
     sent(out)
 }
 
 /// The newest listed snapshot that holds a path.
-pub async fn newest_holding(app: &App, repo: &str, source: &Source, path: &str) -> Result<String, Refusal> {
+pub async fn newest_holding(app: &Shared, repo: &str, source: &Source, path: &str) -> Result<String, Refusal> {
     let item = Item { source: source.key.clone(), path: path.to_owned(), snapshot: None, content: None, is_version: false };
-    let (listing, source) = (app.listing(repo)?, source.clone());
-    app.ask(repo, move |index, _| Ok(resolve(index, &listing, &source, &item)?.snapshot)).await
+    let (listing, source, mine, of) = (app.listing(repo)?, source.clone(), app.clone(), repo.to_owned());
+    app.ask(repo, move |index, _| Ok(resolve(&mut Reader::new(&mine, &of, index)?, &listing, &source, &item)?.snapshot)).await
 }
 
 /// `attachment` with a name of any letters.
@@ -548,6 +546,16 @@ fn attached(name: &str) -> Result<HeaderValue, Refusal> {
         .collect();
     let full: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"_.-~/".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
     HeaderValue::from_str(&format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{full}")).map_err(|e| Refusal::failed(e.to_string()))
+}
+
+/// Where a folder is packed before it is downloaded.
+fn downloads(app: &App) -> PathBuf {
+    app.own.data.join("tmp").join("downloads")
+}
+
+/// Takes away what was being packed when the server was ended.
+pub fn clear_downloads(app: &App) {
+    let _ = std::fs::remove_dir_all(downloads(app));
 }
 
 /// A folder that goes with whatever uses it.
@@ -569,8 +577,8 @@ pub async fn download(app: Shared, asked: Asked) -> Answer {
     if record.demo {
         return Err(Refusal::bad("Not available in the demo."));
     }
-    let (listing, from) = (app.listing(&repo)?, Source::new(&source, &app.repos.list().rules));
-    let found = app.ask(&repo, move |index, _| resolve(index, &listing, &from, &item)).await?;
+    let (listing, from, mine, of) = (app.listing(&repo)?, Source::new(&source, &app.repos.list().rules), app.clone(), repo.clone());
+    let found = app.ask(&repo, move |index, _| resolve(&mut Reader::new(&mine, &of, index)?, &listing, &from, &item)).await?;
     let is_folder = found.folder.is_some();
     let summary = json!({"path": path, "snapshot_id": found.snapshot, "type": if is_folder { "d" } else { "f" }});
     app.own.audit.write(&asked.caller().actor, Entry { event: "executed", action: "download", repo: Some(&repo), summary, ..Entry::default() });
@@ -594,12 +602,13 @@ pub async fn download(app: Shared, asked: Asked) -> Answer {
         }
         return Ok(response);
     }
-    let folder = Temporary(app.own.data.join("tmp").join("downloads").join(kopialens_state::random::hex(16)));
+    let folder = Temporary(downloads(&app).join(kopialens_state::random::hex(16)));
     let name = format!("{}.zip", found.name);
     let file = folder.0.join(&name);
     std::fs::create_dir_all(&folder.0).map_err(|e| Refusal::failed(e.to_string()))?;
     let command = crate::kopia::whole(&record, &["restore", &found.restored_from, &file.display().to_string(), "--no-progress"])?;
-    let reply = crate::help::apart(move || crate::kopia::answer(&command, None)).await?;
+    // The folder stays with kopia: whoever asked may go away, and Windows deletes no file that is being written
+    let (reply, folder) = crate::help::apart(move || (crate::kopia::answer(&command, None), folder)).await?;
     let Some(ready) = std::fs::File::open(&file).ok().filter(|_| reply.rc == 0) else {
         let said: String = reply.err.trim().chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(Refusal::failed(if said.is_empty() { "could not build the zip".into() } else { said }));
@@ -630,8 +639,9 @@ pub async fn start_check(app: Shared, asked: Asked) -> Answer {
             checks.remove(&oldest);
         }
     }
+    let mine = app.clone();
     tokio::task::spawn_blocking(move || {
-        let done = work_out(&index, &work, Some(&check), &AtomicBool::new(false)).map_err(|e| match e {
+        let done = Reader::new(&mine, &work.repo, &index).and_then(|mut r| work_out(&mut r, &work, Some(&check), &AtomicBool::new(false))).map_err(|e| match e {
             Refusal::Said(_, text) => text,
             other => format!("{other:?}"),
         });
@@ -640,6 +650,8 @@ pub async fn start_check(app: Shared, asked: Asked) -> Answer {
             plan
         });
         *check.done.lock().unwrap_or_else(PoisonError::into_inner) = Some(done);
+        drop(index);
+        mine.indexes.asked();
     });
     sent(json!({"check_id": id}))
 }

@@ -144,11 +144,14 @@ struct Known {
     notes: HashMap<String, Notes>,
 }
 
+/// Scans that wait for their turn, by disk and lane.
+type Lines = HashMap<(String, Lane), VecDeque<Arc<Scan>>>;
+
 #[derive(Default)]
 pub struct Disk {
     known: Mutex<Known>,
     scans: Mutex<Vec<Arc<Scan>>>,
-    waiting: Mutex<HashMap<(String, Lane), VecDeque<Arc<Scan>>>>,
+    waiting: Mutex<Lines>,
     /// Lanes somebody works on.
     busy: Mutex<Vec<(String, Lane)>>,
     running: (Mutex<usize>, Condvar),
@@ -629,7 +632,7 @@ pub fn children(app: &App, folder: &str) -> Vec<Entry> {
             name: entry.file_name().to_string_lossy().into_owned(),
             is_folder,
             changed: about.modified().map(shown_time).unwrap_or_default(),
-            size: (!is_folder).then(|| about.len()),
+            size: (!is_folder).then_some(about.len()),
             files: (!is_folder).then_some(1),
             state: is_other.then_some("other_disk"),
             counted_at: None,

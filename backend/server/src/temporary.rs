@@ -6,12 +6,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use kopialens_state::{keychain, random};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sysinfo::{Pid, ProcessesToUpdate, System};
 
 use crate::repos::Repo;
 use crate::web::Client;
@@ -40,7 +42,27 @@ pub struct Wish<'a> {
     pub password: Option<&'a str>,
 }
 
+/// What such a server calls itself towards kopia. Its folder begins with that, too.
+pub const FOR_READING: &str = "kopialens-read";
+pub const FOR_EDITING: &str = "kopialens-edit";
+
 struct Folder(PathBuf);
+
+impl Folder {
+    /// Named after this process, so that somebody can tell later whether it is still in use.
+    fn new(name: &str) -> std::io::Result<Folder> {
+        let folder = std::env::temp_dir().join(format!("{name}-{}-{}", std::process::id(), random::hex(6)));
+        #[allow(unused_mut)]
+        let mut make = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            make.mode(0o700);
+        }
+        make.create(&folder)?;
+        Ok(Folder(folder))
+    }
+}
 
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -48,8 +70,34 @@ impl Drop for Folder {
     }
 }
 
+/// Takes away the folders of processes that were ended: their copy of the connection holds the keys to the storage.
+pub fn clear_left_over() {
+    let owner = |name: &str| -> Option<Pid> {
+        let rest = [FOR_READING, FOR_EDITING].iter().find_map(|n| name.strip_prefix(n)?.strip_prefix('-'))?;
+        let (id, code) = rest.split_once('-')?;
+        (code.len() == 12 && code.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.parse().ok().map(Pid::from_u32))?
+    };
+    let found = fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten();
+    let found: Vec<(PathBuf, Pid)> = found.filter_map(|e| Some((e.path(), owner(e.file_name().to_str()?)?))).collect();
+    let mut system = System::new();
+    system.refresh_processes(ProcessesToUpdate::Some(&found.iter().map(|f| f.1).collect::<Vec<_>>()), false);
+    for (folder, id) in found {
+        let made = fs::metadata(&folder).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        // Another process can have got the number since
+        if system.process(id).is_some_and(|p| p.start_time() <= made) {
+            continue;
+        }
+        match fs::remove_dir_all(&folder) {
+            Ok(()) => tracing::info!("took away {}, left over by a process that was ended", folder.display()),
+            // Another KopiaLens that starts at the same moment was quicker
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::warn!("{} is left over and couldn't be removed: {e}", folder.display()),
+        }
+    }
+}
+
 pub struct Temporary {
-    server: Child,
+    server: Mutex<Child>,
     pub client: Client,
     _folder: Folder,
 }
@@ -91,8 +139,7 @@ impl Temporary {
         let said = |e: &dyn std::fmt::Display| Failed::Said(e.to_string());
         let original = coexist::connection_file(repo);
         let password = wish.password.map(str::to_owned).or_else(|| saved_password(&original)).ok_or(Failed::NeedsPassword)?;
-        let folder = Folder(std::env::temp_dir().join(format!("{}-{}", wish.name, random::hex(6))));
-        fs::create_dir_all(&folder.0).map_err(|e| said(&e))?;
+        let folder = Folder::new(wish.name).map_err(|e| said(&e))?;
         let mut copy = connection(&original).map_err(Failed::Said)?;
         copy["hostname"] = json!(wish.name);
         if wish.only_reads {
@@ -119,7 +166,7 @@ impl Temporary {
         let server = command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| said(&e))?;
         let client = Client::busy(&format!("http://127.0.0.1:{port}"), "kopia", &own, wish.at_once);
         // From here on it is ended whatever happens
-        let mut me = Temporary { server, client, _folder: folder };
+        let me = Temporary { server: Mutex::new(server), client, _folder: folder };
         let begun = Instant::now();
         while !me.client.get("/api/v1/repo/status").is_ok_and(|s| s["connected"] == true) {
             if me.is_over() {
@@ -133,20 +180,25 @@ impl Temporary {
         Ok(me)
     }
 
-    pub fn is_over(&mut self) -> bool {
-        !matches!(self.server.try_wait(), Ok(None))
+    fn process(&self) -> MutexGuard<'_, Child> {
+        self.server.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn is_over(&self) -> bool {
+        !matches!(self.process().try_wait(), Ok(None))
     }
 }
 
 impl Drop for Temporary {
     fn drop(&mut self) {
         // It ends by itself once nothing can be written to it any more
-        drop(self.server.stdin.take());
+        drop(self.process().stdin.take());
         let asked = Instant::now();
         while !self.is_over() {
             if asked.elapsed() > FAREWELL {
-                let _ = self.server.kill();
-                let _ = self.server.wait();
+                let mut server = self.process();
+                let _ = server.kill();
+                let _ = server.wait();
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));

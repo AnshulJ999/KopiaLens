@@ -90,11 +90,33 @@ impl Listener for Door {
     }
 }
 
+/// Whether another program answers on this port here. Windows and macOS let two programs have it at once, one for all
+/// of the computer's addresses and one for a single one, so that taking it says nothing.
+pub fn is_taken(port: u16) -> bool {
+    const PATIENCE: Duration = Duration::from_millis(400);
+    #[cfg(windows)]
+    {
+        use socket2::{Domain, Socket, Type};
+        // Windows takes long to refuse a knock. This is refused at once when anybody has the port, under any address.
+        let all_to_itself = || -> io::Result<()> {
+            let socket = Socket::new(Domain::IPV4, Type::STREAM, None)?;
+            socket.set_exclusive_address(true)?;
+            socket.bind(&SocketAddr::from(([0, 0, 0, 0], port)).into())
+        };
+        if all_to_itself().is_ok() {
+            return false;
+        }
+    }
+    std::net::TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), PATIENCE).is_ok()
+}
+
 fn config(cert: &Path, key: &Path) -> Result<ServerConfig, String> {
     let read = |e: &dyn std::fmt::Display| e.to_string();
     let chain: Vec<CertificateDer> = CertificateDer::pem_file_iter(cert).and_then(Iterator::collect).map_err(|e| read(&e))?;
     let key = PrivateKeyDer::from_pem_file(key).map_err(|e| read(&e))?;
-    let mut config = ServerConfig::builder().with_no_client_auth().with_single_cert(chain, key).map_err(|e| read(&e))?;
+    let ciphers = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(ciphers).with_safe_default_protocol_versions().map_err(|e| read(&e))?;
+    let mut config = config.with_no_client_auth().with_single_cert(chain, key).map_err(|e| read(&e))?;
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(config)
 }

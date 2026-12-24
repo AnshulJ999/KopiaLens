@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::asked::{Asked, Body};
 use crate::free;
+use crate::fresh::Reader;
 use crate::kopia::{self, Match};
 use crate::licence::{Feature, allows};
 use crate::listing::Listing;
@@ -139,7 +140,8 @@ fn asked_files(b: &mut Body) -> AskedFiles {
         Some("filename") => Some(Match::Name),
         _ => None,
     };
-    let sources = b.value.get("sources").and_then(Value::as_array).map(|s| s.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    // Only a missing list means every source: one that can't be read is refused, or it would reach further than asked
+    let sources = if b.value["sources"].is_null() { None } else { Some(b.texts("sources")) };
     (repo, files, by, sources)
 }
 
@@ -161,6 +163,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let asks = Asks { repo: repo.clone(), files, by, sources };
     let removes = method == "remove";
     let listing = if removes { None } else { Some(app.listing(&repo)?) };
+    let mine = app.clone();
     let mut out = app
         .ask(&repo, move |index, _| {
             let picked = Picked::new(index, asks.files.clone())?;
@@ -185,7 +188,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
             });
             match &listing {
                 None => removal(index, &of, &asks, &picked, if cap == 0 { LISTED } else { cap.min(ALL) }, &mut out)?,
-                Some(listing) => whole_snapshots(index, listing, &of, &asks, &picked, copies, candidates, &mut out)?,
+                Some(listing) => whole_snapshots(&mut Reader::new(&mine, &of.id, index)?, listing, &of, &asks, &picked, copies, candidates, &mut out)?,
             }
             Ok(out)
         })
@@ -228,7 +231,7 @@ fn removal(index: &Index, repo: &crate::repos::Repo, asks: &Asks, picked: &Picke
 
 #[allow(clippy::too_many_arguments)]
 fn whole_snapshots(
-    index: &Index,
+    reader: &mut Reader,
     listing: &Listing,
     repo: &crate::repos::Repo,
     asks: &Asks,
@@ -237,6 +240,7 @@ fn whole_snapshots(
     candidates: Vec<String>,
     out: &mut Value,
 ) -> Result<(), Refusal> {
+    let index = reader.index();
     let mut scope = asks.sources.clone().unwrap_or(candidates);
     scope.sort_unstable();
     scope.dedup();
@@ -269,8 +273,15 @@ fn whole_snapshots(
     for (source, paths) in &wanted {
         let mut paths: Vec<&String> = paths.iter().collect();
         paths.sort_unstable();
+        let Some(from) = index.find_source(source).map(|s| &index.sources[s]) else { continue };
         for path in paths {
-            for h in holding(index, listing, source, path)? {
+            let held = holding(reader, listing, from, path)?;
+            if let Some((_, why)) = held.unknown.first() {
+                let these = crate::starting::counted(held.unknown.len(), "snapshot");
+                let text = format!("KopiaLens can't look into {these} of {source}, so it can't tell which snapshots hold these files. Remove only the files instead. ({why})");
+                return Err(Refusal::failed(text));
+            }
+            for h in held.holders {
                 if !picked.holds(source, path) && !own.contains(&h.object) {
                     continue;
                 }
@@ -464,6 +475,8 @@ pub struct Planned {
     pub files: usize,
     pub size: u64,
     pub packed: u64,
+    /// Files that weren't picked and go with them, because they have the same name or content.
+    pub others: u64,
     /// Some of the files, for whoever has to approve it.
     pub sample: Vec<String>,
 }
@@ -485,6 +498,11 @@ impl Planned {
 
     pub fn is_everywhere(&self) -> bool {
         self.sources.is_none()
+    }
+
+    /// How many sources it reaches. `None`: every one.
+    pub fn reach(&self) -> Option<usize> {
+        self.sources.as_ref().map(Vec::len)
     }
 }
 
@@ -539,7 +557,7 @@ struct PlanAsks {
 }
 
 fn plan_asks(b: &mut Body, most: usize) -> Result<PlanAsks, Refusal> {
-    let number = |b: &Body, name: &str| b.value.get(name).and_then(Value::as_f64).unwrap_or(0.0);
+    let number = |b: &mut Body, name: &str| if b.value[name].is_null() { 0.0 } else { b.number(name, 0.0) };
     let (min_gb, over_gb, max_gb) = (number(b, "min_gb"), number(b, "over_gb"), number(b, "max_gb"));
     let date = |b: &mut Body, name: &str| -> Result<Option<i64>, Refusal> {
         let Some(text) = b.text(name) else { return Ok(None) };
@@ -575,10 +593,7 @@ fn plan_asks(b: &mut Body, most: usize) -> Result<PlanAsks, Refusal> {
         || first_from.is_some()
         || filter.min_versions != 0
         || filter.at_paths != 0;
-    let parts = b.value.get("parts").and_then(Value::as_array).map(|list| {
-        let part = |p: &Value| (p["source"].as_str().filter(|s| !s.is_empty()).map(str::to_owned), p["prefix"].as_str().unwrap_or_default().to_owned());
-        distinct_parts(list.iter().map(part).collect())
-    });
+    let parts = (!b.value["parts"].is_null()).then(|| distinct_parts(b.objects("parts", |p| (p.text("source"), p.text("prefix").unwrap_or_default()))));
     let prefix = b.text("prefix");
     let none = |n: usize| (n > 0).then_some(n);
     let asks = PlanAsks {
@@ -885,6 +900,7 @@ pub async fn remove_plan(app: Shared, asked: Asked) -> Answer {
                 files: t.files.len(),
                 size: t.files.iter().map(|f| f.size).sum(),
                 packed: t.files.iter().map(|f| f.packed).sum(),
+                others: ["filename_extra_count", "content_extra_count"].iter().filter_map(|n| out[*n].as_u64()).sum(),
                 sample: t.files.iter().take(10).map(|f| f.path(index)).collect(),
             };
             Ok((out, Some(plan)))

@@ -7,6 +7,7 @@ use kopialens_state::reach::Access;
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::jobs::Kind;
 use crate::policies::field_changes;
 
 fn with_commas(n: usize) -> String {
@@ -64,11 +65,34 @@ impl Fact for Described {
     }
 }
 
-fn deletion(kind: &str, params: &Value, place: &str, out: &mut Described) {
+fn size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let (mut value, mut unit) = (bytes as f64, 0);
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 { format!("{value:.0} B") } else { format!("{value:.1} {}", UNITS[unit]) }
+}
+
+fn deletion(app: &App, repo: &str, kind: &str, params: &Value, place: &str, out: &mut Described) {
     match kind {
         "remove_files" => {
-            out.label = format!("Remove files from the backups in {place}");
-            out.fact("Plan", "expired or not found: the removal will be refused");
+            let Some(plan) = app.removals.get(text(&params["plan_token"]), repo) else {
+                out.label = format!("Remove files from the backups in {place}");
+                return out.fact("Plan", "expired or not found: the removal will be refused");
+            };
+            out.label = format!("Remove {} from the backups in {place}", counted(plan.files, "file"));
+            out.detail = format!("Frees about {} of backup storage.", size(plan.packed));
+            out.fact("Files", with_commas(plan.files));
+            out.fact("Frees", format!("{} of backup storage", size(plan.packed)));
+            out.fact("File data", size(plan.size));
+            out.fact("Backed-up folders", plan.reach().map_or_else(|| "every one".into(), |n| counted(n, "folder")));
+            if plan.others > 0 {
+                out.fact("Also removed with them", format!("{} (same name or same content)", counted(plan.others as usize, "other file")));
+            }
+            out.sample = plan.sample.iter().map(|p| json!(p)).collect();
+            out.sample_total = plan.files as u64;
         }
         "snapshot_delete" => {
             let ids = params["snapshot_ids"].as_array().cloned().unwrap_or_default();
@@ -144,22 +168,22 @@ pub fn described(app: &App, sent: &Sent) -> Described {
     let of = |value: &Value, other: &str| if text(value).is_empty() { other.to_owned() } else { text(value).to_owned() };
     match (sent.method, sent.route) {
         ("POST", "/api/jobs/start") => {
-            let (kind, params) = (text(&body["kind"]), &body["params"]);
+            let (kind, params, repo) = (text(&body["kind"]), &body["params"], repo.unwrap_or_default());
             let writes = params["writes"].as_array().cloned().unwrap_or_default();
             match kind {
-                "remove_files" | "snapshot_delete" | "prune_versions" | "source_delete" => deletion(kind, params, &place, &mut out),
+                "remove_files" | "snapshot_delete" | "prune_versions" | "source_delete" => deletion(app, repo, kind, params, &place, &mut out),
                 "policy_write" if !text(&params["then"]["kind"]).is_empty() => {
-                    deletion(text(&params["then"]["kind"]), &params["then"]["params"], &place, &mut out);
+                    deletion(app, repo, text(&params["then"]["kind"]), &params["then"]["params"], &place, &mut out);
                     let mut rest = out.label.chars();
                     let first = rest.next().map(|c| c.to_lowercase().to_string()).unwrap_or_default();
                     out.label = format!("Save policies, then: {first}{}", rest.as_str());
-                    policies(app, repo.unwrap_or_default(), &writes, &mut out);
+                    policies(app, repo, &writes, &mut out);
                 }
                 "policy_write" => {
                     out.label = format!("Save policies in {place} that lower retention or remove a policy");
-                    policies(app, repo.unwrap_or_default(), &writes, &mut out);
+                    policies(app, repo, &writes, &mut out);
                 }
-                _ => out.label = format!("Start \"{kind}\" in {place}"),
+                _ => out.label = format!("Start \"{}\" in {place}", Kind::named(kind).map_or(kind, |k| k.label)),
             }
         }
         ("POST", "/api/policies/save") => {

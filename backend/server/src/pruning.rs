@@ -6,19 +6,20 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::StatusCode;
 use kopialens_index::browse::per_source;
-use kopialens_index::column::NONE;
 use kopialens_index::history::IdTexts;
-use kopialens_index::holding::{Held, names_below};
+use kopialens_index::holding::names_below;
 use kopialens_index::index::Index;
 use kopialens_index::outliers::outliers;
 use kopialens_index::panel::Whole;
 use kopialens_index::prune::{Part, Plan};
 use kopialens_index::scope::Scope;
+use kopialens_index::source::{PathRules, Source};
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
 use crate::free;
-use crate::listing::{Listing, Snapshot, in_index};
+use crate::fresh::{Entry, Folder, Reader, Thing, own_folder};
+use crate::listing::{Listing, Snapshot};
 use crate::refusal::Refusal;
 use crate::snapshots::{Holder, holding, sources_with_file};
 use crate::{Answer, Shared, sent, times};
@@ -65,6 +66,7 @@ struct Shown {
     plan: Plan,
     rows: Vec<Row>,
     stored: u64,
+    is_uncertain: bool,
 }
 
 impl Plans {
@@ -89,6 +91,10 @@ struct Row {
     /// With each one's source, the oldest first. `true`: the folder is the source's own, so that the snapshot
     /// itself would go.
     snapshots: Vec<(String, Snapshot, bool)>,
+    /// It came after the last index, so not everything it takes is known.
+    is_new: bool,
+    /// kopia couldn't read what it holds.
+    is_unread: bool,
 }
 
 /// The sources of one user and computer that hold a path, whether it is a folder, and the other sources.
@@ -115,10 +121,17 @@ fn holders_of(index: &Index, source: Option<&str>, path: &str) -> (Vec<String>, 
     (mine, is_folder, others)
 }
 
-fn part(source: u32, held: Held) -> (u32, Part) {
-    match held {
-        Held::Folder { folder, .. } => (source, Part::Folder(folder)),
-        Held::File { object, .. } => (source, Part::File(object)),
+/// What an entry stands for in the prices. A folder since the last index counts as the one before it in its source, or
+/// that one would seem to free what this one still holds. `before`: that one, per source.
+fn part(source: Option<u32>, entry: &Entry, before: &mut HashMap<u32, u32>) -> Option<(u32, Part)> {
+    let source = source?;
+    match &entry.thing {
+        Thing::Folder { at: Folder::Known(folder), .. } => {
+            before.insert(source, *folder);
+            Some((source, Part::Folder(*folder)))
+        }
+        Thing::Folder { .. } => before.get(&source).map(|folder| (source, Part::Folder(*folder))),
+        Thing::File { object, .. } => object.map(|object| (source, Part::File(object))),
     }
 }
 
@@ -131,8 +144,9 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     }
     let listing = app.listing(&repo)?;
     let index = app.indexes.get(&repo).await?;
-    let target = path.clone();
-    let made = tokio::task::spawn_blocking(move || work_out(&index, &listing, source.as_deref(), &target)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let (target, mine, of) = (path.clone(), app.clone(), repo.clone());
+    let work = move || work_out(&mut Reader::new(&mine, &of, &index)?, &listing, &mine.repos.list().rules, source.as_deref(), &target);
+    let made = tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))??;
     let Some(made) = made else { return sent(json!({"found": false})) };
     let token = app.new_token(32);
     let alone = made.plan.alone();
@@ -156,8 +170,8 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
                 "retention": retention,
                 "elsewhere": made.elsewhere[i],
                 "whole_snapshot": r.snapshots.iter().any(|s| s.2),
-                "unreadable": false,
-                "since_index": false,
+                "unreadable": r.is_unread,
+                "since_index": r.is_new,
                 "snapshots": r.snapshots.iter().map(|(source, s, _)| json!({"id": s.id, "source": source, "start_time": s.start, "pinned": s.is_pinned()})).collect::<Vec<_>>(),
             })
         })
@@ -167,7 +181,8 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
         "holders": made.holders, "other_machines": made.others, "stored": stored, "unknown": made.plan.unknown, "rows": rows,
     });
     free::prune_plan(&app, &repo, &mut answer);
-    app.plans.keep(token, Shown { repo, plan: made.plan, rows: made.rows, stored });
+    app.plans.keep(token, Shown { repo, plan: made.plan, rows: made.rows, stored, is_uncertain: made.is_uncertain });
+    app.indexes.asked();
     sent(answer)
 }
 
@@ -178,66 +193,65 @@ struct Made {
     rows: Vec<Row>,
     elsewhere: Vec<bool>,
     plan: Plan,
+    /// Some snapshot can't be looked into. It may hold more of this than is counted.
+    is_uncertain: bool,
 }
 
-fn work_out(index: &Index, listing: &Listing, source: Option<&str>, path: &str) -> Result<Option<Made>, Refusal> {
+fn work_out(reader: &mut Reader, listing: &Listing, rules: &HashMap<String, PathRules>, source: Option<&str>, path: &str) -> Result<Option<Made>, Refusal> {
+    let index = reader.index();
     let (holders, is_folder, others) = holders_of(index, source, path);
     if holders.is_empty() {
         return Ok(None);
     }
     // Every snapshot that holds it, with what stands there
     let mut found: Vec<(String, Holder, bool)> = vec![];
+    let mut is_uncertain = false;
     for holder in &holders {
-        let s = index.find_source(holder);
-        let is_own = is_folder && s.is_some_and(|s| names_below(&index.sources[s], path).is_some_and(|n| n.is_empty()));
-        if is_own {
-            for snapshot in listing.get(holder).unwrap_or_default().iter().filter(|s| s.root.is_some()) {
-                let folder = index.snapshots.root[in_index(index, holder, &snapshot.id)?];
-                if folder == NONE {
-                    return Err(Refusal::NotOurs);
-                }
-                let about = kopialens_index::history::Summaries::new(index)?.of(folder)?;
-                let held = Held::Folder { entry: 0, folder };
-                let object = snapshot.root.clone().unwrap_or_default();
-                found.push((holder.clone(), Holder { snapshot: snapshot.clone(), held, object, size: about.size.max(0) as u64, files: about.files.max(0) as u64 }, true));
+        let from = Source::new(holder, rules);
+        if is_folder && names_below(&from, path).is_some_and(|n| n.is_empty()) {
+            let listed: Vec<&Snapshot> = listing.get(holder).unwrap_or_default().iter().filter(|s| s.root.is_some()).collect();
+            for (snapshot, at) in listed.iter().zip(reader.roots(holder, &listed)?) {
+                let entry = own_folder(at, snapshot);
+                found.push((holder.clone(), Holder { snapshot: (*snapshot).clone(), object: snapshot.root.clone().unwrap_or_default(), entry }, true));
             }
             continue;
         }
-        let held = holding(index, listing, holder, path)?.into_iter().filter(|h| match h.held {
-            Held::Folder { .. } => is_folder,
-            Held::File { .. } => !is_folder,
-        });
-        found.extend(held.map(|h| (holder.clone(), h, false)));
+        let held = holding(reader, listing, &from, path)?;
+        is_uncertain |= !held.unknown.is_empty();
+        found.extend(held.holders.into_iter().filter(|h| h.entry.is_folder() == is_folder).map(|h| (holder.clone(), h, false)));
     }
     if found.is_empty() {
         return Ok(None);
     }
-    let number = |source: &str| index.find_source(source).unwrap_or_default() as u32;
+    let mut before = HashMap::new();
     found.sort_by(|a, b| (&a.1.snapshot.start, &a.1.snapshot.id).cmp(&(&b.1.snapshot.start, &b.1.snapshot.id)));
     let (mut rows, mut parts): (Vec<Row>, Vec<Vec<(u32, Part)>>) = (vec![], vec![]);
     let mut place: HashMap<String, usize> = HashMap::new();
     for (source, h, is_own) in found {
-        let what = part(number(&source), h.held);
+        let what = part(index.find_source(&source).map(|s| s as u32), &h.entry, &mut before);
+        let (is_new, is_unread) = match &h.entry.thing {
+            Thing::Folder { at, .. } => (matches!(at, Folder::New(_)), *at == Folder::Unread),
+            Thing::File { object, .. } => (object.is_none(), false),
+        };
         let known = if is_folder { None } else { place.get(&h.object).copied() };
-        match known {
-            Some(i) => {
-                rows[i].snapshots.push((source, h.snapshot, is_own));
-                if !parts[i].contains(&what) {
-                    parts[i].push(what);
-                }
-            }
-            None => {
-                place.insert(h.object.clone(), rows.len());
-                rows.push(Row { object: h.object, size: h.size, files: is_folder.then_some(h.files), snapshots: vec![(source, h.snapshot, is_own)] });
-                parts.push(vec![what]);
-            }
+        let i = known.unwrap_or_else(|| {
+            place.insert(h.object.clone(), rows.len());
+            rows.push(Row { object: h.object, size: h.entry.size, files: is_folder.then(|| h.entry.files()), snapshots: vec![], is_new, is_unread });
+            parts.push(vec![]);
+            rows.len() - 1
+        });
+        rows[i].snapshots.push((source, h.snapshot, is_own));
+        if let Some(what) = what.filter(|w| !parts[i].contains(w)) {
+            parts[i].push(what);
         }
     }
     let inside: Vec<bool> = index.sources.iter().map(|s| holders.contains(&s.key)).collect();
     let scope = if is_folder { Scope::path(index, path) } else { exactly(index, path) };
     let plan = Plan::new(index, &parts, &scope, &inside)?;
     let elsewhere = parts.iter().map(|p| p.iter().any(|(_, part)| matches!(part, Part::File(o) if plan.is_elsewhere(*o)))).collect();
-    Ok(Some(Made { is_folder, holders, others, rows, elsewhere, plan }))
+    // Of a source the index doesn't have yet nobody knows whether it holds the same data
+    let is_uncertain = is_uncertain || rows.iter().any(|r| r.is_unread) || listing.sources.iter().any(|(key, s)| !s.is_empty() && index.find_source(key).is_none());
+    Ok(Some(Made { is_folder, holders, others, rows, elsewhere, plan, is_uncertain }))
 }
 
 /// The one file at a path, as it is written.
@@ -272,7 +286,7 @@ pub async fn price(app: Shared, asked: Asked) -> Answer {
     let commands: Vec<Value> = order.iter().map(|o| json!({"obj": o, "snapshot_ids": ids[o]})).collect();
     tracing::debug!("priced {} row(s) of a plan in repository {}", ticked.len(), shown.repo);
     let mut out = json!({
-        "frees": frees, "unknown": shown.plan.unknown, "uncertain": false, "remove": ticked.len(), "keep": shown.rows.len() - ticked.len(),
+        "frees": frees, "unknown": shown.plan.unknown, "uncertain": shown.is_uncertain, "remove": ticked.len(), "keep": shown.rows.len() - ticked.len(),
         "stays": shown.stored - frees, "snapshots": ticked.iter().map(|i| shown.rows[*i].snapshots.len()).sum::<usize>(), "commands": commands,
     });
     free::prune_price(&app, &shown.repo, &mut out);

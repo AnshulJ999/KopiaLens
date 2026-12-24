@@ -52,7 +52,7 @@ impl Refusal {
 impl From<Error> for Refusal {
     fn from(e: Error) -> Self {
         match e {
-            Error::NotHeld => Refusal::NotOurs,
+            Error::NotHeld => Refusal::failed(e.to_string()),
             other => Refusal::Index(other),
         }
     }

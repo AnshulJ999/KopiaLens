@@ -274,10 +274,8 @@ fn link_target(sh: &Shared, path: &Path) -> Option<(fs::Metadata, bool)> {
         return Some((meta, false));
     }
     let target = fs::canonicalize(path).ok()?;
-    if let Some(parent) = path.parent().and_then(|p| fs::canonicalize(p).ok()) {
-        if parent.starts_with(&target) {
-            return None;
-        }
+    if path.parent().and_then(|p| fs::canonicalize(p).ok()).is_some_and(|parent| parent.starts_with(&target)) {
+        return None;
     }
     if !sh.links.lock().unwrap_or_else(PoisonError::into_inner).insert(target) {
         return None;

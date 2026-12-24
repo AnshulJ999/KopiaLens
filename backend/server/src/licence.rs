@@ -139,7 +139,7 @@ impl Licences {
 
     fn rules(&self) -> Rules {
         let banned = REVOKED.iter().map(|id| (*id).to_owned()).chain(self.revoked()).collect();
-        let major = env!("CARGO_PKG_VERSION_MAJOR").parse().ok();
+        let major = crate::version::major();
         Rules { product: PRODUCT.into(), keys: KEYS.iter().map(|(name, key)| ((*name).to_owned(), (*key).to_owned())).collect(), banned, major }
     }
 

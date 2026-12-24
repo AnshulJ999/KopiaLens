@@ -1792,6 +1792,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kopialens-files"
+version = "0.0.0"
+
+[[package]]
 name = "kopialens-index"
 version = "0.0.0"
 dependencies = [
@@ -1801,6 +1805,7 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "hashbrown 0.17.2",
+ "kopialens-files",
  "memchr",
  "parquet",
  "rayon",
@@ -1839,6 +1844,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "socket2",
  "sysinfo",
  "thiserror",
  "time",
@@ -1869,6 +1875,7 @@ dependencies = [
  "ipnet",
  "jiff",
  "keyring",
+ "kopialens-files",
  "pbkdf2",
  "serde",
  "serde_json",

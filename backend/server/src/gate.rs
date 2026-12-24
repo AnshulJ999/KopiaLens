@@ -200,7 +200,9 @@ async fn permitted(app: &Shared, mut caller: Caller, path: &str, request: Reques
 
     let by_mode = || -> Result<(), Box<Response>> {
         let Some(need) = permissions::needed(&method, path, &sent).filter(|_| is_gated) else { return Ok(()) };
-        let repo = query.get("repo").map(String::as_str).or_else(|| sent["repo"].as_str()).filter(|r| !r.is_empty());
+        // The address and the body can name different ones: then the stricter counts, whichever the route goes by
+        let named = [query.get("repo").map(String::as_str), sent["repo"].as_str()].into_iter().filter(|r| r.is_some_and(|r| !r.is_empty()));
+        let repo = named.min_by_key(|r| app.mode(*r)).flatten();
         if app.mode(repo) >= need { Ok(()) } else { Err(Box::new(said(StatusCode::FORBIDDEN, json!({"detail": app.why_not(repo, need)})))) }
     };
     if let Some(token) = &caller.token {
@@ -239,6 +241,8 @@ fn waits(app: &Shared, token: &Token, sent: &Sent) -> Response {
         let shown = own.approvals.ask(token, sent, described(app, sent));
         let summary = json!({"id": shown["id"], "label": shown["label"], "route": format!("{} {}", sent.method, sent.route)});
         own.audit.write(&format!("token:{}", token.name), kopialens_state::audit::Entry { event: "requested", action: "approval", summary, ..Default::default() });
+        let body = format!("API token \"{}\" asks to: {}. Approve or deny it in KopiaLens, Settings > API tokens.", token.name, shown["label"].as_str().unwrap_or_default());
+        crate::engine::alert(app, None, "warn", "Approval needed", &body);
         shown
     });
     let (id, label) = (shown["id"].as_str().unwrap_or_default(), shown["label"].as_str().unwrap_or_default());

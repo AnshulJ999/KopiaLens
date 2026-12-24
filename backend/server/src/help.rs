@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::asked::Asked;
 use crate::refusal::Refusal;
-use crate::{Answer, App, Shared, checkin, host, sent, web};
+use crate::{Answer, App, Shared, changelog, checkin, host, sent, web};
 
 const FEEDBACK: &str = "https://checkin.kopialens.com/v1/feedback";
 
@@ -133,17 +133,56 @@ pub async fn info(app: Shared, _: Asked) -> Answer {
     ];
     let work = move || {
         json!({
-            "version": env!("CARGO_PKG_VERSION"), "install_type": checkin::kind_of_install(), "os": checkin::system(), "pro": app.licences.current().state == State::Active,
+            "version": crate::version::VERSION, "install_type": checkin::kind_of_install(), "os": checkin::system(), "pro": app.licences.current().state == State::Active,
             "access": app.own.started.access.name(),
             "links": {
                 "docs": link("KOPIALENS_DOCS_URL", "https://kopialens.com/docs"), "repo": project, "issues": format!("{}/issues/new/choose", project.trim_end_matches('/')),
                 "support_email": link("KOPIALENS_SUPPORT_EMAIL", "support@kopialens.com"), "discord": link("KOPIALENS_DISCORD_URL", "https://discord.gg/22EU4cqEf6"),
                 "support": support.iter().map(|(label, url, icon)| json!({"label": label, "url": url, "icon": icon})).collect::<Vec<_>>(),
             },
-            "update": checkin::status(&app),
+            "update": checkin::status(&app), "changes_unseen": checkin::has_unseen_changes(&app),
         })
     };
     sent(apart(work).await?)
+}
+
+/// What changed, the newest version first: in this version and those since the changes were shown last, or in the update
+/// that is out. `read` is false when an update's notes can't be read right now.
+pub async fn changes(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let of = q.text_or("of", "installed");
+    q.checked()?;
+    let work = move || {
+        let versions = match of.as_str() {
+            "installed" => Some(changelog::own(checkin::changes_since(&app).filter(|_| checkin::has_unseen_changes(&app)).as_deref())),
+            "update" => checkin::status(&app)["latest"].as_str().and_then(|latest| changelog::of_update(&app, latest)),
+            other => {
+                let wrong = json!({"type": "literal_error", "loc": ["query", "of"], "msg": "Input should be 'installed' or 'update'", "input": other, "ctx": {"expected": "'installed' or 'update'"}});
+                return Err(Refusal::Wrong(vec![wrong]));
+            }
+        };
+        Ok(json!({"read": versions.is_some(), "versions": versions.unwrap_or_default()}))
+    };
+    sent(apart(work).await??)
+}
+
+pub async fn changes_seen(app: Shared, _: Asked) -> Answer {
+    apart(move || checkin::note_changes_seen(&app)).await?;
+    sent(json!({"ok": true}))
+}
+
+pub async fn skip_update(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let version = b.needed("version");
+    b.checked()?;
+    let work = move || {
+        if checkin::status(&app)["latest"] != json!(version) {
+            return Err(Refusal::bad("Another version is out by now. Look again."));
+        }
+        checkin::skip_version(&app, &version);
+        Ok(json!({"ok": true, "update": checkin::status(&app)}))
+    };
+    sent(apart(work).await??)
 }
 
 pub async fn check_updates(app: Shared, _: Asked) -> Answer {
@@ -181,7 +220,7 @@ pub async fn feedback(_: Shared, asked: Asked) -> Answer {
     }
     let body = json!({
         "message": message, "email": Some(email.trim()).filter(|e| !e.is_empty()), "rating": Some(rating).filter(|r| (1..=5).contains(r)), "quote": may_quote,
-        "version": env!("CARGO_PKG_VERSION"), "install_type": checkin::kind_of_install(), "os": checkin::system(),
+        "version": crate::version::VERSION, "install_type": checkin::kind_of_install(), "os": checkin::system(),
     });
     let address = variable("KOPIALENS_FEEDBACK_URL").unwrap_or_else(|| FEEDBACK.into());
     let answer = apart(move || web::ask(&address, &body, Duration::from_secs(15))).await?;

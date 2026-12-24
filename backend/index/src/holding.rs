@@ -35,8 +35,17 @@ fn strip_folded<'a>(path: &'a str, root: &str) -> Option<&'a str> {
 /// What stands at a path in one snapshot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Held {
-    Folder { entry: u32, folder: u32 },
-    File { object: u32, is_link: bool, time: i64 },
+    Folder {
+        entry: u32,
+        folder: u32,
+    },
+    File {
+        object: u32,
+        is_link: bool,
+        time: i64,
+    },
+    /// A folder on the way couldn't be read when the index was made, so nobody knows.
+    Unknown,
 }
 
 /// Looks paths up in snapshots. Folders that didn't change between snapshots are looked at once.
@@ -68,7 +77,7 @@ impl<'a> Finder<'a> {
         let mut at = root;
         for (i, name) in above.iter().enumerate() {
             if at == NONE {
-                return Err(Error::NotHeld);
+                return Ok(Some(Held::Unknown));
             }
             let next = match self.subs.get(&(at, i)) {
                 Some(known) => *known,
@@ -86,7 +95,7 @@ impl<'a> Finder<'a> {
             at = folder;
         }
         if at == NONE {
-            return Err(Error::NotHeld);
+            return Ok(Some(Held::Unknown));
         }
         if let Some(known) = self.ends.get(&at) {
             return Ok(*known);
@@ -140,14 +149,12 @@ pub fn places(index: &Index, rows: &[usize], names: &HashSet<u32>, objects: &Has
         let held: Vec<Option<u32>> = if below.is_empty() {
             roots.into_iter().map(Some).collect()
         } else {
-            finder
-                .find(&roots, &below, !key.case_sensitive)?
-                .into_iter()
-                .map(|h| match h {
-                    Some(Held::Folder { folder, .. }) if folder != NONE => Some(folder),
-                    _ => None,
-                })
-                .collect()
+            let folder = |h: Option<Held>| match h {
+                Some(Held::Folder { folder, .. }) if folder != NONE => Ok(Some(folder)),
+                Some(Held::Unknown) => Err(Error::NotHeld),
+                _ => Ok(None),
+            };
+            finder.find(&roots, &below, !key.case_sensitive)?.into_iter().map(folder).collect::<Result<_>>()?
         };
         let mut found: HashMap<u32, Vec<u32>> = HashMap::default();
         for (snapshot, folder) in snapshots.into_iter().zip(held) {

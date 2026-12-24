@@ -246,7 +246,8 @@ pub async fn open(app: Shared, asked: Asked) -> Answer {
             std::thread::spawn(move || {
                 for _ in 0..60 {
                     if Path::new(&target).exists() {
-                        return drop(folders::show(&target));
+                        folders::show(&target);
+                        return;
                     }
                     std::thread::sleep(Duration::from_millis(500));
                 }
@@ -346,9 +347,13 @@ pub async fn unmount(app: Shared, asked: Asked) -> Answer {
     sent(json!({"ok": apart(move || end(&app, id)).await?}))
 }
 
+/// Ends every mount and returns how many there were.
+pub fn end_all(app: &App) -> usize {
+    active(app).iter().filter_map(|m| u32::try_from(m["pid"].as_u64()?).ok()).filter(|id| end(app, *id)).count()
+}
+
 pub async fn unmount_all(app: Shared, _: Asked) -> Answer {
-    let work = move || active(&app).iter().filter_map(|m| u32::try_from(m["pid"].as_u64()?).ok()).filter(|id| end(&app, *id)).count();
-    sent(json!({"unmounted": apart(work).await?}))
+    sent(json!({"unmounted": apart(move || end_all(&app)).await?}))
 }
 
 /// Shows a mount again, at the place it was opened for.

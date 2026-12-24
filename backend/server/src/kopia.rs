@@ -160,7 +160,8 @@ pub fn sample_folder() -> String {
 pub fn answer(command: &[String], limit: Option<Duration>) -> Reply {
     let Some((program, args)) = command.split_first() else { return Reply::default() };
     let shown = || command.iter().take(4).cloned().collect::<Vec<_>>().join(" ");
-    match run::finish(run::command(program, args), limit) {
+    // kopia may have to wait for a drive or a network, and other requests go on meanwhile
+    match tokio::task::block_in_place(|| run::finish(run::command(program, args), limit)) {
         Ok(said) if said.is_late => {
             let seconds = limit.unwrap_or_default().as_secs();
             tracing::error!("kopia timed out after {seconds}s: {}", shown());

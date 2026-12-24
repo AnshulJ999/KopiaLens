@@ -276,10 +276,11 @@ pub async fn index_status(app: Shared, asked: Asked) -> Answer {
     match known.await {
         Ok((held, versions)) => sent(json!({
             "repo": repo, "snapshots": total, "indexed_snapshots": held, "missing_snapshots": total - held, "files": versions, "last_indexed_at": written(&app, &repo), "never_indexed": false,
-            "building": false, "error": null,
+            "building": false, "error": null, "steps": crate::passes::STEPS,
         })),
         Err(Refusal::Index(kopialens_index::Error::NoIndex)) => sent(json!({
             "repo": repo, "snapshots": total, "indexed_snapshots": 0, "missing_snapshots": total, "files": 0, "last_indexed_at": null, "never_indexed": true, "building": false, "error": null,
+            "steps": crate::passes::STEPS,
         })),
         Err(e) => Err(e),
     }
@@ -292,7 +293,7 @@ pub async fn about(app: Shared, _: Asked) -> Answer {
     let folder = app.shown_folder(&[]);
     let config = if app.is_demo { folder.clone() } else { app.own.config.display().to_string() };
     sent(json!({
-        "notices": crate::help::notices_file().is_some(), "version": env!("CARGO_PKG_VERSION"), "commit": option_env!("KOPIALENS_COMMIT").unwrap_or_default(), "profile": app.own.reach.profile(), "data_dir": folder,
+        "notices": crate::help::notices_file().is_some(), "version": crate::version::VERSION, "commit": crate::version::COMMIT, "profile": app.own.reach.profile(), "data_dir": folder,
         "config_dir": config, "data_format": version, "kopia": app.programs.shown(&app.own.settings, app.is_demo), "python": "",
         "os": format!("{} {}", sysinfo::System::name().unwrap_or_default(), sysinfo::System::os_version().unwrap_or_default().split(' ').next().unwrap_or_default()).trim(),
         "compiled": !cfg!(debug_assertions), "platform": if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" },

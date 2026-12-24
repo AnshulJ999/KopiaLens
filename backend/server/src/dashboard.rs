@@ -144,7 +144,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
     let (by_source, everything) = app
         .ask(&repo, move |index, _| {
             let keys: Vec<String> = asks.keys().into_iter().map(str::to_owned).collect();
-            space(index, &listed_in(index, &asks, &keys))
+            space(index, &listed_in(index, &asks, &keys)?)
         })
         .await?;
 

@@ -4,19 +4,18 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
 
-use kopialens_index::browse::{Listed, What, largest_new, listing, only_in, time_of};
-use kopialens_index::column::NONE;
-use kopialens_index::history::IdTexts;
-use kopialens_index::holding::{Finder, Held, about_folder, names_below};
+use kopialens_index::browse::{largest_new, only_in};
+use kopialens_index::holding::names_below;
 use kopialens_index::index::Index;
 use kopialens_index::reach::{Figures, Reached, given};
-use kopialens_index::source::{Source, separator_of};
+use kopialens_index::source::{PathRules, Source, separator_of};
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
 use crate::free;
+use crate::fresh::{At, Entry, Folder, Reader, Stand, Thing, standing};
 use crate::kopia;
-use crate::listing::{Listing, Snapshot, in_index};
+use crate::listing::{Listing, Snapshot};
 use crate::panels::check_kopia;
 use crate::refusal::Refusal;
 use crate::retention::{KEEPS_ALL, Policy, kept};
@@ -28,29 +27,53 @@ const PATHS_LOOKED_UP: usize = 25;
 const FOLDERS_COUNTED: usize = 100;
 
 /// Each source's snapshots that are both listed and in the index, the newest first.
-pub fn listed_in(index: &Index, listing: &Listing, sources: &[String]) -> Vec<(usize, Vec<usize>)> {
-    let of = |key: &String| {
-        let s = index.find_source(key)?;
-        let listed: HashSet<&str> = listing.get(key)?.iter().map(|s| s.id.as_str()).collect();
-        Some((s, index.snapshots.of(s).filter(|i| listed.contains(index.snapshots.id[*i].as_str())).collect()))
-    };
-    sources.iter().filter_map(of).collect()
+pub fn listed_in(index: &Index, listing: &Listing, sources: &[String]) -> Result<Vec<(usize, Vec<usize>)>, Refusal> {
+    let mut out = vec![];
+    for key in sources {
+        let (Some(s), Some(listed)) = (index.find_source(key), listing.get(key)) else { continue };
+        let there: HashSet<usize> = standing(index, key, listed)?.into_iter().flatten().filter(|s| s.is_itself).map(|s| s.at).collect();
+        out.push((s, index.snapshots.of(s).filter(|i| there.contains(i)).collect()));
+    }
+    Ok(out)
+}
+
+/// What the snapshots list says about one snapshot.
+#[derive(Clone, Copy)]
+struct Own {
+    figures: Figures,
+    /// Newer snapshots, which the index doesn't have yet, may share what looks as if only this one held it.
+    is_shared: bool,
+}
+
+impl Own {
+    fn only_here(self) -> Option<u64> {
+        (!self.is_shared).then_some(self.figures.only_here)
+    }
 }
 
 /// Each source's listed snapshots by id, with their figures. Those the index doesn't know have none.
-fn figures_of(index: &Index, listing: &Listing, sources: &[String]) -> Result<Vec<HashMap<String, Figures>>, Refusal> {
-    let lists = listed_in(index, listing, sources);
+fn figures_of(index: &Index, listing: &Listing, sources: &[String]) -> Result<Vec<HashMap<String, Own>>, Refusal> {
+    let lists = listed_in(index, listing, sources)?;
     let figures = index.figures(&lists)?;
-    let ids = |list: &[usize]| list.iter().map(|i| index.snapshots.id[*i].clone()).collect::<Vec<_>>();
-    let mut by_source: HashMap<usize, HashMap<String, Figures>> =
-        lists.iter().zip(figures).map(|((s, list), f)| (*s, ids(list).into_iter().zip(f.snapshots.iter().copied()).collect())).collect();
-    Ok(sources.iter().map(|key| index.find_source(key).and_then(|s| by_source.remove(&s)).unwrap_or_default()).collect())
+    let by_place: HashMap<usize, Figures> = lists.iter().zip(&figures).flat_map(|((_, list), f)| list.iter().copied().zip(f.snapshots.iter().copied())).collect();
+    let mut out = vec![];
+    for key in sources {
+        let listed = listing.get(key).unwrap_or_default();
+        let stands = standing(index, key, listed)?;
+        let shared: HashSet<usize> = stands.iter().flatten().filter(|s| !s.is_itself).map(|s| s.at).collect();
+        let own = |(s, stand): (&Snapshot, Option<Stand>)| {
+            let at = stand.filter(|s| s.is_itself)?.at;
+            Some((s.id.clone(), Own { figures: *by_place.get(&at)?, is_shared: shared.contains(&at) }))
+        };
+        out.push(listed.iter().zip(stands).filter_map(own).collect());
+    }
+    Ok(out)
 }
 
 /// Bytes everything a source's snapshots hold takes, for every source.
 pub fn packed_by_source(index: &Index, listing: &Listing) -> Result<HashMap<String, u64>, Refusal> {
     let keys: Vec<String> = listing.keys().into_iter().map(str::to_owned).collect();
-    let lists = listed_in(index, listing, &keys);
+    let lists = listed_in(index, listing, &keys)?;
     let figures = index.figures(&lists)?;
     Ok(lists.iter().zip(figures).map(|((s, _), f)| (index.sources[*s].key.clone(), f.packed)).collect())
 }
@@ -60,8 +83,8 @@ fn two_decimals(x: f64) -> f64 {
     format!("{x:.2}").parse().unwrap_or(x)
 }
 
-fn line(app: &App, source: &str, s: &Snapshot, figures: Option<&Figures>, with_ids: bool) -> Value {
-    let packed = figures.map_or(0, |f| f.packed);
+fn line(app: &App, source: &str, s: &Snapshot, own: Option<&Own>, with_ids: bool) -> Value {
+    let packed = own.map_or(0, |o| o.figures.packed);
     let mut out = json!({
         "id": s.id,
         "source": source,
@@ -77,8 +100,8 @@ fn line(app: &App, source: &str, s: &Snapshot, figures: Option<&Figures>, with_i
         "same": s.root.as_ref().map(|r| format!("{:012x}", app.disguise.hash_one(r) >> 16)),
         "physical": (packed > 0).then_some(packed),
         "accum": (packed > 0).then(|| two_decimals(s.size as f64 / packed as f64)),
-        "churn": figures.map(|f| f.brought_in),
-        "reclaimable": figures.map(|f| f.only_here),
+        "churn": own.map(|o| o.figures.brought_in),
+        "reclaimable": own.and_then(|o| o.only_here()),
     });
     if with_ids {
         out["root"] = json!(s.root);
@@ -174,32 +197,30 @@ pub async fn browse(app: Shared, asked: Asked) -> Answer {
         at.push_str(name);
         crumbs.push(json!({"name": name, "path": at}));
     }
-    let (key, folder) = (source.clone(), full.clone());
+    let (key, folder, mine, of, begins) = (source.clone(), full.clone(), app.clone(), repo.clone(), snapshot.clone());
     let entries = app
         .ask(&repo, move |index, _| {
-            let mut at = index.snapshots.root[in_index(index, &key, &id)?];
-            let mut finder = Finder::new(index)?;
+            let mut reader = Reader::new(&mine, &of, index)?;
+            let mut at = reader.roots(&key, &[&begins])?.remove(0);
             for name in &names {
-                match finder.find(&[at], &[name], !from.case_sensitive)?[0] {
-                    Some(Held::Folder { folder, .. }) => at = folder,
+                match reader.find(&[at], &[name], !from.case_sensitive)?.remove(0) {
+                    At::There(Entry { thing: Thing::Folder { at: folder, .. }, .. }) => at = folder,
+                    At::Unknown(why) => return Err(Refusal::failed(why)),
                     _ => return Err(Refusal::missing(format!("{name} is not a folder in this snapshot."))),
                 }
             }
-            if at == NONE {
-                return Err(Refusal::NotOurs);
-            }
             let mut lines: Vec<(bool, String, Value)> = vec![];
-            for Listed { name, time, what, .. } in listing(index, at)? {
-                let name = index.names.get(name);
-                let (kind, size, files) = match what {
-                    What::Folder { summary, .. } => ("d", summary.size.max(0) as u64, Some(summary.files.max(0) as u64)),
-                    What::File { object, is_link } => (if is_link { "s" } else { "f" }, index.contents.size.get(object as usize), None),
+            for e in reader.entries(&at)? {
+                let kind = match e.thing {
+                    Thing::Folder { .. } => "d",
+                    Thing::File { is_link: true, .. } => "s",
+                    Thing::File { .. } => "f",
                 };
-                let full = format!("{folder}{separator}{name}");
+                let full = format!("{folder}{separator}{}", e.name);
                 lines.push((
                     kind != "d",
-                    name.to_lowercase(),
-                    json!({"name": name, "type": kind, "size": size, "files": files, "mtime": time_of(time).map(times::kopia).unwrap_or_default(), "full_path": full}),
+                    e.name.to_lowercase(),
+                    json!({"name": e.name, "type": kind, "size": e.size, "files": e.is_folder().then(|| e.files()), "mtime": e.time.map(times::kopia).unwrap_or_default(), "full_path": full}),
                 ));
             }
             lines.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
@@ -228,14 +249,18 @@ pub async fn set_reclaim(app: Shared, asked: Asked) -> Answer {
     let (freed, deleted, stay) = app
         .ask(&repo, move |index, _| {
             let (mut deleted, mut stay) = (vec![], vec![]);
+            let mut count = (0, 0);
             for source in &asks {
-                for s in listing.get(source).unwrap_or_default() {
-                    (if ids.contains(&s.id) { &mut deleted } else { &mut stay }).push(in_index(index, source, &s.id)?);
+                let listed = listing.get(source).unwrap_or_default();
+                for (s, stand) in listed.iter().zip(standing(index, source, listed)?) {
+                    let goes = ids.contains(&s.id);
+                    *(if goes { &mut count.0 } else { &mut count.1 }) += 1;
+                    (if goes { &mut deleted } else { &mut stay }).extend(stand.map(|s| s.at));
                 }
             }
             let most = asks.len() as u32;
             let (gone, left) = (Reached::by(index, &deleted)?, Reached::by(index, &stay)?);
-            Ok((given(index, &gone, Some(&left), |sources| sources <= most)?.freed, deleted.len(), stay.len()))
+            Ok((given(index, &gone, Some(&left), |sources| sources <= most)?.freed, count.0, count.1))
         })
         .await?;
     sent(json!({"reclaim": freed, "reclaim_gb": freed as f64 / GB, "delete_snapshots": deleted, "kept_snapshots": stay, "sources": affected, "exact": affected.len() == 1}))
@@ -256,13 +281,25 @@ pub async fn delete_preview(app: Shared, asked: Asked) -> Answer {
             let id = id.clone();
             let files = app
                 .ask(&repo, move |index, _| {
-                    let one = in_index(index, &source, &id)?;
-                    let others = listing.get(&source).unwrap_or_default().iter().filter(|s| s.id != id && s.root.is_some());
-                    let others = others.map(|s| in_index(index, &source, &s.id)).collect::<Result<Vec<_>, _>>()?;
-                    Ok(only_in(index, one, &others, limit)?.into_iter().map(|(path, size)| json!({"full_path": path, "size": size})).collect::<Vec<_>>())
+                    let listed = listing.get(&source).unwrap_or_default();
+                    let stands = standing(index, &source, listed)?;
+                    let (mut one, mut others) = (None, vec![]);
+                    for (s, stand) in listed.iter().zip(&stands) {
+                        if s.id == id {
+                            one = *stand;
+                        } else {
+                            others.extend(stand.filter(|s| s.is_itself).map(|s| s.at));
+                        }
+                    }
+                    // Of one since the last run it isn't known yet what only it holds
+                    let Some(one) = one.filter(|s| s.is_itself).map(|s| s.at) else { return Ok((vec![], false)) };
+                    // Newer ones may hold some of these too
+                    let is_exact = !stands.iter().flatten().any(|s| !s.is_itself && s.at == one);
+                    let files = only_in(index, one, &others, limit)?.into_iter().map(|(path, size)| json!({"full_path": path, "size": size}));
+                    Ok((files.collect::<Vec<_>>(), is_exact))
                 })
                 .await?;
-            return sent(json!({"files": files, "precise": true, "exact": true}));
+            return sent(json!({"exact": files.1, "files": files.0, "precise": true}));
         }
     }
     let files = app
@@ -299,8 +336,8 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
     let (given, alone) = app
         .ask(&repo, move |index, _| {
             let (mut stay, mut gone) = (vec![], vec![]);
-            for s in &snapshots {
-                (if ids.contains(&s.id) { &mut stay } else { &mut gone }).push(in_index(index, &key, &s.id)?);
+            for (s, stand) in snapshots.iter().zip(standing(index, &key, &snapshots)?) {
+                (if ids.contains(&s.id) { &mut stay } else { &mut gone }).extend(stand.map(|s| s.at));
             }
             let (left, deleted) = (Reached::by(index, &stay)?, Reached::by(index, &gone)?);
             Ok((given(index, &deleted, Some(&left), |sources| sources == 1)?, figures_of(index, &list, std::slice::from_ref(&key))?.remove(0)))
@@ -315,7 +352,7 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
                 "start_time": s.start,
                 "kept": keep.ids.contains(&s.id),
                 "reasons": keep.reasons.get(&s.id).unwrap_or(&none),
-                "frees": alone.get(&s.id).map(|f| f.only_here),
+                "frees": alone.get(&s.id).and_then(|o| o.only_here()),
                 "pins": if s.pins.is_null() { json!([]) } else { s.pins.clone() },
                 "description": s.description,
             })
@@ -325,7 +362,8 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
     sent(json!({
         "source": source,
         "snapshots": rows,
-        "frees_ready": all.iter().all(|s| alone.contains_key(&s.id)),
+        // Nothing is worked out later: a snapshot without a figure gets one with the next index
+        "frees_ready": true,
         "policy": policy,
         "total_snapshots": all.len(),
         "keep_snapshots": all.len() - gone.len(),
@@ -361,8 +399,8 @@ async fn simulate_all(app: Shared, repo: &str, policy: Policy) -> Answer {
                 }
                 let keep = kept(snapshots, &policy);
                 let (mut stay, mut gone) = (vec![], vec![]);
-                for s in snapshots.iter().filter(|s| s.root.is_some()) {
-                    (if keep.ids.contains(&s.id) { &mut stay } else { &mut gone }).push(in_index(index, key, &s.id)?);
+                for (s, stand) in snapshots.iter().zip(standing(index, key, snapshots)?).filter(|(s, _)| s.root.is_some()) {
+                    (if keep.ids.contains(&s.id) { &mut stay } else { &mut gone }).extend(stand.map(|s| s.at));
                 }
                 let freed = if gone.is_empty() { 0 } else { given(index, &Reached::by(index, &gone)?, Some(&Reached::by(index, &stay)?), |sources| sources == 1)?.freed };
                 rows.push((
@@ -440,60 +478,52 @@ pub async fn difference(app: Shared, asked: Asked) -> Answer {
     let run = q.yes("run");
     q.checked()?;
     let (Some(a), Some(b)) = (q.text("id1"), q.text("id2")) else { return Err(Refusal::bad("id1 and id2 are required")) };
+    let record = app.repo(&repo)?;
+    let mut out = json!({"command": kopia::as_text(&[kopia::diff(&record, &a, &b)?])});
     if run {
-        return Err(Refusal::NotOurs);
+        let done = tokio::task::spawn_blocking(move || app.kopia.read(&record, &["diff", &a, &b])).await.map_err(|e| Refusal::failed(e.to_string()))?;
+        out["output"] = json!(match &done {
+            Ok(reply) => if reply.out.is_empty() { &reply.err } else { &reply.out }.trim().to_owned(),
+            Err(e) => format!("(diff failed: {})", e.sentence()),
+        });
     }
-    sent(json!({"command": kopia::as_text(&[kopia::diff(&app.repo(&repo)?, &a, &b)?])}))
+    sent(out)
 }
 
 /// A path in a snapshot that holds it.
 #[derive(Clone, Debug)]
 pub struct Holder {
     pub snapshot: Snapshot,
-    pub held: Held,
+    pub entry: Entry,
     /// kopia's id of the file or folder object.
     pub object: String,
-    pub size: u64,
-    pub files: u64,
 }
 
-/// Every snapshot of a source that holds a path, the newest first.
-pub fn holding(index: &Index, listing: &Listing, source: &str, path: &str) -> Result<Vec<Holder>, Refusal> {
-    let snapshots = listing.get(source).unwrap_or_default();
-    let Some(s) = index.find_source(source) else { return if snapshots.is_empty() { Ok(vec![]) } else { Err(Refusal::NotOurs) } };
-    let of = &index.sources[s];
-    let Some(names) = names_below(of, path).filter(|n| !n.is_empty()) else { return Ok(vec![]) };
-    let listed: Vec<&Snapshot> = snapshots.iter().filter(|s| s.root.is_some()).collect();
-    let roots = listed.iter().map(|s| Ok(index.snapshots.root[in_index(index, source, &s.id)?])).collect::<Result<Vec<u32>, Refusal>>()?;
-    let found = Finder::new(index)?.find(&roots, &names, !of.case_sensitive)?;
-    let (mut contents, mut folders) = (IdTexts::contents(index)?, IdTexts::folders(index)?);
-    let mut known: HashMap<(bool, u32), (String, u64, u64)> = HashMap::new();
-    let mut out = vec![];
-    for (snapshot, held) in listed.into_iter().zip(found) {
-        let Some(held) = held else { continue };
-        let key = match held {
-            Held::Folder { folder, .. } => (true, folder),
-            Held::File { object, .. } => (false, object),
-        };
-        let (object, size, files) = match known.get(&key) {
-            Some(k) => k.clone(),
-            None => {
-                let about = match held {
-                    Held::Folder { folder: NONE, .. } => return Err(Refusal::NotOurs),
-                    Held::Folder { entry, folder } => {
-                        let (summary, _) = about_folder(index, entry, folder)?;
-                        (folders.get(folder)?, summary.size.max(0) as u64, summary.files.max(0) as u64)
-                    }
-                    Held::File { object, .. } => (contents.get(object)?, index.contents.size.get(object as usize), 0),
-                };
-                known.insert(key, about.clone());
-                about
-            }
-        };
-        out.push(Holder { snapshot: snapshot.clone(), held, object, size, files });
+/// The snapshots of a source that hold a path.
+#[derive(Default)]
+pub struct Holding {
+    /// The newest first.
+    pub holders: Vec<Holder>,
+    /// The ids of those nobody can look into, each with the reason.
+    pub unknown: Vec<(String, String)>,
+}
+
+/// Every snapshot of a source that holds a path.
+pub fn holding(reader: &mut Reader, listing: &Listing, source: &Source, path: &str) -> Result<Holding, Refusal> {
+    let mut all = Holding::default();
+    let Some(names) = names_below(source, path).filter(|n| !n.is_empty()) else { return Ok(all) };
+    let listed: Vec<&Snapshot> = listing.get(&source.key).unwrap_or_default().iter().filter(|s| s.root.is_some()).collect();
+    let roots = reader.roots(&source.key, &listed)?;
+    let found = reader.find(&roots, &names, !source.case_sensitive)?;
+    for (snapshot, found) in listed.into_iter().zip(found) {
+        match found {
+            At::Nothing => {}
+            At::There(entry) => all.holders.push(Holder { snapshot: snapshot.clone(), object: reader.id(&entry)?, entry }),
+            At::Unknown(why) => all.unknown.push((snapshot.id.clone(), why)),
+        }
     }
-    out.sort_by(|a, b| (&b.snapshot.start, &b.snapshot.id).cmp(&(&a.snapshot.start, &a.snapshot.id)));
-    Ok(out)
+    all.holders.sort_by(|a, b| (&b.snapshot.start, &b.snapshot.id).cmp(&(&a.snapshot.start, &a.snapshot.id)));
+    Ok(all)
 }
 
 /// The sources that hold a file at exactly this path, in alphabetical order.
@@ -504,7 +534,7 @@ pub fn sources_with_file(index: &Index, path: &str) -> Vec<String> {
 }
 
 /// Sources whose folder is this one or above it.
-fn covering(listing: &Listing, rules: &HashMap<String, kopialens_index::source::PathRules>, path: &str) -> Vec<String> {
+fn covering(listing: &Listing, rules: &HashMap<String, PathRules>, path: &str) -> Vec<String> {
     let folder = path.trim_end_matches(separator_of(path));
     let mut out: Vec<String> = listing.sources.iter().filter(|(key, _)| names_below_whole(&Source::new(key, rules), folder)).map(|(k, _)| k.clone()).collect();
     out.sort_unstable();
@@ -532,9 +562,10 @@ pub async fn holders(app: Shared, asked: Asked) -> Answer {
         let empty: BTreeMap<&String, [u8; 0]> = paths.iter().map(|p| (p, [])).collect();
         return sent(json!({"paths": empty, "capped": !paths.is_empty()}));
     }
-    let (listing, rules) = (app.listing(&repo)?, app.repos.list().rules.clone());
+    let (listing, rules, mine, of) = (app.listing(&repo)?, app.repos.list().rules.clone(), app.clone(), repo.clone());
     let out = app
         .ask(&repo, move |index, _| {
+            let mut reader = Reader::new(&mine, &of, index)?;
             let mut out = serde_json::Map::new();
             for path in paths {
                 let mut sources = sources_with_file(index, &path);
@@ -548,12 +579,13 @@ pub async fn holders(app: Shared, asked: Asked) -> Answer {
                         lines.push(json!({"source": source}));
                         continue;
                     }
-                    let is_own = is_folder && index.find_source(&source).is_some_and(|s| names_below(&index.sources[s], &path).is_some_and(|n| n.is_empty()));
+                    let from = Source::new(&source, &rules);
+                    let is_own = is_folder && names_below(&from, &path).is_some_and(|n| n.is_empty());
                     let (count, latest) = if is_own {
                         let all = listing.get(&source).unwrap_or_default();
                         (all.len(), all.iter().map(|s| s.start.clone()).max())
                     } else {
-                        let held = holding(index, &listing, &source, &path)?;
+                        let held = holding(&mut reader, &listing, &from, &path)?.holders;
                         (held.len(), held.first().map(|h| h.snapshot.start.clone()))
                     };
                     if !is_folder || count > 0 {
@@ -575,8 +607,8 @@ pub async fn purge_plan(app: Shared, asked: Asked) -> Answer {
     q.checked()?;
     let (Some(source), Some(path)) = (q.text("source"), q.text("full_path")) else { return Err(Refusal::bad("source and full_path are required")) };
     let listing = app.listing(&repo)?;
-    let (key, file) = (source.clone(), path.clone());
-    let held = app.ask(&repo, move |index, _| holding(index, &listing, &key, &file)).await?;
+    let (from, file, mine, of) = (Source::new(&source, &app.repos.list().rules), path.clone(), app.clone(), repo.clone());
+    let held = app.ask(&repo, move |index, _| holding(&mut Reader::new(&mine, &of, index)?, &listing, &from, &file)).await?.holders;
     let ids: Vec<String> = held.iter().map(|h| h.snapshot.id.clone()).collect();
     let items: Vec<Value> =
         held.iter().map(|h| json!({"id": h.snapshot.id, "retention": h.snapshot.retention, "pinned": h.snapshot.is_pinned(), "start_time": h.snapshot.start})).collect();
@@ -587,24 +619,20 @@ pub async fn purge_plan(app: Shared, asked: Asked) -> Answer {
 }
 
 /// How many different states a folder was in: how many versions, in how many snapshots, of how many sources.
-fn states(index: &Index, listing: &Listing, path: &str, only: Option<&str>) -> Result<(usize, usize, usize), Refusal> {
-    let mut different: HashSet<(bool, u32)> = HashSet::new();
+fn states(reader: &mut Reader, listing: &Listing, rules: &HashMap<String, PathRules>, path: &str, only: Option<&str>) -> Result<(usize, usize, usize), Refusal> {
+    let mut different: HashSet<(bool, Folder)> = HashSet::new();
     let (mut held, mut used) = (0, 0);
     for (key, snapshots) in listing.sources.iter().filter(|(k, s)| !s.is_empty() && only.is_none_or(|o| o == k)) {
-        let Some(s) = index.find_source(key) else { continue };
-        let of = &index.sources[s];
-        let Some(names) = names_below(of, path) else { continue };
+        let of = Source::new(key, rules);
+        let Some(names) = names_below(&of, path) else { continue };
         used += 1;
         let listed: Vec<&Snapshot> = snapshots.iter().filter(|s| s.root.is_some()).collect();
-        let roots = listed.iter().map(|s| Ok(index.snapshots.root[in_index(index, key, &s.id)?])).collect::<Result<Vec<u32>, Refusal>>()?;
-        let found: Vec<Option<(bool, u32)>> = if names.is_empty() {
-            roots.iter().map(|r| Some((true, *r))).collect()
+        let roots = reader.roots(key, &listed)?;
+        let found: Vec<Option<(bool, Folder)>> = if names.is_empty() {
+            roots.into_iter().map(|r| Some((true, r))).collect()
         } else {
-            let what = |h: Held| match h {
-                Held::Folder { folder, .. } => (true, folder),
-                Held::File { object, .. } => (false, object),
-            };
-            Finder::new(index)?.find(&roots, &names, !of.case_sensitive)?.into_iter().map(|h| h.map(what)).collect()
+            let object = |found: At| if let At::There(e) = found { Some(e.object()) } else { None };
+            reader.find(&roots, &names, !of.case_sensitive)?.into_iter().map(object).collect()
         };
         held += found.iter().flatten().count();
         different.extend(found.into_iter().flatten());
@@ -619,7 +647,8 @@ pub async fn folder_versions(app: Shared, asked: Asked) -> Answer {
     check_kopia(&app, &repo)?;
     let Some(prefix) = q.text("prefix") else { return Err(Refusal::bad("prefix is required")) };
     let (path, source, listing) = (prefix.clone(), q.text("source"), app.listing(&repo)?);
-    let (versions, snapshots, sources) = app.ask(&repo, move |index, _| states(index, &listing, &path, source.as_deref())).await?;
+    let (mine, of, rules) = (app.clone(), repo.clone(), app.repos.list().rules.clone());
+    let (versions, snapshots, sources) = app.ask(&repo, move |index, _| states(&mut Reader::new(&mine, &of, index)?, &listing, &rules, &path, source.as_deref())).await?;
     sent(json!({"prefix": prefix, "folder_versions": versions, "snapshots": snapshots, "sources": sources}))
 }
 
@@ -630,8 +659,12 @@ pub async fn versions_of_folders(app: Shared, asked: Asked) -> Answer {
     let folders: Vec<String> = b.texts("folders").into_iter().filter(|f| !f.is_empty() && seen.insert(f.clone())).take(FOLDERS_COUNTED).collect();
     b.checked()?;
     let listing = app.listing(&repo)?;
+    let (mine, of, rules) = (app.clone(), repo.clone(), app.repos.list().rules.clone());
     let versions = app
-        .ask(&repo, move |index, _| folders.into_iter().map(|f| Ok((f.clone(), states(index, &listing, &f, None)?.0))).collect::<Result<BTreeMap<String, usize>, Refusal>>())
+        .ask(&repo, move |index, _| {
+            let mut reader = Reader::new(&mine, &of, index)?;
+            folders.into_iter().map(|f| Ok((f.clone(), states(&mut reader, &listing, &rules, &f, None)?.0))).collect::<Result<BTreeMap<String, usize>, Refusal>>()
+        })
         .await?;
     sent(json!({"versions": versions}))
 }

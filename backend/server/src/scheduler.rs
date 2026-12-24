@@ -247,8 +247,10 @@ fn tick(app: &Shared) {
             return;
         }
         if matches!(rules.mode, Mode::Changes(_)) {
-            let look = look(app, &repo, kept["followed"][&repo.id].as_str().unwrap_or_default(), at);
-            let change = look.since.map(|since| Change { since, is_settled: look.is_settled });
+            let known = kept["followed"][&repo.id].as_str().unwrap_or_default();
+            let look = look(app, &repo, known, at);
+            // Without an index there is nothing to be gained by waiting for the last of several backups
+            let change = look.since.map(|since| Change { since, is_settled: look.is_settled || known.is_empty() });
             if rules.follows(begun, change, at) {
                 let answer = passes::start(app, &repo.id, false, Trigger::Nightly(at));
                 if answer["started"] == true {

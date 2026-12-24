@@ -24,7 +24,7 @@ const PASSWORDS: &str = include_str!("../pages/password.js");
 /// First words of addresses that never belong to the app's pages, so that a wrong one stays a plain "not found".
 const NOT_PAGES: [&str; 10] = ["api", "static", "assets", "login", "shell", "health", "docs", "redoc", "openapi.json", "devnotes"];
 
-fn escaped(text: &str) -> String {
+pub fn escaped(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#x27;")
 }
 
@@ -117,7 +117,7 @@ fn folder() -> PathBuf {
 }
 
 /// JSON that can stand inside a script of a page.
-fn in_script(value: &Value) -> String {
+pub fn in_script(value: &Value) -> String {
     value.to_string().replace("</", "<\\/")
 }
 
@@ -172,7 +172,7 @@ fn app_page(app: &App, caller: &Caller, at: &str) -> Response {
     });
     let mut page = page
         .replacen("<html lang=\"en\">", &format!("<html lang=\"en\"{}>", look(app)), 1)
-        .replacen("<!--kl-boot-->", &format!("<script>window.KL_BOOT = {};</script>", in_script(&boot)), 1)
+        .replacen("<!--kl-boot-->", &format!("<script>window.KL_BOOT = {};</script>{}", in_script(&boot), crate::notes::markup(app, base)), 1)
         .replace("\"./assets/", &format!("\"{}/assets/", escaped(base)));
     if app.has_own_clock() {
         page = page.replacen("<head>", &format!("<head>\n{}", sample_clock(app)), 1);

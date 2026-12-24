@@ -8,22 +8,9 @@ use std::time::{Duration, Instant};
 
 use crate::random;
 
-const LOCK_WAIT: Duration = Duration::from_secs(10);
+pub use kopialens_files::replace;
 
-/// Moves `from` over `to`. On Windows that fails while a virus scanner, a backup program, or a reader has
-/// either file open, so it is tried again for a few seconds.
-pub fn replace(from: &Path, to: &Path) -> io::Result<()> {
-    if cfg!(windows) {
-        for wait in [50, 100, 200, 400, 800, 1000, 1000, 1000, 1000] {
-            match fs::rename(from, to) {
-                // Access denied, or a sharing or lock violation
-                Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => sleep(Duration::from_millis(wait)),
-                done => return done,
-            }
-        }
-    }
-    fs::rename(from, to)
-}
+const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 fn beside(path: &Path, ending: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();

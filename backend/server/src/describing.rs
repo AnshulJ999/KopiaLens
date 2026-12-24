@@ -18,7 +18,7 @@ use crate::repos::Repo;
 use crate::temporary::{Failed, Temporary, Wish, connection};
 use crate::{Answer, App, Shared, coexist, sent, stats};
 
-const NAME: &str = "kopialens-edit";
+const NAME: &str = crate::temporary::FOR_EDITING;
 
 fn edit_with(repo: &Repo, snapshot: &str, text: &str, typed: Option<&str>) -> Result<(), Failed> {
     let server = Temporary::start(repo, &Wish { name: NAME, only_reads: false, shares_cache: false, at_once: 1, password: typed })?;

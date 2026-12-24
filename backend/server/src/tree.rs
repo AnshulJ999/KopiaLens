@@ -3,19 +3,20 @@
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 
-use kopialens_index::browse::{Changes, Listed, What, by_size, changed, flat, listing as entries_in, time_of, walk_down};
-use kopialens_index::column::NONE;
+use kopialens_index::browse::{Changes, by_size, changed, flat, time_of};
 use kopialens_index::history::IdTexts;
 use kopialens_index::index::Index;
 use kopialens_index::scope::{Child, Per, Scope, Sum, children};
 use kopialens_index::search::{Filter, Test, split_extensions};
+use kopialens_index::source::Source;
 use serde::Serialize;
 use serde_json::json;
 
 use crate::asked::Asked;
+use crate::fresh::{At, Entry, Reader, Thing};
 use crate::listing::{Listing, Snapshot};
 use crate::refusal::Refusal;
-use crate::{Answer, Shared, sent, times};
+use crate::{Answer, App, Shared, sent, times};
 
 const GB: u64 = 1_000_000_000;
 const FLAT_FILES: usize = 20_000;
@@ -82,17 +83,17 @@ pub async fn tree(app: Shared, asked: Asked) -> Answer {
         return Err(Refusal::bad("source is required"));
     }
     if asks.mode == "reclaimable" {
-        return Err(Refusal::NotOurs);
+        return Err(Refusal::bad("mode=reclaimable is gone. /api/snapshots/delete-preview with precise=true lists what only one snapshot holds."));
     }
-    let listing = app.listing(&repo)?;
-    let (mut lines, mode) = app.ask(&repo, move |index, stop| lines(index, &listing, &asks, stop)).await?;
+    let (listing, mine, of) = (app.listing(&repo)?, app.clone(), repo.clone());
+    let (mut lines, mode) = app.ask(&repo, move |index, stop| lines((&mine, &of), index, &listing, &asks, stop)).await?;
     if crate::free::hides_ids(&app, &repo) {
         lines.iter_mut().for_each(|l| l.content_id = None);
     }
     sent(json!({"children": lines, "mode": mode}))
 }
 
-fn lines(index: &Index, listing: &Listing, a: &Asks, stop: &AtomicBool) -> Result<(Vec<Line>, String), Refusal> {
+fn lines(repo: (&App, &str), index: &Index, listing: &Listing, a: &Asks, stop: &AtomicBool) -> Result<(Vec<Line>, String), Refusal> {
     let everywhere = a.source == "*ALL*";
     let mode = if a.flat && !everywhere { "flat".to_owned() } else { a.mode.clone() };
     let filter = |latest_only: bool| Filter {
@@ -118,7 +119,7 @@ fn lines(index: &Index, listing: &Listing, a: &Asks, stop: &AtomicBool) -> Resul
         all.into_iter().map(|c| of_sum(index, &scope, c)).collect()
     } else {
         let Some(snapshot) = &a.snapshot else { return Err(Refusal::bad("snapshot_id is required")) };
-        after_filter(one_snapshot(index, listing, a, snapshot, stop)?, a)
+        after_filter(one_snapshot(repo, index, listing, a, snapshot, stop)?, a)
     };
     if a.dedupe {
         let mut seen = HashSet::new();
@@ -212,60 +213,42 @@ fn flat_files(index: &Index, a: &Asks, filter: &Filter, stop: &AtomicBool) -> Re
     Ok(out)
 }
 
-fn one_snapshot(index: &Index, listing: &Listing, a: &Asks, snapshot: &str, stop: &AtomicBool) -> Result<Vec<Line>, Refusal> {
-    let source = index.find_source(&a.source);
-    let found = source.and_then(|s| index.snapshots.of(s).find(|i| index.snapshots.id[*i] == snapshot));
-    let is_listed = listing.get(&a.source).is_some_and(|s| s.iter().any(|s| s.id == snapshot && s.root.is_some()));
-    if a.mode != "changed" && !is_listed {
-        return Err(Refusal::missing("snapshot root not found"));
-    }
-    let (Some(source), Some(found)) = (source, found) else { return if is_listed && a.mode != "changed" { Err(Refusal::NotOurs) } else { Ok(vec![]) } };
+fn one_snapshot((app, repo): (&App, &str), index: &Index, listing: &Listing, a: &Asks, snapshot: &str, stop: &AtomicBool) -> Result<Vec<Line>, Refusal> {
     if a.mode == "changed" {
+        // What a snapshot since the last run changed isn't known yet
+        let source = index.find_source(&a.source);
+        let found = source.and_then(|s| index.snapshots.of(s).find(|i| index.snapshots.id[*i] == snapshot));
+        let (Some(source), Some(found)) = (source, found) else { return Ok(vec![]) };
         let mut wanted = vec![false; index.snapshots.id.len()];
         wanted[found] = true;
         return of_changes(index, a, &wanted, Some(source), stop);
     }
-    let root = index.snapshots.root[found];
-    if root == NONE {
-        return Err(Refusal::NotOurs);
-    }
-    let from = &index.sources[source];
+    let listed = listing.get(&a.source).and_then(|s| s.iter().find(|s| s.id == snapshot && s.root.is_some()));
+    let listed = listed.ok_or_else(|| Refusal::missing("snapshot root not found"))?;
+    let from = Source::new(&a.source, &app.repos.list().rules);
     let below = a.prefix.strip_prefix(from.root.as_str()).unwrap_or(&a.prefix);
-    let Some(folder) = walk_down(index, root, below.split(from.separator).filter(|n| !n.is_empty()))? else { return Ok(vec![]) };
+    let names: Vec<&str> = below.split(from.separator).filter(|n| !n.is_empty()).collect();
+    let mut reader = Reader::new(app, repo, index)?;
+    let mut folder = reader.roots(&a.source, &[listed])?.remove(0);
+    if !names.is_empty() {
+        folder = match reader.find(&[folder], &names, false)?.remove(0) {
+            At::There(Entry { thing: Thing::Folder { at, .. }, .. }) => at,
+            At::Unknown(why) => return Err(Refusal::failed(why)),
+            _ => return Ok(vec![]),
+        };
+    }
 
     let base = a.prefix.trim_end_matches(from.separator);
-    let (mut contents, mut folders) = (IdTexts::contents(index)?, IdTexts::folders(index)?);
     let mut out = vec![];
-    for Listed { name, time, what, .. } in entries_in(index, folder)? {
-        let name = index.names.get(name).to_owned();
-        let path = if a.prefix.is_empty() { name.clone() } else { format!("{base}{}{name}", from.separator) };
-        let modified = time_of(time).map(times::kopia).unwrap_or_default();
-        out.push(match what {
-            What::Folder { folder: NONE, .. } => return Err(Refusal::NotOurs),
-            What::Folder { folder, summary } => Line {
-                path,
-                name,
-                size: summary.size.max(0) as u64,
-                physical: None,
-                files: summary.files.max(0) as u64,
-                modified,
-                kind: "folder",
-                content_id: Some(folders.get(folder)?),
-                ..Default::default()
-            },
-            What::File { is_link: true, .. } => continue,
-            What::File { object, .. } => Line {
-                path,
-                name,
-                size: index.contents.size.get(object as usize),
-                physical: Some(index.packed_of(object)),
-                files: 1,
-                modified,
-                kind: "file",
-                content_id: Some(contents.get(object)?),
-                content: Some(object),
-                ..Default::default()
-            },
+    for e in reader.entries(&folder)? {
+        let content_id = Some(reader.id(&e)?);
+        let path = if a.prefix.is_empty() { e.name.clone() } else { format!("{base}{}{}", from.separator, e.name) };
+        let modified = e.time.map(times::kopia).unwrap_or_default();
+        let line = Line { path, name: e.name, size: e.size, modified, content_id, ..Default::default() };
+        out.push(match e.thing {
+            Thing::Folder { files, .. } => Line { files, kind: "folder", ..line },
+            Thing::File { is_link: true, .. } => continue,
+            Thing::File { object, .. } => Line { files: 1, physical: object.map(|o| index.packed_of(o)), content: object, kind: "file", ..line },
         });
     }
     Ok(out)

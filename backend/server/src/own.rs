@@ -69,7 +69,7 @@ impl FirstRun {
 impl Own {
     pub fn new(data: &Path) -> Self {
         let config = variable("KOPIALENS_CONFIG_DIR").map_or_else(|| data.to_owned(), PathBuf::from);
-        let version = env!("CARGO_PKG_VERSION");
+        let version = crate::version::VERSION;
         let backups = Arc::new(Backups::new(&config, version));
         let build = Build { testing: false, packaged: !cfg!(debug_assertions), prerelease: version.contains('-') };
         let settings = Arc::new(Settings::new(&config, backups.clone(), build));

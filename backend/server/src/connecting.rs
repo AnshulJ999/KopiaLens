@@ -650,20 +650,24 @@ fn found(app: &App) -> Vec<Value> {
     out
 }
 
-/// In a container: the folders attached to it, and the repositories in them.
-fn attached(app: &App) -> Value {
+/// In a container: the folders attached to it, and the repositories in them if they are to be searched for.
+fn attached(app: &App, searches: bool) -> Value {
     const DEEPEST: usize = 3;
     const MOST: usize = 2000;
+    const PATIENCE: Duration = Duration::from_secs(3);
     if app.is_demo || !host::in_container() {
         return json!({"docker": false, "attached": [], "folders": []});
     }
     let roots = host::attached_folders(app);
+    if !searches {
+        return json!({"docker": true, "attached": roots, "folders": []});
+    }
     let (_, places) = known_connections(app);
     let mut queue: std::collections::VecDeque<(PathBuf, usize)> = roots.iter().map(|r| (PathBuf::from(r), 0)).collect();
     let (begun, mut seen, mut folders) = (Instant::now(), 0, vec![]);
     while let Some((folder, depth)) = queue.pop_front()
         && seen < MOST
-        && begun.elapsed() < Duration::from_secs(3)
+        && begun.elapsed() < PATIENCE
     {
         seen += 1;
         // kopia puts this file at the top of every repository it keeps in a folder
@@ -677,8 +681,11 @@ fn attached(app: &App) -> Value {
                 .into_iter()
                 .flatten()
                 .flatten()
+                // One folder with very many files on a sleeping share could take all the time alone
+                .take_while(|_| begun.elapsed() < PATIENCE)
                 .filter(|e| !e.file_name().to_string_lossy().starts_with('.') && e.file_type().is_ok_and(|t| t.is_dir()))
                 .map(|e| e.path())
+                .take(MOST)
                 .collect();
             below.sort_unstable();
             queue.extend(below.into_iter().map(|b| (b, depth + 1)));
@@ -1144,9 +1151,17 @@ pub async fn providers(app: Shared, _: Asked) -> Answer {
     sent(json!({"providers": all, "config_location": usual_place(&app), "kopia_folder_ok": !host::in_container(), "format_choices": KNOWN["format_choices"]}))
 }
 
-pub async fn detect(app: Shared, _: Asked) -> Answer {
+pub async fn detect(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let searches = q.text("folders").is_none() || q.yes("folders");
+    q.checked()?;
     let folder = if app.is_demo { app.sample_config_folder() } else { coexist::kopia_folder().unwrap_or_default().display().to_string() };
-    sent(apart(move || json!({"dir": folder, "configs": found(&app), "container": attached(&app)})).await?)
+    sent(apart(move || json!({"dir": folder, "configs": found(&app), "container": attached(&app, searches)})).await?)
+}
+
+/// The repositories in the folders attached to a container. A big or sleeping share can take seconds.
+pub async fn detect_folders(app: Shared, _: Asked) -> Answer {
+    sent(apart(move || attached(&app, true)).await?)
 }
 
 pub async fn check(app: Shared, asked: Asked) -> Answer {

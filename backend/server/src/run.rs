@@ -207,16 +207,30 @@ pub fn stream(mut command: Command, started: impl FnOnce(Running), mut each: imp
     Ok(running.end()?.code())
 }
 
-/// A progress line that is written over itself counts as a line each time.
+/// Hands over each line as soon as it ends. A progress line that is written over itself ends with `\r` and counts too.
 fn lines(from: Option<impl Read>, mut each: impl FnMut(String) -> bool) {
     let Some(from) = from else { return };
     let (mut from, mut line) = (BufReader::new(from), vec![]);
-    while from.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
-        for part in String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).split('\r').filter(|p| !p.is_empty()) {
-            if !each(part.to_owned()) {
+    loop {
+        let (used, is_whole) = match from.fill_buf() {
+            Ok([]) => break,
+            Ok(some) => {
+                let end = some.iter().position(|b| matches!(b, b'\r' | b'\n'));
+                line.extend_from_slice(&some[..end.unwrap_or(some.len())]);
+                (end.map_or(some.len(), |e| e + 1), end.is_some())
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        from.consume(used);
+        if is_whole && !line.is_empty() {
+            if !each(String::from_utf8_lossy(&line).into_owned()) {
                 return;
             }
+            line.clear();
         }
-        line.clear();
+    }
+    if !line.is_empty() {
+        each(String::from_utf8_lossy(&line).into_owned());
     }
 }

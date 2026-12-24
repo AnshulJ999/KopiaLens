@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::asked::{Asked, Body};
 use crate::cron;
-use crate::kopia::{self, Kopia};
+use crate::kopia;
 use crate::layers::{Book, IgnoreFile, Known, Origin, Reach, is_in, rules_in, who};
 use crate::listing::Listing;
 use crate::policy::{self, Defined, GLOBAL, above, applied, changed_rules, counts, edited, faults, is_unset, splitters, summary, texts};
@@ -131,14 +131,23 @@ async fn ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<Ar
         return Ok(found.files.clone());
     }
     let (state, record, folded, of) = (app.clone(), repo.clone(), names.iter().map(|n| lower(n)).collect::<Vec<_>>(), index.clone());
-    let files = tokio::task::spawn_blocking(move || read_ignore_files(&state.kopia, &record, &of, &folded)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let files = tokio::task::spawn_blocking(move || read_ignore_files(&state, &record, &of, &folded)).await.map_err(|e| Refusal::failed(e.to_string()))??;
     let files = Arc::new(files);
     app.policies.files.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Found { index: Arc::downgrade(&index), names, files: files.clone() });
     Ok(files)
 }
 
-fn read_ignore_files(kopia: &Kopia, repo: &Repo, index: &Index, names: &[String]) -> Result<Vec<IgnoreFile>, Refusal> {
+/// Reads the ignore files a new index brought, so that no page has to wait for them.
+pub fn read_new_ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<(), Refusal> {
+    app.handle.block_on(ignore_files(app, repo, defined)).map(drop)
+}
+
+fn read_ignore_files(app: &App, repo: &Repo, index: &Index, names: &[String]) -> Result<Vec<IgnoreFile>, Refusal> {
     let mut ids = IdTexts::contents(index)?;
+    // What a content holds never changes, so kopia is asked once for each
+    let name = format!("ignore_files_repo{}", repo.id);
+    let kept: HashMap<String, Vec<String>> = app.saved.get(&name).and_then(|(_, all)| serde_json::from_value(all).ok()).unwrap_or_default();
+    let mut used: BTreeMap<String, Vec<String>> = BTreeMap::new();
     // Many of them are the same few files
     let mut read: HashMap<u32, Result<Vec<String>, String>> = HashMap::new();
     let mut out = vec![];
@@ -147,8 +156,17 @@ fn read_ignore_files(kopia: &Kopia, repo: &Repo, index: &Index, names: &[String]
         let rules = match read.get(&object) {
             Some(rules) => rules.clone(),
             None => {
-                let reply = kopia.read(repo, &["show", &ids.get(object)?])?;
-                let rules = if reply.rc == 0 { Ok(rules_in(&reply.out)) } else { Err(format!("kopia show failed (rc={})", reply.rc)) };
+                let id = ids.get(object)?;
+                let rules = match kept.get(&id) {
+                    Some(rules) => Ok(rules.clone()),
+                    None => {
+                        let reply = app.kopia.read(repo, &["show", &id])?;
+                        if reply.rc == 0 { Ok(rules_in(&reply.out)) } else { Err(format!("kopia show failed (rc={})", reply.rc)) }
+                    }
+                };
+                if let Ok(rules) = &rules {
+                    used.insert(id, rules.clone());
+                }
                 read.insert(object, rules.clone());
                 rules
             }
@@ -162,6 +180,9 @@ fn read_ignore_files(kopia: &Kopia, repo: &Repo, index: &Index, names: &[String]
         });
     }
     out.sort_by(|a, b| (&a.source, &a.path).cmp(&(&b.source, &b.path)));
+    if !repo.demo && (used.len() != kept.len() || used.keys().any(|id| !kept.contains_key(id))) {
+        app.saved.put(&name, &json!(used));
+    }
     Ok(out)
 }
 
@@ -377,7 +398,8 @@ pub async fn preview(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let (repo, target, rule) = (b.needed("repo"), b.needed("target"), b.needed("pattern"));
     let (source, mode) = (b.text("source"), b.text("mode").unwrap_or_else(|| "index".into()));
-    let limit = b.count("limit", 500).clamp(1, 2000).min(500);
+    let limit = b.count("limit", 500).clamp(1, 2000);
+    let given = if b.value["rules"].is_null() { None } else { Some(b.texts("rules")) };
     b.checked()?;
     let record = check(&app, &repo)?;
     let book = book(&app, &record).await?;
@@ -392,13 +414,34 @@ pub async fn preview(app: Shared, asked: Asked) -> Answer {
         return sent(out);
     };
     if mode != "index" {
-        out["note"] = json!(match () {
-            _ if place.anchor.is_some() => "Disk preview runs from the backups that use this policy's rules directly.",
-            _ if record.demo => "Sample data isn't on this computer's disk.",
-            _ => return Err(Refusal::NotOurs),
-        });
+        let client = client_of(&app, &record)?;
+        let (user, host) = who(&place.source).split_once('@').unwrap_or_default();
+        let is_same = |a: &str, b: &Value| a.to_lowercase() == b.as_str().unwrap_or_default().to_lowercase();
+        let note = match () {
+            _ if place.anchor.is_some() => "Disk preview runs from the backups that use this policy's rules directly.".into(),
+            _ if record.demo => "Sample data isn't on this computer's disk.".into(),
+            _ if client["host"] != "" && !(is_same(host, &client["host"]) && is_same(user, &client["user"])) => {
+                format!("This backup belongs to {user}@{host}. Its disk is not on this computer.")
+            }
+            _ => String::new(),
+        };
+        if !note.is_empty() {
+            out["note"] = json!(note);
+            return sent(out);
+        }
+        let mut list = given.unwrap_or_else(|| book.view(&Known::default()).root(&place.source).rules.to_vec());
+        if !list.contains(&rule) {
+            list.push(rule.clone());
+        }
+        let which = list.iter().position(|r| *r == rule).unwrap_or(0);
+        let from = book.source(&place.source);
+        let found = tokio::task::spawn_blocking(move || crate::excluded::left_out_by(&app, &from, &list, which, limit)).await.map_err(|e| Refusal::failed(e.to_string()))?;
+        if let (Some(out), Value::Object(found)) = (out.as_object_mut(), found) {
+            out.extend(found);
+        }
         return sent(out);
     }
+    let limit = limit.min(500);
     let found = app.ask(&repo, move |index, stop| Prices::of(index, &[place], &[rule], limit, stop)).await?;
     let found = &found.rules[0];
     out["items"] = found.examples.iter().map(|(path, size)| json!({"path": path, "size": size, "is_dir": false})).collect();
@@ -886,8 +929,7 @@ pub async fn diff(app: Shared, asked: Asked) -> Answer {
 /// What some changes do to a policy: its rules and values before and after, what is wrong with them, and what they cost.
 async fn difference(app: &Shared, record: &Repo, target: &str, changes: &Changes, is_priced: bool) -> Result<Value, Refusal> {
     let repo = record.id.clone();
-    let (book, listing) = (book(app, record).await?, app.listing(&repo)?);
-    let (key, defined) = (key_of(target).to_owned(), book.defined.clone());
+    let (key, defined) = (key_of(target).to_owned(), defined(app, record)?);
     let current = defined.get(&key).map(|p| texts(p, "files.ignore")).unwrap_or_default();
     let is_global = key == GLOBAL;
 
@@ -924,7 +966,7 @@ async fn difference(app: &Shared, record: &Repo, target: &str, changes: &Changes
     let mut prices: BTreeMap<String, Value> = BTreeMap::new();
     if is_priced && has_rules && !changes.delete {
         let rules: Vec<String> = changes.add.iter().chain(&changes.remove).cloned().collect();
-        let of = key.clone();
+        let (of, book) = (key.clone(), book(app, record).await?);
         prices = app
             .ask(&repo, move |index, stop| {
                 let reach = book.view(&Known::default()).reach(&of);
@@ -953,7 +995,7 @@ async fn difference(app: &Shared, record: &Repo, target: &str, changes: &Changes
         if is_priced && changes.touch_retention() {
             let mut changed = (*defined).clone();
             changed.insert(key.clone(), draft);
-            impact = retention_impact(&listing, &defined, &changed, &key);
+            impact = retention_impact(&*app.listing(&repo)?, &defined, &changed, &key);
         }
     }
     let of_target = (!is_global).then_some(target);
@@ -994,9 +1036,12 @@ pub struct Write {
 }
 
 impl Write {
-    pub fn of(asked: &Value) -> Write {
+    /// Refuses what can't be read: saved without it, a policy would let back in what a delete after it takes out.
+    pub fn of(asked: &Value) -> Result<Write, Refusal> {
         let mut body = Body::of(asked.clone());
-        Write { target: asked["target"].as_str().unwrap_or_default().to_owned(), changes: Changes::asked(&mut body) }
+        let out = Write { target: body.needed("target"), changes: Changes::asked(&mut body) };
+        body.checked()?;
+        Ok(out)
     }
 }
 

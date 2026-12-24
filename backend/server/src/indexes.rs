@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use kopialens_index::index::Index;
 use kopialens_index::store::{Store, save, tidy};
 use kopialens_index::table::Key;
-use kopialens_index::{Error, v1};
+use kopialens_index::{Error, v1, versions};
 use kopialens_state::vault::Vault;
 use serde_json::json;
 
@@ -40,6 +40,12 @@ pub struct Indexes {
     began: Instant,
     /// Something waits for the questions to end.
     is_watched: AtomicBool,
+}
+
+/// Whether an index was made by a run of this version, as far as its manifest can be read.
+fn is_our_own(folder: &Path) -> bool {
+    let manifest = std::fs::read(folder.join("manifest.json")).ok().and_then(|t| serde_json::from_slice::<serde_json::Value>(&t).ok());
+    manifest.is_some_and(|m| m["made_from"]["version"] == 2)
 }
 
 struct Loaded {
@@ -180,7 +186,8 @@ impl Indexes {
     }
 
     async fn wind_down(self: Arc<Self>) {
-        const STEPS: [(Duration, fn(&Indexes)); 3] = [(QUIET, |_| hand_back()), (PAUSE, Indexes::lighten), (IDLE, Indexes::rest)];
+        type Step = (Duration, fn(&Indexes));
+        const STEPS: [Step; 3] = [(QUIET, |_| hand_back()), (PAUSE, Indexes::lighten), (IDLE, Indexes::rest)];
         let (mut since, mut step) = (Instant::now(), 0);
         loop {
             let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
@@ -240,7 +247,10 @@ impl Indexes {
                 Ok(s) if s.manifest.made_from["generation"] == json!(generation) => continue,
                 // It can't be read now, and it isn't written in the clear instead
                 Err(Error::Locked) => continue,
-                _ => {}
+                Ok(_) | Err(Error::NoIndex) => {}
+                // A damaged one has a better successor than what 1.x knew: a version that was kept, or the next run
+                Err(_) if is_our_own(&new) || !versions::kept(&new).is_empty() => continue,
+                Err(e) => tracing::warn!("the index of repository {} can't be read ({e}): the one of KopiaLens 1.x takes its place", repo.id),
             }
             if self.vault.covers_index() && key.is_none() {
                 continue;

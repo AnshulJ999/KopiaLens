@@ -154,10 +154,12 @@ fn maintenance(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refusal> 
 }
 
 fn restore(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refusal> {
+    // A name may end in a blank, except on Windows
+    let as_given = |v: &Value, name: &str| v[name].as_str().filter(|t| !t.trim().is_empty()).unwrap_or_default().to_owned();
     let mut items: Vec<(String, String)> = vec![];
     if let Some(all) = params["items"].as_array() {
         for item in all {
-            let (from, to) = (text(item, "source_id"), text(item, "target"));
+            let (from, to) = (as_given(item, "source_id"), as_given(item, "target"));
             if from.is_empty() || to.is_empty() {
                 return Err(refused("restore needs a source and a target for every item"));
             }
@@ -168,7 +170,7 @@ fn restore(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refusal> {
             return Err(refused("restore needs a source and a target for every item"));
         }
     } else {
-        items.push((text(params, "source_id"), text(params, "target")));
+        items.push((as_given(params, "source_id"), as_given(params, "target")));
         if items[0].0.is_empty() || items[0].1.is_empty() {
             return Err(refused("restore needs source_id and target"));
         }
@@ -297,7 +299,7 @@ async fn save_policies(app: &Shared, repo: &Repo, params: &Value) -> Result<Made
     if writes.is_empty() {
         return Err(refused("no changes to save"));
     }
-    let mut steps: Vec<Step> = writes.iter().map(|w| Step::SavePolicy(Write::of(w))).collect();
+    let mut steps: Vec<Step> = writes.iter().map(|w| Write::of(w).map(Step::SavePolicy)).collect::<Result<_, _>>()?;
     let count = steps.len();
     let mut detail = json!({"writes": count, "dry": false, "then": null});
     let mut label = format!("{count} polic{}", if count == 1 { "y" } else { "ies" });

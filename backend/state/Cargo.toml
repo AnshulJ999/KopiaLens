@@ -17,6 +17,7 @@ hkdf = "0.12"
 hmac = "0.12"
 ipnet = "2"
 jiff = "1"
+kopialens-files = { path = "../files" }
 keyring = { version = "3", default-features = false, features = ["windows-native", "apple-native", "async-secret-service", "crypto-rust", "tokio"] }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 serde.workspace = true

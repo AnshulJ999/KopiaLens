@@ -94,10 +94,17 @@ impl Remembering {
     }
 }
 
+/// Whether a repository's index can only be read or written with the key. The level alone doesn't say: the index
+/// may still be encrypted from before the level was lowered.
+pub fn needs_key(app: &App, repo: &str) -> bool {
+    app.own.vault.covers_index() || index_state(app, repo).is_some_and(|(_, is_encrypted)| is_encrypted)
+}
+
 /// At the start: from the keychain, or with the password in the file a container was given.
 pub fn open_at_start(app: &App) {
     let vault = &app.own.vault;
-    if !vault.covers_index() || vault.is_open() {
+    let is_needed = || vault.covers_index() || app.repos.list().all.iter().any(|r| r.kind == "kopia" && needs_key(app, &r.id));
+    if !vault.is_set_up() || vault.is_open() || !is_needed() {
         return;
     }
     app.remembering.unlock(vault);
@@ -304,23 +311,74 @@ pub fn apply(app: &App, level: Level, say: Say) -> Result<(), String> {
         return Err("unlock KopiaLens before changing the encryption level".into());
     }
     let is_wanted = level != Level::Off;
+    // One index that can't be rewritten doesn't keep the rest from being done
+    let mut failed: Vec<String> = vec![];
     if let Some(key) = vault.key().map(Key) {
         for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia") {
+            // A run writes tables no manifest names yet, and works with the key it was started with
+            let Some(_closed) = app.passes.keep_out(Some(&repo.id)) else {
+                say(&format!("repo {}: an index pass is running - deferred to the next attempt", repo.id));
+                continue;
+            };
+            drop_unfinished(app, &repo.id, is_wanted);
             if index_state(app, &repo.id).is_some_and(|(_, is_encrypted)| is_encrypted != is_wanted) {
-                change_index(app, &repo.id, &key, is_wanted, say)?;
+                match change_index(app, &repo.id, &key, is_wanted, say) {
+                    Ok(()) => drop(crate::index_copies::sync(&app.own, repo)),
+                    Err(e) => failed.push(format!("repo {}: {e}", repo.id)),
+                }
             }
         }
         // Backblaze's data is only covered by the highest level
-        match crate::backblaze::seal(app, &key, level == Level::Full)? {
-            0 => {}
-            files => say(&format!("backblaze: {files} file(s) rewritten")),
+        match crate::backblaze::seal(app, &key, level == Level::Full) {
+            Ok(0) => {}
+            Ok(files) => say(&format!("backblaze: {files} file(s) rewritten")),
+            Err(e) => failed.push(format!("backblaze: {e}")),
         }
         change_answers(app, is_wanted, say);
         drop_old(app, say);
         change_files(app, level == Level::Full, say);
     }
+    if !failed.is_empty() {
+        return Err(failed.join("; "));
+    }
     tracing::info!("the encryption level {} is applied", level.name());
     Ok(())
+}
+
+/// After a run: brings its index to the level that was chosen while it was on.
+pub fn catch_up(app: &App, repo: &Repo) {
+    let vault = &app.own.vault;
+    let is_wanted = vault.level() != Level::Off;
+    if index_state(app, &repo.id).is_none_or(|(_, is_encrypted)| is_encrypted == is_wanted) {
+        return;
+    }
+    let (Some(key), Some(_closed)) = (vault.key().map(Key), app.passes.keep_out(Some(&repo.id))) else { return };
+    match change_index(app, &repo.id, &key, is_wanted, &mut |line| tracing::info!("{line}")) {
+        Ok(()) => drop(crate::index_copies::sync(&app.own, repo)),
+        Err(e) => tracing::error!("the index of repository {} doesn't stand as the encryption level asks: {e}", repo.id),
+    }
+}
+
+/// The same for every index, once the key is there: KopiaLens may have ended before it could be done.
+pub fn catch_up_all(app: &App) {
+    if app.stand_in.is_some() || !app.own.vault.is_open() {
+        return;
+    }
+    for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia") {
+        catch_up(app, repo);
+    }
+}
+
+/// Lets go of what a stopped run had saved when it stands otherwise than the level asks. It is only read again.
+fn drop_unfinished(app: &App, repo: &str, encrypted: bool) {
+    let folder = app.indexes.folder(repo).join(crate::indexing::UNFINISHED);
+    let manifest = fs::read(folder.join("manifest.json")).ok().and_then(|t| kopialens_state::document::read_json(&t));
+    if folder.is_dir()
+        && manifest.is_none_or(|m| truth(&m["encrypted"]) != encrypted)
+        && let Err(e) = fs::remove_dir_all(&folder)
+    {
+        tracing::warn!("{} couldn't be removed: {e}", folder.display());
+    }
 }
 
 /// The job's own log was open while the others were rewritten.
@@ -393,8 +451,11 @@ async fn with_vault(app: Shared, work: impl FnOnce(&App) -> Result<(), Refusal> 
 /// An index of an older version may have waited for the key.
 fn look_again(app: &Shared) {
     crate::backblaze::unlocked(app);
-    let indexes = app.indexes.clone();
-    tokio::task::spawn_blocking(move || indexes.take_over());
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        app.indexes.take_over();
+        catch_up_all(&app);
+    });
 }
 
 pub async fn state(app: Shared, _: Asked) -> Answer {
@@ -684,5 +745,10 @@ pub async fn reset(app: Shared, asked: Asked) -> Answer {
         return Err(Refusal::bad("Starting over needs confirm=true (see reset-preview first)."));
     }
     let actor = asked.caller().actor;
-    sent(apart(move || start_over(&app, &actor, with_copy)).await?)
+    let work = move || {
+        // A run has its key from the start, and would write an index nobody can open any more
+        let _closed = app.passes.keep_out(None).ok_or_else(|| conflict("an index pass is running - start over after it finishes"))?;
+        Ok::<_, Refusal>(start_over(&app, &actor, with_copy))
+    };
+    sent(apart(work).await??)
 }

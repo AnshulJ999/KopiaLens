@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use kopialens_index::Error as IndexError;
@@ -26,11 +26,9 @@ use crate::own::Own;
 use crate::programs::Finder;
 use crate::reporting::Reporter;
 use crate::repos::{Repo, Repos};
-use crate::temporary::{Failed, Temporary, Wish};
-use crate::{index_copies, logging, run};
+use crate::temporary::{self, Failed, Temporary, Wish};
+use crate::{index_copies, logging, run, web};
 
-/// What it calls itself towards kopia.
-const NAME: &str = "kopialens-read";
 /// Folder objects per command, where no server can be used.
 const PER_CALL: usize = 800;
 /// Folder objects one thread takes from a level at a time.
@@ -54,7 +52,13 @@ const SAVE_EVERY: Duration = Duration::from_secs(15 * 60);
 /// Fewer folder objects than this are read again rather than saved.
 const WORTH_SAVING: usize = 2000;
 /// Where a run that couldn't finish leaves what it has.
-const UNFINISHED: &str = "unfinished";
+pub const UNFINISHED: &str = "unfinished";
+/// How often kopia's server may end during one run before separate commands take over.
+const MOST_SERVERS: usize = 4;
+/// How often one object is asked for when the connection to kopia's server breaks.
+const MOST_TRIES: u64 = 6;
+/// For this long nobody asks again whether the repository is there.
+const SURE_FOR: Duration = Duration::from_secs(3);
 
 /// Why a run ended early.
 #[derive(Debug)]
@@ -84,12 +88,14 @@ enum Read {
 
 type Done<T> = Result<T, Ended>;
 
-/// How folder objects are read.
-enum Way {
-    /// One kopia that stays open, and how many requests it gets side by side.
-    Server(Box<Temporary>, usize),
-    /// A command for every batch, this many side by side.
-    Commands(usize),
+/// How folder objects are read: through one kopia that stays open, or by a command for every batch where that can't be.
+struct Way {
+    server: RwLock<Option<Arc<Temporary>>>,
+    /// Servers started so far.
+    started: AtomicUsize,
+    /// Requests, and commands, side by side.
+    requests: usize,
+    commands: usize,
 }
 
 pub struct Run {
@@ -104,8 +110,8 @@ pub struct Run {
     stop: PathBuf,
     is_stopped: AtomicBool,
     looked: Mutex<Instant>,
-    /// Only one thread finds out whether the repository is there.
-    away: Mutex<()>,
+    /// When the repository was there for the last time. Only one thread at a time finds that out.
+    seen: Mutex<Option<Instant>>,
     reporter: Arc<Reporter>,
     /// The key of the index, and whether what is written is encrypted with it.
     key: Option<Key>,
@@ -141,9 +147,13 @@ impl Run {
     /// After a failure that may not be the object's own fault: waits while the repository can't be reached. `true`: it
     /// was away and is back, so the same thing is worth asking for again.
     fn was_away(&self) -> Done<bool> {
-        let _turn = locked(&self.away);
+        let mut seen = locked(&self.seen);
+        if seen.is_some_and(|at| at.elapsed() < SURE_FOR) {
+            return Ok(false);
+        }
         let is_there = || self.kopia.read(&self.repo, &["repository", "status", "--json"]).is_ok_and(|r| r.rc == 0);
         if is_there() {
+            *seen = Some(Instant::now());
             return Ok(false);
         }
         let limit = Duration::from_secs(self.own.settings.count("index_wait_unreachable", 1800).max(60) as u64);
@@ -162,6 +172,7 @@ impl Run {
             if is_there() {
                 tracing::info!("the repository is back after {} s", begun.elapsed().as_secs());
                 self.reporter.waits(None);
+                *seen = Some(Instant::now());
                 return Ok(true);
             }
             pause = (pause * 2).min(LONGEST_WAIT);
@@ -171,31 +182,59 @@ impl Run {
     /// The content of objects, each handed over with its place in the list. One kopia can't read comes as an error with
     /// kopia's words; it is never taken for an empty one.
     fn objects(&self, ids: &[String], mut each: impl FnMut(usize, Result<&str, String>)) -> Done<()> {
-        match &self.way {
-            Way::Server(server, _) => {
-                for (i, id) in ids.iter().enumerate() {
-                    self.check()?;
-                    let mut answer = server.client.text(&format!("/api/v1/objects/{id}"));
-                    while answer.is_err() && self.was_away()? {
-                        answer = server.client.text(&format!("/api/v1/objects/{id}"));
-                    }
-                    each(i, answer.as_deref().map_err(ToString::to_string));
+        let (mut at, mut tries) = (0, 0);
+        while let Some(id) = ids.get(at) {
+            self.check()?;
+            let Some(server) = self.server() else { break };
+            match server.client.text(&format!("/api/v1/objects/{id}")) {
+                Ok(text) => each(at, Ok(&text)),
+                // kopia knows of no such object, and wouldn't a second time
+                Err(e @ web::Error::Refused(404, _)) => each(at, Err(e.to_string())),
+                Err(_) if self.has_ended(&server) || self.was_away()? => continue,
+                // A connection that broke says nothing about the object. A server that was just ended still seems to run
+                // for a moment.
+                Err(web::Error::Transport(_) | web::Error::Unreadable(_)) if tries < MOST_TRIES => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(100 * tries));
+                    continue;
                 }
-                Ok(())
+                Err(e) => each(at, Err(e.to_string())),
             }
-            Way::Commands(_) => {
-                let (split, whole): (Vec<usize>, Vec<usize>) = (0..ids.len()).partition(|i| ids[*i].starts_with('I'));
-                for i in split {
-                    self.check()?;
-                    let mut reply = self.ask(&["show", &ids[i]])?;
-                    while reply.rc != 0 && self.was_away()? {
-                        reply = self.ask(&["show", &ids[i]])?;
-                    }
-                    each(i, if reply.rc == 0 { Ok(&reply.out) } else { Err(reply.err.trim().chars().take(200).collect()) });
-                }
-                whole.chunks(PER_CALL).try_for_each(|some| self.batch(ids, some, &mut each))
+            (at, tries) = (at + 1, 0);
+        }
+        let (split, whole): (Vec<usize>, Vec<usize>) = (at..ids.len()).partition(|i| ids[*i].starts_with('I'));
+        for i in split {
+            self.check()?;
+            let mut reply = self.ask(&["show", &ids[i]])?;
+            while reply.rc != 0 && self.was_away()? {
+                reply = self.ask(&["show", &ids[i]])?;
+            }
+            each(i, if reply.rc == 0 { Ok(&reply.out) } else { Err(reply.err.trim().chars().take(200).collect()) });
+        }
+        whole.chunks(PER_CALL).try_for_each(|some| self.batch(ids, some, &mut each))
+    }
+
+    fn server(&self) -> Option<Arc<Temporary>> {
+        self.way.server.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Whether this server is over: somebody ended it, or it crashed. Another one stands in its place then, or none, and
+    /// commands do the rest.
+    fn has_ended(&self, server: &Arc<Temporary>) -> bool {
+        if !server.is_over() {
+            return false;
+        }
+        let mut now = self.way.server.write().unwrap_or_else(PoisonError::into_inner);
+        if now.as_ref().is_some_and(|n| Arc::ptr_eq(n, server)) {
+            *now = None;
+            if self.way.started.fetch_add(1, Ordering::Relaxed) < MOST_SERVERS {
+                tracing::warn!("kopia's server ended in the middle of the run: starting another one");
+                *now = serve(&self.repo, self.way.requests);
+            } else {
+                tracing::warn!("kopia's server ended again: going on with separate commands");
             }
         }
+        true
     }
 
     fn ask(&self, args: &[&str]) -> Done<crate::kopia::Reply> {
@@ -237,10 +276,7 @@ impl Run {
     }
 
     fn at_once(&self) -> usize {
-        match &self.way {
-            Way::Server(_, n) => *n,
-            Way::Commands(n) => *n,
-        }
+        if self.server().is_some() { self.way.requests } else { self.way.commands }
     }
 
     /// Reads all of these folder objects, whatever they list that isn't known yet, and so on down.
@@ -266,7 +302,7 @@ impl Run {
                 return Err(Ended::Failed(format!("folders lie deeper than {DEEPEST} levels")));
             }
             let ids: Vec<String> = level.iter().map(|f| g.folder_text(*f)).collect();
-            let turn = if matches!(self.way, Way::Server(..)) { PER_TURN } else { PER_CALL };
+            let turn = if self.server().is_some() { PER_TURN } else { PER_CALL };
             let (next, read) = (AtomicUsize::new(0), AtomicUsize::new(0));
             let shared = Mutex::new((&mut *g, &mut queued, Vec::<u32>::new(), &mut unread));
             let ended: Mutex<Option<Ended>> = Mutex::new(None);
@@ -486,6 +522,12 @@ impl Run {
         match Store::open(folder, self.key.clone()) {
             Ok(store) => Ok(Some(store)),
             Err(IndexError::NoIndex) => Ok(None),
+            // Encryption was started over while this index was still being written: its key is gone for good
+            Err(IndexError::Locked) if !self.own.vault.is_set_up() => {
+                tracing::warn!("the index is encrypted, but no encryption is set up any more: it is made again");
+                versions::set_aside(folder);
+                Ok(None)
+            }
             Err(IndexError::Format { found, expected }) if found < expected => {
                 tracing::warn!("the index has an older format ({found}) and is made again");
                 Ok(None)
@@ -602,17 +644,30 @@ impl Run {
                     }
                 }
             };
-            self.split_objects(&mut g, base.as_ref())?;
-            self.reporter.phase("maps");
-            let again = base.as_ref().map(|b| b.without_size(&mut g)).transpose()?.unwrap_or_default();
-            // In the usual night these are few, and kopia doesn't know them: nothing is read for them alone
-            let again = if known_files.is_empty() { again } else { Default::default() };
-            let all = all.map(|t| t.join().unwrap_or_else(|_| Err(Ended::Failed("reading the stored sizes broke off".into())))).transpose()?;
-            let (stored, files) = self.sizes(&g, base.as_ref(), &again, &known_files, all)?;
-            self.check()?;
+            let rest = || -> Done<(Stored, Vec<String>)> {
+                self.split_objects(&mut g, base.as_ref())?;
+                self.reporter.phase("maps");
+                let again = base.as_ref().map(|b| b.without_size(&mut g)).transpose()?.unwrap_or_default();
+                // In the usual night these are few, and kopia doesn't know them: nothing is read for them alone
+                let again = if known_files.is_empty() { again } else { Default::default() };
+                let all = all.map(|t| t.join().unwrap_or_else(|_| Err(Ended::Failed("reading the stored sizes broke off".into())))).transpose()?;
+                let found = self.sizes(&g, base.as_ref(), &again, &known_files, all)?;
+                self.check()?;
+                Ok(found)
+            };
+            let (stored, files) = match rest() {
+                Ok(found) => found,
+                Err(e) => {
+                    if g.read.len() >= WORTH_SAVING {
+                        self.reporter.phase("writing");
+                        self.put_aside(base.take(), g, &taken, is_from_scratch)?;
+                    }
+                    return Err(e);
+                }
+            };
             self.reporter.phase("rebuilding sources");
             let (facts, ready, grown) = assemble(base.take(), before.take(), g, taken, stored, &self.rules())?;
-            self.check()?;
+            // From here on it takes seconds, so a stop comes too late
             self.reporter.phase("writing");
             if keep > 0 {
                 versions::keep(&self.folder)?;
@@ -792,24 +847,25 @@ fn work(id: &str, data: &Path, own: Own, is_from_scratch: bool, reporter: &Arc<R
     }
 }
 
+/// A kopia server for reading. `None`: this repository has to be read by commands.
+fn serve(repo: &Repo, at_once: usize) -> Option<Arc<Temporary>> {
+    let wish = Wish { name: temporary::FOR_READING, only_reads: true, shares_cache: true, at_once, password: None };
+    let said = |why| match why {
+        Failed::NeedsPassword => "no saved password".to_owned(),
+        Failed::Said(why) => why,
+    };
+    let server = Temporary::start(repo, &wish).map_err(said);
+    server.inspect_err(|why| tracing::info!("reading by separate kopia commands, as no server can be used: {why}")).ok().map(Arc::new)
+}
+
 fn prepared(id: &str, data: &Path, own: Own, reporter: &Arc<Reporter>) -> Done<Run> {
     let repos = Arc::new(Repos::new(&own.config, own.backups.clone()));
     let kopia = Kopia::new(data, Arc::new(Finder::default()), own.settings.clone());
     let mut repo = repos.list().get(id).cloned().ok_or_else(|| Ended::Failed(format!("unknown repository {id}")))?;
     repo.start = kopia.start(&repo).map_err(|e| Ended::Failed(e.sentence()))?;
     let wished = own.settings.count("index_kopia_parallel", 0);
-    let wish = Wish { name: NAME, only_reads: true, shares_cache: true, at_once: server_threads(wished), password: None };
-    let way = match Temporary::start(&repo, &wish) {
-        Ok(server) => Way::Server(Box::new(server), wish.at_once),
-        Err(why) => {
-            let why = match why {
-                Failed::NeedsPassword => "no saved password".to_owned(),
-                Failed::Said(why) => why,
-            };
-            tracing::info!("reading by separate kopia commands, as no server can be used: {why}");
-            Way::Commands(if wished > 0 { wished.min(16) } else { 4 })
-        }
-    };
+    let requests = server_threads(wished);
+    let way = Way { server: RwLock::new(serve(&repo, requests)), started: AtomicUsize::new(1), requests, commands: if wished > 0 { wished.min(16) } else { 4 } };
     let key = own.vault.key().map(Key);
     Ok(Run {
         is_encrypted: own.vault.covers_index(),
@@ -823,7 +879,7 @@ fn prepared(id: &str, data: &Path, own: Own, reporter: &Arc<Reporter>) -> Done<R
         way,
         is_stopped: AtomicBool::new(false),
         looked: Mutex::new(Instant::now()),
-        away: Mutex::default(),
+        seen: Mutex::default(),
         reporter: reporter.clone(),
     })
 }

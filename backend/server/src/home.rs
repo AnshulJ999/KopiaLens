@@ -56,7 +56,7 @@ pub fn data() -> Result<PathBuf, String> {
         return Ok(chosen);
     }
     // A build without a version is somebody's test, and must not open the installed copy's data by itself
-    if env!("CARGO_PKG_VERSION") == "0.0.0" {
+    if crate::version::is_unnamed() {
         return Err("KOPIALENS_DATA_DIR isn't set".into());
     }
     usual().ok_or_else(|| "this account has no home folder, so KOPIALENS_DATA_DIR has to name the data folder".into())

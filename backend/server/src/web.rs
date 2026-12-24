@@ -137,6 +137,11 @@ pub fn outside(limit: Duration) -> Agent {
     agent(TlsConfig::builder().root_certs(trusted().0).build(), limit)
 }
 
+/// For a server somebody named by hand and that has a certificate of its own making.
+pub fn unchecked(limit: Duration) -> Agent {
+    agent(TlsConfig::builder().disable_verification(true).build(), limit)
+}
+
 /// The last failed request to each service, for a report about problems.
 #[derive(Default)]
 pub struct Failures(Mutex<BTreeMap<&'static str, Failure>>);
@@ -167,7 +172,18 @@ impl Failures {
 }
 
 pub fn name_and_version() -> String {
-    format!("KopiaLens/{}", env!("CARGO_PKG_VERSION"))
+    format!("KopiaLens/{}", crate::version::VERSION)
+}
+
+/// Reads a text from an address outside, up to a size.
+pub fn text_from(address: &str, limit: Duration, largest: u64) -> Result<String, Error> {
+    let mut answer = outside(limit).get(address).header("User-Agent", "KopiaLens").call().map_err(Error::Transport)?;
+    let status = answer.status();
+    if !status.is_success() {
+        return Err(Error::Refused(status.as_u16(), format!("status {status}")));
+    }
+    let content = answer.body_mut().with_config().limit(largest).read_to_vec().map_err(|e| Error::Unreadable(e.to_string()))?;
+    Ok(String::from_utf8_lossy(&content).into_owned())
 }
 
 /// Sends JSON to a service and reads what it says.

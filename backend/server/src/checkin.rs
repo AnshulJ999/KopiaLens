@@ -113,7 +113,7 @@ impl Checkin {
 // ---- versions
 
 /// Orders versions as Semantic Versioning does: 1.0.0-beta.1 < 1.0.0-beta.2 < 1.0.0-rc.1 < 1.0.0.
-fn order(version: &str) -> ([u64; 3], bool, Vec<(bool, u64, String)>) {
+pub fn order(version: &str) -> ([u64; 3], bool, Vec<(bool, u64, String)>) {
     let version = version.trim_start_matches(['v', 'V']).split('+').next().unwrap_or_default();
     let (core, before) = version.split_once('-').unwrap_or((version, ""));
     let mut numbers = core.split('.').map(|n| n.parse().unwrap_or(0));
@@ -127,7 +127,7 @@ fn is_newer(a: Option<&str>, b: &str) -> bool {
 }
 
 fn own_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    crate::version::VERSION
 }
 
 /// Newer than the newest stable version. A beta has an ordinary number, so only the last answer can tell, and it
@@ -274,7 +274,8 @@ pub fn payload(app: &App, with_statistics: bool) -> Value {
         "features_used": *locked(&app.checkin.used),
         "setup": setup,
         "kopia_user": chosen("kopia_user").as_str().filter(|v| ["yes", "no"].contains(v)).unwrap_or("unanswered"),
-        "first_index": kopia.iter().any(|r| folder(&r.id).join("manifest.json").exists()),
+        // An index of 1.x counts too, while it waits to be taken over
+        "first_index": kopia.iter().any(|r| folder(&r.id).join("manifest.json").exists() || kopialens_index::v1::generation(&app.indexes.old_folder(&r.id)).is_ok()),
         "kopia_version": program["version"].as_str().filter(|v| !v.is_empty()).unwrap_or("unknown"),
         "kopia_bundled": program["bundled"],
         "own_server": kopia.iter().any(|r| r.record["engine"] == "kopialens"),
@@ -292,7 +293,7 @@ pub fn payload(app: &App, with_statistics: bool) -> Value {
 
 // ---- asking, and what is known since
 
-fn is_version(text: &str) -> bool {
+pub fn is_version(text: &str) -> bool {
     (1..=32).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
 }
 
@@ -364,6 +365,7 @@ pub fn status(app: &App) -> Value {
     let is_available = is_shown && is_newer(latest, own_version());
     let mut out = json!({
         "version": own_version(), "beta": is_beta, "channel": channel, "checks_enabled": looks_for_updates(app), "stats_enabled": sends_statistics(app), "available": is_available,
+        "skipped": is_available && latest.is_some() && kept["skipped_version"].as_str() == latest,
         "latest": latest.filter(|_| is_available), "latest_beta": is_available && last["stable"].as_str().is_some_and(|stable| is_newer(latest, stable)),
         "url": latest.filter(|_| is_available).map(|v| format!("{}/releases/tag/v{v}", project())), "notice": if is_shown { last["notice"].clone() } else { Value::Null },
         "checked_at": last["checked_at"], "licence": null, "can_install": is_available && variable("KOPIALENS_IN_APP_UPDATES").as_deref() == Some("1"), "install": app.checkin.install_shown(),
@@ -377,6 +379,26 @@ pub fn status(app: &App) -> Value {
         out["licence"] = json!({"covers_through": through, "latest_covered": covered});
     }
     out
+}
+
+/// No more reminders about this version. The next one is announced again.
+pub fn skip_version(app: &App, version: &str) {
+    app.own.remember_checkin(vec![("skipped_version", json!(version))]);
+}
+
+/// The version whose changes were shown last. `None`: that never happened.
+pub fn changes_since(app: &App) -> Option<String> {
+    app.own.checkin()["seen_version"].as_str().filter(|v| is_version(v)).map(str::to_owned)
+}
+
+/// Whether this copy was updated and nobody has seen what is new yet. A new install has nothing to catch up on, so
+/// finishing or skipping setup counts as seen.
+pub fn has_unseen_changes(app: &App) -> bool {
+    !app.is_demo && !app.own.vault.is_shut() && changes_since(app).is_none_or(|seen| is_newer(Some(own_version()), &seen))
+}
+
+pub fn note_changes_seen(app: &App) {
+    app.own.remember_checkin(vec![("seen_version", json!(own_version()))]);
 }
 
 pub fn project() -> String {

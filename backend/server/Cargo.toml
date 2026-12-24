@@ -44,6 +44,7 @@ x509-parser = "0.18"
 rpassword = "8.0.0"
 
 [target.'cfg(windows)'.dependencies]
+socket2 = "0.6.7"
 windows-registry = "0.6"
 
 [lints]

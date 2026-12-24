@@ -287,6 +287,18 @@ fn last_name(path: &[char]) -> &[char] {
     &path[path.iter().rposition(|c| *c == '/').map_or(0, |i| i + 1)..]
 }
 
+/// The rule of a list that leaves a path (`/a/b`) out. Once it is out, only rules with `!` are asked, and the others
+/// again once it is back in.
+pub fn leaves_out(rules: &[Rule], path: &[char], is_folder: bool) -> Option<usize> {
+    let mut out = None;
+    for (i, rule) in rules.iter().enumerate().filter(|(_, r)| !r.folders_only || is_folder) {
+        if rule.negated == out.is_some() && rule.fits(path, last_name(path)) {
+            out = (!rule.negated).then_some(i);
+        }
+    }
+    out
+}
+
 /// Whether a list has to be gone through in its order, so that a path counts for one rule only.
 pub fn in_order(rules: &[Rule]) -> bool {
     rules.iter().any(Rule::needs_order)

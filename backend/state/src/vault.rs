@@ -566,13 +566,16 @@ impl Vault {
 
     /// Lets a history go on with its newest lines only. They stay as they are, encrypted or not.
     pub fn keep_newest(&self, path: &Path, count: usize) {
-        let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let Ok(content) = fs::read(path) else { return };
-        let lines: Vec<&[u8]> = content.split_inclusive(|b| *b == b'\n').collect();
-        if lines.len() > count
-            && let Err(e) = save(path, &lines[lines.len() - count..].concat())
-        {
-            tracing::warn!("{} couldn't be shortened: {e}", path.display());
+        let shorten = || -> std::io::Result<()> {
+            let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+            let content = fs::read(path)?;
+            let lines: Vec<&[u8]> = content.split_inclusive(|b| *b == b'\n').collect();
+            if lines.len() > count { save(path, &lines[lines.len() - count..].concat()) } else { Ok(()) }
+        };
+        // Said only now: the log is written through this vault too, and would wait for the same turn
+        match shorten() {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => tracing::warn!("{} couldn't be shortened: {e}", path.display()),
+            _ => {}
         }
     }
 

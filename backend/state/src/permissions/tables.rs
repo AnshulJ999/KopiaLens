@@ -81,6 +81,8 @@ pub const WRITES: &[(&str, &str, Rule)] = &[
     ("POST", "/api/app/autostart", Rule::TurnOn),
     ("POST", "/api/help/install-update", Rule::Person),
     ("POST", "/api/help/feedback", Rule::Person),
+    ("POST", "/api/help/skip-update", Rule::Person),
+    ("POST", "/api/help/changes/seen", Rule::Person),
     ("POST", "/api/backblaze/exclusions/generate", Rule::App),
     ("POST", "/api/backblaze/import-archive", Rule::App),
     ("POST", "/api/backblaze/refresh", Rule::App),

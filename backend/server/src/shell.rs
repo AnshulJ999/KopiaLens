@@ -56,7 +56,8 @@ fn state_of(app: &App) -> Value {
     jobs.sort_by_key(|j| j["state"] != "running");
     let short = |j: &Value| ["job_id", "kind_label", "label", "repo", "state", "error", "finished"].iter().map(|k| ((*k).to_owned(), j[*k].clone())).collect::<Map<_, _>>();
     let update = checkin::status(app);
-    let update = (update["available"] == true).then(|| {
+    let is_under_way = app.checkin.is_install_wished() || update["install"]["state"].as_str().is_some_and(|s| ["waiting", "checking", "downloading", "installing"].contains(&s));
+    let update = (update["available"] == true && (update["skipped"] != true || is_under_way)).then(|| {
         json!({
             "latest": update["latest"], "beta": update["latest_beta"], "url": update["url"], "can_install": update["can_install"], "install": update["install"],
             "install_requested": app.checkin.is_install_wished(), "channel": update["channel"],
@@ -74,7 +75,7 @@ fn state_of(app: &App) -> Value {
     let (is_on, wish) = *app.autostart.0.lock().unwrap_or_else(PoisonError::into_inner);
     let alerts = app.engine.alerts(0);
     json!({
-        "version": env!("CARGO_PKG_VERSION"), "beta": checkin::channel_is_beta(app), "platform": platform(), "data_dir": app.own.data, "log_dir": app.own.data.join("logs"),
+        "version": crate::version::VERSION, "beta": checkin::channel_is_beta(app), "platform": platform(), "data_dir": app.own.data, "log_dir": app.own.data.join("logs"),
         "prefs": preferences(app), "last_repo": app.own.settings.all()["last_repo"], "repos": fresh["repos"], "pause": fresh["pause"],
         "jobs": jobs.iter().take(JOBS).map(short).collect::<Vec<_>>(), "access": app.own.started.access.name(), "update": update,
         "restart_requested": crate::help::is_restart_wished(app), "autostart": is_on, "autostart_request": wish,

@@ -1,9 +1,8 @@
 //! The repositories, as `repos.json` in the data folder lists them.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use kopialens_index::source::PathRules;
 use kopialens_state::backups::Backups;
@@ -80,17 +79,20 @@ impl Listed {
     }
 }
 
-/// Reads the file again whenever it has changed.
+/// Reads the file again whenever it has changed. A damaged one is replaced by its last good copy.
 pub struct Repos {
-    file: PathBuf,
     document: Document,
-    read: Mutex<Option<(SystemTime, Arc<Listed>)>>,
+    /// What was read last, and what it says.
+    read: Mutex<Option<(Arc<Value>, Arc<Listed>)>>,
+}
+
+fn is_list(all: &Value) -> bool {
+    all.is_object() && (all["repos"].is_null() || all["repos"].is_array())
 }
 
 impl Repos {
     pub fn new(data: &Path, kept: Arc<Backups>) -> Self {
-        let file = data.join("repos.json");
-        Repos { document: Document::new(file.clone(), Some(kept), Value::is_object), file, read: Mutex::default() }
+        Repos { document: Document::new(data.join("repos.json"), Some(kept), is_list), read: Mutex::default() }
     }
 
     /// Changes the whole list. `change` gets the file's content.
@@ -122,43 +124,25 @@ impl Repos {
     }
 
     pub fn list(&self) -> Arc<Listed> {
+        let now = self.document.read();
         let mut read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
-        let changed = std::fs::metadata(&self.file).and_then(|m| m.modified()).ok();
-        if let (Some(at), Some((seen, list))) = (changed, read.as_ref())
-            && at == *seen
-        {
+        if let Some((_, list)) = read.as_ref().filter(|(seen, _)| Arc::ptr_eq(seen, &now)) {
             return list.clone();
         }
-        let Some(at) = changed else { return Arc::default() };
-        match std::fs::read(&self.file).map_err(|e| e.to_string()).and_then(|t| parse(&t).map_err(|e| e.to_string())) {
-            Ok(list) => {
-                let list = Arc::new(list);
-                *read = Some((at, list.clone()));
-                list
-            }
-            Err(e) => {
-                tracing::error!("{} can't be read: {e}", self.file.display());
-                read.as_ref().map(|r| r.1.clone()).unwrap_or_default()
-            }
-        }
+        let list = Arc::new(listed(&now));
+        *read = Some((now, list.clone()));
+        list
     }
 }
 
-fn parse(text: &[u8]) -> serde_json::Result<Listed> {
-    #[derive(Deserialize)]
-    struct File {
-        #[serde(default)]
-        repos: Vec<serde_json::Value>,
-    }
-    let file: File = serde_json::from_slice(text)?;
-    let all: Vec<Repo> = file
-        .repos
-        .into_iter()
+fn listed(file: &Value) -> Listed {
+    let records = file["repos"].as_array().into_iter().flatten();
+    let all: Vec<Repo> = records
         .filter_map(|r| {
             let read: serde_json::Result<Repo> = serde_json::from_value(r.clone());
-            read.map(|repo| Repo { record: r, ..repo }).inspect_err(|e| tracing::warn!("a repository record was skipped: {e}")).ok()
+            read.map(|repo| Repo { record: r.clone(), ..repo }).inspect_err(|e| tracing::warn!("a repository record was skipped: {e}")).ok()
         })
         .collect();
     let rules = all.iter().flat_map(|r| r.path_overrides.clone()).collect();
-    Ok(Listed { all, rules })
+    Listed { all, rules }
 }

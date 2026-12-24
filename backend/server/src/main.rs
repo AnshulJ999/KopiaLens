@@ -9,6 +9,7 @@ mod approving;
 mod asked;
 mod backblaze;
 mod backups;
+mod changelog;
 mod checkin;
 mod churn;
 mod coexist;
@@ -28,6 +29,7 @@ mod excluded;
 mod exports;
 mod folders;
 mod free;
+mod fresh;
 mod gate;
 mod help;
 mod here;
@@ -45,6 +47,7 @@ mod listing;
 mod logging;
 mod memory;
 mod mounts;
+mod notes;
 mod notify;
 mod overview;
 mod own;
@@ -80,11 +83,11 @@ mod targets;
 mod temporary;
 mod times;
 mod tree;
+mod version;
 mod web;
 
 use std::collections::HashSet;
 use std::future::Future;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -94,7 +97,7 @@ use axum::extract::{Path, Request, State};
 use axum::http::{HeaderValue, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, delete, get, patch, post};
+use axum::routing::{MethodRouter, any, delete, get, patch, post};
 use axum::{Json, RequestPartsExt, Router};
 use kopialens_index::index::Index;
 use kopialens_state::keychain::Keychain;
@@ -130,6 +133,7 @@ pub struct App {
     pub disguise: std::hash::RandomState,
     pub kopia: Kopia,
     listings: Listings,
+    fresh: fresh::Fresh,
     pub own: Own,
     pub imports: Imports,
     pub autostart: shell::Autostart,
@@ -149,6 +153,7 @@ pub struct App {
     pub hidden: free::Hidden,
     pub failures: web::Failures,
     pub checkin: checkin::Checkin,
+    pub changelogs: changelog::Read,
     pub mounts: mounts::Mounts,
     pub passes: Arc<passes::Passes>,
     pub is_restart_wished: AtomicBool,
@@ -207,6 +212,11 @@ impl App {
     /// kopia lists the snapshots again for the next question.
     pub fn forget_listing(&self, repo: &str) {
         self.listings.forget(repo);
+    }
+
+    /// Asks kopia for the snapshots again. Until it has answered, questions get the list from before.
+    pub fn refresh_listing(&self, repo: &Repo) {
+        self.behind(format!("listing {}", repo.id), repo, |app, repo| app.read_listing(repo));
     }
 
     /// Asks kopia for its snapshots now. A failure is noted and changes nothing else.
@@ -285,7 +295,7 @@ impl App {
         let repo = self.repo(repo)?;
         let (listing, is_old) = self.listings.get(&self.kopia, &repo)?;
         if is_old {
-            self.behind(format!("listing {}", repo.id), &repo, |app, repo| drop(app.listings.read(&app.kopia, repo)));
+            self.refresh_listing(&repo);
         }
         Ok(listing)
     }
@@ -422,7 +432,7 @@ async fn squeezed(request: Request, next: Next) -> Response {
 const API: u32 = 1;
 
 async fn health(_: Shared, _: Asked) -> Answer {
-    sent(serde_json::json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "api": API}))
+    sent(serde_json::json!({"ok": true, "version": crate::version::VERSION, "api": API}))
 }
 
 fn routes() -> Router<Shared> {
@@ -431,6 +441,8 @@ fn routes() -> Router<Shared> {
         .route("/next", get(pages::next))
         .route("/next/{*place}", get(pages::next))
         .route("/assets/{*name}", get(pages::asset))
+        .route("/devnotes/{name}", get(notes::part))
+        .route("/api/devnotes/{*path}", any(notes::pass))
         .route("/health", read(health))
         .route("/login", read(signing::sign_in_page))
         .route("/login/recover", read(signing::recover_page))
@@ -486,6 +498,10 @@ fn routes() -> Router<Shared> {
         .route("/api/setup/kopia", get(ours(connecting::programs)).post(ours(connecting::choose_program)).fallback(pass_on))
         .route("/api/setup/providers", read(connecting::providers))
         .route("/api/setup/detect-configs", read(connecting::detect))
+        .route("/api/setup/detect-folders", read(connecting::detect_folders))
+        .route("/api/help/changes", read(help::changes))
+        .route("/api/help/changes/seen", write(help::changes_seen))
+        .route("/api/help/skip-update", write(help::skip_update))
         .route("/api/setup/probe", write(connecting::check))
         .route("/api/setup/connect", write(connecting::connect))
         .route("/api/setup/create", write(connecting::create))
@@ -744,7 +760,12 @@ async fn serve() -> std::io::Result<()> {
     let port = home::port(&own);
     // The port comes first: where another copy has it, this one ends without having touched anything
     let bind = own.started.bind.clone();
-    let listener = match tokio::net::TcpListener::bind((bind.as_str(), port)).await {
+    let free = if door::is_taken(port) { Err(std::io::ErrorKind::AddrInUse.into()) } else { Ok(()) };
+    let listener = match free.map(|()| tokio::net::TcpListener::bind((bind.as_str(), port))) {
+        Ok(listener) => listener.await,
+        Err(e) => Err(e),
+    };
+    let listener = match listener {
         Ok(listener) => listener,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             tracing::warn!("port {port} is already in use (another KopiaLens, or another program): this one ends. Set another port in Settings > Advanced, or KOPIALENS_PORT.");
@@ -759,6 +780,9 @@ async fn serve() -> std::io::Result<()> {
     } else {
         logging::write_files(&own);
     }
+    // Read before any copy of the configuration is made, so that a damaged list is put right and not copied
+    let repos = Arc::new(Repos::new(&own.config, own.backups.clone()));
+    repos.list();
     own.begin();
     let certificate = door::certificate(&own);
     own.started.certificate = certificate.as_ref().map(|(file, _)| file.display().to_string());
@@ -766,7 +790,6 @@ async fn serve() -> std::io::Result<()> {
         Ok(command) => Some(StandIn::start(&command, &data).await?),
         Err(_) => None,
     };
-    let repos = Arc::new(Repos::new(&own.config, own.backups.clone()));
     let indexes = Arc::new(Indexes::new(&data, repos.clone(), own.vault.clone()));
     let programs = Arc::new(programs::Finder::default());
     let keychain = Arc::new(Keychain::default());
@@ -783,6 +806,7 @@ async fn serve() -> std::io::Result<()> {
         disguise: Default::default(),
         kopia: Kopia::new(&data, programs.clone(), own.settings.clone()),
         listings: Listings::default(),
+        fresh: fresh::Fresh::default(),
         own,
         imports: Imports::default(),
         autostart: shell::Autostart::default(),
@@ -802,6 +826,7 @@ async fn serve() -> std::io::Result<()> {
         hidden: free::Hidden::default(),
         failures: web::Failures::default(),
         checkin: checkin::Checkin::default(),
+        changelogs: changelog::Read::default(),
         mounts: mounts::Mounts::default(),
         passes: Arc::default(),
         is_restart_wished: AtomicBool::new(false),
@@ -819,6 +844,8 @@ async fn serve() -> std::io::Result<()> {
     {
         let app = app.clone();
         tokio::task::spawn_blocking(move || {
+            restoring::clear_downloads(&app);
+            temporary::clear_left_over();
             mounts::look_after(&app);
             if !app.is_demo && app.stand_in.is_none() {
                 connecting::look_at_storages(&app);
@@ -835,6 +862,7 @@ async fn serve() -> std::io::Result<()> {
             encrypting::open_at_start(&app);
             backblaze::begin(&app);
             app.indexes.take_over();
+            encrypting::catch_up_all(&app);
             scheduler::begin(&app);
         });
     }
@@ -855,7 +883,13 @@ async fn serve() -> std::io::Result<()> {
         .into_make_service_with_connect_info::<door::Peer>();
     axum::serve(door, service).with_graceful_shutdown(ended(app.clone())).await?;
     app.jobs.end_all();
-    app.engine.close();
+    std::thread::scope(|threads| {
+        // Outside of a container a mount goes on without the server; in one it would leave a dead folder on the host
+        if host::in_container() {
+            threads.spawn(|| mounts::end_all(&app));
+        }
+        app.engine.close();
+    });
     if let Some(other) = &app.stand_in {
         other.stop();
     }

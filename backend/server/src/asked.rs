@@ -175,7 +175,12 @@ impl Body {
         };
         let mut out = vec![];
         for (i, value) in list.into_iter().enumerate() {
-            let mut inner = Body { value, at: self.at.iter().cloned().chain([json!(name), json!(i)]).collect(), wrong: vec![] };
+            let at: Vec<Value> = self.at.iter().cloned().chain([json!(name), json!(i)]).collect();
+            if !value.is_object() {
+                self.wrong.push(json!({"type": "model_attributes_type", "loc": at, "msg": "Input should be a valid dictionary or object to extract fields from", "input": value}));
+                continue;
+            }
+            let mut inner = Body { value, at, wrong: vec![] };
             out.push(read(&mut inner));
             self.wrong.append(&mut inner.wrong);
         }
@@ -312,7 +317,20 @@ impl Body {
                 self.refuse(name, "list_type", "Input should be a valid list");
                 vec![]
             }
-            Some(Some(list)) => list.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect(),
+            Some(Some(list)) => {
+                let (mut out, mut wrong) = (vec![], vec![]);
+                for (i, value) in list.iter().enumerate() {
+                    match value.as_str() {
+                        Some(text) => out.push(text.to_owned()),
+                        None => {
+                            let at: Vec<Value> = self.at.iter().cloned().chain([json!(name), json!(i)]).collect();
+                            wrong.push(json!({"type": "string_type", "loc": at, "msg": "Input should be a valid string", "input": value}));
+                        }
+                    }
+                }
+                self.wrong.append(&mut wrong);
+                out
+            }
         }
     }
 

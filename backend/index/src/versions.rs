@@ -33,11 +33,24 @@ fn read(file: &Path) -> Option<(Manifest, Value)> {
     Some((serde_json::from_value(whole.clone()).ok()?, whole))
 }
 
-/// Puts a file in place in one step, so that nobody meets half of it.
+/// How often putting a file in place is tried again, each time for some seconds.
+const TRIES: usize = 10;
+
+/// Puts a file in place in one step, so that nobody meets half of it. While another program reads the old one, Windows
+/// refuses that. A long run hangs on it, so it waits up to a minute.
 pub fn write(file: &Path, content: &[u8]) -> Result<()> {
     let new = file.with_extension("new");
     std::fs::write(&new, content).map_err(|e| Error::file(&new, e))?;
-    std::fs::rename(&new, file).map_err(|e| Error::file(file, e))
+    let mut tries = 0;
+    loop {
+        match kopialens_files::replace(&new, file) {
+            Err(e) if kopialens_files::is_in_use(&e) && tries < TRIES => {
+                tries += 1;
+                tracing::warn!("{} is in use by another program: trying again", file.display());
+            }
+            done => return done.map_err(|e| Error::file(file, e)),
+        }
+    }
 }
 
 /// The kept versions, the newest first.
@@ -136,7 +149,7 @@ pub fn next(folder: &Path) -> u64 {
 /// Takes a damaged index out of the way, so that the next one begins from nothing.
 pub fn set_aside(folder: &Path) {
     let aside = folder.join(format!("manifest.damaged-{}.json", seconds(SystemTime::now()) as u64));
-    if let Err(e) = std::fs::rename(folder.join(MANIFEST), &aside) {
+    if let Err(e) = kopialens_files::replace(&folder.join(MANIFEST), &aside) {
         tracing::warn!("{} couldn't be set aside: {e}", folder.join(MANIFEST).display());
     }
 }
@@ -172,7 +185,7 @@ pub fn recover(folder: &Path, copy: Option<&Path>) -> Result<Option<Recovered>> 
         let file = folder.join(MANIFEST);
         if file.exists() {
             let aside = folder.join(format!("manifest.damaged-{}.json", seconds(SystemTime::now()) as u64));
-            std::fs::rename(&file, &aside).map_err(|e| Error::file(&aside, e))?;
+            kopialens_files::replace(&file, &aside).map_err(|e| Error::file(&aside, e))?;
         }
         write(&file, &serde_json::to_vec_pretty(&manifest)?)?;
         return Ok(Some(Recovered { from_copy, generation: manifest.generation, made }));
@@ -186,7 +199,7 @@ fn fetch(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     let part = to.with_extension("part");
     std::fs::copy(from, &part)?;
-    std::fs::rename(&part, to)
+    kopialens_files::replace(&part, to)
 }
 
 /// What a copy to another folder came to.

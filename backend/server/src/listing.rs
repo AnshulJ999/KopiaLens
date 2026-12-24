@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kopialens_index::index::Index;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -85,13 +84,6 @@ impl Listing {
     }
 }
 
-/// Where a listed snapshot is in the index. One the index doesn't know, or whose folder kopia couldn't read
-/// then, can't be answered from it.
-pub fn in_index(index: &Index, source: &str, id: &str) -> Result<usize, Refusal> {
-    let source = index.find_source(source).ok_or(Refusal::NotOurs)?;
-    index.snapshots.of(source).find(|i| index.snapshots.id[*i] == id).ok_or(Refusal::NotOurs)
-}
-
 #[derive(Default)]
 pub struct Listings {
     known: Mutex<HashMap<String, (Instant, Arc<Listing>)>>,
@@ -129,16 +121,19 @@ impl Listings {
         if let Some(found) = known().filter(|_| !has_changed()) {
             return Ok(found);
         }
-        let turn = self.turn(&repo.id);
-        let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = known().filter(|_| !has_changed()) {
-            return Ok(found);
-        }
-        match self.read(kopia, repo) {
-            Ok(listing) => Ok((listing, false)),
-            // An old list that is true is better than none
-            Err(e) => known().map(|(l, _)| (l, false)).ok_or(e),
-        }
+        // Waiting for kopia, or for somebody who waits for it, must not hold up other requests
+        tokio::task::block_in_place(|| {
+            let turn = self.turn(&repo.id);
+            let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(found) = known().filter(|_| !has_changed()) {
+                return Ok(found);
+            }
+            match self.read(kopia, repo) {
+                Ok(listing) => Ok((listing, false)),
+                // An old list that is true is better than none
+                Err(e) => known().map(|(l, _)| (l, false)).ok_or(e),
+            }
+        })
     }
 
     /// Asks kopia. A failure never replaces a list that was read before.
@@ -153,8 +148,9 @@ impl Listings {
             }
             parse(if reply.out.trim().is_empty() { "[]" } else { &reply.out }).map_err(|e| Refusal::failed(e.to_string()))
         };
+        let answer = read();
         let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
-        match read() {
+        match answer {
             Ok(listing) => {
                 failed.remove(&repo.id);
                 let listing = Arc::new(listing);

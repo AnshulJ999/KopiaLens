@@ -33,7 +33,7 @@ const SETTLE: Duration = Duration::from_secs(15);
 
 pub struct Kind {
     pub name: &'static str,
-    label: &'static str,
+    pub label: &'static str,
     /// It changes the repository's data. Only one such job runs at a time per repository.
     changes: bool,
     audit: &'static str,

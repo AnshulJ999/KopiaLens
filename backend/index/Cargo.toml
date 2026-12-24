@@ -14,6 +14,7 @@ arrow-cast = "60"
 arrow-schema = "60"
 arrow-select = "60"
 hashbrown = "0.17"
+kopialens-files = { path = "../files" }
 memchr.workspace = true
 parquet = { version = "60", default-features = false, features = ["arrow", "encryption", "snap", "zstd"] }
 rayon.workspace = true

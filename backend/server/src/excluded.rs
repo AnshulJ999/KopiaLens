@@ -6,9 +6,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
+use kopialens_index::ignore::{Rule, leaves_out};
 use kopialens_index::scope::{Per, Scope, children, total};
 use kopialens_index::search::{Filter, Test};
-use kopialens_index::source::separator_of;
+use kopialens_index::source::{Source, separator_of};
+use kopialens_index::text::lower;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
@@ -29,6 +31,74 @@ impl Listings {
     fn forget(&self) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
+}
+
+/// Where to look for what a rule fits: the folders it names from the root on, a pattern for the name, and whether it
+/// is about folders only.
+fn places_of(rule: &str) -> (Vec<&str>, &str, bool) {
+    let text = rule.trim();
+    let names: Vec<&str> = text.split('/').filter(|n| !n.is_empty()).collect();
+    let Some((last, above)) = names.split_last() else { return (vec![], "*", text.ends_with('/')) };
+    let has = |n: &str, any: &str| n.contains(|c| any.contains(c));
+    let name = if last.contains("**") || has(last, "[]{}\\") { "*" } else { last };
+    let named = if text.starts_with('/') { above.iter().copied().take_while(|n| !has(n, "*?[]{}\\")).collect() } else { vec![] };
+    (named, name, text.ends_with('/'))
+}
+
+/// What one rule of a source's list keeps out of it, as it lies on the disk now.
+pub fn left_out_by(app: &App, source: &Source, list: &[String], which: usize, limit: usize) -> Value {
+    const LOOKED_AT: usize = 20_000;
+    let state = disk::status(app, false);
+    let said = |note: &str| json!({"provider": state["provider"], "items": [], "total": 0, "bytes": 0, "capped": false, "note": note});
+    if state["available"] != true {
+        return said(state["note"].as_str().unwrap_or_default());
+    }
+    let rules = match list.iter().map(|r| Rule::new(r)).collect::<Result<Vec<_>, _>>() {
+        Ok(rules) => rules,
+        Err(e) => return said(&format!("This rule cannot be read: {e}")),
+    };
+    if rules[which].negated {
+        return said("This rule brings files back into the backup rather than keeping them out.");
+    }
+    let (named, name, only_folders) = places_of(&list[which]);
+    let base = format!("{}{}", source.root.trim_end_matches(source.separator), source.separator);
+    let start = if named.is_empty() { source.root.clone() } else { format!("{base}{}", named.join(&source.separator.to_string())) };
+    if !std::path::Path::new(&start).is_dir() {
+        return said("Nothing at this location on disk.");
+    }
+    let (found, is_all) = disk::find(app, &start, &[name], only_folders, LOOKED_AT);
+    let written = |p: &str| if source.case_sensitive { p.to_owned() } else { lower(p) };
+    let (begins, skipped) = (written(&base), base.chars().count());
+    let mut folders: HashMap<Vec<char>, bool> = HashMap::new();
+    let mut hits: Vec<disk::Hit> = found
+        .into_iter()
+        .filter(|hit| {
+            if !written(&hit.path).starts_with(&begins) {
+                return false;
+            }
+            let path: Vec<char> = std::iter::once('/').chain(hit.path.chars().skip(skipped).map(|c| if c == source.separator { '/' } else { c })).collect();
+            // Below a folder that is left out, that folder's rule is the one that counts
+            let is_below = path.iter().enumerate().skip(1).filter(|(_, c)| **c == '/').any(|(i, _)| {
+                let above = &path[..i];
+                folders.get(above).copied().unwrap_or_else(|| {
+                    let is_out = leaves_out(&rules, above, true).is_some();
+                    folders.insert(above.to_vec(), is_out);
+                    is_out
+                })
+            });
+            !is_below && leaves_out(&rules, &path, hit.is_folder) == Some(which)
+        })
+        .collect();
+    hits.sort_by_key(|h| std::cmp::Reverse(h.size.unwrap_or(0)));
+    let mut note = state["note"].as_str().unwrap_or_default().to_owned();
+    if !is_all {
+        note = format!("{note} The search stopped early; there may be more.").trim_start().to_owned();
+    }
+    let items: Vec<Value> = hits.iter().take(limit.max(1)).map(|h| json!({"path": h.path, "size": h.size, "is_dir": h.is_folder})).collect();
+    json!({
+        "provider": state["provider"], "items": items, "total": hits.len(), "bytes": hits.iter().filter_map(|h| h.size).sum::<u64>(),
+        "capped": !is_all || hits.len() > limit, "note": note,
+    })
 }
 
 /// Repositories that count as a backup. One for trying things out must not make a folder look safe.

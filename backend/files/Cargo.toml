@@ -1,0 +1,10 @@
+[package]
+name = "kopialens-files"
+description = "Putting files in place for KopiaLens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

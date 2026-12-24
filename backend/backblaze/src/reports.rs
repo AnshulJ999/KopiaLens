@@ -114,7 +114,9 @@ fn in_lower_case(paths: &[String]) -> Vec<(String, String)> {
 pub fn queue(place: &Place, depth: usize, together: &[String]) -> Value {
     let (volumes, together) = (place.volumes(), in_lower_case(together));
     let all = waiting(place);
-    let (mut drives, mut folders): (BTreeMap<String, (u64, u64)>, AHashMap<String, (u64, u64)>) = Default::default();
+    // Files and bytes
+    let mut drives: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut folders: AHashMap<String, (u64, u64)> = AHashMap::default();
     for (path, size) in &all {
         for sum in [drives.entry(volumes.key_for(path)).or_default(), folders.entry(counts_for(path, &volumes, depth, &together)).or_default()] {
             *sum = (sum.0 + 1, sum.1 + size);
