@@ -42,6 +42,16 @@ def revoked() -> str:
     return ",".join(sorted(here["BANNED_IDS"]))
 
 
+def c_flags() -> str:
+    """Windows: C libraries put the path of their source files into the program. The compiler leaves the folder out when it is
+    named as it was called with, which can be the short form. Elsewhere the libraries see to it themselves."""
+    import ctypes
+    home = os.environ.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
+    room = ctypes.create_unicode_buffer(1024)
+    ctypes.windll.kernel32.GetShortPathNameW(home, room, len(room))
+    return " ".join([os.environ.get("CFLAGS", ""), *(f"/d1trimfile:{p}\\" for p in dict.fromkeys((home, room.value)) if p and " " not in p)]).strip()
+
+
 def compile_server(profile: str) -> str:
     """The compiled program. Windows: with the C runtime inside, since a fresh Windows has none. The builder's own folders
     don't stand in it, as in release.py."""
@@ -49,6 +59,8 @@ def compile_server(profile: str) -> str:
     flags += [f"--remap-path-prefix={os.path.expanduser('~')}=~", f"--remap-path-prefix={KL_ROOT}=."]
     env = {**os.environ, "CARGO_TARGET_DIR": TARGET, "KOPIALENS_BUILD_VERSION": appversion.version(), "KOPIALENS_COMMIT": appversion.commit() or "",
            "KOPIALENS_REVOKED": revoked(), "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}
+    if build_server.WINDOWS:
+        env["CFLAGS"] = c_flags()
     command = ["cargo", "build", "--profile", profile, "--locked", "-p", "kopialens-server"]
     log = os.path.join(OUT_DIR, "build.log")
     began = time.time()
