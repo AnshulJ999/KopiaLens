@@ -117,7 +117,7 @@ function IndexCopies() {
       <Row name="index_backup_dir" below={data?.repos.flatMap(({ repo, copy }) => { const c = copy as { ok?: boolean; at?: number; bytes?: number; error?: string } | null; return c ? [
         <Note key={repo} className={cn("mt-0.5", !c.ok && "text-warn")}>{c.ok ? t(c.bytes ? "copies.doneSize" : "copies.done", { repo: label(repo), when: format.moment(c.at ?? 0), size: format.size(c.bytes ?? 0) }) : t("copies.couldnt", { repo: label(repo), reason: c.error ?? "" })}</Note>,
       ] : []; })}>
-        <span className="flex flex-wrap items-center gap-2"><Setting name="index_backup_dir" className="w-64" /><SetButton disabled={!folder || busy} onClick={() => copy.mutate()}>{t(busy ? "copies.copying" : "copies.now")}</SetButton></span>
+        <span className="flex flex-wrap items-center gap-2"><Setting name="index_backup_dir" className="w-64" placeholder={t("empty.index_backup_dir")} /><SetButton disabled={!folder || busy} onClick={() => copy.mutate()}>{t(busy ? "copies.copying" : "copies.now")}</SetButton></span>
       </Row>
     </>
   );

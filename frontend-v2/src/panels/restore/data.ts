@@ -43,16 +43,23 @@ export const presetOf = (options: Options): Preset =>
 /** What the server is asked. */
 export interface Ask { repo: string; items: readonly (RestoreItem & { source: string })[]; target_mode: Target; target: string; options: Options }
 
+/** What a comparison is about. The options that only say how files are written, such as their owners, don't make it another one. */
+export const comparedOf = ({ items, target_mode, target, options }: Ask) => ({
+  items, target_mode, target, existing: (Object.keys(PRESETS.safe) as (keyof typeof PRESETS.safe)[]).map((name) => options[name]),
+});
+/** Long enough for the window to show what its button has just asked for. */
+const JUST_ASKED = 5_000;
+
 /** `preview`: also compares with what is at the destination, which is slower. */
 export const planQuery = (ask: Ask, preview: boolean) => queryOptions({
-  queryKey: repoKey("snapshots", ask.repo, "restore", ask, preview),
+  queryKey: repoKey("snapshots", ask.repo, "restore", comparedOf(ask), preview),
   queryFn: async ({ signal }) => {
     // Without a destination yet, only what the items are.
     const nowhere = ask.target_mode === "folder" && !ask.target;
     const plan = await api.post("/api/restore/plan", { ...ask, items: [...ask.items], options: { ...ask.options }, target: nowhere ? "_" : ask.target, preview }, { signal });
     return nowhere ? { ...plan, items: plan.items.map((i) => ({ ...i, target: "" })) } : plan;
   },
-  staleTime: 0,
+  staleTime: JUST_ASKED,
   placeholderData: keepPreviousData,
 });
 

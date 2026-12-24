@@ -23,6 +23,8 @@ export interface Job {
   errors: number;
   /** How far a step is that can say so by itself, such as a backup. */
   progress_pct?: number | null;
+  /** It adds rules and then deletes what they leave out. */
+  also_deletes?: boolean;
   /** A rule couldn't be added, so the delete that was to follow it didn't run. */
   held?: boolean;
   created?: number;
@@ -94,12 +96,12 @@ export function markSeen(id: string): void {
 export const useSeenJobs = (): readonly string[] => useSeen((s) => s.seen);
 
 /** What a finished job made out of date. What comes from the index changes later, when a new index is published. */
-function changedBy({ kind, kind_label, repo, held }: Job): DataEvent | null {
+function changedBy({ kind, repo, held, also_deletes: deletes }: Job): DataEvent | null {
   switch (kind) {
     case "snapshot_create": case "source_delete": return { type: "snapshots-changed", repo, created: true };
     case "snapshot_pin": case "snapshot_delete": case "remove_files": case "prune_versions": return { type: "snapshots-changed", repo };
     case "policy_write":
-      if (kind_label === "Excluding and deleting" && !held) markStale(queryClient, { type: "snapshots-changed", repo }, isHeld());
+      if (deletes && !held) markStale(queryClient, { type: "snapshots-changed", repo }, isHeld());
       return { type: "policies-changed", repo };
     case "maintenance": case "blob_stats": return { type: "repository-checked", repo };
     default: return null;

@@ -22,9 +22,9 @@ export async function openDetails(item: Item): Promise<void> {
   if (source) openThing({ kind: "file", path: item.path, source });
 }
 
-/** Lists a folder's files in Search, or finds files of the same name. */
+/** Lists a folder's files in Search, or finds files of the same name. Its filters stay for a folder; the page and the kind of list were those of another one. */
 export function showInSearch({ repo, path, folder }: Item): void {
-  const { sort: _sort, ...view } = viewNow(repo, "search");
+  const { sort: _sort, page: _page, view: _view, ...view } = viewNow(repo, "search");
   if (folder) savePrefs({ search_kind: "files" }).catch(notifyFailure);
   openTab(repo, "search", { ...(folder ? view : {}), q: folder ? path : nameOf(path) });
 }

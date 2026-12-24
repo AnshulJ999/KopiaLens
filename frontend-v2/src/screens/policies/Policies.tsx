@@ -1,7 +1,9 @@
 import { ArrowClockwise, ArrowLeft } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
+import { repoKey } from "@/data/areas";
 import { GLOBAL, overviewQuery } from "@/data/policies";
 import { useTabQuery } from "@/data/tabQuery";
 import { useIsPhone } from "@/look/layout";
@@ -37,6 +39,9 @@ export function Policies({ repo }: { repo: string }) {
   const phone = useIsPhone();
   const [{ policy }, change] = useView(repo, "policies", POLICIES);
   const { data: overview, error, isFetching, refetch } = useTabQuery(overviewQuery(repo));
+  const client = useQueryClient();
+  // The open policy with what is in effect and its sizes, not only the list beside it.
+  const refresh = () => void client.invalidateQueries({ queryKey: repoKey("policies", repo) });
   const drafts = useDrafts(repo);
   const created = useCreated(repo);
   const [filter, setFilter] = useState("");
@@ -62,7 +67,7 @@ export function Policies({ repo }: { repo: string }) {
     { id: "filter", end: true, node: <Input value={filter} onChange={(e) => setFilter(e.target.value)} type="search" placeholder={t("filter")} aria-label={t("filter")} data-testid="policy-filter" className="h-(--ctl-h) w-52 shrink-0 bg-surface text-xs phone:w-36" /> },
     ...(picked ? [] : [{ id: "new", button: t("create.button"), end: true, leaves: 5, testId: "new-policy", run: () => showNewPolicy(repo, (target) => void go(target)) }]),
     { id: "several", button: t(picked ? "several.on" : "several.button"), end: true, leaves: 4, testId: "edit-several", on: picked !== null, run: several },
-    { id: "refresh", button: t("refresh"), icon: ArrowClockwise, end: true, leaves: 2, busy: isFetching, run: () => void refetch() },
+    { id: "refresh", button: t("refresh"), icon: ArrowClockwise, end: true, leaves: 2, busy: isFetching, run: refresh },
     { id: "backups", button: t("backups.button"), end: true, leaves: 3, testId: "policy-backups", run: () => showPolicyBackups(repo) },
     { id: "help", end: true, node: <Help docs="policies">{t("oneHelp")}</Help> },
     { id: "layout", end: true, node: <LayoutSwitch /> },

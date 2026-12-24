@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
+import { i18next } from "@/text/i18n";
 import { repoKey } from "./areas";
 import { queryClient } from "./client";
 import { freshnessQuery } from "./freshness";
@@ -22,8 +23,10 @@ export function percentDone({ progress, pct }: IndexStatus): number | null {
   return value === null || value === undefined ? null : Math.round(Math.min(100, Math.max(0, value)));
 }
 
+/** Brings an index up to date. Throws with the reason when it can't start, for example while another repository is being read. */
 export async function startIndex(repo: string): Promise<void> {
-  await api.post("/api/index/build", undefined, { query: { repo } });
+  const { started, reason } = await api.post("/api/index/build", undefined, { query: { repo } }) as { started?: boolean; reason?: string };
+  if (started === false) throw new Error(i18next.t("shell:index.refused", { reason: reason ?? "" }));
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: repoKey("indexStatus", repo) }),
     queryClient.invalidateQueries({ queryKey: freshnessQuery.queryKey }),

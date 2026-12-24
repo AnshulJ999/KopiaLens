@@ -23,6 +23,8 @@ import { priceQuery, type PrunePlan, type PruneRow, pruneQuery } from "./data";
 import { biggest, KEEP, type Keep, ticksOf } from "./ticks";
 
 const SAVERS_MARKED = 3;
+/** With more versions than this, the bars stand side by side: the gaps alone would fill the window. */
+const SPACED = 200;
 const NONE: ReadonlySet<number> = new Set();
 
 /** What is ticked to go, and what that comes to. */
@@ -161,10 +163,10 @@ function Body({ repo, plan, p }: { repo: string; plan: PrunePlan; p: Pruning }) 
     <div className="space-y-4">
       <div>
         <p className="mb-1 text-xs font-medium">{t(folder ? "bars.snapshot" : "bars.version")} <span className="text-(length:--fs-xs) font-normal text-muted">{t("bars.key")}</span></p>
-        <div className="flex h-12 items-end gap-px rounded-md border border-bd-soft bg-surface2 px-1 pt-1">
+        <div className={cn("flex h-12 items-end overflow-hidden rounded-md border border-bd-soft bg-surface2 px-1 pt-1", rows.length <= SPACED && "gap-px")}>
           {rows.map((r) => (
             <button key={r.id} type="button" tabIndex={-1} aria-hidden onClick={() => p.toggle(r.id)} title={t("bars.tip", { when: format.moment(r.first), size: format.size(r.size), frees: format.size(r.frees) })}
-              className={cn("min-w-0.5 flex-1 rounded-t transition-colors", ticked.has(r.id) ? "bg-danger" : "bg-ok")} style={{ height: `${Math.max(4, Math.round((r.size / largest) * 100))}%` }} />
+              className={cn("min-w-0 flex-1 rounded-t transition-colors", ticked.has(r.id) ? "bg-danger" : "bg-ok")} style={{ height: `${Math.max(4, Math.round((r.size / largest) * 100))}%` }} />
           ))}
         </div>
       </div>

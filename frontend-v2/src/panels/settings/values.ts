@@ -4,6 +4,7 @@ import type { ServedSettings, Settings } from "@/api/schema.gen";
 import { appQuery } from "@/data/app";
 import { appKey } from "@/data/areas";
 import { queryClient } from "@/data/client";
+import { helpQuery } from "@/data/help";
 import { stylesFrom, useStyles } from "@/format/styles";
 import { setDensity, setFont, setSizes, setTheme, type Density, type Font, type Theme } from "@/look/appearance";
 import { i18next } from "@/text/i18n";
@@ -78,11 +79,19 @@ const OWN: Partial<Record<Key, (value: string) => Promise<void>>> = {
   font: (value) => setFont(value as Font),
 };
 
+/** Another channel can have a newer version waiting. The header says so; without one there is nothing to say. */
+async function lookForUpdate(): Promise<void> {
+  if (!queryClient.getQueryData(appQuery.queryKey)?.settings.kopialens?.update_check) return;
+  const { update } = await api.post("/api/help/check-updates");
+  queryClient.setQueryData(helpQuery.queryKey, (help) => help && { ...help, update });
+}
+
 function reloadWhatFollows(key: Key): void {
   const again = (...queryKey: string[]) => void queryClient.invalidateQueries({ queryKey });
   if (key.startsWith("disk_") || key === "es_path") { again("app", "disk-lookup"); again("excluded"); }
   if (key === "excluded_tolerance") again("excluded");
   if (key === "update_check" || key === "usage_stats" || key === "update_channel") again("app", "usage-preview");
+  if (key === "update_channel") void lookForUpdate().catch(() => { /* the next daily check finds it */ });
   if (key === "bzdata_path" || key === "computer") { again("backblaze"); again("app", "repo-admin"); again("excluded"); }
 }
 

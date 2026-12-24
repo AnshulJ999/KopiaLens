@@ -5,6 +5,7 @@
  */
 const FEWEST = 3; // letters worth showing before the "…"
 const BESIDE = 6; // pixels between a path and what stands beside it
+const SPARE = 1; // pixels: the browser rounds, and half a pixel too little costs the last folder three letters
 
 /** How many letters of `text` fit in this room. */
 function fitting(text: string, room: number, measure: (text: string) => number): number {
@@ -44,7 +45,7 @@ export function cutPaths(cells: readonly HTMLElement[], measure: (text: string) 
     const text = start.textContent ?? "";
     const left = room - measure(end?.textContent ?? "");
     // Where even the last folder is too long, it is cut as well, by CSS.
-    const letters = measure(text) <= left ? text.length : Math.max(fitting(text, left - dots, measure), Math.min(FEWEST, text.length));
+    const letters = measure(text) <= left ? text.length : Math.max(fitting(text, left - dots - SPARE, measure), Math.min(FEWEST, text.length));
     const exact = letters < text.length;
     if (!exact && !start.style.width) continue;
     start.style.flex = exact ? "none" : "";

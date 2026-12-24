@@ -50,22 +50,48 @@ function Secret({ className, ...rest }: ComponentProps<"input">) {
 export const TextArea = ({ className, ...rest }: ComponentProps<"textarea">) => (
   <textarea autoComplete="off" {...rest} className={cn("w-full resize-y rounded-md border border-bd bg-surface2 px-2 py-1.5 text-(length:--fs-md) font-normal text-fg phone:text-base", className)} />
 );
-/** An input that passes on what was typed once the typing stops, or it is left. */
-export function LateInput({ value, onCommit, wait = 350, ...rest }: Omit<ComponentProps<"input">, "value" | "onChange" | "onBlur"> & { value: string; onCommit: (text: string) => void; wait?: number }) {
+/**
+ * An input that passes on what was typed once the typing stops, with Enter, or when it is left. While
+ * it has the focus it shows the text as it was typed, whatever was made of it: a comma at the end must
+ * not vanish because someone thought about the next word.
+ */
+export function LateInput({ value, onCommit, onEnter, wait = 350, onKeyDown, ...rest }: Omit<ComponentProps<"input">, "value" | "onChange" | "onBlur"> & {
+  value: string; onCommit: (text: string) => void; /** After Enter has passed on the text. */ onEnter?: () => void; wait?: number;
+}) {
   const [typed, setTyped] = useState<string | null>(null);
+  const [known, setKnown] = useState(value);
+  const [isPassed, setIsPassed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const commit = (text: string) => {
+  if (value !== known) {
+    setKnown(value);
+    setIsPassed(false);
+    // Something else changed it, so that is what holds now.
+    if (!isPassed) setTyped(null);
+  }
+  const pass = (text: string) => {
     clearTimeout(timer.current);
-    setTyped(null);
-    if (text !== value) onCommit(text);
+    if (text === value) return;
+    setIsPassed(true);
+    onCommit(text);
   };
   return (
-    <Input {...rest} value={typed ?? value} onBlur={() => { if (typed !== null) commit(typed); }}
+    <Input {...rest} value={typed ?? value}
+      onBlur={() => {
+        if (typed === null) return;
+        pass(typed);
+        setTyped(null);
+      }}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        if (typed !== null) pass(typed);
+        onEnter?.();
+      }}
       onChange={(e) => {
         const text = e.target.value;
         setTyped(text);
         clearTimeout(timer.current);
-        timer.current = setTimeout(() => commit(text), wait);
+        timer.current = setTimeout(() => pass(text), wait);
       }} />
   );
 }
@@ -102,7 +128,8 @@ export function Segments<T extends string>({ value, choices, onChoose, label, ta
   return (
     <RadioGroup {...rest} value={value} onValueChange={onChoose} aria-label={label} className={cn("inline-flex overflow-hidden rounded-md border border-bd", tall ? "h-(--ctl-h) shrink-0 bg-surface" : "max-w-full flex-wrap", tall === "form" && "h-8 phone:h-10 [&>*]:text-(length:--fs-md)")}>
       {choices.map((c) => (
-        <Radio.Root key={c.id} value={c.id} disabled={!!c.off} title={c.tip} className="inline-flex cursor-pointer items-center gap-1 px-2.5 py-0.5 text-(length:--fs-xs) whitespace-nowrap text-muted -outline-offset-2 hover:bg-hover data-checked:bg-sel data-checked:font-medium data-checked:text-fg data-disabled:cursor-default data-disabled:opacity-45 touch:py-2.5">{c.label}</Radio.Root>
+        <Radio.Root key={c.id} value={c.id} disabled={!!c.off} title={c.tip} className={cn("inline-flex cursor-pointer items-center gap-1 px-2.5 py-0.5 whitespace-nowrap -outline-offset-2 hover:bg-hover data-checked:bg-sel data-checked:font-medium data-checked:text-fg data-disabled:cursor-default data-disabled:opacity-45 touch:py-2.5",
+          tall === true ? "text-xs" : "text-(length:--fs-xs) text-muted")}>{c.label}</Radio.Root>
       ))}
     </RadioGroup>
   );

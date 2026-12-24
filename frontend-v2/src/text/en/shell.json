@@ -107,7 +107,8 @@
     "update": "Index",
     "updateTip": "Update index (incremental)",
     "first": "Index now",
-    "firstTip": "Build the first index for this repo"
+    "firstTip": "Build the first index for this repo",
+    "refused": "Indexing didn't start: {{reason}}."
   },
   "storage": {
     "filesystem": "Folder",

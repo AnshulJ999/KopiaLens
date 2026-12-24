@@ -1,9 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { queryClient } from "@/data/client";
+import { startPatreon, stopPatreon, usePatreon } from "@/data/patreon";
 import { licenceQuery } from "@/data/permissions";
 import * as format from "@/format/format";
 import { Button } from "@/ui/Button";
@@ -19,35 +20,7 @@ const STATES = ["none", "active", "expired", "invalid", "banned", "not_covered"]
 type State = (typeof STATES)[number];
 const stateOf = (state: string | undefined): State => STATES.find((s) => s === state) ?? "none";
 const take = (answer: unknown) => queryClient.setQueryData(licenceQuery.queryKey, answer as never);
-const WAIT = 2500;
-const PATIENCE = 10 * 60_000;
 
-/** Signing in with Patreon happens in the browser; this asks until it is done. */
-function usePatreon(onError: (message: string) => void) {
-  const { t } = useTranslation("licence");
-  const [waiting, setWaiting] = useState(false);
-  const on = useRef(false);
-  useEffect(() => () => { on.current = false; }, []);
-  const stop = () => { on.current = false; setWaiting(false); };
-  const start = async () => {
-    try {
-      const { url, session } = await api.post("/api/licence/patreon/start") as { url: string; session: string };
-      window.open(url, "_blank", "noopener");
-      on.current = true;
-      setWaiting(true);
-      const until = Date.now() + PATIENCE;
-      while (on.current && Date.now() < until) {
-        await new Promise((done) => setTimeout(done, WAIT));
-        if (!on.current) return;
-        const answer = await api.post("/api/licence/patreon/claim", { session } as never) as { pending?: boolean };
-        if (!answer.pending) { take(answer); notify(t("active")); return stop(); }
-      }
-      if (on.current) onError(t("patreon.late"));
-    } catch (e) { onError((e as Error).message); }
-    stop();
-  };
-  return { waiting, start: () => void start(), stop };
-}
 
 export function Licence() {
   const { t } = useTranslation(["licence", "common"]);
@@ -57,14 +30,14 @@ export function Licence() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
-  const patreon = usePatreon(setError);
+  const isSigningIn = usePatreon((s) => s.waiting);
   const send = useMutation({
     mutationFn: async ({ run, said }: { what: "activate" | "renew" | "other"; run: () => Promise<unknown>; said: string }) => { setError(""); take(await run()); setAdding(false); notify(said); },
     onError: (e) => setError(e.message),
   });
   if (!lic) return <Note aria-live="polite">{t("common:loading")}</Note>;
   const state = stateOf(lic.state);
-  const busy = send.isPending || patreon.waiting;
+  const busy = send.isPending || isSigningIn;
   const ends = lic.expires ? format.day(lic.expires) : t("licence:never");
   const problem = state === "expired" ? t("licence:problem.expired", { day: ends }) : state === "invalid" || state === "banned" || state === "not_covered" ? t(`licence:problem.${state}`) : "";
   const whenOf = (o: Other): string => { const s = stateOf(o.state); return s === "active" ? (o.expires ? t("licence:ends", { day: format.day(o.expires) }) : t("licence:neverEnds")) : s === "expired" ? t("licence:ended", { day: format.day(o.expires ?? 0) }) : t(`licence:other.${s}`); };
@@ -110,7 +83,7 @@ export function Licence() {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-faint">{t("licence:or")}</span><SetButton disabled={busy} onClick={() => file.current?.click()}>{t("licence:import")}</SetButton>
             <input ref={file} type="file" accept=".license,.key,.txt" hidden onChange={(e) => { const chosen = e.target.files?.[0]; e.target.value = ""; if (chosen) send.mutate({ what: "other", said: t("licence:active"), run: async () => api.post("/api/licence", { text: await chosen.text() } as never) }); }} />
-            {patreon.waiting ? <><span className="text-muted">{t("licence:patreon.waiting")}</span><Button look="quiet" onClick={patreon.stop}>{t("common:cancel")}</Button></> : <SetButton disabled={busy} onClick={patreon.start}>{t("licence:patreon.button")}</SetButton>}
+            {isSigningIn ? <><span className="text-muted">{t("licence:patreon.waiting")}</span><Button look="quiet" onClick={stopPatreon}>{t("common:cancel")}</Button></> : <SetButton disabled={busy} onClick={() => { setError(""); void startPatreon(); }}>{t("licence:patreon.button")}</SetButton>}
           </div>
           <Note><Trans t={t} i18nKey="licence:offline" values={{ url: lic.offline_url }} components={{ url: <span translate="no" className="font-mono select-all" /> }} /></Note>
         </div>

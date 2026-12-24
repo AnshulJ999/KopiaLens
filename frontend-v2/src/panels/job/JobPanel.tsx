@@ -24,14 +24,14 @@ import { SafePanel } from "@/ui/panel/SafePanel";
 import { Bar, Callout, Note, Segments } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
 import { Counters } from "./Counters";
-import { closeJob, startJob, useHeldDeletes, useOpenJob } from "./job";
+import { closeJob, forgetHeld, startJob, useHeldDeletes, useOpenJob } from "./job";
 
 const DELETES = ["remove_files", "prune_versions", "snapshot_delete"];
-const DELETES_TOO = "Excluding and deleting";
+
 const LINES_DRAWN = 400;
 const PER_FILE = /^(\d\d:\d\d:\d\d )?will remove file /i;
 
-const deletes = (j: FollowedJob) => DELETES.includes(j.kind) || (j.kind === "policy_write" && j.kind_label === DELETES_TOO);
+const deletes = (j: FollowedJob) => DELETES.includes(j.kind) || !!j.also_deletes;
 
 
 
@@ -82,7 +82,7 @@ function Results({ job }: { job: FollowedJob }) {
     const yes = await ask({
       title: t("anyway.title"), facts: [[t("anyway.rules"), t("anyway.added", { added, count: job.results?.length ?? 0 })]], callout: t("anyway.callout"), confirm: t("anyway.confirm"), danger: true,
     });
-    if (yes) await startJob(waiting.kind, job.repo, waiting.params, job.label);
+    if (yes && await startJob(waiting.kind, job.repo, waiting.params, job.label)) forgetHeld(job.job_id);
   };
   const name = (target: string) => (target === "global" ? t("global") : target.slice(target.indexOf(":") + 1));
   return (

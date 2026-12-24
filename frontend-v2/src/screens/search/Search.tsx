@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
 import { appUrl } from "@/boot";
@@ -194,9 +194,13 @@ function Files({ repo, asked }: { repo: string; asked: Asked }) {
     told.add(unranked);
     notifyWarning(t(building ? "unrankedSoon" : "unranked"));
   }, [unranked, building, t]);
-  if (query.error && !data) return <ViewError title={t("failed")} error={query.error} onRetry={() => void query.refetch()} />;
   const reachable = data ? Math.min(data.total, data.reach ?? data.total) : 0;
   const pages = pageSize === "Infinite" ? 1 : Math.max(1, Math.ceil(reachable / ask.limit));
+  const isPastEnd = open && !!data && !query.isPlaceholderData && page > pages;
+  // An address can name a page that isn't there any more, and an empty list would say there is nothing.
+  const toFirst = useEffectEvent(() => change({}));
+  useEffect(() => { if (isPastEnd) toFirst(); }, [isPastEnd]);
+  if (query.error && !data) return <ViewError title={t("failed")} error={query.error} onRetry={() => void query.refetch()} />;
   const sortBy = ({ column, descending }: Sort) => { save({ search_sort: column, search_dir: descending ? "desc" : "asc" }); change({}); };
   const exports = tableEntries(spec, rows, {
     name: t("shell:tabs.search"), repo: everyRepo ? undefined : here, about: ask.view.q.trim(), as: ask.kind === "both" ? "search-files-folders" : "search", label: t("menu.page"),

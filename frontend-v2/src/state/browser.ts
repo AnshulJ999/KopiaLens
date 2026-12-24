@@ -4,6 +4,8 @@
  * names are the classic page's, so both pages agree while both exist.
  */
 type Kept = {
+  /** Unsaved changes to policies (panels/policy/drafts.ts). Somebody may miss these, but they were never saved. */
+  "kl-policy-drafts": Record<string, unknown>;
   "kl-jobseen": string[]; "kl-jobmode": "clean" | "raw"; "kl-indexmode": "clean" | "raw"; "kl-diffmode": "changes" | "full"; "kl-pol-rail": string; "kl-kopia-newer-seen": string;
   [zoomOfAWindow: `kl-zoom-${string}`]: string;
 };
@@ -12,7 +14,7 @@ export function recall<Name extends keyof Kept>(name: Name, fallback: Kept[Name]
   try {
     const text = localStorage.getItem(name);
     if (text === null) return fallback;
-    return (Array.isArray(fallback) ? JSON.parse(text) : text) as Kept[Name];
+    return (typeof fallback === "string" ? text : JSON.parse(text)) as Kept[Name];
   } catch {
     return fallback;
   }

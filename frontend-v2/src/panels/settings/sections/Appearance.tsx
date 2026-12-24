@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setSizes, type Theme, THEMES, useAppearance } from "@/look/appearance";
 import { Mark } from "@/shell/Logo";
@@ -106,15 +106,18 @@ function TabOrder() {
   return <SetButton disabled={!Array.isArray(order) || !order.length} data-testid="tab-order-reset" onClick={() => void reset()}>{t("tabOrder.reset")}</SetButton>;
 }
 
-/** The colour is saved once its window is closed, not on every step in it. */
+/** The colour is saved once it rests, not on every step while it is chosen. */
 function ChipColour() {
   const { t } = useTranslation("settings");
   const { value } = useValue("retention_chip_color");
   const [typed, setTyped] = useState<string | null>(null);
-  return (
-    <input type="color" value={typed ?? String(value)} aria-label={t("labels.retention_chip_color")} className="h-8 w-10 rounded-md border border-bd bg-surface2"
-      onChange={(e) => setTyped(e.target.value)} onBlur={() => { if (typed) void saveSetting("retention_chip_color", typed); setTyped(null); }} />
-  );
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const choose = (colour: string) => {
+    setTyped(colour);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void saveSetting("retention_chip_color", colour).then(() => setTyped(null)), 400);
+  };
+  return <input type="color" value={typed ?? String(value)} aria-label={t("labels.retention_chip_color")} className="h-8 w-10 rounded-md border border-bd bg-surface2" onChange={(e) => choose(e.target.value)} />;
 }
 
 export function Appearance() {

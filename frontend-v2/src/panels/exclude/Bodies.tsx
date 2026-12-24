@@ -79,7 +79,7 @@ function RuleChoice({ e }: { e: ExcludeOne }) {
         <div><LateInput value={e.leaf} onCommit={(leaf) => e.setLeaf(leaf.trim())} wait={400} aria-label={t("match.similar")} placeholder={t("similar.hint")} spellCheck={false} className="font-mono text-xs" /><Note className="mt-1">{t("similar.note")}</Note></div>
       )}
       {e.isCustom && (
-        <div><LateInput value={e.custom} onCommit={e.setCustom} wait={400} aria-label={t("match.custom")} data-testid="exclude-custom" placeholder={t("custom.hint")} spellCheck={false} className="font-mono text-xs" /><Note className="mt-1">{t("custom.note")}</Note></div>
+        <div><LateInput value={e.custom} onCommit={e.setCustom} onEnter={e.goOn} wait={400} aria-label={t("match.custom")} data-testid="exclude-custom" placeholder={t("custom.hint")} spellCheck={false} className="font-mono text-xs" /><Note className="mt-1">{t("custom.note")}</Note></div>
       )}
     </div>
   );

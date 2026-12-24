@@ -143,6 +143,7 @@ def _record_history(job: dict) -> None:
     rewrite at HISTORY_FILE_LINES - old records fall off the end. Best-effort."""
     rec = {
         "job_id": job["job_id"], "kind": job["kind"], "kind_label": job["kind_label"],
+        "also_deletes": bool(job.get("also_deletes")),
         "repo": job["repo"], "label": job["label"], "dry": job["dry"],
         "mutating": job["mutating"], "state": job["state"], "rc": job["rc"],
         "error": job["error"], "detail": job.get("detail") or {},
@@ -377,6 +378,7 @@ def _new_job(kind: str, repo: str, label: str, meta: dict, cmds: list[list[str]]
     return {
         "job_id": job_id, "kind": kind, "repo": repo,
         "kind_label": KINDS[kind]["label"] if not meta.get("then") else "Excluding and deleting",
+        "also_deletes": bool(meta.get("then")),
         "label": label,
         "mutating": (KINDS[kind]["mutating"] or bool(meta.get("then"))) and not meta.get("dry"),
         "dry": bool(meta.get("dry")),

@@ -54,6 +54,17 @@ const OUT = "M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm88,104a87
 const sign = (isIn: boolean): string =>
   `<span class="kl-sign kl-is-${isIn ? "ok" : "danger"}"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${isIn ? CHECK : OUT}"/></svg></span>`;
 
+const SIGNS = {
+  clock: "M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z",
+  warning: "M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z",
+} as const;
+/** What a time says besides itself, such as "overdue": the word, or a sign that has it as its name. */
+function drawMark({ sign: name, label, tone, tip }: Pill): string {
+  if (!name) return ` ${span(label, TONE[tone], tip)}`;
+  const said = [label, tip].filter(Boolean).join(": ");
+  return `<span class="kl-mark kl-${tone}" role="img" aria-label="${escape(label)}" title="${escape(said)}"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${SIGNS[name]}"/></svg></span>`;
+}
+
 /** A cell as markup, for engines whose cells are text. */
 export function draw<Row>(cell: Cell<Row>, row: Row, may: Permissions): string {
   if (cell.kind === "actions") {
@@ -77,7 +88,7 @@ export function draw<Row>(cell: Cell<Row>, row: Row, may: Permissions): string {
       if (cell.day) return escape(text);
       const { shown, other } = format.time(value as string | number, cell.fresh, cell.as);
       const mark = cell.mark?.(row);
-      return span(shown, "", [other, cell.tip?.(row)].filter(Boolean).join("\n")) + (mark ? ` ${span(mark.label, TONE[mark.tone], mark.tip)}` : "");
+      return span(shown, "", [other, cell.tip?.(row)].filter(Boolean).join("\n")) + (mark ? drawMark(mark) : "");
     }
     case "pills":
       return (value as readonly Pill[]).map(pill).join("");

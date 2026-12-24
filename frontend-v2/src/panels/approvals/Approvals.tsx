@@ -56,6 +56,10 @@ function Review({ approval: a, onClose }: { approval: Approval; onClose: () => v
         {a.detail && <p>{a.detail}</p>}
         <Facts rows={[...(a.facts as [string, string][]), [t("askedBy"), t(a.token_mode ? "tokenLevel" : "token", { name: a.token_name, level: a.token_mode })], [t("asked"), format.moment(a.created)], [t("expires"), t("expiresIn", { count: left })]]} />
         {sample.length > 0 && <Section title={total > sample.length ? t("firstOf", { shown: sample.length, total: format.count(total) }) : t("allOf", { count: sample.length })}><List>{sample.map((s) => <ListRow key={s}><span translate="no" className="font-mono break-all">{s}</span></ListRow>)}</List></Section>}
+        <details className="text-xs" data-testid="approval-request">
+          <summary className="cursor-pointer text-muted">{t("request")}</summary>
+          <pre translate="no" className="mt-1.5 max-h-48 overflow-auto rounded-md border border-bd bg-surface2 px-2.5 py-2 font-mono text-(length:--fs-xs) break-all whitespace-pre-wrap">{a.request}</pre>
+        </details>
         {asks && <Field label={t("password")}><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
         {go.error && <p role="alert" className="text-xs text-danger">{go.error.message}</p>}
       </form>

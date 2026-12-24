@@ -32,6 +32,8 @@ export interface Pill {
   progress?: number | null;
   /** A colour of its own instead of the tone, for things people tell apart by colour (`kl-rt-…` in table.css). */
   badge?: string;
+  /** A small sign after a time instead of the word, which its tooltip then says. */
+  sign?: "clock" | "warning";
 }
 
 /** A row that isn't a thing: "Up to Photos", "Show 300 more". Only its text shows, and it can't be picked. */
@@ -144,6 +146,8 @@ export interface TableSpec<Row> {
 /** What the user changed about a table. Saved only on a change, so a default can still improve later. */
 export interface SavedLayout {
   version: 1;
+  /** The user put the table back to how it comes, so what they chose in the classic page is over too. */
+  fresh?: true;
   order?: string[];
   hidden?: string[];
   shown?: string[];

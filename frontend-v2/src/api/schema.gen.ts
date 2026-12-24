@@ -7675,6 +7675,8 @@ export interface components {
             job_id: string;
             kind: components["schemas"]["JobKind"];
             kind_label: string;
+            /** @description It adds policy rules and then deletes what they leave out. */
+            also_deletes?: boolean;
             repo: string;
             label: string;
             dry: boolean;
@@ -7729,6 +7731,7 @@ export interface components {
             job_id: string;
             kind: components["schemas"]["JobKind"];
             kind_label: string;
+            also_deletes?: boolean;
             repo: string;
             label: string;
             dry: boolean;

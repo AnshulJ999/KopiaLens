@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { type Ask, checkQuery, holdersQuery, OPTIONS, type Options, planQuery, presetOf, PRESETS, type RestoreItem, startCheck, stopCheck, type Target } from "./data";
+import { type Ask, checkQuery, comparedOf, holdersQuery, OPTIONS, type Options, planQuery, presetOf, PRESETS, type RestoreItem, startCheck, stopCheck, type Target } from "./data";
 
 /** A restore being prepared: what goes where, and what that would change. */
 export function useRestore(repo: string, wanted: readonly RestoreItem[]) {
@@ -19,9 +19,9 @@ export function useRestore(repo: string, wanted: readonly RestoreItem[]) {
   });
   const known = open.length === 0 || !!holders.data;
   const ask: Ask = { repo, items, target_mode: mode, target: target.trim(), options };
-  const about = JSON.stringify(ask);
+  const about = JSON.stringify(comparedOf(ask));
   const hasTarget = mode !== "folder" || ask.target !== "";
-  // Any change makes the comparison one of something else.
+  // A change to any of this makes it a comparison of something else.
   const wantsPreview = previewed === about && hasTarget;
   const query = useQuery({ ...planQuery(ask, wantsPreview), enabled: known && items.length > 0 });
 

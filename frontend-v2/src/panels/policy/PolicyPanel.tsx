@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openTab } from "@/address/view";
 import { queryClient } from "@/data/client";
-import { ownerOf } from "@/data/owners";
+import { clientQuery, ownerOf } from "@/data/owners";
 import { GLOBAL, overviewQuery } from "@/data/policies";
 import { appQuery } from "@/data/app";
 import { useTabQuery } from "@/data/tabQuery";
@@ -69,11 +69,12 @@ export function showPolicy(repo: string, target: string, { create = false }: { c
   showPanel((close) => <PolicyPanel repo={repo} first={target} onClose={close} />);
 }
 
-/** The policy that rules a path, in a panel. */
+/** The policy that rules a path, in a panel. Without a source it is this computer's path. */
 export async function showPolicyFor(repo: string, source: string | null, path: string): Promise<void> {
   try {
     const overview = await queryClient.ensureQueryData(overviewQuery(repo));
-    showPolicy(repo, nearest(overview, Object.keys(draftsNow(repo)).filter((x) => x !== GLOBAL && x.includes(":")), source ? ownerOf(source) : "", path));
+    const owner = source ? ownerOf(source) : await queryClient.ensureQueryData(clientQuery(repo));
+    showPolicy(repo, nearest(overview, Object.keys(draftsNow(repo)).filter((x) => x !== GLOBAL && x.includes(":")), owner, path));
   } catch (error) {
     notifyFailure(error);
   }

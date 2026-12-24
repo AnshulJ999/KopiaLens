@@ -19,6 +19,10 @@ Tabulator.registerModule([
 /** Rows count as seen once the table has rested this long, so a fast scroll asks for nothing on the way. */
 const REST = 120;
 
+/** What has the keyboard to itself while it is there, or while it has the focus. */
+const ON_TOP = ":is([role=dialog], [role=alertdialog], [role=menu], [role=listbox]):not([hidden])";
+const TYPES = "input:not([type=checkbox], [type=radio]), textarea, select, [contenteditable]";
+
 /** Tabulator keeps plain records it can index; the app's row rides along untouched. */
 interface Item<Row> {
   id: string;
@@ -280,9 +284,10 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
   table.on("dataSorted", (sorters) => {
     const [by] = sorters;
     if (!by) return;
+    const isOwn = own; // making room for the arrow is the table's own doing, the click before it wasn't
     const sorted = byId.get(by.field);
-    if (built && sorted) widen(naturalWidths(host, [sorted], [], by.field)); // its arrow needs room
-    if (own) return;
+    if (built && sorted) widen(naturalWidths(host, [sorted], [], by.field));
+    if (isOwn) return;
     const next: Sort = { column: by.field, descending: by.dir === "desc" };
     events.onSort(next);
   });
@@ -353,6 +358,13 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     else return;
     e.preventDefault();
   };
+  /** Picking everything and letting go of it work on the open tab without a click in its table first. */
+  const onPageKey = (e: KeyboardEvent) => {
+    const isAll = e.key === "a" && (e.ctrlKey || e.metaKey) && spec.select === "many";
+    if ((!isAll && e.key !== "Escape") || e.defaultPrevented || !(e.target instanceof Element) || host.contains(e.target)) return;
+    if (host.closest("[inert], [role=dialog]") || e.target.closest(TYPES) || document.querySelector(ON_TOP)) return;
+    onKeyDown(e);
+  };
   /** A path is drawn in two parts, and the browser would copy a line break between them. */
   const onCopy = (e: ClipboardEvent) => {
     const chosen = document.getSelection()?.toString() ?? "";
@@ -367,11 +379,31 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
   host.addEventListener("click", onClick, true);
   host.addEventListener("mousedown", onMouseDown);
   host.addEventListener("keydown", onKeyDown);
+  document.addEventListener("keydown", onPageKey);
 
   // How far down each set of rows was scrolled, for coming back to it.
   let about = firstAbout;
   const left = new Map<string, number>();
   const holder = () => host.querySelector<HTMLElement>(".tabulator-tableholder");
+
+  /**
+   * Whether new values put the rows in another order. A value that only arrived now doesn't count: rows
+   * must not jump about while a column fills in under the pointer.
+   */
+  const isOutOfOrder = (before: readonly Row[], next: readonly Row[]): boolean => {
+    const [by] = built && !spec.order ? table.getSorters() : [];
+    const column = by && byId.get(by.field);
+    if (!column || column.cell.kind === "actions") return false;
+    const { value } = column.cell;
+    return next.some((row, i) => { const old = before[i] as Row; return typeof value(old) !== "symbol" && sortKey(column, old) !== sortKey(column, row); });
+  };
+  const sortAgain = () => {
+    const [by] = table.getSorters();
+    const box = holder();
+    const at = box?.scrollTop ?? 0;
+    if (by) quietly(() => { table.setSort(by.field, by.dir); });
+    if (box) box.scrollTop = at;
+  };
 
   return {
     setRows(next, nextAbout = about) {
@@ -394,6 +426,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
           itemOf(component).row = row;
           if (!isSame(row, before[i])) component.reformat();
         });
+        if (isOutOfOrder(before, next)) sortAgain();
         makeRoom();
         cut();
         return;
@@ -463,6 +496,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
       host.removeEventListener("click", onClick, true);
       host.removeEventListener("mousedown", onMouseDown);
       host.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onPageKey);
       table.destroy();
     },
   };

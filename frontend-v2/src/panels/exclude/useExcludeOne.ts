@@ -18,6 +18,7 @@ export function useExcludeOne(repo: string, thing: Thing, opened: number, given?
   // Until the user picks one, the server may pick a rule that reaches every backup.
   const [chosen, setChosen] = useState<Rule | null>(given ?? null);
   const [custom, setCustom] = useState("");
+  const [goesOn, setGoesOn] = useState(false);
   const [byHand, setByHand] = useState<ReadonlySet<string> | null>(null);
   const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
 
@@ -88,7 +89,7 @@ export function useExcludeOne(repo: string, thing: Thing, opened: number, given?
   const exclusion: Exclusion = {
     repo, writes, already, still: still.map((s) => s.source), shape, label: nameOf(thing.path), edited: chosen !== (given ?? null) || byHand !== null,
     items: [{ ...thing, source: thing.source ?? sources[0]?.source ?? null }],
-    loading: query.isFetching,
+    loading: query.isFetching, checking: query.isFetching || pricing, goesOn, wentOn: () => setGoesOn(false),
     ready: settled && plan.length > 0 && !pricing && prices.every((p) => p.data && !p.data.error),
     question: () => {
       const count = plan.reduce((sum, w) => sum + w.patterns.length, 0);
@@ -103,7 +104,7 @@ export function useExcludeOne(repo: string, thing: Thing, opened: number, given?
     },
   };
   return {
-    exclusion, thing, shape, isCustom, custom, setCustom, targets, ticked, plan, found, settled, waiting: query.isPlaceholderData, error: query.error,
+    exclusion, thing, shape, isCustom, custom, setCustom, goOn: () => setGoesOn(true), targets, ticked, plan, found, settled, waiting: query.isPlaceholderData, error: query.error,
     level: rule.level, where: rule.where, leaf: chosen?.leaf || found?.similar_default || "", levels: found?.levels ?? [], sep: found?.sep ?? "/",
     wasPicked: !chosen && !!found?.picked, reach: byHand ? "manual" as const : "smart" as const,
     setShape: (next: Shape) => { if (next !== shape) change({ shape: next, leaf: "" }); },

@@ -23,6 +23,8 @@ export interface SourceRow extends DashboardRow {
   running: RunningAs;
 }
 export type RunningAs = "circle" | "words" | "short";
+/** The same for a backup that didn't start on time. */
+export type OverdueAs = "word" | "clock" | "greyclock" | "warning" | "redwarning";
 
 /** The rows the table shows. */
 export function useRows(repo: string, rows: readonly DashboardRow[] | undefined, { matches }: OwnerFilter): SourceRow[] {

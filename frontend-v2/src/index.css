@@ -7,6 +7,9 @@
 @import "./look/motion.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Scroll bars, tick boxes and pickers are the browser's own; this is how they learn that the page is dark. */
+:root { color-scheme: light; }
+html.dark { color-scheme: dark; }
 /* look/layout.ts asks the same question in code: change both. */
 @custom-variant phone {
   @media (width < 40rem), ((pointer: coarse) and (height < 30rem)) { @slot; }

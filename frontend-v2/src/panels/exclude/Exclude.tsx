@@ -1,5 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { closeThing } from "@/address/panel";
 import { useWhyOff } from "@/data/permissions";
@@ -46,6 +46,13 @@ function Line({ e }: { e: Exclusion }) {
   return e.items.length === 1 ? <PathLine paths={e.items.map((i) => i.path)} /> : t("items", { count: e.items.length });
 }
 
+/** Enter in a typed rule does what the button does, once the rule has been checked. */
+function useEnter(e: Exclusion, go: () => void): void {
+  const isDue = e.goesOn && !e.checking;
+  const next = useEffectEvent(() => { e.wentOn(); if (e.ready) go(); });
+  useEffect(() => { if (isDue) next(); }, [isDue]);
+}
+
 function ExcludeGo({ e }: { e: Exclusion }) {
   const { t } = useTranslation(["exclude", "common"]);
   const close = useClosePanel();
@@ -54,6 +61,7 @@ function ExcludeGo({ e }: { e: Exclusion }) {
     if (!allows(e) || !await ask(e.question())) return;
     if (await startJob("policy_write", e.repo, { writes: e.writes, shape: e.shape }, e.label)) close();
   };
+  useEnter(e, () => { if (off === null) void go(); });
   return (
     <>
       {off && <Note className="text-warn">{off}</Note>}
@@ -152,11 +160,13 @@ function FirstGo({ e, onNext }: { e: Exclusion; onNext: () => void }) {
   const folders = e.items.some((i) => i.folder);
   // Nothing backs it up any more, so there is only the delete.
   const justDelete = () => { close(); if (folders) showDeleteFolder(e.repo, scopeOf(e.items)); else showDeleteFiles(e.repo, filesOf(e.items)); };
+  const next = () => { if (allows(e)) onNext(); };
+  useEnter(e, next);
   return (
     <>
       <Button onClick={close}>{t("common:cancel")}</Button>
       {e.already ? <Button look="danger" data-testid="flow-just-delete" onClick={justDelete}>{t("common:delete")}…</Button>
-        : <Button look="primary" data-testid="flow-next" disabled={!e.ready} onClick={() => { if (allows(e)) onNext(); }}>{t("nextDelete")}</Button>}
+        : <Button look="primary" data-testid="flow-next" disabled={!e.ready} onClick={next}>{t("nextDelete")}</Button>}
     </>
   );
 }

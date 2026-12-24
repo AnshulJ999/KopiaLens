@@ -81,6 +81,14 @@ html.dark { --folder-ic: #f0b93a; --ft-image: #22d3ee; --ft-audio: #c084fc; --ft
 .kl-table .tabulator-row.kl-arrives { animation: kl-row 160ms ease-out; }
 @keyframes kl-row { from { opacity: 0; translate: 0 -0.25rem; } }
 
+/* A sign after a time. The dark themes' own warning colour is too close to the text's to stand out at this size. */
+.kl-mark { display: inline-block; margin-left: 0.25rem; vertical-align: -0.125rem; line-height: 1; }
+.kl-mark > svg { display: block; width: 0.8125rem; height: 0.8125rem; }
+.kl-mark.kl-neutral { color: var(--muted); }
+.kl-mark.kl-warn { color: #d97706; }
+.kl-mark.kl-danger { color: var(--danger); }
+html.dark .kl-mark.kl-warn { color: #fbbf24; }
+
 /* Something is running. */
 .kl-circle { flex: none; width: 0.9375rem; height: 0.9375rem; rotate: -90deg; animation: kl-breathe 1.8s ease-in-out infinite; }
 .kl-circle.kl-turns { animation: kl-turn 1.8s linear infinite; }

@@ -10,6 +10,7 @@ import type { Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { engineQuery, resumeBackups } from "@/data/engine";
 import { type Freshness, freshnessQuery, hasNews, isLate } from "@/data/freshness";
+import { startIndex } from "@/data/indexStatus";
 import * as format from "@/format/format";
 import { i18next } from "@/text/i18n";
 import { cn } from "@/ui/cn";
@@ -85,9 +86,7 @@ function BackupsLine({ repo }: { repo: string }) {
 function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
   const { t } = useTranslation("shell");
   const age = useAge();
-  const indexNow = () => api.post("/api/index/build", undefined, { query: { repo: f.repo } })
-    .then(() => queryClient.invalidateQueries(freshnessQuery))
-    .then(() => notify(t("status.started", { name: f.name })), notifyFailure);
+  const indexNow = () => startIndex(f.repo).then(() => notify(t("status.started", { name: f.name })), notifyFailure);
   return (
     <div className="py-2 first:pt-0 last:pb-0" data-field={`repo-${f.repo}`}>
       <p className="font-medium" translate="no">{f.name}</p>

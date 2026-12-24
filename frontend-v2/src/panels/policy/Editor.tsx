@@ -43,7 +43,7 @@ function Summary({ e }: { e: Editing }) {
   return (
     <div className="rounded-md border border-bd bg-surface px-3 py-2" data-testid="policy-summary">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 translate="no" className="min-w-0 flex-1 font-medium break-all phone:basis-full">{isGlobal ? t("globalPolicy") : policyName(target)}</h2>
+        <h2 translate="no" className="min-w-64 flex-1 font-medium break-all phone:basis-full">{isGlobal ? t("globalPolicy") : policyName(target)}</h2>
         {e.isNew ? <Pill>{t("newNotSaved")}</Pill> : !e.isDefined && e.overview && <Pill>{t("summary.undefined")}</Pill>}
         {parent && <button type="button" className="kl-pill tap underline" onClick={() => e.go(parent)}>{t("summary.parent", { policy: policyName(parent) })}</button>}
         {!!resolved?.inheritors.length && <Pill>{t("summary.inheritors", { count: resolved.inheritors.length })}</Pill>}
@@ -57,7 +57,8 @@ function Summary({ e }: { e: Editing }) {
   );
 }
 
-const idOf = (section: Section) => `policy-${section}`;
+/** A section on the page, by its place in this editor: another one, in a tab behind or a window above, has the same sections. */
+const partIn = (editor: HTMLElement | null, section: Section) => editor?.querySelector<HTMLElement>(`[data-section="${section}"]`);
 /** The part that scrolls around an element. */
 const scrollerOf = (element: HTMLElement | null): HTMLElement | null => {
   for (let at = element?.parentElement; at; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
@@ -68,7 +69,7 @@ const scrollerOf = (element: HTMLElement | null): HTMLElement | null => {
 function useFollow(body: RefObject<HTMLElement | null>, on: boolean): void {
   const follow = useEffectEvent((scroller: HTMLElement) => {
     const top = scroller.getBoundingClientRect().top + 90;
-    const passed = SECTIONS.filter((s) => { const part = document.getElementById(idOf(s)); return part && part.getBoundingClientRect().top <= top; });
+    const passed = SECTIONS.filter((s) => { const part = partIn(body.current, s); return part && part.getBoundingClientRect().top <= top; });
     openSection(passed.at(-1) ?? "exclusions");
   });
   useEffect(() => {
@@ -91,7 +92,7 @@ export function Editor({ e }: { e: Editing }) {
   const changes = (id: Section): number => (id === "exclusions" ? countOf({ ...rest, fields: {} }) : Object.keys(fields).filter((path) => e.meta?.fields.find((f) => f.path === path)?.section === id).length);
   const open = (id: Section) => {
     openSection(id);
-    if (onePage) document.getElementById(idOf(id))?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (onePage) partIn(body.current, id)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
   return (
     <div ref={body} className="@container space-y-3">
@@ -105,7 +106,7 @@ export function Editor({ e }: { e: Editing }) {
           </button>
         ))}
       </div>
-      {onePage ? SECTIONS.map((id) => <section key={id} id={idOf(id)} className="scroll-mt-12 rounded-md border border-bd bg-surface p-3"><Folding id={id} title={t(`section.${id}`)} className="text-sm"><SectionBody section={id} e={e} /></Folding></section>)
+      {onePage ? SECTIONS.map((id) => <section key={id} data-section={id} className="scroll-mt-12 rounded-md border border-bd bg-surface p-3"><Folding id={id} title={t(`section.${id}`)} className="text-sm"><SectionBody section={id} e={e} /></Folding></section>)
         : <div role="tabpanel" className="rounded-md border border-bd bg-surface p-3"><Settling id={section}><SectionBody section={section} e={e} /></Settling></div>}
     </div>
   );

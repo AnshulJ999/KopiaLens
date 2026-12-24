@@ -3,11 +3,31 @@ import { api } from "@/api/client";
 import { appQuery } from "@/data/app";
 import { appKey } from "@/data/areas";
 import { queryClient } from "@/data/client";
+import { notifyFailure } from "@/ui/notice";
+import { fromClassic, HAVE_CLASSIC } from "./classic";
 import type { SavedLayout, TimeAs } from "./columns";
 
 // The classic page saves its own layouts, in the table library's format, under the plain names.
 const nameOf = (table: string) => `new:${table}`;
 const NONE: SavedLayout = { version: 1 };
+const FRESH: SavedLayout = { version: 1, fresh: true };
+type Layouts = Readonly<Record<string, SavedLayout | null>>;
+
+/** Worked out once for each set of saved layouts, so a table always gets the same object. */
+const worked = new WeakMap<Layouts, Map<string, SavedLayout>>();
+/** A table's layout: what was chosen here, on top of what was chosen in the classic page. */
+function layoutIn(all: Layouts | undefined, table: string): SavedLayout {
+  if (!all) return NONE;
+  const known = worked.get(all) ?? new Map<string, SavedLayout>();
+  worked.set(all, known);
+  const before = known.get(table);
+  if (before) return before;
+  const saved = all[nameOf(table)];
+  const own = saved?.version === 1 ? saved : NONE;
+  const layout = own.fresh ? own : { ...fromClassic(all, table), ...own };
+  known.set(table, layout);
+  return layout;
+}
 
 export const layoutsQuery = queryOptions({
   queryKey: appKey("tables"),
@@ -30,10 +50,7 @@ export function useAppAlign(): "auto" | "start" | "center" | "end" {
 }
 
 /** A table's saved layout as it is now, for something that happens on a click. */
-export function layoutNow(table: string): SavedLayout {
-  const saved = queryClient.getQueryData(layoutsQuery.queryKey)?.[nameOf(table)];
-  return saved?.version === 1 ? saved : NONE;
-}
+export const layoutNow = (table: string): SavedLayout => layoutIn(queryClient.getQueryData(layoutsQuery.queryKey), table);
 
 const saving = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -41,9 +58,9 @@ const saving = new Map<string, ReturnType<typeof setTimeout>>();
 export function resetLayout(table: string): void {
   const name = nameOf(table);
   clearTimeout(saving.get(name));
-  keep(name, NONE);
-  windows.postMessage({ name, layout: NONE });
-  void api.post("/api/settings/table", { id: name, config: null });
+  keep(name, FRESH);
+  windows.postMessage({ name, layout: FRESH });
+  api.post("/api/settings/table", { id: name, config: FRESH }).catch(notifyFailure);
 }
 
 function changeLayout(table: string, part: Partial<SavedLayout>): void {
@@ -54,22 +71,24 @@ function changeLayout(table: string, part: Partial<SavedLayout>): void {
   // A drag reports every step; what counts is where it ends.
   saving.set(name, setTimeout(() => {
     windows.postMessage({ name, layout: next });
-    void api.post("/api/settings/table", { id: name, config: next });
+    api.post("/api/settings/table", { id: name, config: next }).catch(notifyFailure);
   }, 400));
 }
 
 export function useLayout(table: string): [SavedLayout, (change: Partial<SavedLayout>) => void] {
   const { data } = useQuery(layoutsQuery);
-  const saved = data?.[nameOf(table)];
-  return [saved?.version === 1 ? saved : NONE, (part) => changeLayout(table, part)];
+  return [layoutIn(data, table), (part) => changeLayout(table, part)];
 }
 
 export interface OwnTimes { table: string; column: string; name: string; as: TimeAs }
 /** Every column, of all tables, that writes its times its own way. */
 export function useOwnTimes(): OwnTimes[] {
   const { data } = useQuery(layoutsQuery);
-  return Object.entries(data ?? {}).flatMap(([key, layout]) => (key.startsWith(nameOf("")) && layout?.version === 1
-    ? Object.entries(layout.times ?? {}).map(([column, as]) => ({ table: key.slice(nameOf("").length), column, name: layout.timeNames?.[column] ?? column, as })) : []));
+  const own = Object.keys(data ?? {}).filter((key) => key.startsWith(nameOf(""))).map((key) => key.slice(nameOf("").length));
+  return [...new Set([...own, ...HAVE_CLASSIC])].flatMap((table) => {
+    const { times = {}, timeNames } = layoutIn(data, table);
+    return Object.entries(times).map(([column, as]) => ({ table, column, name: timeNames?.[column] ?? column, as }));
+  });
 }
 /** Lets columns follow the app's way again. */
 export function forgetTimes(those: readonly OwnTimes[]): void {

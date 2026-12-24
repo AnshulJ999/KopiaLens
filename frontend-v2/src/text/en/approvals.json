@@ -12,6 +12,7 @@
   "token": "API token \"{{name}}\"",
   "tokenLevel": "API token \"{{name}}\" ({{level}})",
   "asked": "Asked",
+  "request": "Request details",
   "expires": "Expires",
   "expiresIn": "in {{count}} min, or when KopiaLens restarts",
   "waitingSince": "Asked {{when}} · expires in {{count}} min",

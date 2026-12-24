@@ -2,17 +2,18 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
-import { useOwnerFilter } from "@/data/owners";
+import { ownerOf, useOwnerFilter } from "@/data/owners";
 import { usePermissions } from "@/data/permissions";
 import { useRefresh } from "@/data/refresh";
 import { useTabQuery } from "@/data/tabQuery";
+import { useDesign } from "@/look/design";
 import { usePref } from "@/state/prefs";
 import { Loading } from "@/ui/Loading";
 import { ViewError } from "@/ui/ViewError";
 import { notifyFailure } from "@/ui/notice";
 import { Table } from "@/ui/table/Table";
 import { askAnew, dashboardQuery } from "./data";
-import { useRows } from "./rows";
+import { type OverdueAs, useRows } from "./rows";
 import { dashboardTable } from "./table";
 import { DashboardToolbar } from "./toolbar";
 
@@ -34,8 +35,10 @@ export function Dashboard({ repo }: { repo: string }) {
   const owners = useOwnerFilter(repo);
   const rows = useRows(repo, data?.rows, owners);
   const { data: pageSize = "all" } = useTabQuery({ ...appQuery, select: (s) => String(s.settings.kopialens?.dashboard_page_size ?? "all") });
+  const oneOwner = new Set(data?.rows.map((r) => ownerOf(r.source))).size < 2;
+  const late = useDesign<OverdueAs>("overdue", "word");
   // A new description builds the table again, so it changes only with what it is made from.
-  const spec = useMemo(() => dashboardTable(repo, Number(pageSize) || undefined), [repo, pageSize]);
+  const spec = useMemo(() => dashboardTable(repo, { pageSize: Number(pageSize) || undefined, oneOwner, late }), [repo, pageSize, oneOwner, late]);
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : <Loading />;
   return (
     <section className="flex h-full flex-col gap-2">

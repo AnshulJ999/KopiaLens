@@ -10,9 +10,10 @@ export function useEditing(repo: string, target: string, go: (target: string) =>
   const { data: detail, error: detailError } = useTabQuery(policyQuery(repo, target));
   const { data: meta } = useTabQuery(fieldsQuery(repo));
   const draft: Draft = useDrafts(repo)[target] ?? NO_DRAFT;
-  const text = JSON.stringify(changesOf(draft));
-  const settled = useSettled(text, 300);
-  const asked = JSON.parse(settled) as ReturnType<typeof changesOf>;
+  const now = changesOf(draft);
+  const [of, settled] = JSON.parse(useSettled(JSON.stringify([target, now]), 300)) as [string, typeof now];
+  // What has just been typed waits a moment. Another policy doesn't: the changes to the one before are not its own.
+  const asked = of === target ? settled : now;
   const { data: resolved, error } = useTabQuery(resolvedQuery(repo, target, asked));
   const created = useCreated(repo);
   const row = overview?.sources.find((s) => s.source === target);

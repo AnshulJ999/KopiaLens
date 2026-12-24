@@ -42,6 +42,8 @@ class Job(TypedDict):
     job_id: str
     kind: JobKind
     kind_label: str
+    also_deletes: NotRequired[bool]
+    """It adds policy rules and then deletes what they leave out."""
     repo: str
     label: str
     dry: bool

@@ -23,9 +23,9 @@ export function AppLog({ file, level, small }: { file: string; level: string; sm
           // The list is read anew as a whole, and two lines can be the same.
           // oxlint-disable-next-line react/no-array-index-key
           <li key={i} className="flex gap-x-2 border-b border-bd-soft px-2 py-0.5 last:border-b-0 even:bg-surface2 phone:flex-wrap">
-            <span className="shrink-0 whitespace-nowrap text-muted not-phone:w-38">{r.ts === null ? "" : format.stamp(r.ts)}</span>
-            <span className={cn("shrink-0 font-medium not-phone:w-18", isError(r.level) ? "text-danger" : isWarning(r.level) ? "text-warn" : "text-muted")}>{r.level}</span>
-            <span className="shrink-0 truncate text-muted not-phone:w-36" title={r.logger}>{r.logger.replace(/^kopialens\./, "")}</span>
+            <span className="shrink-0 whitespace-nowrap text-muted w-38 phone:w-auto">{r.ts === null ? "" : format.stamp(r.ts)}</span>
+            <span className={cn("w-18 shrink-0 font-medium phone:w-auto", isError(r.level) ? "text-danger" : isWarning(r.level) ? "text-warn" : "text-muted")}>{r.level}</span>
+            <span className="w-36 shrink-0 truncate text-muted phone:w-auto" title={r.logger}>{r.logger.replace(/^kopialens\./, "")}</span>
             <span className={cn("min-w-0 flex-1 break-all whitespace-pre-wrap phone:basis-full", isError(r.level) && "text-danger")}>{r.message}</span>
           </li>
         ))}

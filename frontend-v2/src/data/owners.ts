@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { savePrefs } from "@/state/prefs";
+import { notifyFailure } from "@/ui/notice";
 import { appQuery } from "./app";
 import { repoKey } from "./areas";
 import { queryClient } from "./client";
@@ -41,8 +42,8 @@ export const sourcesQuery = (repo: string) => queryOptions({
   queryFn: async ({ signal }) => (await api.get("/api/sources", { query: { repo }, signal }) as { sources?: string[] }).sources ?? [],
 });
 
-/** How this computer is called in a repository. */
-const clientQuery = (repo: string) => queryOptions({
+/** How this computer is called in a repository, as "user@computer". */
+export const clientQuery = (repo: string) => queryOptions({
   queryKey: repoKey("sources", repo, "client"),
   queryFn: async ({ signal }) => {
     const { user, host } = await api.get("/api/client", { query: { repo }, signal }) as { user?: string; host?: string };
@@ -76,7 +77,7 @@ export function useOwnerFilter(repo: string): OwnerFilter {
     offered: owners.length > 1 || (owners.length === 1 && !!mine && owners[0] !== mine),
     choose: (next) => {
       const all = queryClient.getQueryData(appQuery.queryKey)?.settings.kopialens?.owner_filter_by_repo as Record<string, string> | undefined;
-      void savePrefs({ owner_filter_by_repo: { ...all, [repo]: next } });
+      savePrefs({ owner_filter_by_repo: { ...all, [repo]: next } }).catch(notifyFailure);
     },
     matches: (source) => value === "all" || ownerOf(source) === (value === "me" ? mine : value),
   };

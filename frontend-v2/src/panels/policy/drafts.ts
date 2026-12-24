@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { GLOBAL, type PolicyChanges } from "@/data/policies";
+import { recall, remember } from "@/state/browser";
 
 /**
  * Changes to policies that aren't saved yet, by repository and policy. They stand apart from what the
@@ -17,7 +18,17 @@ interface State {
   /** Folders whose policy is being written and doesn't exist yet. */
   created: Readonly<Record<string, readonly string[]>>;
 }
-const useStore = create<State>()(() => ({ drafts: {}, created: {} }));
+const KEPT = "kl-policy-drafts";
+/** What this browser still has of them, from before the page was loaded or from another window. */
+const kept = (): State => {
+  const { drafts = {}, created = {} } = recall(KEPT, {}) as Partial<State>;
+  // A new policy nothing was written in yet has nothing to keep.
+  return { drafts, created: Object.fromEntries(Object.entries(created).map(([repo, targets]) => [repo, targets.filter((target) => drafts[repo]?.[target])])) };
+};
+const useStore = create<State>()(kept);
+useStore.subscribe((now) => remember(KEPT, { ...now }));
+window.addEventListener("storage", (e) => { if (e.key === KEPT) useStore.setState(kept()); });
+
 const NONE: Drafts = {};
 const NOBODY: readonly string[] = [];
 
@@ -32,10 +43,18 @@ export function addCreated(repo: string, target: string): void {
 
 export const countOf = ({ add, remove, delete_policy, fields, order }: PolicyChanges): number => add.length + remove.length + Number(delete_policy) + Object.keys(fields).length + Number(order !== null);
 export const countAll = (drafts: Drafts): number => Object.values(drafts).reduce((sum, d) => sum + countOf(d), 0);
+/** How many changes wait in each repository that has some. */
+export const waitingNow = (): [repo: string, count: number][] => Object.entries(useStore.getState().drafts).map(([repo, drafts]): [string, number] => [repo, countAll(drafts)]).filter(([, count]) => count > 0);
+
+/** Something was changed since the page was loaded. What was kept from an earlier visit isn't asked about again. */
+let isTouched = false;
+window.addEventListener("beforeunload", (e) => { if (isTouched && waitingNow().length) e.preventDefault(); });
+
 /** What of a draft is sent. */
 export const changesOf = ({ removedAt: _removedAt, ...changes }: Draft): PolicyChanges => changes;
 
 export function changeDraft(repo: string, target: string, change: (draft: Draft) => Partial<Draft>): void {
+  isTouched = true;
   useStore.setState(({ drafts }) => {
     const before = drafts[repo]?.[target] ?? NO_DRAFT;
     const next: Draft = { ...before, ...change(before) };

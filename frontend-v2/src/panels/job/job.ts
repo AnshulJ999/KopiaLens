@@ -7,6 +7,8 @@ import { notifyWarning } from "@/ui/notice";
 /** Deletes that wait for rules to be added first, by the job that adds them. */
 export const useHeldDeletes = create<{ held: Readonly<Record<string, { kind: string; params: Record<string, unknown> }>> }>()(() => ({ held: {} }));
 export const rememberHeld = (id: string, job: { kind: string; params: Record<string, unknown> }): void => useHeldDeletes.setState(({ held }) => ({ held: { ...held, [id]: job } }));
+/** It was started after all, so it isn't offered a second time. */
+export const forgetHeld = (id: string): void => useHeldDeletes.setState(({ held: { [id]: _started, ...held } }) => ({ held }));
 
 export const useOpenJob = create<{ id: string | null }>()(() => ({ id: null }));
 

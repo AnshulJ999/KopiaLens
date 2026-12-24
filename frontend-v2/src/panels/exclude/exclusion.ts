@@ -19,5 +19,10 @@ export interface Exclusion {
   edited: boolean;
   /** What the job is called in the job list. */
   label: string;
+  /** Rules are still being worked out or checked. */
+  checking: boolean;
+  /** Enter was pressed in a typed rule: it goes on like the button as soon as the rule is checked. */
+  goesOn: boolean;
+  wentOn: () => void;
   question: () => Question;
 }

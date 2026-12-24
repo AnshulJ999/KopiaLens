@@ -1,7 +1,7 @@
 import { say } from "@/text/text";
 
 import { cellText, isNumber } from "../cells";
-import type { Column, SavedLayout } from "../columns";
+import type { Column, Pill, SavedLayout } from "../columns";
 
 const SAMPLE = 500;
 const HEADER_EXTRA = 0.9; // rem: the padding, and a little air
@@ -10,6 +10,9 @@ const SORT_ARROW = 1.6;
 const CLOSE = 2; // letters: a text this much shorter than the longest can still be wider
 const BUTTON_EXTRA = 1.25;
 const BOLDER = 1.06; // a status is semibold, the measuring font is not
+const PILL_TEXT = 0.84; // a pill's letters beside the table's (table.css)
+const PILL_AROUND = 1; // rem: its padding, border and margin
+const SIGN = 1.0625; // rem: a sign and the gap before it
 const TITLE = "700";
 
 let canvas: CanvasRenderingContext2D | null = null;
@@ -27,6 +30,10 @@ export function measurer(host: HTMLElement, weight?: string): (text: string) => 
 }
 
 const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
+/** The room a mark takes after a time. */
+const markWidth = ({ sign, label }: Pill, measure: (text: string) => number, unit: number): number =>
+  (sign ? SIGN * unit : measure(" ") + measure(label) * PILL_TEXT + PILL_AROUND * unit);
 
 /**
  * The width each column needs for what it holds, in pixels: worked out from a sample of the rows, so
@@ -60,7 +67,9 @@ export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<R
       content = 0;
       for (const text of texts) if (text.length >= longest - CLOSE) content = Math.max(content, measure(text));
       if (cell.kind === "pills") content += unit;
-      if (cell.kind === "time" && cell.mark && sample.some((row) => cell.mark?.(row))) content += 4.5 * unit;
+      if (cell.kind === "time" && cell.mark) {
+        for (const row of sample) { const mark = cell.mark(row); if (mark) content = Math.max(content, measure(cellText(cell, row)) + markWidth(mark, measure, unit)); }
+      }
       if (cell.kind === "bar") content += 5 * unit;
       if (cell.kind === "name" || (cell.kind === "path" && cell.mark)) content += 1.75 * unit;
       if (cell.kind === "size" && cell.before) content += 1.75 * unit * Math.max(0, ...sample.map((row) => cell.before?.(row).length ?? 0));

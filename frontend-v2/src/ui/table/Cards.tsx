@@ -1,7 +1,7 @@
 import { ArrowUp, DotsThree } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { separatorOf } from "@/format/paths";
+import { nameOf, parentOf, separatorOf } from "@/format/paths";
 import { say } from "@/text/text";
 import { cn } from "@/ui/cn";
 import { ItemIcon } from "@/ui/icons/fileIcon";
@@ -20,17 +20,22 @@ const REST = 150;
 const newsOf = <Row,>(columns: readonly Column<Row>[], row: Row): Pill[] =>
   columns.flatMap(({ cell }) => (cell.kind === "actions" ? cell.status?.(row) : cell.kind === "time" ? cell.mark?.(row) : cell.kind === "name" ? cell.pill?.(row) : null) ?? []);
 
-/** The name of a row. A long path gives up its middle, and keeps the last folder that tells it from others. */
+/** The folder of a file or folder that is listed by its whole path; it gets a line of its own under the name. */
+function folderIn<Row>(columns: readonly Column<Row>[], row: Row): string {
+  const listed = columns.find(({ cell, card }) => card === "title" && cell.kind === "name");
+  return (listed && parentOf(cellText(listed.cell, row))) ?? "";
+}
+
+/**
+ * The name of a row: a file's own name, since its folder stands below. A source's path is its name, so
+ * that stays whole; a long one gives up its middle and keeps the last folder that tells it from others.
+ */
 function Title<Row>({ column: { cell }, row }: { column: Column<Row>; row: Row }): ReactNode {
   const text = cellText(cell, row);
   const at = text.lastIndexOf(separatorOf(text));
   const isPath = at > 0 && at < text.length - 1;
-  return (
-    <>
-      {cell.kind === "name" && !cell.bare?.(row) && <ItemIcon path={text} folder={cell.folder(row)} />}
-      <span className="flex min-w-0">{isPath && <span className="shrink-[1000] truncate">{text.slice(0, at)}</span>}<span className="truncate">{isPath ? text.slice(at) : text}</span></span>
-    </>
-  );
+  if (cell.kind === "name") return <>{!cell.bare?.(row) && <ItemIcon path={text} folder={cell.folder(row)} />}<span className="truncate">{parentOf(text) ? nameOf(text) : text}</span></>;
+  return <span className="flex min-w-0">{isPath && <span className="shrink-[1000] truncate">{text.slice(0, at)}</span>}<span className={cn("truncate", isPath && "max-w-full shrink-0")}>{isPath ? text.slice(at) : text}</span></span>;
 }
 
 /** Says which rows are on screen, once scrolling rests. */
@@ -73,6 +78,7 @@ export function Cards<Row>({ spec, rows, may, onVisible, sort: given, empty, wai
         {shown.map((row) => {
           const id = spec.rowId(row);
           const plain = spec.plain?.(row);
+          const folder = plain ? "" : folderIn(columns, row);
           if (plain) {
             return (
               <li key={id}>
@@ -87,6 +93,7 @@ export function Cards<Row>({ spec, rows, may, onVisible, sort: given, empty, wai
               <button type="button" onClick={() => spec.open?.(row)} className="grid min-w-0 flex-1 grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2.5 pl-3 text-left last:pr-3">
                 <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium" translate="no">{place("title").map((c) => <Title key={c.id} column={c} row={row} />)}</span>
                 <span className="text-sm tabular-nums">{place("value").map((c) => c.cardText?.(row) ?? cellText(c.cell, row)).join(" ")}</span>
+                {folder && <span translate="no" className="col-span-2 truncate text-xs text-muted">{folder}</span>}
                 <span className="col-span-2 truncate text-xs text-muted">
                   {place("note").map((c) => c.cardText?.(row) ?? cellText(c.cell, row)).filter(Boolean).join(" · ")}
                   {newsOf(columns, row).map((n) => <span key={n.label} className={TONE[n.tone]}> · {n.label}</span>)}
