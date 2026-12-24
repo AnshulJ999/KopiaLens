@@ -121,6 +121,16 @@ fn data_format(app: &App) -> Value {
     })
 }
 
+/// One repository as the routes that add or change one answer it.
+pub fn repository(app: &App, repo: &Repo) -> Value {
+    let mut out = described(app, repo, sample(app).as_ref());
+    if let Some(out) = out.as_object_mut() {
+        out.shift_remove("demo_badge");
+    }
+    out["demo"] = json!(repo.demo);
+    out
+}
+
 pub async fn repos(app: Shared, _: Asked) -> Answer {
     const SMALLEST: u64 = 512;
     const LARGEST: u64 = 3072;
@@ -220,7 +230,10 @@ pub fn freshness_of(app: &App) -> Value {
             if is_running {
                 row["progress"] = run["progress"].clone();
             }
-            if is_showcase || r.kind == "backblaze" {
+            if r.kind == "backblaze" {
+                crate::backblaze::freshness(app, &mut row);
+            }
+            if is_showcase {
                 row["pending"] = json!(false);
             }
             row

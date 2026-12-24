@@ -226,6 +226,9 @@ fn light(app: &Shared, every: f64) {
     if app.own.vault.is_shut() {
         return;
     }
+    if !app.is_demo {
+        crate::backblaze::look(app);
+    }
     let may_ask = may_ask_kopia(app, every);
     for repo in scheduled(app) {
         if app.passes.is_running(&repo.id) {
@@ -283,6 +286,9 @@ pub fn begin(app: &Shared) {
                 }
                 if at >= next_tick {
                     next_tick = at + TICK;
+                    if !app.is_demo && pause_state(&app)["paused"] != true {
+                        crate::backblaze::tick(&app);
+                    }
                     tick(&app);
                 }
                 if at >= next_storages && !app.is_demo {

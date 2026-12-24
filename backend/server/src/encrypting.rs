@@ -197,7 +197,7 @@ pub fn status(app: &App) -> Value {
     json!({
         "configured": vault.is_set_up(), "level": level.name(), "enabled": vault.covers_index(), "unlocked": vault.is_open(),
         "remembered": app.remembering.is_kept.load(Ordering::Acquire), "remember_state": app.remembering.state(), "has_recovery": vault.has_recovery(),
-        "pending": pending, "repos": repos, "backblaze": {"repo": "bz", "generation": null, "encrypted": false, "pending": false, "exists": false},
+        "pending": pending, "repos": repos, "backblaze": crate::backblaze::sealing(app),
         "files_pending": files, "set_aside": set_aside(app),
     })
 }
@@ -308,6 +308,11 @@ pub fn apply(app: &App, level: Level, say: Say) -> Result<(), String> {
             if index_state(app, &repo.id).is_some_and(|(_, is_encrypted)| is_encrypted != is_wanted) {
                 change_index(app, &repo.id, &key, is_wanted, say)?;
             }
+        }
+        // Backblaze's data is only covered by the highest level
+        match crate::backblaze::seal(app, &key, level == Level::Full)? {
+            0 => {}
+            files => say(&format!("backblaze: {files} file(s) rewritten")),
         }
         change_answers(app, is_wanted, say);
         drop_old(app, say);
@@ -578,6 +583,7 @@ fn plan(app: &App) -> Plan {
         }
     }
     let data = &app.own.data;
+    out.remove.extend(crate::backblaze::encrypted_folders(app).into_iter().map(|p| (p, "backblaze")));
     let caches = [data.clone(), data.join("cache")]
         .iter()
         .flat_map(|f| entries(f))
@@ -605,7 +611,7 @@ pub async fn preview_reset(app: Shared, _: Asked) -> Answer {
         let lost = remove.iter().chain(&trim).filter(|i| i["what"] == "history").count();
         json!({
             "configured": app.own.vault.is_set_up(), "bytes": remove.iter().filter_map(|i| i["bytes"].as_u64()).sum::<u64>(), "remove": remove, "trim": trim, "reindex": plan.reindex,
-            "backblaze": false, "history_lost": lost, "aside_dir": app.shown_folder(&[]),
+            "backblaze": plan.remove.iter().any(|(_, what)| *what == "backblaze"), "history_lost": lost, "aside_dir": app.shown_folder(&[]),
         })
     };
     sent(apart(work).await?)
@@ -616,6 +622,7 @@ fn start_over(app: &App, actor: &str, with_copy: bool) -> Value {
     app.own.vault.close();
     app.remembering.change(&app.own.vault, false);
     app.indexes.close_all();
+    app.backblaze.forget();
     if let Err(e) = choose(app, Level::Off) {
         tracing::error!("the encryption level couldn't be saved: {}", e.sentence());
     }

@@ -15,7 +15,7 @@ use crate::asked::Asked;
 use crate::disk::{self, Entry, Provider};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, everything, kopia, sent, times};
+use crate::{Answer, App, Shared, backblaze, everything, kopia, sent, times};
 
 /// How long a listing is good for, so that going back and forth is immediate.
 const FRESH: Duration = Duration::from_secs(120);
@@ -47,12 +47,14 @@ fn of_computer(app: &App, repo: &Repo, computer: Option<&str>) -> String {
 
 /// What the newest snapshots hold of something.
 #[derive(Clone, Default)]
-struct Backed {
-    size: u64,
-    files: u64,
+pub struct Backed {
+    pub size: u64,
+    pub files: u64,
     is_file: bool,
     last: String,
-    repos: BTreeSet<String>,
+    pub repos: BTreeSet<String>,
+    /// Bytes and files Backblaze holds. They stand beside kopia's and are never added to them.
+    in_backblaze: (u64, u64),
 }
 
 /// Every file counts once, however many sources of a repository hold it.
@@ -62,7 +64,7 @@ fn held_by(index: &kopialens_index::index::Index, computer: &str) -> Filter {
 }
 
 /// What the backups hold of a folder, by the name of what is directly in it.
-fn backed_children(app: &App, folder: &str, computer: Option<&str>) -> Result<HashMap<String, Backed>, Refusal> {
+pub fn backed_children(app: &App, folder: &str, computer: Option<&str>) -> Result<HashMap<String, Backed>, Refusal> {
     let is_folded = separator_of(folder) == '\\';
     let mut out: HashMap<String, Backed> = HashMap::new();
     for repo in counting(app) {
@@ -88,7 +90,7 @@ fn backed_children(app: &App, folder: &str, computer: Option<&str>) -> Result<Ha
 }
 
 /// Bytes and files the newest snapshots hold below a path.
-fn backed_below(app: &App, path: &str, computer: Option<&str>) -> Result<(u64, u64), Refusal> {
+pub fn backed_below(app: &App, path: &str, computer: Option<&str>) -> Result<(u64, u64), Refusal> {
     let (mut size, mut files) = (0, 0);
     for repo in counting(app) {
         let (path, computer) = (path.to_owned(), of_computer(app, &repo, computer));
@@ -117,7 +119,7 @@ fn line(entry: &Entry, backed: Option<&Backed>, newest: &str, tolerance: f64) ->
     let repos = held.repos.iter().cloned().collect::<Vec<_>>().join("+");
     let (on_disk, tenth) = (entry.size.unwrap_or(0), |n: f64| (n * 10.0).round() / 10.0);
     let mut out = json!({
-        "name": entry.name, "is_dir": entry.is_folder, "disk_bytes": on_disk, "last_backed": held.last, "repo": repos, "bz_backed_bytes": 0, "bz_backed_files": 0,
+        "name": entry.name, "is_dir": entry.is_folder, "disk_bytes": on_disk, "last_backed": held.last, "repo": repos, "bz_backed_bytes": held.in_backblaze.0, "bz_backed_files": held.in_backblaze.1,
         "mtime": entry.changed, "total_size": on_disk,
     });
     if entry.is_folder {
@@ -191,7 +193,14 @@ fn listing(app: &App, folder: &str, tolerance: f64) -> Result<Value, Refusal> {
     // Another computer's files are compared with that computer's backups, by its own rules for names
     let elsewhere = disk::backed_up_as(app, folder);
     let (path, computer) = elsewhere.as_ref().map_or((folder, None), |(path, computer)| (path.as_str(), Some(computer.as_str())));
-    let backed = backed_children(app, path, computer)?;
+    let mut backed = backed_children(app, path, computer)?;
+    if elsewhere.is_none() {
+        for (name, files, bytes) in backblaze::backed_children(app, path).unwrap_or_default() {
+            let one = backed.entry(name).or_default();
+            one.repos.insert(backblaze::ID.into());
+            one.in_backblaze = (bytes, files);
+        }
+    }
     let (newest, is_theirs_folded) = (newest(app)?, separator_of(path) == '\\');
     let name = |e: &Entry| if is_theirs_folded { e.name.to_lowercase() } else { e.name.clone() };
     let mut items: Vec<Value> = entries.iter().map(|e| line(e, backed.get(&name(e)), &newest, tolerance)).collect();
@@ -233,16 +242,16 @@ fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
         Some((path, computer)) => backed_below(app, path, Some(computer))?,
         None => backed_below(app, &d.path, None)?,
     };
+    let in_backblaze = if d.place.is_some() { (0, 0) } else { backblaze::backed_drive(app, &d.path) };
     Ok(json!({
         "path": d.path, "used": d.used, "total_size": size, "total_files": files, "counting": state == "counting", "state": state, "counted_at": at, "backed_bytes": backed,
-        "backed_files": backed_files, "excluded_bytes": size.unwrap_or(0).saturating_sub(backed), "excluded_files": files.unwrap_or(0).saturating_sub(backed_files), "bz_backed_bytes": 0,
-        "bz_backed_files": 0, "place": d.place.is_some(), "backed_up_as": elsewhere.map(|(path, computer)| json!({"path": path, "computer": computer})),
+        "backed_files": backed_files, "excluded_bytes": size.unwrap_or(0).saturating_sub(backed), "excluded_files": files.unwrap_or(0).saturating_sub(backed_files), "bz_backed_bytes": in_backblaze.1,
+        "bz_backed_files": in_backblaze.0, "place": d.place.is_some(), "backed_up_as": elsewhere.map(|(path, computer)| json!({"path": path, "computer": computer})),
     }))
 }
 
-/// Every drive with its real numbers. Backblaze's part is still the other server's to give.
+/// Every drive with its real numbers.
 pub async fn drives(app: Shared, _: Asked) -> Answer {
-    ours(&app)?;
     let state = apart(&app, |app| Ok(disk::status(app, false))).await?;
     let all = if state["available"] == true { apart(&app, |app| disk::drives(app).iter().map(|d| drive(app, d)).collect::<Result<Vec<_>, _>>()).await? } else { vec![] };
     sent(json!({"drives": all, "everything_ok": state["available"], "disk_lookup": state}))
@@ -255,16 +264,10 @@ pub async fn list(app: Shared, asked: Asked) -> Answer {
     if path.is_empty() {
         return Err(Refusal::bad("path is required (use /excluded/drives for roots)"));
     }
-    ours(&app)?;
     let tolerance = app.own.settings.get("excluded_tolerance").as_f64().filter(|t| *t != 0.0).unwrap_or(0.05);
     let mut out = apart(&app, move |app| listing(app, &path, tolerance)).await?;
     out["scans"] = json!(app.disk.shown());
     sent(out)
-}
-
-/// While Backblaze's index is read by the other server, only it can say what Backblaze holds of a folder.
-fn ours(app: &App) -> Result<(), Refusal> {
-    if app.stand_in.is_some() && !app.is_demo { Err(Refusal::NotOurs) } else { Ok(()) }
 }
 
 /// Commands that would back a path up, one for each repository.

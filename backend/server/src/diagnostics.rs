@@ -184,6 +184,9 @@ fn repository_lines(app: &App) -> Vec<String> {
     for repo in &app.repos.list().all {
         if repo.kind != "kopia" {
             out.push(format!("Repository {}: {}", repo.id, repo.kind));
+            if repo.kind == "backblaze" {
+                out.extend(crate::backblaze::for_report(app));
+            }
             continue;
         }
         let storage = storage_of(app, repo);

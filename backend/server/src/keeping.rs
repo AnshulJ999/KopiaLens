@@ -31,13 +31,10 @@ pub async fn save(app: Shared, asked: Asked) -> Answer {
     let Value::Object(given) = body.value else {
         return Err(Refusal::Wrong(vec![json!({"type": "dict_type", "loc": ["body"], "msg": "Input should be a valid dictionary", "input": body.value})]));
     };
-    // The folder with Backblaze's data is read by the part that isn't this server's yet
-    let moves_backblaze = given.get("backblaze").and_then(Value::as_object).is_some_and(|b| b.contains_key("bzdata_path") || b.contains_key("computer"));
-    if moves_backblaze {
-        return Err(Refusal::NotOurs);
-    }
+    let before = crate::backblaze::place(&app);
     let all = app.own.settings.save(given)?;
     logging::follow_settings(&app.own);
+    crate::backblaze::follow(&app, &before);
     sent(all)
 }
 

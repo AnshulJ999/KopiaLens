@@ -7,6 +7,7 @@ mod access;
 mod activity;
 mod approving;
 mod asked;
+mod backblaze;
 mod backups;
 mod checkin;
 mod churn;
@@ -118,6 +119,7 @@ pub struct App {
     pub repos: Arc<Repos>,
     pub indexes: Arc<Indexes>,
     pub remembering: encrypting::Remembering,
+    pub backblaze: backblaze::Backblaze,
     /// The data folder holds sample data only; nothing on this computer is looked at.
     pub is_demo: bool,
     /// Seconds since 1970 at which the clock stands still, for comparing answers. `None`: it runs.
@@ -656,6 +658,27 @@ fn routes() -> Router<Shared> {
         .route("/api/search/all-repos", read(search::all_repos))
         .route("/api/search/group-by-folder", read(search::folders))
         .route("/api/tree", read(tree::tree))
+        .route("/api/backblaze/status", read(backblaze::status))
+        .route("/api/backblaze/refresh", write(backblaze::refresh))
+        .route("/api/backblaze/overview", read(backblaze::overview))
+        .route("/api/backblaze/stats", read(backblaze::stats))
+        .route("/api/backblaze/churn", read(backblaze::churn))
+        .route("/api/backblaze/search", read(backblaze::search))
+        .route("/api/backblaze/path-status", read(backblaze::path_status))
+        .route("/api/backblaze/export", read(backblaze::export))
+        .route("/api/backblaze/group-by-folder", read(backblaze::groups))
+        .route("/api/backblaze/folder", read(backblaze::folder_of))
+        .route("/api/backblaze/exclusions", read(backblaze::exclusions))
+        .route("/api/backblaze/exclusions/generate", write(backblaze::make_rule))
+        .route("/api/backblaze/naming-gap", read(backblaze::named))
+        .route("/api/backblaze/queue", read(backblaze::queue))
+        .route("/api/backblaze/sessions", read(backblaze::sessions))
+        .route("/api/backblaze/health", read(backblaze::health))
+        .route("/api/backblaze/excluded/drives", read(backblaze::covered_drives))
+        .route("/api/backblaze/excluded/list", read(backblaze::covered))
+        .route("/api/backblaze/excluded/kopia-coverage", read(backblaze::kopia_coverage))
+        .route("/api/setup/backblaze", get(ours(backblaze::found)).post(ours(backblaze::add)).fallback(pass_on))
+        .route("/api/setup/backblaze/folder", write(backblaze::choose_folder))
         .fallback(pass_on)
 }
 
@@ -746,6 +769,7 @@ async fn serve() -> std::io::Result<()> {
         repos,
         indexes: indexes.clone(),
         remembering: encrypting::Remembering::default(),
+        backblaze: backblaze::Backblaze::default(),
         is_demo: data.join("demo.json").is_file(),
         clock,
         disguise: Default::default(),
@@ -801,6 +825,7 @@ async fn serve() -> std::io::Result<()> {
         let app = app.clone();
         tokio::task::spawn_blocking(move || {
             encrypting::open_at_start(&app);
+            backblaze::begin(&app);
             app.indexes.take_over();
             scheduler::begin(&app);
         });
