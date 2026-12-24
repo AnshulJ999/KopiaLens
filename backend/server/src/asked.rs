@@ -51,6 +51,23 @@ fn missing(at: Value, input: Value) -> Value {
     json!({"type": "missing", "loc": at, "msg": "Field required", "input": input})
 }
 
+const NOT_WHOLE: &str = "Input should be a valid integer, unable to parse string as an integer";
+const NOT_NUMBER: &str = "Input should be a valid number, unable to parse string as a number";
+const NOT_YES: &str = "Input should be a valid boolean, unable to interpret input";
+
+fn as_whole(text: &str) -> Option<i64> {
+    let text = text.trim();
+    text.parse().ok().or_else(|| text.split_once('.').filter(|(_, rest)| rest.bytes().all(|b| b == b'0')).and_then(|(n, _)| n.parse().ok()))
+}
+
+fn as_yes(text: &str) -> Option<bool> {
+    match text.to_ascii_lowercase().as_str() {
+        "1" | "true" | "t" | "yes" | "y" | "on" => Some(true),
+        "0" | "false" | "f" | "no" | "n" | "off" => Some(false),
+        _ => None,
+    }
+}
+
 /// The values behind the `?` of an address.
 pub struct Query {
     values: HashMap<String, String>,
@@ -83,10 +100,7 @@ impl Query {
     }
 
     pub fn whole(&mut self, name: &str, other: i64) -> i64 {
-        self.read(name, other, "int_parsing", "Input should be a valid integer, unable to parse string as an integer", |t| {
-            let t = t.trim();
-            t.parse().ok().or_else(|| t.split_once('.').filter(|(_, rest)| rest.bytes().all(|b| b == b'0')).and_then(|(n, _)| n.parse().ok()))
-        })
+        self.read(name, other, "int_parsing", NOT_WHOLE, as_whole)
     }
 
     /// A whole number that can't be below zero.
@@ -95,15 +109,11 @@ impl Query {
     }
 
     pub fn number(&mut self, name: &str, other: f64) -> f64 {
-        self.read(name, other, "float_parsing", "Input should be a valid number, unable to parse string as a number", |t| t.trim().parse().ok())
+        self.read(name, other, "float_parsing", NOT_NUMBER, |t| t.trim().parse().ok())
     }
 
     pub fn yes(&mut self, name: &str) -> bool {
-        self.read(name, false, "bool_parsing", "Input should be a valid boolean, unable to interpret input", |t| match t.to_ascii_lowercase().as_str() {
-            "1" | "true" | "t" | "yes" | "y" | "on" => Some(true),
-            "0" | "false" | "f" | "no" | "n" | "off" => Some(false),
-            _ => None,
-        })
+        self.read(name, false, "bool_parsing", NOT_YES, as_yes)
     }
 
     pub fn checked(&mut self) -> Result<(), Refusal> {
@@ -225,33 +235,56 @@ impl Body {
     }
 
     pub fn yes(&mut self, name: &str) -> bool {
-        match self.field(name) {
-            None => false,
-            Some(Value::Bool(b)) => *b,
-            Some(_) => {
-                self.refuse(name, "bool_type", "Input should be a valid boolean");
-                false
-            }
-        }
+        let (is_text, read) = match self.field(name) {
+            None => return false,
+            Some(Value::String(t)) => (true, as_yes(t)),
+            Some(Value::Bool(b)) => (false, Some(*b)),
+            Some(Value::Number(n)) if n.as_f64().is_some_and(|n| n.fract() != 0.0) => (false, None),
+            Some(Value::Number(n)) => (true, n.as_f64().and_then(|n| if n == 1.0 { Some(true) } else { (n == 0.0).then_some(false) })),
+            Some(_) => (false, None),
+        };
+        read.unwrap_or_else(|| {
+            let (kind, message) = if is_text { ("bool_parsing", NOT_YES) } else { ("bool_type", "Input should be a valid boolean") };
+            self.refuse(name, kind, message);
+            false
+        })
+    }
+
+    pub fn number(&mut self, name: &str, other: f64) -> f64 {
+        let (is_text, read) = match self.field(name) {
+            None => return other,
+            Some(Value::String(t)) => (true, t.trim().parse().ok()),
+            Some(Value::Bool(b)) => (false, Some(f64::from(u8::from(*b)))),
+            Some(value) => (false, value.as_f64()),
+        };
+        read.unwrap_or_else(|| {
+            let (kind, message) = if is_text { ("float_parsing", NOT_NUMBER) } else { ("float_type", "Input should be a valid number") };
+            self.refuse(name, kind, message);
+            other
+        })
     }
 
     /// A whole number that is there.
     pub fn whole(&mut self, name: &str) -> i64 {
-        self.field(name).and_then(Value::as_i64).unwrap_or_else(|| {
-            self.refuse(name, "int_type", "Input should be a valid integer");
+        let (is_text, read) = match self.field(name) {
+            Some(Value::String(t)) => (true, as_whole(t)),
+            Some(Value::Bool(b)) => (false, Some(i64::from(*b))),
+            Some(value) => (false, value.as_i64().or_else(|| value.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))),
+            None => (false, None),
+        };
+        read.unwrap_or_else(|| {
+            let (kind, message) = match self.field(name) {
+                _ if is_text => ("int_parsing", NOT_WHOLE),
+                Some(Value::Number(_)) => ("int_from_float", "Input should be a valid integer, got a number with a fractional part"),
+                _ => ("int_type", "Input should be a valid integer"),
+            };
+            self.refuse(name, kind, message);
             0
         })
     }
 
     pub fn count(&mut self, name: &str, other: usize) -> usize {
-        match self.field(name).map(|v| v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))) {
-            None => other,
-            Some(Some(n)) => usize::try_from(n).unwrap_or(0),
-            Some(None) => {
-                self.refuse(name, "int_type", "Input should be a valid integer");
-                other
-            }
-        }
+        if self.field(name).is_none() { other } else { usize::try_from(self.whole(name)).unwrap_or(0) }
     }
 
     pub fn texts(&mut self, name: &str) -> Vec<String> {

@@ -223,7 +223,7 @@ async fn has_password(app: &Shared, asked: &Asked, password: Option<String>) -> 
 
 pub async fn create_token(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
-    let (name, mode, days, password) = (b.needed("name"), b.text("mode"), days(&mut b).unwrap_or(DEFAULT_DAYS), b.text("password"));
+    let (name, mode, days, password) = (b.needed("name"), b.text("mode"), if b.value.get("days").is_some() { b.whole("days") } else { DEFAULT_DAYS }, b.text("password"));
     b.checked()?;
     let mode = mode.unwrap_or_else(|| Mode::ReadOnly.name().into());
     if mode != Mode::ReadOnly.name() && !has_password(&app, &asked, password).await? {

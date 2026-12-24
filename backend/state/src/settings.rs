@@ -95,6 +95,18 @@ impl Settings {
         self.get(name).as_array().map(|l| l.iter().map(texts).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect()).unwrap_or_default()
     }
 
+    /// Sets some settings of KopiaLens itself and forgets others.
+    pub fn change(&self, new: Map<String, Value>, forget: &[&str]) -> Result<()> {
+        self.file.change(|all| {
+            let own = block(all, "kopialens");
+            forget.iter().for_each(|name| {
+                own.shift_remove(*name);
+            });
+            own.extend(new);
+            Ok(())
+        })
+    }
+
     /// Sets settings of KopiaLens itself, whatever they are. For screens that check them first.
     pub fn set(&self, new: impl IntoIterator<Item = (String, Value)>) -> Result<()> {
         self.file.change(|all| {

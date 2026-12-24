@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use zip::write::SimpleFileOptions;
 
 use crate::asked::{Asked, Body};
+use crate::logging;
 use crate::refusal::Refusal;
 use crate::{Answer, App, Shared, sent};
 
@@ -36,7 +37,9 @@ pub async fn save(app: Shared, asked: Asked) -> Answer {
     if moves_backblaze {
         return Err(Refusal::NotOurs);
     }
-    sent(app.own.settings.save(given)?)
+    let all = app.own.settings.save(given)?;
+    logging::follow_settings(&app.own);
+    sent(all)
 }
 
 pub async fn layouts(app: Shared, _: Asked) -> Answer {

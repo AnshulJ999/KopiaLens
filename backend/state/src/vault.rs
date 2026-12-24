@@ -362,24 +362,36 @@ impl Vault {
         serde_json::to_vec_pretty(value).is_ok_and(|text| self.write_file(path, &text))
     }
 
-    fn line(&self, line: &str) -> Option<String> {
+    pub(crate) fn line(&self, line: &str) -> Option<String> {
         match line.strip_prefix(LINE_MARK) {
             Some(sealed) => String::from_utf8(opened(&self.current()?.files, &BASE64_STANDARD.decode(sealed).ok()?)?).ok(),
             None => Some(line.to_owned()),
         }
     }
 
-    /// Adds a line to a history or a log. Whether it was written.
+    /// Adds a line to a history. Whether it was written.
     pub fn append(&self, path: &Path, line: &str) -> bool {
+        self.add(path, line).inspect_err(|e| tracing::warn!("{} couldn't be written: {e}", path.display())).unwrap_or(false)
+    }
+
+    /// The same for the log itself, which can't report that it failed.
+    pub(crate) fn append_quietly(&self, path: &Path, line: &str) {
+        let _ = self.add(path, line);
+    }
+
+    fn add(&self, path: &Path, line: &str) -> std::io::Result<bool> {
         let line = match (self.covers_files(), self.current()) {
             (false, _) => Some(line.to_owned()),
             (true, None) => None,
             (true, Some(open)) => sealed(&open.files, line.as_bytes()).map(|s| format!("{LINE_MARK}{}", BASE64_STANDARD.encode(s))),
         };
-        let Some(line) = line else { return false };
+        let Some(line) = line else { return Ok(false) };
         let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| OpenOptions::new().append(true).create(true).open(path));
-        written.and_then(|mut f| f.write_all(format!("{line}\n").as_bytes())).inspect_err(|e| tracing::warn!("{} couldn't be written: {e}", path.display())).is_ok()
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        OpenOptions::new().append(true).create(true).open(path)?.write_all(format!("{line}\n").as_bytes())?;
+        Ok(true)
     }
 
     /// The last lines of a history. A line that was cut off by a crash, or that the key doesn't fit, is left out.

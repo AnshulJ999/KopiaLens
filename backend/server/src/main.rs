@@ -4,6 +4,7 @@
 //! command as a JSON list). That is for previews and tests of an unfinished server only.
 
 mod access;
+mod activity;
 mod approving;
 mod asked;
 mod churn;
@@ -19,6 +20,7 @@ mod keeping;
 mod kopia;
 mod layers;
 mod listing;
+mod logging;
 mod own;
 mod pages;
 mod panels;
@@ -289,6 +291,21 @@ fn routes() -> Router<Shared> {
         .route("/api/settings/tables", read(keeping::layouts))
         .route("/api/settings/table", write(keeping::save_layout))
         .route("/api/audit", read(keeping::audit))
+        .route("/api/logs/app", read(activity::log))
+        .route("/api/index/runs", read(activity::runs))
+        .route("/api/index/pause", get(ours(activity::pause)).post(ours(activity::begin_pause)).fallback(pass_on))
+        .route("/api/index/resume", write(activity::end_pause))
+        .route("/api/index/pending", read(activity::waiting))
+        .route("/api/index/notices", read(activity::list_notices))
+        .route("/api/index/notices/{notice_id}/dismiss", write(activity::dismiss))
+        .route("/api/onboarding/begin", write(activity::begin_setup))
+        .route("/api/onboarding/restart", write(activity::restart_setup))
+        .route("/api/onboarding/answer", write(activity::answer_setup))
+        .route("/api/onboarding/skip", write(activity::skip_setup))
+        .route("/api/onboarding/resume", write(activity::resume_setup))
+        .route("/api/onboarding/close", write(activity::close_setup))
+        .route("/api/onboarding/dismiss", write(activity::dismiss_setup))
+        .route("/api/onboarding/finish", write(activity::finish_setup))
         .route("/api/config-backups", get(ours(keeping::backups)).post(ours(keeping::back_up)).fallback(pass_on))
         .route("/api/config-backups/export", read(keeping::export))
         .route("/api/config-backups/import", write(keeping::import))
@@ -359,7 +376,7 @@ fn routes() -> Router<Shared> {
 }
 
 fn main() -> std::process::ExitCode {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("KOPIALENS_LOG").unwrap_or_else(|_| "info".into())).with_ansi(false).init();
+    logging::begin();
     // Half the processors: the computer has other things to do than answer quickly
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2)).max(2);
     if let Err(e) = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global() {
@@ -387,6 +404,11 @@ async fn serve() -> std::io::Result<()> {
     let port: u16 = std::env::var("KOPIALENS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7123);
 
     let own = Own::new(&data);
+    if std::env::var_os("KOPIALENS_STAND_IN").is_some() {
+        logging::no_files();
+    } else {
+        logging::write_files(&own);
+    }
     own.begin();
     let stand_in = match std::env::var("KOPIALENS_STAND_IN") {
         Ok(command) => Some(StandIn::start(&command, &data).await?),
