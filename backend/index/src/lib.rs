@@ -5,6 +5,7 @@
 pub mod column;
 pub mod error;
 pub mod index;
+pub mod merged;
 pub mod model;
 pub mod search;
 pub mod source;
