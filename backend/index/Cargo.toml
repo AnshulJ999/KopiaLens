@@ -1,0 +1,24 @@
+[package]
+name = "kopialens-index"
+description = "The index of a backup repository, held in memory and made for KopiaLens's questions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ahash.workspace = true
+arrow-array = "60"
+arrow-cast = "60"
+arrow-schema = "60"
+arrow-select = "60"
+memchr.workspace = true
+parquet = { version = "60", default-features = false, features = ["arrow", "encryption", "snap", "zstd"] }
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-normalization = "0.1"
+
+[lints]
+workspace = true

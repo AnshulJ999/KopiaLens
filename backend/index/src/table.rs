@@ -1,0 +1,297 @@
+//! Tables on disk: ordinary Parquet files, encrypted the standard way when a key is given.
+
+use std::fs::File;
+use std::path::Path;
+use std::sync::Arc;
+
+use arrow_array::cast::AsArray;
+use arrow_array::types::ArrowPrimitiveType;
+use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int64Array, PrimitiveArray, RecordBatch, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array};
+use arrow_schema::DataType;
+use parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReaderBuilder};
+use parquet::arrow::{ArrowWriter, ProjectionMask};
+use parquet::basic::{Compression, Encoding, ZstdLevel};
+use parquet::encryption::decrypt::FileDecryptionProperties;
+use parquet::encryption::encrypt::FileEncryptionProperties;
+use parquet::file::properties::{WriterProperties, WriterPropertiesBuilder};
+use parquet::schema::types::ColumnPath;
+use rayon::prelude::*;
+
+use crate::error::{Error, Result};
+use crate::text::Names;
+
+/// The key of an encrypted index.
+#[derive(Clone)]
+pub struct Key(pub [u8; 32]);
+
+/// Rows that are packed, and later unpacked, together. Small enough that reading one folder is quick.
+const GROUP: usize = 122_880;
+const READ_BATCH: usize = 16_384;
+
+/// One table, opened: its description is read, its rows aren't yet.
+pub struct Table {
+    path: std::path::PathBuf,
+    about: ArrowReaderMetadata,
+}
+
+impl Table {
+    pub fn open(path: &Path, key: Option<&Key>) -> Result<Table> {
+        let file = File::open(path).map_err(|e| Error::file(path, e))?;
+        let mut options = ArrowReaderOptions::new();
+        if is_encrypted(path)? {
+            let key = key.ok_or(Error::Locked)?;
+            options = options.with_file_decryption_properties(FileDecryptionProperties::builder(key.0.to_vec()).build()?);
+        }
+        let about = ArrowReaderMetadata::load(&file, options).map_err(|e| Error::table(path, e))?;
+        Ok(Table { path: path.to_path_buf(), about })
+    }
+
+    pub fn rows(&self) -> usize {
+        self.about.metadata().file_metadata().num_rows() as usize
+    }
+
+    pub fn has(&self, column: &str) -> bool {
+        self.about.schema().index_of(column).is_ok()
+    }
+
+    fn groups(&self) -> Vec<usize> {
+        self.about.metadata().row_groups().iter().map(|g| g.num_rows() as usize).collect()
+    }
+
+    fn group(&self, group: usize, columns: &[&str], batch: usize) -> Result<impl Iterator<Item = Result<RecordBatch>> + '_> {
+        for c in columns {
+            if !self.has(c) {
+                return Err(Error::Damaged(format!("{} has no column {c}", self.path.display())));
+            }
+        }
+        let file = File::open(&self.path).map_err(|e| Error::file(&self.path, e))?;
+        let builder = ParquetRecordBatchReaderBuilder::new_with_metadata(file, self.about.clone());
+        let mask = ProjectionMask::columns(builder.parquet_schema(), columns.iter().copied());
+        let reader = builder.with_projection(mask).with_row_groups(vec![group]).with_batch_size(batch).build()?;
+        Ok(reader.map(|b| b.map_err(|e| Error::table(&self.path, e))))
+    }
+
+    /// Runs `f` over the whole table in blocks, on all threads, and returns the results in the table's order.
+    pub fn scan<T: Send>(&self, columns: &[&str], f: impl Fn(&RecordBatch) -> Result<T> + Sync) -> Result<Vec<T>> {
+        let parts: Vec<Result<Vec<T>>> = (0..self.groups().len())
+            .into_par_iter()
+            .map(|g| self.group(g, columns, GROUP)?.map(|b| f(&b?)).collect())
+            .collect();
+        let mut out = Vec::with_capacity(parts.len());
+        for p in parts {
+            out.extend(p?);
+        }
+        Ok(out)
+    }
+
+    /// One whole column, each block unpacked straight into its place.
+    pub fn numbers<T: ArrowPrimitiveType>(&self, column: &str, missing: T::Native) -> Result<Vec<T::Native>>
+    where
+        T::Native: Send + Sync,
+    {
+        let groups = self.groups();
+        let mut out = vec![missing; groups.iter().sum()];
+        let mut parts = Vec::with_capacity(groups.len());
+        let mut rest = out.as_mut_slice();
+        for (g, n) in groups.iter().enumerate() {
+            let (mine, after) = rest.split_at_mut(*n);
+            parts.push((g, mine));
+            rest = after;
+        }
+        parts.into_par_iter().try_for_each(|(g, place)| -> Result<()> {
+            let mut at = 0;
+            for batch in self.group(g, &[column], READ_BATCH)? {
+                let values = numbers::<T>(&batch?, column)?;
+                let here = place.get_mut(at..at + values.len()).ok_or_else(|| Error::Damaged(format!("{} is longer than it says", self.path.display())))?;
+                if values.null_count() == 0 {
+                    here.copy_from_slice(values.values());
+                } else {
+                    for (h, v) in here.iter_mut().zip(values.iter()) {
+                        *h = v.unwrap_or(missing);
+                    }
+                }
+                at += values.len();
+            }
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    pub fn texts(&self, column: &str) -> Result<Vec<String>> {
+        Ok(self.scan(&[column], |b| texts(b, column).map(|t| (0..t.len()).map(|i| if t.is_null(i) { String::new() } else { t.value(i).to_owned() }).collect::<Vec<_>>()))?.concat())
+    }
+
+    pub fn names(&self, column: &str) -> Result<Names> {
+        let parts = self.scan(&[column], |b| {
+            let t = texts(b, column)?;
+            let mut names = Names::default();
+            (0..t.len()).for_each(|i| names.push(t.value(i)));
+            Ok(names)
+        })?;
+        let mut all = Names::default();
+        parts.iter().for_each(|p| all.append(p));
+        all.shrink();
+        Ok(all)
+    }
+
+    /// Rows `from..to` of some columns, reading only the blocks that hold them.
+    pub fn range(&self, columns: &[&str], from: usize, to: usize) -> Result<Vec<RecordBatch>> {
+        let (mut at, mut out) = (0, vec![]);
+        for (g, n) in self.groups().into_iter().enumerate() {
+            if at < to && at + n > from {
+                let mut row = at;
+                for batch in self.group(g, columns, GROUP)? {
+                    let batch = batch?;
+                    let (a, b) = (from.max(row), to.min(row + batch.num_rows()));
+                    if a < b {
+                        out.push(batch.slice(a - row, b - a));
+                    }
+                    row += batch.num_rows();
+                }
+            }
+            at += n;
+        }
+        Ok(out)
+    }
+}
+
+pub fn is_encrypted(path: &Path) -> Result<bool> {
+    use std::io::Read;
+    let mut first = [0u8; 4];
+    File::open(path).and_then(|mut f| f.read_exact(&mut first)).map_err(|e| Error::file(path, e))?;
+    match &first {
+        b"PARE" => Ok(true),
+        b"PAR1" => Ok(false),
+        _ => Err(Error::Damaged(format!("{} isn't a table", path.display()))),
+    }
+}
+
+pub fn numbers<T: ArrowPrimitiveType>(batch: &RecordBatch, column: &str) -> Result<PrimitiveArray<T>> {
+    let values = batch.column_by_name(column).ok_or_else(|| Error::Damaged(format!("no column {column}")))?;
+    if let Some(v) = values.as_primitive_opt::<T>() {
+        return Ok(v.clone());
+    }
+    let cast = arrow_cast::cast(values, &T::DATA_TYPE)?;
+    cast.as_primitive_opt::<T>().cloned().ok_or_else(|| Error::Damaged(format!("column {column} holds no numbers")))
+}
+
+pub fn texts(batch: &RecordBatch, column: &str) -> Result<StringArray> {
+    let values = batch.column_by_name(column).ok_or_else(|| Error::Damaged(format!("no column {column}")))?;
+    values.as_string_opt::<i32>().cloned().ok_or_else(|| Error::Damaged(format!("column {column} holds no text")))
+}
+
+pub fn yes_no(batch: &RecordBatch, column: &str) -> Result<arrow_array::BooleanArray> {
+    let values = batch.column_by_name(column).ok_or_else(|| Error::Damaged(format!("no column {column}")))?;
+    values.as_boolean_opt().cloned().ok_or_else(|| Error::Damaged(format!("column {column} holds no yes or no")))
+}
+
+pub fn fixed(batch: &RecordBatch, column: &str) -> Result<FixedSizeBinaryArray> {
+    let values = batch.column_by_name(column).ok_or_else(|| Error::Damaged(format!("no column {column}")))?;
+    values.as_fixed_size_binary_opt().cloned().ok_or_else(|| Error::Damaged(format!("column {column} holds no ids")))
+}
+
+/// A column to be written.
+pub fn column_u8(v: Vec<u8>) -> ArrayRef {
+    Arc::new(UInt8Array::from(v))
+}
+pub fn column_u16(v: Vec<u16>) -> ArrayRef {
+    Arc::new(UInt16Array::from(v))
+}
+pub fn column_u32(v: Vec<u32>) -> ArrayRef {
+    Arc::new(UInt32Array::from(v))
+}
+pub fn column_u64(v: Vec<u64>) -> ArrayRef {
+    Arc::new(UInt64Array::from(v))
+}
+pub fn column_i64(v: Vec<i64>) -> ArrayRef {
+    Arc::new(Int64Array::from(v))
+}
+pub fn column_text<'a>(v: impl Iterator<Item = &'a str>) -> ArrayRef {
+    Arc::new(StringArray::from_iter_values(v))
+}
+pub fn column_ids(ids: Vec<u8>, width: usize) -> Result<ArrayRef> {
+    Ok(Arc::new(FixedSizeBinaryArray::try_new(width as i32, ids.into(), None)?))
+}
+
+/// Writes one table, packing each column in the way that comes out smallest on a sample of it.
+pub fn write(path: &Path, columns: Vec<(&str, ArrayRef)>, key: Option<&Key>) -> Result<u64> {
+    let table = RecordBatch::try_from_iter(columns)?;
+    let groups = table.num_rows().div_ceil(GROUP).max(1);
+    let block = |g: usize| {
+        let from = (g * GROUP).min(table.num_rows());
+        table.slice(from, GROUP.min(table.num_rows() - from))
+    };
+    let sample = [block(groups / 3), block(2 * groups / 3)];
+    let picked: Vec<Result<(ColumnPath, Option<Encoding>)>> = (0..table.num_columns())
+        .into_par_iter()
+        .map(|c| Ok((ColumnPath::from(table.schema_ref().field(c).name().as_str()), smallest(&sample, c)?)))
+        .collect();
+    let mut plan = base();
+    for p in picked {
+        let (column, encoding) = p?;
+        plan = packed(plan, column, encoding);
+    }
+    if let Some(key) = key {
+        plan = plan.with_file_encryption_properties(FileEncryptionProperties::builder(key.0.to_vec()).build()?);
+    }
+    let file = File::create(path).map_err(|e| Error::file(path, e))?;
+    let mut writer = ArrowWriter::try_new(&file, table.schema(), Some(plan.build()))?;
+    for g in 0..groups {
+        writer.write(&block(g))?;
+    }
+    writer.close()?;
+    file.sync_all().map_err(|e| Error::file(path, e))?;
+    Ok(file.metadata().map_err(|e| Error::file(path, e))?.len())
+}
+
+fn base() -> WriterPropertiesBuilder {
+    // One page per column block: reading always takes whole blocks
+    WriterProperties::builder()
+        .set_compression(Compression::ZSTD(ZstdLevel::default()))
+        .set_max_row_group_row_count(Some(GROUP))
+        .set_data_page_row_count_limit(usize::MAX)
+        .set_data_page_size_limit(1 << 30)
+        .set_dictionary_page_size_limit(1 << 30)
+}
+
+fn packed(plan: WriterPropertiesBuilder, column: ColumnPath, encoding: Option<Encoding>) -> WriterPropertiesBuilder {
+    let plan = plan.set_column_dictionary_enabled(column.clone(), encoding.is_none());
+    match encoding {
+        Some(e) => plan.set_column_encoding(column, e),
+        None => plan,
+    }
+}
+
+/// `None` stands for a dictionary of the values.
+fn smallest(sample: &[RecordBatch], column: usize) -> Result<Option<Encoding>> {
+    let field = sample[0].schema_ref().field(column).clone();
+    let choices: &[Option<Encoding>] = match field.data_type() {
+        DataType::Utf8 => &[None, Some(Encoding::PLAIN), Some(Encoding::DELTA_BYTE_ARRAY), Some(Encoding::DELTA_LENGTH_BYTE_ARRAY)],
+        DataType::FixedSizeBinary(_) => &[Some(Encoding::PLAIN)],
+        DataType::UInt32 | DataType::UInt64 | DataType::Int64 => &[None, Some(Encoding::PLAIN), Some(Encoding::DELTA_BINARY_PACKED), Some(Encoding::BYTE_STREAM_SPLIT)],
+        _ => &[None, Some(Encoding::PLAIN), Some(Encoding::DELTA_BINARY_PACKED)],
+    };
+    if choices.len() == 1 {
+        return Ok(choices[0]);
+    }
+    let sizes: Vec<Result<usize>> = choices
+        .par_iter()
+        .map(|choice| {
+            let plan = packed(base(), ColumnPath::from(field.name().as_str()), *choice).build();
+            let mut writer = ArrowWriter::try_new(Vec::new(), Arc::new(arrow_schema::Schema::new(vec![field.clone()])), Some(plan))?;
+            for s in sample {
+                writer.write(&s.project(&[column])?)?;
+                writer.flush()?;
+            }
+            Ok(writer.into_inner()?.len())
+        })
+        .collect();
+    let mut best = (usize::MAX, None);
+    for (size, choice) in sizes.into_iter().zip(choices) {
+        let size = size?;
+        if size < best.0 {
+            best = (size, *choice);
+        }
+    }
+    Ok(best.1)
+}
