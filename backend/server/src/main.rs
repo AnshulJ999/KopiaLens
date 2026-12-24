@@ -44,7 +44,6 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path, Request, State};
@@ -149,7 +148,9 @@ impl App {
         let index = self.indexes.get(repo).await?;
         let stop = Arc::new(AtomicBool::new(false));
         let _gone = Gone(stop.clone());
-        tokio::task::spawn_blocking(move || work(&index, &stop)).await.map_err(|e| Refusal::failed(e.to_string()))?
+        let answer = tokio::task::spawn_blocking(move || work(&index, &stop)).await;
+        self.indexes.asked();
+        answer.map_err(|e| Refusal::failed(e.to_string()))?
     }
 }
 
@@ -412,13 +413,6 @@ async fn serve() -> std::io::Result<()> {
 
     let taking = indexes.clone();
     tokio::task::spawn_blocking(move || taking.take_over());
-    tokio::spawn(async move {
-        let mut minute = tokio::time::interval(Duration::from_secs(60));
-        loop {
-            minute.tick().await;
-            indexes.rest();
-        }
-    });
 
     let bind = app.own.started.bind.clone();
     if !kopialens_state::reach::is_here(&bind) && bind != "localhost" && !app.own.accounts.needed() && app.own.started.access != kopialens_state::reach::Access::Addresses {

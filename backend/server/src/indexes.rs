@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -14,7 +15,10 @@ use serde_json::json;
 use crate::refusal::Refusal;
 use crate::repos::Repos;
 
+/// How long an index stays loaded after the last question.
 const IDLE: Duration = Duration::from_secs(15 * 60);
+/// How long nobody has to ask before memory that questions left behind is handed back.
+const QUIET: Duration = Duration::from_secs(5);
 
 pub struct Indexes {
     data: PathBuf,
@@ -23,6 +27,9 @@ pub struct Indexes {
     /// One load at a time per repository, so that several first questions share it.
     loading: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     taking_over: Mutex<HashSet<String>>,
+    last_question: Mutex<Instant>,
+    /// Something waits for the questions to end.
+    is_watched: AtomicBool,
 }
 
 struct Loaded {
@@ -33,7 +40,15 @@ struct Loaded {
 
 impl Indexes {
     pub fn new(data: &Path, repos: Arc<Repos>) -> Self {
-        Indexes { data: data.to_path_buf(), repos, loaded: Mutex::default(), loading: Mutex::default(), taking_over: Mutex::default() }
+        Indexes {
+            data: data.to_path_buf(),
+            repos,
+            loaded: Mutex::default(),
+            loading: Mutex::default(),
+            taking_over: Mutex::default(),
+            last_question: Mutex::new(Instant::now()),
+            is_watched: AtomicBool::new(false),
+        }
     }
 
     fn folder(&self, repo: &str) -> PathBuf {
@@ -79,8 +94,37 @@ impl Indexes {
         Some(one.index.clone())
     }
 
+    /// Notes that a question was answered. The first one after a pause starts the watch for the next pause, so
+    /// that nothing at all runs while nobody asks.
+    pub fn asked(self: &Arc<Self>) {
+        *self.last_question.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        if !self.is_watched.swap(true, Ordering::AcqRel) {
+            tokio::spawn(self.clone().wind_down());
+        }
+    }
+
+    async fn wind_down(self: Arc<Self>) {
+        let mut tidied: Option<Instant> = None;
+        loop {
+            let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
+            let (quiet, is_tidy) = (last.elapsed(), tidied.is_some_and(|t| t > last));
+            if quiet >= IDLE {
+                self.is_watched.store(false, Ordering::Release);
+                let me = self.clone();
+                let _ = tokio::task::spawn_blocking(move || me.rest()).await;
+                return;
+            }
+            if quiet >= QUIET && !is_tidy {
+                let _ = tokio::task::spawn_blocking(hand_back).await;
+                tidied = Some(Instant::now());
+            }
+            let until = if quiet >= QUIET { IDLE } else { QUIET };
+            tokio::time::sleep(until.saturating_sub(quiet) + Duration::from_millis(10)).await;
+        }
+    }
+
     /// Lets go of indexes nobody has asked for a while, and hands their memory back.
-    pub fn rest(&self) {
+    fn rest(&self) {
         let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
         let before = loaded.len();
         loaded.retain(|_, l| l.asked.elapsed() < IDLE);
