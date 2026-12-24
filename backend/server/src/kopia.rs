@@ -80,6 +80,31 @@ pub fn delete_snapshots(repo: &Repo, ids: &[String], together: bool) -> Result<V
     Ok(ids.chunks(if together { IDS_PER_COMMAND } else { 1 }).map(|some| start.iter().chain(some).cloned().chain(["--delete".to_owned()]).collect()).collect())
 }
 
+/// The end of a policy command: a target, or `None` for the global policy.
+fn for_target(target: Option<&str>) -> Result<String, Refusal> {
+    match target {
+        None => Ok("--global".into()),
+        Some(t) if t.is_empty() || t.contains(['\n', '\r']) => Err(Refusal::bad("invalid target")),
+        Some(t) => Ok(t.to_owned()),
+    }
+}
+
+/// Changes a policy's exclusion rules.
+pub fn set_rules(repo: &Repo, target: Option<&str>, add: &[String], remove: &[String]) -> Result<Vec<String>, Refusal> {
+    let mut out = base(repo)?;
+    out.extend(["policy".into(), "set".into(), for_target(target)?]);
+    out.extend(remove.iter().flat_map(|r| ["--remove-ignore".to_owned(), r.clone()]));
+    out.extend(add.iter().flat_map(|r| ["--add-ignore".to_owned(), r.clone()]));
+    Ok(out)
+}
+
+/// Deletes a whole policy, never snapshots.
+pub fn delete_policy(repo: &Repo, target: Option<&str>) -> Result<Vec<String>, Refusal> {
+    let mut out = base(repo)?;
+    out.extend(["policy".into(), "delete".into(), for_target(target)?]);
+    Ok(out)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Match {
     Content,

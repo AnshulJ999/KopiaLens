@@ -9,6 +9,7 @@ pub mod error;
 pub mod groups;
 pub mod history;
 pub mod holding;
+pub mod ignore;
 pub mod index;
 pub mod matching;
 pub mod merged;

@@ -85,6 +85,15 @@ pub fn named(index: &Index, names: &[String], sources: &[bool]) -> Vec<FileRows>
     as_files(index, rows)
 }
 
+/// Every row in its source's newest snapshot whose file has one of these names, given in lower case.
+pub fn latest_called(index: &Index, names: &[String]) -> Vec<usize> {
+    let wanted: Vec<bool> = (0..index.names.len() as u32).into_par_iter().map(|n| names.iter().any(|w| w == index.names.folded(n))).collect();
+    if !wanted.contains(&true) {
+        return vec![];
+    }
+    (0..index.rows.name.len()).into_par_iter().with_min_len(65_536).filter(|r| wanted[index.rows.name[*r] as usize] && index.rows.latest[*r] != 0).collect()
+}
+
 /// Every file that holds one of these objects in any version. `sources`: only those rows count.
 pub fn with_contents(index: &Index, objects: &[u32], sources: Option<&[bool]>) -> Vec<FileRows> {
     let mut rows: Vec<usize> = holders(index, objects).into_iter().map(|h| h.1 as usize).filter(|r| sources.is_none_or(|ok| ok[index.rows.source.get(*r) as usize])).collect();

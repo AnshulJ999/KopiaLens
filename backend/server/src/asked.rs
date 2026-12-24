@@ -26,7 +26,7 @@ impl Asked {
             return Err(Refusal::Wrong(vec![missing(json!(["body"]), Value::Null)]));
         }
         match serde_json::from_slice(&self.body) {
-            Ok(value) => Ok(Body { value, wrong: vec![] }),
+            Ok(value) => Ok(Body { value, at: vec!["body"], wrong: vec![] }),
             Err(e) => Err(Refusal::Wrong(vec![
                 json!({"type": "json_invalid", "loc": ["body", e.column().saturating_sub(1)], "msg": "JSON decode error", "input": {}, "ctx": {"error": e.to_string()}}),
             ])),
@@ -101,17 +101,61 @@ impl Query {
 /// A JSON object sent with a request.
 pub struct Body {
     pub value: Value,
+    /// Where it stands in the request.
+    at: Vec<&'static str>,
     wrong: Vec<Value>,
 }
 
 impl Body {
+    fn place(&self, name: &str) -> Value {
+        self.at.iter().copied().chain([name]).collect()
+    }
+
+    /// Reads an object inside this one. One that isn't there counts as empty, or is missed when `needed`.
+    pub fn part<T>(&mut self, name: &'static str, needed: bool, read: impl FnOnce(&mut Body) -> T) -> T {
+        let value = match self.field(name) {
+            Some(v) if v.is_object() => v.clone(),
+            Some(_) => {
+                self.refuse(name, "model_attributes_type", "Input should be a valid dictionary or object to extract fields from");
+                json!({})
+            }
+            None => {
+                if needed {
+                    self.wrong.push(missing(self.place(name), self.value.clone()));
+                }
+                json!({})
+            }
+        };
+        let mut inner = Body { value, at: self.at.iter().copied().chain([name]).collect(), wrong: vec![] };
+        let out = read(&mut inner);
+        self.wrong.append(&mut inner.wrong);
+        out
+    }
+
+    /// An object whose fields aren't known beforehand.
+    pub fn map(&mut self, name: &str) -> serde_json::Map<String, Value> {
+        match self.field(name) {
+            None => Default::default(),
+            Some(Value::Object(map)) => map.clone(),
+            Some(_) => {
+                self.refuse(name, "dict_type", "Input should be a valid dictionary");
+                Default::default()
+            }
+        }
+    }
+
+    /// A list of texts that may be left out.
+    pub fn texts_or_none(&mut self, name: &str) -> Vec<String> {
+        if self.field(name).is_none() { vec![] } else { self.texts(name) }
+    }
+
     fn field(&self, name: &str) -> Option<&Value> {
         self.value.get(name)
     }
 
     fn refuse(&mut self, name: &str, kind: &str, message: &str) {
         let input = self.field(name).cloned().unwrap_or(Value::Null);
-        self.wrong.push(json!({"type": kind, "loc": ["body", name], "msg": message, "input": input}));
+        self.wrong.push(json!({"type": kind, "loc": self.place(name), "msg": message, "input": input}));
     }
 
     fn text_field(&mut self, name: &str) -> Option<String> {
@@ -127,7 +171,7 @@ impl Body {
 
     pub fn needed(&mut self, name: &str) -> String {
         if self.field(name).is_none() {
-            self.wrong.push(missing(json!(["body", name]), self.value.clone()));
+            self.wrong.push(missing(self.place(name), self.value.clone()));
         }
         self.text_field(name).unwrap_or_default()
     }
@@ -165,7 +209,7 @@ impl Body {
     pub fn texts(&mut self, name: &str) -> Vec<String> {
         match self.field(name).map(Value::as_array) {
             None => {
-                self.wrong.push(missing(json!(["body", name]), self.value.clone()));
+                self.wrong.push(missing(self.place(name), self.value.clone()));
                 vec![]
             }
             Some(None) => {
@@ -180,7 +224,7 @@ impl Body {
     pub fn files(&mut self, name: &str) -> Vec<(String, String)> {
         match self.field(name).map(Value::as_array) {
             None => {
-                self.wrong.push(missing(json!(["body", name]), self.value.clone()));
+                self.wrong.push(missing(self.place(name), self.value.clone()));
                 vec![]
             }
             Some(None) => {

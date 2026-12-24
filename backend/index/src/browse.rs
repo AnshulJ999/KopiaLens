@@ -23,6 +23,7 @@ pub fn by_size(a: &Child<Sum>, b: &Child<Sum>) -> Ordering {
 /// Everything that passes in a scope, one row per file and source, the ones that take the most space
 /// first. Returns row numbers.
 pub fn flat(index: &Index, scope: &Scope, test: &Test, limit: usize, stop: &AtomicBool) -> Result<Vec<usize>> {
+    index.path_order();
     let order = |a: &(usize, u32), b: &(usize, u32)| {
         let of = |x: &(usize, u32)| (index.packed(x.0), index.size(x.0));
         let source = |x: &(usize, u32)| index.source_rank[index.rows.source.get(x.0) as usize];

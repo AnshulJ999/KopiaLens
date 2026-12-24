@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use crate::error::{Error, Result};
 use crate::index::Index;
 use crate::scope::Files;
-use crate::search::{Best, Filter, Page, Sort, Space, Test, compare_known, everywhere};
+use crate::search::{Best, Filter, Page, Sort, Space, Test, compare_known, everywhere, prepare};
 
 /// Several rows as one. Dates are places in the index's list of dates.
 #[derive(Clone, Debug)]
@@ -58,9 +58,7 @@ pub struct MergedHits {
 pub fn by_file(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> Result<MergedHits> {
     let test = Test::new(index, filter);
     let space = Space::for_sort(index, page.sort);
-    if page.sort == Sort::Path {
-        index.path_order();
-    }
+    prepare(index, page.sort);
     let order = |a: &Merged, b: &Merged| in_order(index, page, a, b).then_with(|| by_path(index, a, b));
     let keep = page.offset.saturating_add(page.limit);
     let parts: Vec<(u64, Vec<Merged>)> = everywhere(index)
@@ -93,9 +91,7 @@ pub fn by_content(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool)
     let test = Test::new(index, filter);
     let ids = index.id_order()?;
     let space = Space::for_sort(index, page.sort);
-    if page.sort == Sort::Path {
-        index.path_order();
-    }
+    prepare(index, page.sort);
     let mut found: Vec<(u32, u32, u32)> = everywhere(index)
         .into_par_iter()
         .flat_map_iter(|block| {

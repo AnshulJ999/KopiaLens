@@ -4,13 +4,14 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use kopialens_index::browse::time_of;
+use kopialens_index::browse::{by_extension, per_source, time_of};
 use kopialens_index::history::IdTexts;
 use kopialens_index::index::Index;
 use kopialens_index::panel::{FilePrice, Other, batch, breakdown, by_path, versions, whole};
 use kopialens_index::price::{FolderPrice, Holding, folder, frees, stored};
-use kopialens_index::scope::{Per, Scope, children};
+use kopialens_index::scope::{Per, Scope, Sum, children, total};
 use kopialens_index::search::{Filter, Test, split_extensions};
+use kopialens_index::source::Source;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -287,6 +288,105 @@ pub async fn folder_values(app: Shared, asked: Asked) -> Answer {
         })
         .await?;
     sent(json!({"folder": path, "loose": loose, "physical": p.newest, "physical_all": p.all.packed, "freeable": p.all.freed, "files": p.files, "logical": p.size}))
+}
+
+/// Sources by how they relate to a folder: whether each one backs up all of it or begins inside it, and how
+/// many sources hold the files at its root.
+fn relations(app: &App, listing: &crate::listing::Listing, folder: &str) -> HashMap<String, (bool, usize)> {
+    let rules = app.repos.list().rules.clone();
+    let all: Vec<(Source, String)> = listing
+        .keys()
+        .into_iter()
+        .map(|k| {
+            let s = Source::new(k, &rules);
+            let root = s.root.trim_end_matches(s.separator).to_owned();
+            let root = if s.case_sensitive { root } else { root.to_lowercase() };
+            (s, root)
+        })
+        .collect();
+    let folder = folder.trim_end_matches(kopialens_index::source::separator_of(folder));
+    let is_in = |path: &str, root: &str, separator: char| path.strip_prefix(root).is_some_and(|rest| rest.starts_with(separator));
+    all.iter()
+        .map(|(s, root)| {
+            let path = if s.case_sensitive { folder.to_owned() } else { folder.to_lowercase() };
+            let around = all.iter().filter(|(o, outer)| o.key != s.key && o.separator == s.separator && is_in(root, outer, s.separator)).count();
+            (s.key.clone(), (path == *root || is_in(&path, root, s.separator), 1 + around))
+        })
+        .collect()
+}
+
+pub async fn folder_summary(app: Shared, asked: Asked) -> Answer {
+    const CHILDREN: usize = 5;
+    const TYPES: usize = 8;
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    check_kopia(&app, &repo)?;
+    let Some(prefix) = q.text("prefix") else { return Err(Refusal::bad("prefix is required")) };
+    let related = relations(&app, &*app.listing(&repo)?, &prefix);
+    let policies = crate::policies::summaries(&app, &repo)?;
+    let grown = crate::churn::of_folder(&app, 30);
+    let (path, only) = (prefix.clone(), q.text("source"));
+    let out = app
+        .ask(&repo, move |index, stop| {
+            let (scope, filter) = (Scope::path(index, &path), only_source(&only));
+            let test = Test::new(index, &filter);
+            let date = |place: u32| index.rows.dates.get(place as usize).copied();
+            let all = total(index, &scope, &test, Per::Computer, stop)?;
+            let by_source = per_source(index, &scope, stop)?;
+            let sources: Vec<Value> = by_source
+                .iter()
+                .map(|(s, sum)| {
+                    let key = &index.sources[*s].key;
+                    let (covers, overlap) = related.get(key).copied().unwrap_or((false, 1));
+                    json!({
+                        "source": key,
+                        "files": sum.files,
+                        "physical": sum.packed,
+                        "logical": sum.size,
+                        "first_seen": date(sum.first_seen).map(times::iso),
+                        "last_seen": date(sum.last_seen).map(times::iso),
+                        "deleted_files": sum.deleted,
+                        "relation": if covers { "covers" } else { "inside" },
+                        "overlap": overlap,
+                        "policy": policies.get(key),
+                    })
+                })
+                .collect();
+            let mut below = children(index, &scope, &test, Per::Computer, stop)?;
+            below.sort_unstable_by(|a, b| b.sum.packed.cmp(&a.sum.packed).then_with(|| a.name.cmp(&b.name)));
+            let mut types = by_extension(index, &scope, &test, stop)?;
+            let rest = if types.len() > TYPES { types.split_off(TYPES - 1) } else { vec![] };
+            let kind = |name: Option<&str>, files: u64, packed: u64, size: u64| json!({"ext": name, "files": files, "physical": packed, "logical": size});
+            let mut kinds: Vec<Value> = types.iter().map(|(name, s)| kind(Some(name), s.files, s.packed, s.size)).collect();
+            if !rest.is_empty() {
+                let add = |of: fn(&Sum) -> u64| rest.iter().map(|(_, s)| of(s)).sum::<u64>();
+                kinds.push(kind(None, add(|s| s.files), add(|s| s.packed), add(|s| s.size)));
+            }
+            let covers = sources.iter().filter(|s| s["relation"] == "covers").count();
+            Ok(json!({
+                "prefix": path,
+                "files": all.files,
+                "physical": all.packed,
+                "logical": all.size,
+                "first_seen": if all.files > 0 { date(all.first_seen).map(times::plain) } else { None },
+                "last_seen": if all.files > 0 { date(all.last_seen).map(times::plain) } else { None },
+                "deleted_files": all.deleted,
+                "versions": all.versions,
+                "source_count": by_source.iter().filter(|(s, _)| only.as_ref().is_none_or(|o| *o == index.sources[*s].key)).count(),
+                "children": below.iter().take(CHILDREN).map(|c| json!({"child": c.name, "physical": c.sum.packed, "files": c.sum.files, "is_folder": c.is_folder})).collect::<Vec<_>>(),
+                "file_types": kinds,
+                "last_30_days": grown(index, &scope, stop)?,
+                "covers": covers,
+                "sub_policies": sources.len() - covers,
+                "max_overlap": sources.iter().filter_map(|s| s["overlap"].as_u64()).max().unwrap_or(0),
+                // Only a folder that several sources back up as a whole comes back after a delete in one
+                "multi_source": covers > 1,
+                "sources": sources,
+            }))
+        })
+        .await?;
+    sent(out)
 }
 
 pub async fn folder_contents(app: Shared, asked: Asked) -> Answer {

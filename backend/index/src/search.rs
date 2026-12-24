@@ -220,6 +220,19 @@ pub struct Hits {
     pub rows: Vec<usize>,
 }
 
+/// Makes the tables a sort looks things up in, before the work is shared out.
+pub fn prepare(index: &Index, sort: Sort) {
+    match sort {
+        Sort::Path => {
+            index.path_order();
+        }
+        Sort::Extension => {
+            index.extensions();
+        }
+        _ => {}
+    }
+}
+
 /// Every file of every source that fits, one page of them in order. Files equal in the chosen column
 /// stand by last backup, newest first, then by source and path.
 pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> Result<Hits> {
@@ -241,9 +254,7 @@ pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> R
             Sort::Path => 0,
         })
     };
-    if page.sort == Sort::Path {
-        index.path_order();
-    }
+    prepare(index, page.sort);
     let order = |a: &Hit, b: &Hit| -> Ordering {
         let path = || index.compare_paths((a.folder, index.rows.name[a.row]), (b.folder, index.rows.name[b.row]));
         let chosen = if page.sort == Sort::Path { path() } else { compare_known(a.value, b.value, page.descending) };

@@ -18,6 +18,7 @@ rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+unicode-general-category = "1"
 unicode-normalization = "0.1"
 
 [lints]

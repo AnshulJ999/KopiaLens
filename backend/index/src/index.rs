@@ -413,7 +413,9 @@ impl Index {
         })
     }
 
-    /// Puts two files in the order of their full paths as plain text.
+    /// Puts two files in the order of their full paths as plain text. Fast once [`Index::path_order`] has been
+    /// called. It isn't called here: a thread of the pool that waits for a table the pool is making could wait
+    /// forever, so whoever shares work out makes the tables before.
     pub fn compare_paths(&self, a: (u32, u32), b: (u32, u32)) -> std::cmp::Ordering {
         if a.0 == b.0 {
             return a.1.cmp(&b.1);
@@ -422,8 +424,10 @@ impl Index {
         if nested(a.0, b.0) || nested(b.0, a.0) {
             return self.file_path(a.0, a.1).cmp(&self.file_path(b.0, b.1));
         }
-        let order = self.path_order();
-        order[a.0 as usize].cmp(&order[b.0 as usize])
+        match self.path_order.get() {
+            Some(order) => order[a.0 as usize].cmp(&order[b.0 as usize]),
+            None => self.file_path(a.0, a.1).cmp(&self.file_path(b.0, b.1)),
+        }
     }
 }
 

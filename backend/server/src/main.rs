@@ -5,11 +5,16 @@
 
 mod asked;
 mod churn;
+mod cron;
 mod deletes;
 mod indexes;
 mod kopia;
+mod layers;
 mod listing;
 mod panels;
+mod policies;
+mod policy;
+mod policy_fields;
 mod pruning;
 mod refusal;
 mod repos;
@@ -18,6 +23,7 @@ mod search;
 mod settings;
 mod snapshots;
 mod stand_in;
+mod targets;
 mod times;
 mod tree;
 
@@ -42,6 +48,7 @@ use asked::Asked;
 use indexes::Indexes;
 use kopia::Kopia;
 use listing::{Listing, Listings};
+use policies::Policies;
 use pruning::Plans;
 use refusal::Refusal;
 use repos::{Repo, Repos};
@@ -66,6 +73,8 @@ pub struct App {
     listings: Listings,
     pub settings: Settings,
     pub plans: Plans,
+    pub policies: Policies,
+    data: PathBuf,
     stand_in: Option<StandIn>,
 }
 
@@ -77,6 +86,14 @@ impl App {
     pub fn now(&self) -> f64 {
         self.clock.unwrap_or_else(|| jiff::Timestamp::now().as_microsecond() as f64 / 1e6)
     }
+
+    /// A folder in the data folder, as it is shown. Sample data shows a made-up place instead of this computer's.
+    pub fn shown_folder(&self, parts: &[&str]) -> String {
+        let sample = if cfg!(windows) { r"C:\Users\demo\AppData\Local\KopiaLens" } else { "/home/demo/.local/share/kopialens" };
+        let root = if self.is_demo { sample.to_owned() } else { self.data.display().to_string() };
+        std::iter::once(root.as_str()).chain(parts.iter().copied()).collect::<Vec<_>>().join(std::path::MAIN_SEPARATOR_STR)
+    }
+
     /// A ticket nobody can guess, in letters and digits.
     pub fn new_token(&self, length: usize) -> String {
         use std::hash::{BuildHasher, RandomState};
@@ -198,6 +215,22 @@ fn routes() -> Router<Shared> {
         .route("/api/actions/remove-detail", write(deletes::remove_detail))
         .route("/api/actions/remove-plan", for_jobs(deletes::remove_plan))
         .route("/api/churn", read(churn::churn))
+        .route("/api/client", read(policies::client))
+        .route("/api/policies/overview", read(policies::overview))
+        .route("/api/policies/detail", read(policies::detail))
+        .route("/api/policies/meta", read(policies::fields))
+        .route("/api/policies/resolve", write(policies::resolve))
+        .route("/api/policies/multi-plan", write(policies::multi_plan))
+        .route("/api/policies/diff", write(policies::diff))
+        .route("/api/policies/price", write(policies::price))
+        .route("/api/policies/stored-prices", read(policies::all_prices))
+        .route("/api/policies/preview", write(policies::preview))
+        .route("/api/policies/ignore-files", read(policies::files_with_rules))
+        .route("/api/policies/path-status", read(policies::path_status))
+        .route("/api/policies/exclusion-targets", write(policies::exclusion_targets))
+        .route("/api/policies/exclusion-variants", write(policies::exclusion_variants))
+        .route("/api/folder/policy", read(policies::of_folder))
+        .route("/api/folder/summary", read(panels::folder_summary))
         .route("/api/delete/plan", write(deletes::plan))
         .route("/api/delete/stats", write(deletes::stats))
         .route("/api/prune/plan", for_jobs(pruning::plan))
@@ -270,6 +303,8 @@ async fn serve() -> std::io::Result<()> {
         listings: Listings::default(),
         settings: Settings::new(&data),
         plans: Plans::default(),
+        policies: Policies::default(),
+        data: data.clone(),
         stand_in,
     });
 

@@ -1,0 +1,879 @@
+//! The Policies tab and the exclusion panels: what every policy says, what a change would do, and what
+//! rules keep out of the backups. Nothing here changes a policy.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
+use kopialens_index::Error;
+use kopialens_index::history::IdTexts;
+use kopialens_index::ignore::{self, Kept, Matcher, Rule, quoted};
+use kopialens_index::index::Index;
+use kopialens_index::matching::latest_called;
+use kopialens_index::scope::Scope;
+use kopialens_index::text::lower;
+use serde_json::{Map, Value, json};
+
+use crate::asked::{Asked, Body};
+use crate::cron;
+use crate::kopia::{self, Kopia};
+use crate::layers::{Book, IgnoreFile, Known, Origin, Reach, is_in, rules_in, who};
+use crate::listing::Listing;
+use crate::policy::{self, Defined, GLOBAL, above, applied, changed_rules, counts, edited, faults, is_unset, splitters, summary, texts};
+use crate::policy_fields::FIELDS;
+use crate::refusal::Refusal;
+use crate::repos::Repo;
+use crate::retention::kept;
+use crate::targets::{Shape, Wanted, targets, variants};
+use crate::{Answer, App, Shared, sent, times};
+
+/// Rules priced in one request that a person waits for.
+const RULES_PRICED: usize = 32;
+const EXAMPLES: usize = 5000;
+const SOURCES_SHOWN: usize = 200;
+
+#[derive(Default)]
+pub struct Policies {
+    defined: Mutex<HashMap<String, Arc<Defined>>>,
+    files: Mutex<HashMap<String, Found>>,
+}
+
+/// The ignore files of one index, for the names that were looked for.
+struct Found {
+    index: Weak<Index>,
+    names: Vec<String>,
+    files: Arc<Vec<IgnoreFile>>,
+}
+
+impl Policies {
+    /// Every policy of a repository, as kopia exports them.
+    fn defined(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+        if let Some(known) = self.defined.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id) {
+            return Ok(known.clone());
+        }
+        let reply = kopia.read(repo, &["policy", "export"])?;
+        let all: Defined = if reply.rc == 0 { serde_json::from_str(&reply.out).map_err(|e| Refusal::failed(e.to_string()))? } else { Defined::new() };
+        let all = Arc::new(all);
+        self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), all.clone());
+        Ok(all)
+    }
+}
+
+/// The ignore files in the newest snapshots, with their rules.
+async fn ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<Arc<Vec<IgnoreFile>>, Refusal> {
+    let index = match app.indexes.get(&repo.id).await {
+        Err(Refusal::Index(Error::NoIndex)) => return Ok(Arc::default()),
+        other => other?,
+    };
+    let names = Book::names_of_files(defined);
+    if let Some(found) = app.policies.files.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id)
+        && std::ptr::eq(found.index.as_ptr(), Arc::as_ptr(&index))
+        && found.names == names
+    {
+        return Ok(found.files.clone());
+    }
+    let (state, record, folded, of) = (app.clone(), repo.clone(), names.iter().map(|n| lower(n)).collect::<Vec<_>>(), index.clone());
+    let files = tokio::task::spawn_blocking(move || read_ignore_files(&state.kopia, &record, &of, &folded)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let files = Arc::new(files);
+    app.policies.files.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Found { index: Arc::downgrade(&index), names, files: files.clone() });
+    Ok(files)
+}
+
+fn read_ignore_files(kopia: &Kopia, repo: &Repo, index: &Index, names: &[String]) -> Result<Vec<IgnoreFile>, Refusal> {
+    let mut ids = IdTexts::contents(index)?;
+    // Many of them are the same few files
+    let mut read: HashMap<u32, Result<Vec<String>, String>> = HashMap::new();
+    let mut out = vec![];
+    for row in latest_called(index, names) {
+        let object = index.rows.object[row];
+        let rules = match read.get(&object) {
+            Some(rules) => rules.clone(),
+            None => {
+                let reply = kopia.read(repo, &["show", &ids.get(object)?])?;
+                let rules = if reply.rc == 0 { Ok(rules_in(&reply.out)) } else { Err(format!("kopia show failed (rc={})", reply.rc)) };
+                read.insert(object, rules.clone());
+                rules
+            }
+        };
+        out.push(IgnoreFile {
+            source: index.sources[index.rows.source.get(row) as usize].key.clone(),
+            path: index.row_path(row),
+            name: index.names.get(index.rows.name[row]).to_owned(),
+            error: rules.as_ref().err().cloned(),
+            rules: rules.unwrap_or_default(),
+        });
+    }
+    out.sort_by(|a, b| (&a.source, &a.path).cmp(&(&b.source, &b.path)));
+    Ok(out)
+}
+
+fn check(app: &App, repo: &str) -> Result<Repo, Refusal> {
+    match app.repos.list().get(repo) {
+        Some(r) if r.kind == "kopia" => Ok(r.clone()),
+        Some(_) => Err(Refusal::bad("the Backblaze repo has no kopia policies")),
+        None => Err(Refusal::bad(format!("unknown repo: {repo}"))),
+    }
+}
+
+async fn book(app: &Shared, repo: &Repo) -> Result<Book, Refusal> {
+    let defined = app.policies.defined(&app.kopia, repo)?;
+    let files = ignore_files(app, repo, &defined).await?;
+    Ok(Book::new(defined, &app.listing(&repo.id)?.keys(), files, app.repos.list().rules.clone()))
+}
+
+/// Work that needs no index, away from the threads that serve requests.
+async fn apart<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))?
+}
+
+/// Pages say `global`, kopia `(global)`.
+fn key_of(target: &str) -> &str {
+    if target == "global" { GLOBAL } else { target }
+}
+
+fn needs_target(target: &str, text: &str) -> Result<(), Refusal> {
+    if target.is_empty() { Err(Refusal::bad(text)) } else { Ok(()) }
+}
+
+// ---- what rules keep out
+
+/// One rule's price over some sources.
+#[derive(Clone, Default)]
+struct Priced {
+    rule: String,
+    files: u64,
+    size: u64,
+    folders: u64,
+    examples: Vec<(String, u64)>,
+    error: Option<String>,
+    negated: bool,
+}
+
+struct Prices {
+    rules: Vec<Priced>,
+    /// Per place the rules reach, what each keeps out there, in the order of `rules`.
+    places: Vec<(Reach, Vec<Kept>)>,
+    in_order: bool,
+}
+
+impl Prices {
+    /// Prices a list of rules wherever it reaches.
+    fn of(index: &Index, reach: &[Reach], written: &[String], examples: usize, stop: &AtomicBool) -> Result<Prices, Refusal> {
+        let mut rules: Vec<Priced> = vec![];
+        let mut read: Vec<Rule> = vec![];
+        // A rule written twice does nothing more
+        for rule in written {
+            if rules.iter().any(|r| r.rule == *rule) {
+                continue;
+            }
+            let mut priced = Priced { rule: rule.clone(), ..Default::default() };
+            match Rule::new(rule) {
+                Ok(r) => {
+                    priced.negated = r.negated;
+                    read.push(r);
+                }
+                Err(e) => priced.error = Some(e),
+            }
+            rules.push(priced);
+        }
+        let in_order = !reach.is_empty() && ignore::in_order(&read);
+        let scopes: Vec<Option<(u32, usize, Scope)>> = reach
+            .iter()
+            .map(|place| {
+                let source = index.find_source(&place.source)?;
+                let folder = place.anchor.as_deref().unwrap_or(&index.sources[source].root);
+                Some((source as u32, folder.chars().count(), Scope::folder(index, folder)))
+            })
+            .collect();
+        let files = scopes.iter().flatten().flat_map(|(_, _, s)| &s.areas).map(|a| index.files_under(a.folders.start).len()).sum();
+        let matcher = Matcher::new(index, &read, files);
+        let mut places = vec![];
+        for (place, scope) in reach.iter().zip(&scopes) {
+            let kept = match scope {
+                Some((source, below, scope)) => matcher.price(*source, scope, *below, examples, stop)?,
+                None => vec![Kept::default(); read.len()],
+            };
+            let mut kept = kept.into_iter();
+            let kept: Vec<Kept> = rules.iter().map(|r| if r.error.is_none() { kept.next().unwrap_or_default() } else { Kept::default() }).collect();
+            for (rule, k) in rules.iter_mut().zip(&kept) {
+                rule.files += k.files;
+                rule.size += k.size;
+                rule.folders += k.folders;
+                rule.examples.extend(k.examples.iter().map(|(folder, name, size)| (index.file_path(*folder, *name), *size)));
+            }
+            places.push((place.clone(), kept));
+        }
+        for rule in &mut rules {
+            rule.examples.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            rule.examples.truncate(examples);
+        }
+        Ok(Prices { rules, places, in_order })
+    }
+
+    fn sent_rules(&self, limit: usize) -> Vec<Value> {
+        let line = |r: &Priced| {
+            json!({
+                "pattern": r.rule, "files": r.files, "bytes": r.size, "dirs": r.folders,
+                "examples": r.examples.iter().map(|(path, size)| json!({"path": path, "size": size})).collect::<Vec<_>>(),
+                "error": r.error, "negated": r.negated, "total_examples": r.files, "capped": r.files > limit as u64,
+            })
+        };
+        self.rules.iter().map(line).collect()
+    }
+
+    fn sent_places(&self) -> Vec<Value> {
+        let line = |(place, kept): &(Reach, Vec<Kept>)| {
+            let by_rule: Map<String, Value> = self
+                .rules
+                .iter()
+                .zip(kept)
+                .filter(|(r, _)| r.error.is_none())
+                .map(|(r, k)| (r.rule.clone(), json!({"files": k.files, "bytes": k.size, "dirs": k.folders})))
+                .collect();
+            json!({"source": place.source, "anchor": place.anchor, "layer": place.layer, "results": by_rule})
+        };
+        self.places.iter().map(line).collect()
+    }
+}
+
+/// The sources a list reaches, all of them and by how it reaches them.
+fn sent_reach(reach: &[Reach]) -> Value {
+    let of = |wanted: Option<bool>| {
+        let mut out: Vec<&str> = vec![];
+        for r in reach.iter().filter(|r| wanted.is_none_or(|w| w == (r.layer == "root"))) {
+            if !out.contains(&r.source.as_str()) {
+                out.push(&r.source);
+            }
+        }
+        out
+    };
+    json!({"sources": of(None), "layers": {"root": of(Some(true)), "folder": of(Some(false))}})
+}
+
+pub async fn price(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, target, rules, limit) = (b.needed("repo"), b.needed("target"), b.texts_or_none("patterns"), b.count("limit", 10).min(EXAMPLES));
+    b.checked()?;
+    let record = check(&app, &repo)?;
+    needs_target(&target, "target is required")?;
+    if rules.is_empty() {
+        return sent(json!({"target": target, "scope": {"sources": [], "layers": {"root": [], "folder": []}, "inheriting_global": 0}, "results": [], "breakdown": []}));
+    }
+    if rules.len() > RULES_PRICED {
+        return Err(Refusal::bad(format!(
+            "live pricing is capped at {RULES_PRICED} patterns per request ({} given) - read GET /api/policies/stored-prices?repo={repo}&target=... for whole-policy numbers",
+            rules.len()
+        )));
+    }
+    let book = book(&app, &record).await?;
+    let out = app
+        .ask(&repo, move |index, stop| {
+            let reach = book.view(&Known::default()).reach(key_of(&target));
+            let prices = Prices::of(index, &reach, &rules, limit, stop)?;
+            let mut scope = sent_reach(&reach);
+            scope["inheriting_global"] = json!(if target == GLOBAL { reach.len() } else { 0 });
+            Ok(json!({"scope": scope, "results": prices.sent_rules(limit), "breakdown": prices.sent_places(), "slow_path": prices.in_order, "target": target}))
+        })
+        .await?;
+    sent(out)
+}
+
+/// What each of a policy's own rules keeps out.
+pub async fn all_prices(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    let (record, target) = (check(&app, &repo)?, q.text_or("target", ""));
+    needs_target(&target, "target is required ('global' or a source key)")?;
+    let (book, now) = (book(&app, &record).await?, app.now());
+    let out = app
+        .ask(&repo, move |index, stop| {
+            let known = Known::default();
+            let (view, key) = (book.view(&known), key_of(&target));
+            let (rules, reach) = (view.own(key), view.reach(key));
+            if rules.is_empty() || reach.is_empty() {
+                return Ok(json!({"target": target, "stored": true, "ts": now, "results": [], "scope": {"sources": [], "layers": {}}, "breakdown": [], "repo": record.id}));
+            }
+            let mut prices = Prices::of(index, &reach, rules, 0, stop)?;
+            prices.places.iter_mut().for_each(|(_, kept)| {
+                let mut ok = prices.rules.iter().map(|r| r.error.is_none());
+                kept.retain(|_| ok.next().unwrap_or(false));
+            });
+            prices.rules.retain(|r| r.error.is_none());
+            let results: Vec<Value> = prices
+                .sent_rules(0)
+                .into_iter()
+                .map(|mut r| {
+                    r["capped"] = json!(false);
+                    r
+                })
+                .collect();
+            Ok(json!({"target": target, "stored": true, "ts": now, "results": results, "scope": sent_reach(&reach), "breakdown": prices.sent_places(), "repo": record.id}))
+        })
+        .await?;
+    sent(out)
+}
+
+/// The files one rule keeps out of one source.
+pub async fn preview(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, target, rule) = (b.needed("repo"), b.needed("target"), b.needed("pattern"));
+    let (source, mode) = (b.text("source"), b.text("mode").unwrap_or_else(|| "index".into()));
+    let limit = b.count("limit", 500).clamp(1, 2000).min(500);
+    b.checked()?;
+    let record = check(&app, &repo)?;
+    let book = book(&app, &record).await?;
+    let reach = book.view(&Known::default()).reach(key_of(&target));
+    let place = reach.iter().find(|r| Some(&r.source) == source.as_ref()).or(reach.first()).cloned();
+    let mut out = json!({
+        "target": target, "pattern": rule, "mode": mode, "scope": reach.iter().map(|r| &r.source).collect::<Vec<_>>(),
+        "source": place.as_ref().map(|p| &p.source), "items": [], "total": 0, "bytes": 0, "capped": false, "note": "",
+    });
+    let Some(place) = place else {
+        out["note"] = json!("No backup uses this policy's rules.");
+        return sent(out);
+    };
+    if mode != "index" {
+        out["note"] = json!(match () {
+            _ if place.anchor.is_some() => "Disk preview runs from the backups that use this policy's rules directly.",
+            _ if record.demo => "Sample data isn't on this computer's disk.",
+            _ => return Err(Refusal::NotOurs),
+        });
+        return sent(out);
+    }
+    let found = app.ask(&repo, move |index, stop| Prices::of(index, &[place], &[rule], limit, stop)).await?;
+    let found = &found.rules[0];
+    out["items"] = found.examples.iter().map(|(path, size)| json!({"path": path, "size": size, "is_dir": false})).collect();
+    for (name, value) in
+        [("total", json!(found.files)), ("bytes", json!(found.size)), ("dirs", json!(found.folders)), ("capped", json!(found.files > limit as u64)), ("error", json!(found.error))]
+    {
+        out[name] = value;
+    }
+    sent(out)
+}
+
+/// The ignore files below a policy's folder, with their rules and what those keep out.
+pub async fn files_with_rules(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    let (record, target) = (check(&app, &repo)?, q.text("target"));
+    let (book, now) = (book(&app, &record).await?, app.now());
+    let out = app
+        .ask(&repo, move |index, stop| {
+            let known = Known::default();
+            let view = book.view(&known);
+            let wanted = target.as_deref().filter(|t| !matches!(*t, "global" | GLOBAL));
+            let mut lines = vec![];
+            for file in book.files.iter() {
+                if let Some(target) = wanted {
+                    let folder = target.split_once(':').map_or("", |(_, f)| f);
+                    let fold = !folder.starts_with('/');
+                    if who(&file.source) != who(target) || !is_in(file.folder(), folder, if fold { '\\' } else { '/' }, fold) {
+                        continue;
+                    }
+                }
+                let reach: Vec<Reach> = book.reach_of_folder(file.folder(), who(&file.source)).into_iter().filter(|r| view.reads(&r.source, file)).collect();
+                let is_priced = !file.rules.is_empty() && !reach.is_empty() && file.error.is_none();
+                let prices = if is_priced { Prices::of(index, &reach, &file.rules, 0, stop)? } else { Prices { rules: vec![], places: vec![], in_order: false } };
+                let total = |of: fn(&Priced) -> u64| prices.rules.iter().map(of).sum::<u64>();
+                let by_source: Vec<Value> = prices
+                    .places
+                    .iter()
+                    .map(|(p, kept)| json!({"source": p.source, "anchor": p.anchor, "files": kept.iter().map(|k| k.files).sum::<u64>(), "bytes": kept.iter().map(|k| k.size).sum::<u64>()}))
+                    .collect();
+                lines.push(json!({
+                    "path": file.path, "name": file.name, "folder": file.folder(), "source": file.source, "from": "index",
+                    "readable": file.error.is_none(), "error": file.error, "rules": file.rules, "rule_count": file.rules.len(),
+                    "in_effect": !reach.is_empty(), "files": total(|r| r.files), "bytes": total(|r| r.size), "dirs": total(|r| r.folders),
+                    "by_source": by_source, "priced": is_priced, "ts": now,
+                }));
+            }
+            Ok(json!({"repo": record.id, "target": wanted, "stored": true, "ts": now, "count": lines.len(), "files": lines, "stopped_early": [], "budget_hit": false}))
+        })
+        .await?;
+    sent(out)
+}
+
+// ---- leaving something out
+
+pub async fn path_status(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    let is_folder = q.yes("is_folder");
+    q.checked()?;
+    let record = check(&app, &repo)?;
+    let (Some(source), Some(path)) = (q.text("source"), q.text("path")) else { return Err(Refusal::bad("source and path are required")) };
+    let book = book(&app, &record).await?;
+    let out = apart(move || {
+        let known = Known::default();
+        let (view, of) = (book.view(&known), book.source(&source));
+        let below = crate::layers::below(&path, &of.root, of.separator, !of.case_sensitive)
+            .ok_or_else(|| Refusal::bad(format!("path {} is not under source {}", quoted(&path), quoted(&source))))?;
+        let (root, why) = (view.root(&source), view.why_left_out(&source, &below, is_folder));
+        let owner = if root.origin == Origin::Global { Some("global".into()) } else { root.owner };
+        Ok(json!({"source": source, "origin": root.origin.name(), "owner": owner, "rule_count": root.rules.len(), "excluded": why.is_some(), "why": why}))
+    })
+    .await?;
+    sent(out)
+}
+
+pub async fn exclusion_targets(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, path, source) = (b.needed("repo"), b.needed("path"), b.text("source"));
+    let (kind, level, place, name) = (b.text("shape"), b.count("level", 0), b.text("where"), b.text("leaf"));
+    let (is_folder, priced, suggest) = (b.yes("is_folder"), b.yes("price"), b.yes("suggest"));
+    b.checked()?;
+    let record = check(&app, &repo)?;
+    let shape = Shape::new(kind.as_deref().unwrap_or("exact"), level as i64, place.as_deref().unwrap_or("any"), name)?;
+    let book = book(&app, &record).await?;
+    let work = move |index: Option<(&Index, &AtomicBool)>| {
+        let known = Known::default();
+        let wanted = Wanted { path: &path, source: source.as_deref(), is_folder, shape, suggest };
+        let mut one = |source: &str, rule: &str| {
+            let Some((index, stop)) = index else { return Ok(None) };
+            let place = Reach { source: source.into(), anchor: None, layer: "root" };
+            let found = Prices::of(index, &[place], &[rule.into()], 0, stop)?;
+            Ok(found.rules.first().filter(|r| r.error.is_none()).map(|r| (r.files, r.size)))
+        };
+        targets(book.view(&known), &record.id, &wanted, if priced { Some(&mut one) } else { None })
+    };
+    sent(if priced { app.ask(&repo, move |index, stop| work(Some((index, stop)))).await? } else { apart(move || work(None)).await? })
+}
+
+pub async fn exclusion_variants(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, path, source, is_folder) = (b.needed("repo"), b.needed("path"), b.text("source"), b.yes("is_folder"));
+    b.checked()?;
+    let record = check(&app, &repo)?;
+    let book = book(&app, &record).await?;
+    sent(apart(move || variants(book.view(&Known::default()), &record.id, &path, source.as_deref(), is_folder)).await?)
+}
+
+// ---- policies as they are
+
+pub async fn overview(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    let record = check(&app, &repo)?;
+    let book = book(&app, &record).await?;
+    let out = apart(move || {
+        let known = Known::default();
+        let (view, defined) = (book.view(&known), &book.defined);
+        let global = defined.get(GLOBAL).filter(|g| g.as_object().is_some_and(|g| !g.is_empty()));
+        let nothing = json!({"schedule": "inherited", "retention": "inherited", "ignore": [], "compression": "none"});
+        let live: HashSet<&str> = book.sources.iter().map(|s| s.key.as_str()).collect();
+        let mut keys: Vec<&str> = live.iter().copied().chain(defined.keys().map(String::as_str).filter(|k| *k != GLOBAL && !live.contains(k))).collect();
+        keys.sort_unstable();
+        let flag = |p: Option<&Value>, name: &str| p.and_then(|p| policy::get(p, name)).is_some_and(|v| *v == Value::Bool(true));
+        let sources: Vec<Value> = keys
+            .into_iter()
+            .map(|key| {
+                let (own, root) = (defined.get(key), view.root(key));
+                let whole = live.contains(key).then(|| applied(defined, key, None).policy);
+                let shown = whole.as_ref().or(own);
+                json!({
+                    "source": key,
+                    "root": key.split_once(':').map_or(key, |(_, p)| p),
+                    "defined": own.is_some_and(|p| p.as_object().is_some_and(|p| !p.is_empty())),
+                    "has_own_rules": !view.own(key).is_empty(),
+                    "rule_count": view.own(key).len(),
+                    "effective_origin": root.origin.name(),
+                    "effective_origin_target": root.owner,
+                    "effective_rule_count": shown.map_or(0, |p| texts(p, "files.ignore").len()),
+                    "global_shadowed": root.origin == Origin::Own,
+                    "no_parent_ignore": flag(own, "files.noParentIgnore") || flag(whole.as_ref(), "files.noParentIgnore"),
+                    "no_parent_dot_files": flag(own, "files.noParentDotFiles") || flag(whole.as_ref(), "files.noParentDotFiles"),
+                    "summarized": shown.map(summary),
+                })
+            })
+            .collect();
+        Ok(json!({
+            "repo": record.id,
+            "stale": false,
+            "global": {
+                "target": "global",
+                "defined": global.is_some(),
+                "rule_count": view.own(GLOBAL).len(),
+                "no_parent_ignore": flag(global, "files.noParentIgnore"),
+                "summarized": global.map_or(nothing, summary),
+            },
+            "sources": sources,
+            "others": [],
+        }))
+    })
+    .await?;
+    sent(out)
+}
+
+/// One target's policy, its own and what applies, with the rules it uses.
+pub async fn detail(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    let (record, target) = (check(&app, &repo)?, q.text_or("target", ""));
+    needs_target(&target, "target is required ('global' or a source key)")?;
+    let book = book(&app, &record).await?;
+    let known = Known::default();
+    let (view, key) = (book.view(&known), key_of(&target));
+    let own = book.defined.get(key).cloned().unwrap_or_else(|| json!({}));
+    let is_global = target == "global";
+    let applies = if is_global {
+        own.clone()
+    } else if book.sources.iter().any(|s| s.key == target) || own.as_object().is_none_or(Map::is_empty) {
+        applied(&book.defined, key, None).policy
+    } else {
+        json!({})
+    };
+    let root = view.root(key);
+    let inherited = if is_global || !matches!(root.origin, Origin::Global | Origin::Inherited) { None } else { Some(root) };
+    let from = inherited.as_ref().map(|r| if r.origin == Origin::Global { "global".to_owned() } else { r.owner.clone().unwrap_or_default() });
+    let shown = [&applies, &own].into_iter().find(|p| p.as_object().is_some_and(|p| !p.is_empty()));
+    sent(json!({
+        "repo": repo,
+        "target": target,
+        "is_global": is_global,
+        "defined": own,
+        "effective": applies,
+        "rules": {"own": view.own(key), "inherited": inherited.as_ref().map_or(&[][..], |r| r.rules), "inherited_origin": from, "inherited_active": inherited.is_some()},
+        "summarized": shown.map(summary),
+        "stale": false,
+    }))
+}
+
+/// Who this computer is for the repository.
+fn client_of(app: &App, repo: &Repo) -> Result<Value, Refusal> {
+    let reply = app.kopia.read(repo, &["repository", "status", "--json"])?;
+    let status: Value = if reply.rc == 0 { serde_json::from_str(&reply.out).unwrap_or_default() } else { Value::Null };
+    let of = &status["clientOptions"];
+    Ok(
+        json!({"user": of["username"].as_str().unwrap_or_default(), "host": of["hostname"].as_str().unwrap_or_default(), "enable_actions": of["enableActions"].as_bool() == Some(true)}),
+    )
+}
+
+pub async fn client(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    let record = check(&app, &repo)?;
+    sent(client_of(&app, &record)?)
+}
+
+pub async fn fields(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    let record = check(&app, &repo)?;
+    sent(json!({"fields": FIELDS.as_slice(), "compressors": policy::COMPRESSORS, "splitters": splitters(), "client": client_of(&app, &record)?}))
+}
+
+/// What applies to one folder of a source.
+pub async fn of_folder(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let repo = q.needed("repo");
+    q.checked()?;
+    crate::panels::check_kopia(&app, &repo)?;
+    let (Some(source), Some(prefix)) = (q.text("source"), q.text("prefix")) else { return Err(Refusal::bad("source and prefix are required")) };
+    let defined = app.policies.defined(&app.kopia, &app.repo(&repo)?)?;
+    let policy = applied(&defined, &format!("{}:{prefix}", who(&source)), None).policy;
+    sent(json!({"prefix": prefix, "source": source, "policy": summary(&policy), "found": true}))
+}
+
+/// Every source's policy in short.
+pub fn summaries(app: &App, repo: &str) -> Result<HashMap<String, Value>, Refusal> {
+    let defined = app.policies.defined(&app.kopia, &app.repo(repo)?)?;
+    Ok(app.listing(repo)?.keys().into_iter().map(|k| (k.to_owned(), summary(&applied(&defined, k, None).policy))).collect())
+}
+
+// ---- changes, tried out
+
+struct Changes {
+    add: Vec<String>,
+    remove: Vec<String>,
+    delete: bool,
+    fields: Map<String, Value>,
+    order: Option<Vec<String>>,
+}
+
+impl Changes {
+    fn asked(b: &mut Body) -> Changes {
+        let unique = |list: Vec<String>| {
+            let mut out: Vec<String> = vec![];
+            list.into_iter().for_each(|r| {
+                if !out.contains(&r) {
+                    out.push(r);
+                }
+            });
+            out
+        };
+        let has_order = b.value.get("order").is_some_and(|o| !o.is_null());
+        Changes {
+            add: unique(b.texts_or_none("add")),
+            remove: unique(b.texts_or_none("remove")),
+            delete: b.yes("delete_policy"),
+            fields: b.map("fields"),
+            order: has_order.then(|| b.texts_or_none("order")),
+        }
+    }
+
+    /// The policy as it would be saved.
+    fn draft(&self, defined: &Defined, key: &str) -> Result<Value, String> {
+        let own = defined.get(key);
+        let mut out = edited(own, &self.fields)?;
+        let current = own.map(|p| texts(p, "files.ignore")).unwrap_or_default();
+        let rules = changed_rules(&current, &self.add, &self.remove, self.order.as_deref())?;
+        let mut files = out["files"].as_object().cloned().unwrap_or_default();
+        if rules.is_empty() {
+            files.shift_remove("ignore");
+        } else {
+            files.insert("ignore".into(), json!(rules));
+        }
+        out["files"] = Value::Object(files);
+        Ok(out)
+    }
+
+    fn touch_retention(&self) -> bool {
+        self.fields.keys().any(|f| f.starts_with("retention."))
+    }
+}
+
+fn local(app: &App, micros: Option<i64>) -> Option<DateTime> {
+    let t = Timestamp::from_microsecond(micros.unwrap_or((app.now() * 1e6) as i64)).ok()?;
+    Some(TimeZone::system().to_datetime(t))
+}
+
+/// `2026-01-02T03:04:05` on this computer's clock.
+fn shown_time(t: DateTime) -> String {
+    TimeZone::UTC.to_timestamp(t).map(|t| times::iso(t.as_microsecond())).unwrap_or_default()
+}
+
+/// Sources that would keep another number of snapshots.
+fn retention_impact(listing: &Listing, before: &Defined, after: &Defined, key: &str) -> Vec<Value> {
+    let mut out = vec![];
+    for source in listing.keys() {
+        let counts_there = |defined: &Defined| above(defined, source, None).iter().any(|(k, _)| k == key);
+        if !counts_there(after) && !counts_there(before) {
+            continue;
+        }
+        let of = |defined: &Defined| counts(&applied(defined, source, None).policy);
+        let (b, a) = (of(before), of(after));
+        let all = listing.get(source).unwrap_or_default();
+        let stay = |p: Option<crate::retention::Policy>| p.map_or(all.len(), |p| kept(all, &p).ids.len());
+        if a != b && stay(a) != stay(b) {
+            out.push(json!({"source": source, "total": all.len(), "kept_before": stay(b), "kept_after": stay(a)}));
+        }
+        if out.len() >= SOURCES_SHOWN {
+            break;
+        }
+    }
+    out
+}
+
+/// What applies to a target before and after some changes, and where each value comes from.
+pub async fn resolve(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, target, impact) = (b.needed("repo"), b.needed("target"), b.yes("impact"));
+    let changes = b.part("changes", false, Changes::asked);
+    b.checked()?;
+    let record = check(&app, &repo)?;
+    let (defined, listing) = (app.policies.defined(&app.kopia, &record)?, app.listing(&repo)?);
+    let now = local(&app, None).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
+    let key = key_of(&target).to_owned();
+    let last = listing.get(&key).and_then(|s| s.iter().filter_map(|s| s.started).max()).and_then(|t| local(&app, Some(t)));
+    let out = apart(move || {
+        let draft = changes.draft(&defined, &key).map_err(Refusal::bad)?;
+        let (before, after) = (applied(&defined, &key, None), applied(&defined, &key, Some(&draft)));
+        let lines: Vec<Value> = texts(&draft, "scheduling.cron")
+            .iter()
+            .map(|line| {
+                let error = faults(&key, &json!({"scheduling": {"cron": [line]}})).into_iter().find(|e| e.contains("Cron")).unwrap_or_default();
+                let mut next = vec![];
+                let mut at = now;
+                while error.is_empty()
+                    && next.len() < 3
+                    && let Some(t) = cron::next(line, at)
+                {
+                    next.push(shown_time(t));
+                    at = t;
+                }
+                json!({"line": line, "error": error, "meaning": cron::meaning(line), "next": next})
+            })
+            .collect();
+        let next = |p: &Value| cron::next_backups(&p["scheduling"], last, now, 5).into_iter().map(shown_time).collect::<Vec<_>>();
+        let none = json!({});
+        let mut keys: Vec<&str> = listing.keys().into_iter().chain(defined.keys().map(String::as_str).filter(|k| *k != GLOBAL)).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        let mut out = json!({
+            "target": key,
+            "exists": defined.contains_key(&key),
+            "chain": above(&defined, &key, None).into_iter().map(|(k, _)| k).collect::<Vec<_>>(),
+            "global_defined": defined.get(GLOBAL).unwrap_or(&none),
+            "cron": lines,
+            "defined": defined.get(&key).unwrap_or(&none),
+            "draft": draft,
+            "effective": after.policy,
+            "definition": after.from,
+            "effective_before": before.policy,
+            "definition_before": before.from,
+            "errors": faults(&key, &draft),
+            "next_snapshots": next(&after.policy),
+            "next_snapshots_before": next(&before.policy),
+            "inheritors": keys.into_iter().filter(|k| *k != key && above(&defined, k, None).iter().any(|(a, _)| *a == key)).collect::<Vec<_>>(),
+        });
+        if impact && changes.touch_retention() {
+            let mut changed = (*defined).clone();
+            changed.insert(key.clone(), draft);
+            out["retention_impact"] = json!(retention_impact(&listing, &defined, &changed, &key));
+        }
+        Ok(out)
+    })
+    .await?;
+    sent(out)
+}
+
+/// For several targets at once: what each has today for some fields, and from where.
+pub async fn multi_plan(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, asked_for, fields) = (b.needed("repo"), b.texts("targets"), b.map("fields"));
+    b.checked()?;
+    let record = check(&app, &repo)?;
+    let defined = app.policies.defined(&app.kopia, &record)?;
+    let all: Vec<(&str, policy::Applied)> = asked_for.iter().map(|t| key_of(t)).map(|k| (k, applied(&defined, k, None))).collect();
+    let mut plans = vec![];
+    for (path, value) in &fields {
+        let field = policy::field(path).filter(|_| !path.starts_with("files.ignore")).ok_or_else(|| Refusal::bad(format!("field cannot be edited here: {path}")))?;
+        let mut from: Vec<Option<&str>> = vec![];
+        let lines: Vec<Value> = all
+            .iter()
+            .map(|(key, applied)| {
+                let own = defined.get(*key).and_then(|p| policy::get(p, path));
+                let (now, inherits) = (policy::get(&applied.policy, path), is_unset(field, own));
+                from.push(inherits.then(|| applied.origin(path)));
+                // Taking a plain field out changes nothing while a policy above has it
+                let no_effect = field.kind == "plain" && is_unset(field, Some(value)) && inherits && !is_unset(field, now);
+                json!({"target": key, "own": own, "effective": now, "from": applied.origin(path), "inherits": inherits, "creates_policy": !defined.contains_key(*key), "no_effect": no_effect})
+            })
+            .collect();
+        let common = from.first().copied().flatten().filter(|first| from.iter().all(|f| *f == Some(first)));
+        plans.push(json!({"field": path, "value": value, "rows": lines, "common_parent": common}));
+    }
+    sent(json!({"plans": plans}))
+}
+
+/// `['a', 'b']`
+fn listed(rules: &[&String]) -> String {
+    format!("[{}]", rules.iter().map(|r| quoted(r)).collect::<Vec<_>>().join(", "))
+}
+
+/// Everything a save would change, without saving.
+pub async fn diff(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, target) = (b.needed("repo"), b.needed("target"));
+    let is_priced = b.value.get("price").is_none() || b.yes("price");
+    let changes = b.part("changes", true, Changes::asked);
+    b.checked()?;
+    let record = check(&app, &repo)?;
+    needs_target(&target, "target is required")?;
+    let (book, listing) = (book(&app, &record).await?, app.listing(&repo)?);
+    let (key, defined) = (key_of(&target).to_owned(), book.defined.clone());
+    let current = defined.get(&key).map(|p| texts(p, "files.ignore")).unwrap_or_default();
+    let is_global = key == GLOBAL;
+
+    let resulting = if changes.delete {
+        if !changes.add.is_empty() || !changes.remove.is_empty() || !changes.fields.is_empty() || changes.order.is_some() {
+            return Err(Refusal::bad("delete_policy cannot be combined with other changes"));
+        }
+        if defined.get(&key).is_none_or(|p| p.as_object().is_none_or(Map::is_empty)) {
+            return Err(Refusal::bad("target has no defined policy to delete"));
+        }
+        vec![]
+    } else {
+        let mut both: Vec<&String> = changes.add.iter().filter(|r| changes.remove.contains(r)).collect();
+        both.sort_unstable();
+        if !both.is_empty() {
+            return Err(Refusal::bad(format!("patterns both added and removed: {}", listed(&both))));
+        }
+        let missing: Vec<&String> = changes.remove.iter().filter(|r| !current.contains(r)).collect();
+        if !missing.is_empty() {
+            return Err(Refusal::bad(if is_global {
+                format!("patterns not defined by the global policy: {}", listed(&missing))
+            } else {
+                format!(
+                    "patterns not defined by this target's own policy: {}. Rules inherited from the global policy are removed there (or by defining own rules first), not on the source.",
+                    listed(&missing)
+                )
+            }));
+        }
+        changed_rules(&current, &changes.add, &changes.remove, changes.order.as_deref()).map_err(Refusal::bad)?
+    };
+    let has_rules = !changes.add.is_empty() || !changes.remove.is_empty();
+    let is_reordered = !changes.delete && changes.order.is_some() && changed_rules(&current, &changes.add, &changes.remove, None).is_ok_and(|r| r != resulting);
+
+    let mut prices: BTreeMap<String, Value> = BTreeMap::new();
+    if is_priced && has_rules && !changes.delete {
+        let rules: Vec<String> = changes.add.iter().chain(&changes.remove).cloned().collect();
+        let of = key.clone();
+        prices = app
+            .ask(&repo, move |index, stop| {
+                let reach = book.view(&Known::default()).reach(&of);
+                let lines = Prices::of(index, &reach, &rules, EXAMPLES, stop)?.sent_rules(EXAMPLES);
+                Ok(if reach.is_empty() { BTreeMap::new() } else { rules.into_iter().zip(lines).collect() })
+            })
+            .await?;
+    }
+    let (mut lines, mut errors, mut impact) = (vec![], vec![], vec![]);
+    if !changes.fields.is_empty() && !changes.delete {
+        let draft = changes.draft(&defined, &key).map_err(Refusal::bad)?;
+        let (before, after) = (applied(&defined, &key, None), applied(&defined, &key, Some(&draft)));
+        let own = defined.get(&key).cloned().unwrap_or_default();
+        for path in changes.fields.keys() {
+            lines.push(json!({
+                "field": path,
+                "before": policy::get(&own, path),
+                "after": policy::get(&draft, path),
+                "effective_before": policy::get(&before.policy, path),
+                "from_before": before.origin(path),
+                "effective_after": policy::get(&after.policy, path),
+                "from_after": after.origin(path),
+            }));
+        }
+        errors = faults(&key, &draft);
+        if is_priced && changes.touch_retention() {
+            let mut changed = (*defined).clone();
+            changed.insert(key.clone(), draft);
+            impact = retention_impact(&listing, &defined, &changed, &key);
+        }
+    }
+    let of_target = (!is_global).then_some(target.as_str());
+    let command = if changes.delete {
+        kopia::as_text(&[kopia::delete_policy(&record, of_target)?])
+    } else if !changes.fields.is_empty() || is_reordered || !has_rules {
+        // The whole policy is written from a file then, which nobody could paste
+        String::new()
+    } else {
+        kopia::as_text(&[kopia::set_rules(&record, of_target, &changes.add, &changes.remove)?])
+    };
+    let priced = |rules: &[String]| rules.iter().map(|r| prices.get(r).cloned().unwrap_or_default()).collect::<Vec<_>>();
+    let is_new = !changes.delete && (has_rules || !changes.fields.is_empty() || is_reordered) && !defined.contains_key(&key);
+    sent(json!({
+        "repo": repo,
+        "target": target,
+        "current_rules": current,
+        "resulting_rules": resulting,
+        "added": changes.add,
+        "removed": changes.remove,
+        "order_changed": is_reordered,
+        "field_changes": lines,
+        "errors": errors,
+        "retention_impact": impact,
+        "impact": {"added": priced(&changes.add), "removed": priced(&changes.remove)},
+        "will_create_policy": is_new,
+        "command": command,
+        "backup_dir": app.shown_folder(&["policy-backups", &format!("repo{repo}")]),
+    }))
+}
