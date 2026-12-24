@@ -16,8 +16,8 @@ use kopialens_index::prune::{Part, Plan};
 use kopialens_index::scope::Scope;
 use serde_json::{Value, json};
 
-use crate::free;
 use crate::asked::Asked;
+use crate::free;
 use crate::listing::{Listing, Snapshot, in_index};
 use crate::refusal::Refusal;
 use crate::snapshots::{Holder, holding, sources_with_file};

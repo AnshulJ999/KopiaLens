@@ -1,7 +1,7 @@
 //! What the server keeps about itself: settings, accounts, tokens, and how it was started.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use kopialens_state::accounts::{Accounts, digest, equal, hash_password};
 use kopialens_state::approvals::Approvals;
@@ -45,6 +45,8 @@ pub struct Own {
     /// Asked for once a new server's time for setting it up is over. It stands in the log.
     setup_code: String,
     tag: OnceLock<String>,
+    /// Held while `checkin.json` is changed.
+    noting: Mutex<()>,
 }
 
 /// Whether setting up is still to be done, and what it takes.
@@ -83,6 +85,7 @@ impl Own {
             layouts: Document::new(config.join("ui_state.json"), None, Value::is_object),
             setup_code: format!("{}-{}", &code[..4], &code[4..]),
             tag: OnceLock::new(),
+            noting: Mutex::default(),
             data: data.to_owned(),
             config,
             settings,
@@ -143,7 +146,8 @@ impl Own {
     }
 
     /// A random name for this copy, made when it is first needed. `None` while its file is locked.
-    fn install_id(&self) -> Option<String> {
+    pub fn install_id(&self) -> Option<String> {
+        let _one = self.noting.lock().unwrap_or_else(PoisonError::into_inner);
         let file = self.data.join("checkin.json");
         let mut state = self.vault.read_json(&file);
         if state.is_none() && file.exists() {
@@ -158,5 +162,21 @@ impl Own {
         state["install_id"] = json!(id);
         state["install_created_at"] = json!(now());
         self.vault.write_json(&file, state).then_some(id)
+    }
+
+    /// What is known from the last check-in for updates.
+    pub fn checkin(&self) -> Value {
+        self.vault.read_json(&self.data.join("checkin.json")).filter(Value::is_object).unwrap_or_else(|| json!({}))
+    }
+
+    pub fn remember_checkin(&self, changes: Vec<(&str, Value)>) {
+        let _one = self.noting.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.checkin();
+        for (name, value) in changes {
+            state[name] = value;
+        }
+        if !self.vault.write_json(&self.data.join("checkin.json"), &state) {
+            tracing::warn!("what the check-in found out couldn't be saved");
+        }
     }
 }

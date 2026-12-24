@@ -14,6 +14,7 @@ pub mod permissions;
 pub mod random;
 pub mod reach;
 pub mod settings;
+pub mod signed;
 pub mod tokens;
 pub mod vault;
 

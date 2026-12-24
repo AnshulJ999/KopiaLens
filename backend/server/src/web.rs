@@ -93,21 +93,16 @@ impl Client {
 
 /// Where Linux systems keep the certificates they trust. Small container images have none of these.
 #[cfg(target_os = "linux")]
-const TRUSTED: [&str; 5] = [
-    "/etc/ssl/certs/ca-certificates.crt",
-    "/etc/pki/tls/certs/ca-bundle.crt",
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
-    "/etc/ssl/ca-bundle.pem",
-    "/etc/ssl/cert.pem",
-];
+const TRUSTED: [&str; 5] =
+    ["/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"];
 
 /// This computer's own certificates, or the ones that come with KopiaLens where it has none.
 fn trusted() -> (RootCerts, &'static str) {
     #[cfg(target_os = "linux")]
     if std::env::var_os("SSL_CERT_FILE").is_none() && std::env::var_os("SSL_CERT_DIR").is_none() && !TRUSTED.iter().any(|f| std::fs::metadata(f).is_ok_and(|m| m.len() > 0)) {
-        return (RootCerts::WebPki, "the ones that come with KopiaLens");
+        return (RootCerts::WebPki, "the bundle that comes with KopiaLens");
     }
-    (RootCerts::PlatformVerifier, "this computer's own")
+    (RootCerts::PlatformVerifier, "the system default")
 }
 
 /// Whose certificates are believed, for people.

@@ -15,8 +15,8 @@ use kopialens_index::source::Source;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::free;
 use crate::asked::{Asked, Body};
+use crate::free;
 use crate::refusal::Refusal;
 use crate::{Answer, App, Shared, sent, times};
 

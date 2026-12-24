@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::activity::{is_setup_needed, pause_state};
 use crate::asked::Asked;
 use crate::gate::cookie;
-use crate::host::in_container;
+use crate::host::{self, in_container};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::{Answer, App, Shared, sent};
@@ -60,13 +60,22 @@ fn storage_kind(storage: &str) -> &'static str {
     }
 }
 
+/// The storage a repository lies on, as kopia told it last.
+pub fn storage_of(app: &App, repo: &Repo) -> Value {
+    let storage = &repo.record["storage"];
+    if storage["type"].as_str().is_none_or(str::is_empty) {
+        let connection = app.kopia.connection(repo);
+        if connection.is_through_server {
+            // kopia doesn't name the storage behind a server, so its address stands for it
+            return json!({"type": "server", "config": {"url": connection.server}});
+        }
+    }
+    storage.clone()
+}
+
 fn described(app: &App, repo: &Repo, sample: Option<&Value>) -> Value {
     let (all, connection) = (&repo.record, app.kopia.connection(repo));
-    let mut storage = all["storage"].clone();
-    if storage["type"].as_str().is_none_or(str::is_empty) && connection.is_through_server {
-        // kopia doesn't name the storage behind a server, so its address stands for it
-        storage = json!({"type": "server", "config": {"url": connection.server}});
-    }
+    let storage = storage_of(app, repo);
     let kind = storage["type"].as_str().unwrap_or_default();
     let config = if storage["config"].is_object() { without_credentials(&storage["config"]) } else { json!({}) };
     let text = |name: &str| all[name].as_str().unwrap_or_default();
@@ -112,39 +121,19 @@ fn data_format(app: &App) -> Value {
     })
 }
 
-/// The channel updates come from: the one chosen, else the one this version belongs to.
-fn channel(app: &App) -> &'static str {
-    let version = |text: &str| -> Vec<u64> { text.split(['-', '+']).next().unwrap_or_default().split('.').map(|n| n.parse().unwrap_or(0)).collect() };
-    let own = env!("CARGO_PKG_VERSION");
-    match app.own.settings.chosen("update_channel").as_ref().and_then(Value::as_str) {
-        Some("stable") => "stable",
-        Some("beta") => "beta",
-        _ => {
-            let known = app.own.vault.read_json(&app.own.data.join("checkin.json")).unwrap_or_default();
-            let is_ahead = known["update_info"]["stable"].as_str().is_some_and(|stable| version(own) > version(stable));
-            if own.contains('-') || is_ahead { "beta" } else { "stable" }
-        }
-    }
-}
-
 pub async fn repos(app: Shared, _: Asked) -> Answer {
     const SMALLEST: u64 = 512;
     const LARGEST: u64 = 3072;
     let mut settings = app.own.settings.all();
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
-    let memory = {
-        let mut system = sysinfo::System::new();
-        system.refresh_memory();
-        system.cgroup_limits().map_or(system.total_memory(), |c| c.total_memory.min(system.total_memory()))
-    };
-    let automatic = (memory / (1 << 20) / 8).clamp(SMALLEST, LARGEST);
+    let automatic = (host::memory() / (1 << 20) / 8).clamp(SMALLEST, LARGEST);
     let own = &mut settings["kopialens"];
     // The hash signs cookies, so it never leaves this computer
     if let Some(own) = own.as_object_mut() {
         own.shift_remove("auth_password_hash");
     }
     own["auth_protected"] = json!(app.own.accounts.needed());
-    own["update_channel"] = json!(channel(&app));
+    own["update_channel"] = json!(crate::checkin::channel(&app));
     own["memory_auto"] = json!(if automatic.is_multiple_of(1024) { format!("{}GB", automatic / 1024) } else { format!("{automatic}MB") });
     own["threads_auto"] = json!((processors / 2).min(automatic / 256).max(1));
     own["threads_worker"] = json!(processors.min(4).min(automatic / 256).max(1));
@@ -199,8 +188,12 @@ fn runs_indexing(app: &App) -> Result<(), Refusal> {
 
 pub async fn freshness(app: Shared, _: Asked) -> Answer {
     runs_indexing(&app)?;
+    sent(freshness_of(&app))
+}
+
+pub fn freshness_of(app: &App) -> Value {
     let kept = app.own.vault.read_json(&app.own.data.join("bg_worker_state.json")).unwrap_or_default();
-    let is_showcase = sample(&app).is_some_and(|s| s.get("show").is_some());
+    let is_showcase = app.is_showcase();
     let time = |v: &Value| v.as_f64().filter(|t| *t != 0.0);
     let repos: Vec<Value> = app
         .repos
@@ -224,7 +217,7 @@ pub async fn freshness(app: Shared, _: Asked) -> Answer {
             row
         })
         .collect();
-    sent(json!({"repos": repos, "now": app.now(), "pause": pause_state(&app)}))
+    json!({"repos": repos, "now": app.now(), "pause": pause_state(app)})
 }
 
 /// When a repository's index was written, on this computer's clock.
@@ -304,11 +297,11 @@ pub async fn about(app: Shared, _: Asked) -> Answer {
     let folder = app.shown_folder(&[]);
     let config = if app.is_demo { folder.clone() } else { app.own.config.display().to_string() };
     sent(json!({
-        "notices": false, "version": env!("CARGO_PKG_VERSION"), "commit": option_env!("KOPIALENS_COMMIT").unwrap_or_default(), "profile": app.own.reach.profile(), "data_dir": folder,
+        "notices": crate::help::notices_file().is_some(), "version": env!("CARGO_PKG_VERSION"), "commit": option_env!("KOPIALENS_COMMIT").unwrap_or_default(), "profile": app.own.reach.profile(), "data_dir": folder,
         "config_dir": config, "data_format": version, "kopia": app.programs.shown(&app.own.settings, app.is_demo), "python": "",
         "os": format!("{} {}", sysinfo::System::name().unwrap_or_default(), sysinfo::System::os_version().unwrap_or_default().split(' ').next().unwrap_or_default()).trim(),
         "compiled": !cfg!(debug_assertions), "platform": if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" },
-        "certificates": "the system default",
+        "certificates": crate::web::trusts(),
     }))
 }
 

@@ -5,9 +5,11 @@ use std::sync::{Mutex, PoisonError};
 use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
 
+use kopialens_state::settings::truth;
+
 use crate::asked::Asked;
 use crate::refusal::Refusal;
-use crate::{Answer, App, Shared, sent};
+use crate::{Answer, App, Shared, checkin, engine, sent};
 
 /// Settings the tray can change, with their values. The first is the default.
 const CHOICES: [(&str, &[&str]); 4] = [
@@ -26,6 +28,69 @@ impl Autostart {
         let (is_on, wish) = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
         json!({"available": is_on.is_some(), "on": is_on.unwrap_or(false), "pending": wish.is_some()})
     }
+}
+
+/// The computer's kind, as the desktop app knows it.
+pub fn platform() -> &'static str {
+    if cfg!(windows) {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    }
+}
+
+/// Everything the tray shows, asked for every few seconds.
+pub async fn state(app: Shared, _: Asked) -> Answer {
+    is_ours(&app)?;
+    sent(crate::help::apart(move || state_of(&app)).await?)
+}
+
+fn state_of(app: &App) -> Value {
+    const JOBS: usize = 20;
+    const ALERTS: usize = 20;
+    let fresh = crate::overview::freshness_of(app);
+    // Running jobs first: the updater waits for them, so none may be cut off
+    let mut jobs: Vec<Value> = app.jobs.list().iter().map(|j| j.shown(app)).filter(|j| !truth(&j["dry"])).collect();
+    jobs.sort_by_key(|j| j["state"] != "running");
+    let short = |j: &Value| ["job_id", "kind_label", "label", "repo", "state", "error", "finished"].iter().map(|k| ((*k).to_owned(), j[*k].clone())).collect::<Map<_, _>>();
+    let update = checkin::status(app);
+    let update = (update["available"] == true).then(|| {
+        json!({
+            "latest": update["latest"], "beta": update["latest_beta"], "url": update["url"], "can_install": update["can_install"], "install": update["install"],
+            "install_requested": app.checkin.is_install_wished(), "channel": update["channel"],
+        })
+    });
+    let mut backups = Map::new();
+    for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia" && !r.demo) {
+        let status = engine::status(app, repo);
+        let next = status["next"].as_str().and_then(|t| t.parse::<jiff::Timestamp>().ok()).map(|t| t.as_microsecond() as f64 / 1e6);
+        backups.insert(
+            repo.id.clone(),
+            json!({"choice": status["choice"], "state": status["state"], "engine": status["engine"], "conflict": status["conflict"], "next_ts": next, "paused": status["pause"]["on"] == true}),
+        );
+    }
+    let (is_on, wish) = *app.autostart.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let alerts = app.engine.alerts(0);
+    json!({
+        "version": env!("CARGO_PKG_VERSION"), "beta": checkin::channel_is_beta(app), "platform": platform(), "data_dir": app.own.data, "log_dir": app.own.data.join("logs"),
+        "prefs": preferences(app), "last_repo": app.own.settings.all()["last_repo"], "repos": fresh["repos"], "pause": fresh["pause"],
+        "jobs": jobs.iter().take(JOBS).map(short).collect::<Vec<_>>(), "access": app.own.started.access.name(), "update": update,
+        "restart_requested": crate::help::is_restart_wished(app), "autostart": is_on, "autostart_request": wish,
+        "backups": {"pause": engine::pause_of(app, None), "repos": backups}, "alerts": alerts[alerts.len().saturating_sub(ALERTS)..],
+    })
+}
+
+/// How far the desktop app is with an update it installs.
+pub async fn update_progress(app: Shared, asked: Asked) -> Answer {
+    is_ours(&app)?;
+    let sent_with = asked.body()?.value;
+    let state = sent_with["state"].as_str().filter(|s| ["waiting", "checking", "downloading", "installing", "failed", "none"].contains(s));
+    let state = state.ok_or_else(|| Refusal::bad("Unknown update state"))?;
+    let error = Some(&sent_with["error"]).filter(|e| truth(e)).map(|e| e.as_str().map_or_else(|| e.to_string(), str::to_owned).chars().take(300).collect());
+    app.checkin.set_install(&app, state, sent_with["pct"].as_i64(), error);
+    sent(json!({"ok": true}))
 }
 
 /// Whichever server answers the desktop app's own questions keeps this in mind.

@@ -1,5 +1,6 @@
 //! Files KopiaLens hands to a person: their names, and lists as CSV.
 
+use std::io::{Cursor, Write};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -7,6 +8,11 @@ use axum::body::{Body, Bytes, HttpBody};
 use http_body::Frame;
 use jiff::civil::DateTime;
 use tokio::sync::mpsc;
+use zip::ZipWriter;
+use zip::result::ZipResult;
+use zip::write::SimpleFileOptions;
+
+use crate::App;
 
 const LONGEST_NAME: usize = 100;
 const LONGEST_SUBJECT: usize = 24;
@@ -37,6 +43,21 @@ fn subject(about: &str) -> String {
         Some(at) if !head.is_empty() => head + &tail[at..],
         _ => head,
     }
+}
+
+/// The day and time that go into names.
+pub fn today(app: &App) -> DateTime {
+    crate::policies::local_time(app, None).unwrap_or_default()
+}
+
+/// Files as one ZIP file.
+pub fn packed<'a>(files: impl Iterator<Item = (&'a str, &'a [u8])>) -> ZipResult<Vec<u8>> {
+    let mut zip = ZipWriter::new(Cursor::new(vec![]));
+    for (name, content) in files {
+        zip.start_file(name, SimpleFileOptions::default())?;
+        zip.write_all(content)?;
+    }
+    Ok(zip.finish()?.into_inner())
 }
 
 /// `kopialens-<what>-<about>-<repository>-<day and time>.<ending>`

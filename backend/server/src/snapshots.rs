@@ -13,8 +13,8 @@ use kopialens_index::reach::{Figures, Reached, given};
 use kopialens_index::source::{Source, separator_of};
 use serde_json::{Value, json};
 
-use crate::free;
 use crate::asked::Asked;
+use crate::free;
 use crate::kopia;
 use crate::listing::{Listing, Snapshot, in_index};
 use crate::panels::check_kopia;

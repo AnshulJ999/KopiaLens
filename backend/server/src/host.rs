@@ -16,26 +16,41 @@ pub fn in_container() -> bool {
     variable("KOPIALENS_IN_DOCKER").as_deref() == Some("1") || Path::new("/.dockerenv").exists()
 }
 
-/// Whether a folder is still there after an update. A container keeps only what lies on a volume.
+/// Whether a folder outlives this container.
 pub fn is_data_kept(folder: &Path) -> bool {
     if !in_container() {
         return true;
     }
+    let mounted = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    let points: Vec<&str> = mounted.lines().filter_map(|l| l.split(' ').nth(4)).collect();
     let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
-    folder.ancestors().filter(|f| f.parent().is_some()).any(is_mounted)
+    folder.ancestors().filter(|a| *a != Path::new("/")).any(|a| points.iter().any(|p| Path::new(p) == a))
 }
 
-/// Whether something else begins at this folder than what its parent lies on.
-#[cfg(unix)]
-fn is_mounted(folder: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let device = |f: &Path| std::fs::metadata(f).ok().map(|m| m.dev());
-    device(folder).is_some_and(|own| folder.parent().and_then(device).is_some_and(|above| above != own))
+/// The computer's memory, and what the container may take of it.
+fn memories() -> (u64, Option<u64>) {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    (system.total_memory(), system.cgroup_limits().map(|c| c.total_memory).filter(|c| *c < system.total_memory()))
 }
 
-#[cfg(not(unix))]
-fn is_mounted(_: &Path) -> bool {
-    false
+/// Bytes of memory KopiaLens may use at most. 0: not known.
+pub fn memory() -> u64 {
+    let (all, allowed) = memories();
+    allowed.unwrap_or(all)
+}
+
+pub fn is_memory_limited() -> bool {
+    memories().1.is_some()
+}
+
+/// Bytes that are free on the disk a folder lies on.
+pub fn free_space(folder: &Path) -> Option<u64> {
+    let folder = folder.canonicalize().ok()?;
+    let shown = folder.to_string_lossy();
+    let shown = Path::new(shown.strip_prefix(r"\\?\").unwrap_or(&shown)).to_owned();
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks.iter().filter(|d| shown.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(sysinfo::Disk::available_space)
 }
 
 fn system() -> &'static str {
@@ -140,17 +155,6 @@ fn mount_folder(app: &App) -> Option<String> {
     Some(chosen.unwrap_or_else(|| app.own.data.join("mounts").display().to_string()))
 }
 
-/// Whether the data folder outlives this container.
-fn keeps_data(app: &App) -> bool {
-    if !in_container() {
-        return true;
-    }
-    let mounted = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-    let points: Vec<&str> = mounted.lines().filter_map(|l| l.split(' ').nth(4)).collect();
-    let data = app.own.data.canonicalize().unwrap_or_else(|_| app.own.data.clone());
-    data.ancestors().filter(|a| *a != Path::new("/")).any(|a| points.iter().any(|p| Path::new(p) == a))
-}
-
 /// How a restart asked for in the app comes about, or nothing when somebody has to do it by hand.
 pub fn restarts_through(app: &App) -> &'static str {
     if app.own.reach.has_shell() {
@@ -177,7 +181,7 @@ pub async fn about(app: Shared, asked: Asked) -> Answer {
         "folder_picker": if has_picker && app.own.settings.text("folder_picker") == "native" && is_here(&client) { "native" } else { "browser" },
         "native_picker_possible": has_picker,
         "mount": {"ok": can_mount, "reason": missing, "dir": mount_folder(&app), "host_dir": app.own.settings.text("mount_host_path")},
-        "data_persistent": keeps_data(&app),
+        "data_persistent": is_data_kept(&app.own.data),
         "restart": restarts_through(&app),
     }))
 }

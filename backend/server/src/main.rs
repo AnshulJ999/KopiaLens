@@ -8,11 +8,13 @@ mod activity;
 mod approving;
 mod asked;
 mod backups;
+mod checkin;
 mod churn;
 mod coexist;
 mod cron;
 mod dashboard;
 mod deletes;
+mod diagnostics;
 mod disk;
 mod engine;
 mod everything;
@@ -20,6 +22,7 @@ mod excluded;
 mod exports;
 mod free;
 mod gate;
+mod help;
 mod here;
 mod host;
 mod indexes;
@@ -30,6 +33,7 @@ mod layers;
 mod licence;
 mod listing;
 mod logging;
+mod notify;
 mod overview;
 mod own;
 mod pages;
@@ -125,6 +129,10 @@ pub struct App {
     pub licences: licence::Licences,
     pub hidden: free::Hidden,
     pub failures: web::Failures,
+    pub checkin: checkin::Checkin,
+    pub is_restart_wished: AtomicBool,
+    /// Rung when the server is to end by itself.
+    pub end: tokio::sync::Notify,
     /// What is being found out behind an answer that was already given.
     behind: Mutex<HashSet<String>>,
     me: OnceLock<Weak<App>>,
@@ -189,6 +197,11 @@ impl App {
     /// What a folder takes on disk, if that can be found out quickly.
     pub fn folder_size(&self, path: &str) -> Option<u64> {
         disk::size_now(self, path)
+    }
+
+    /// The desktop app is to start this server anew.
+    pub fn wish_restart(&self) {
+        self.is_restart_wished.store(true, Ordering::Relaxed);
     }
 
     /// A ticket nobody can guess, in letters and digits.
@@ -299,9 +312,11 @@ where
                 Err(Refusal::NotOurs) if app.stand_in.is_some() => return pass_on(State(app), Request::from_parts(parts, Body::from(body))).await,
                 done => done.unwrap_or_else(IntoResponse::into_response),
             };
-            let headers = response.headers_mut();
+            if response.status().as_u16() < 400 {
+                app.checkin.note_request(parts.uri.path());
+            }
             if app.stand_in.is_some() {
-                headers.insert("x-kopialens-by", HeaderValue::from_static("rust"));
+                response.headers_mut().insert("x-kopialens-by", HeaderValue::from_static("rust"));
             }
             response
         })
@@ -398,6 +413,25 @@ fn routes() -> Router<Shared> {
         .route("/api/settings/tables", read(keeping::layouts))
         .route("/api/settings/table", write(keeping::save_layout))
         .route("/api/audit", read(keeping::audit))
+        .route("/api/shell/state", read(shell::state))
+        .route("/api/shell/update-progress", write(shell::update_progress))
+        .route("/api/app/notices", read(help::notices))
+        .route("/api/app/web-check", read(help::web_check))
+        .route("/api/app/restart", write(help::restart))
+        .route("/api/help/docs", read(help::docs))
+        .route("/api/help/docs/file", read(help::docs_file))
+        .route("/api/help/info", read(help::info))
+        .route("/api/help/check-updates", write(help::check_updates))
+        .route("/api/help/install-update", write(help::install_update))
+        .route("/api/help/usage-preview", read(help::usage_preview))
+        .route("/api/help/feedback", write(help::feedback))
+        .route("/api/diagnostics/preview", read(diagnostics::preview))
+        .route("/api/diagnostics/download", read(diagnostics::download))
+        .route("/api/notify/profiles", read(notify::profiles))
+        .route("/api/notify/profile", write(notify::save))
+        .route("/api/notify/profile/test", write(notify::test))
+        .route("/api/notify/profile/delete", write(notify::delete))
+        .route("/api/notify/webhook/test", write(notify::test_webhook))
         .route("/api/licence", get(ours(licence::show)).post(ours(licence::add)).merge(delete(ours(licence::remove))).fallback(pass_on))
         .route("/api/licence/activate", write(licence::activate))
         .route("/api/licence/renew", write(licence::renew))
@@ -555,6 +589,24 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// Waits until the server is to end: somebody stops it, the system or a container does, or it was asked to.
+async fn ended(app: Shared) {
+    #[cfg(unix)]
+    let told = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => drop(signal.recv().await),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let told = std::future::pending::<()>();
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        () = told => {}
+        () = app.end.notified() => {}
+    }
+}
+
 async fn serve() -> std::io::Result<()> {
     let wrong = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, what.to_owned());
     let data = PathBuf::from(std::env::var_os("KOPIALENS_DATA_DIR").ok_or_else(|| wrong("KOPIALENS_DATA_DIR isn't set"))?);
@@ -604,6 +656,9 @@ async fn serve() -> std::io::Result<()> {
         licences,
         hidden: free::Hidden::default(),
         failures: web::Failures::default(),
+        checkin: checkin::Checkin::default(),
+        is_restart_wished: AtomicBool::new(false),
+        end: tokio::sync::Notify::new(),
         behind: Mutex::default(),
         me: OnceLock::new(),
         handle: tokio::runtime::Handle::current(),
@@ -613,6 +668,7 @@ async fn serve() -> std::io::Result<()> {
     let _ = app.me.set(Arc::downgrade(&app));
     engine::watch(&app);
     licence::begin(&app);
+    checkin::begin(&app);
     if !app.is_demo {
         let app = app.clone();
         tokio::task::spawn_blocking(move || app.programs.ask_version(&app.own.settings));
@@ -632,11 +688,7 @@ async fn serve() -> std::io::Result<()> {
         .layer(middleware::from_fn_with_state(app.clone(), gate::pass))
         .with_state(app.clone())
         .into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(listener, service).with_graceful_shutdown(ended(app.clone())).await?;
     app.jobs.end_all();
     app.engine.close();
     if let Some(other) = &app.stand_in {

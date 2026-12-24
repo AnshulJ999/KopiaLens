@@ -2,7 +2,7 @@
 //! audit log.
 
 use std::collections::{BTreeSet, HashMap};
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read};
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
@@ -14,7 +14,6 @@ use kopialens_state::document::read_json;
 use kopialens_state::settings::ELSEWHERE;
 use kopialens_state::{now, random};
 use serde_json::{Map, Value, json};
-use zip::write::SimpleFileOptions;
 
 use crate::asked::{Asked, Body};
 use crate::logging;
@@ -306,17 +305,9 @@ pub async fn export(app: Shared, asked: Asked) -> Answer {
     let mut sorted = groups.clone();
     sorted.sort_unstable();
     let about = json!({"app": "KopiaLens", "version": app.own.backups.version(), "at": now(), "groups": sorted, "files": files.keys().collect::<Vec<_>>()});
-    let packed = || -> zip::result::ZipResult<Vec<u8>> {
-        let mut zip = zip::ZipWriter::new(Cursor::new(vec![]));
-        for (name, content) in &files {
-            zip.start_file(name, SimpleFileOptions::default())?;
-            zip.write_all(content)?;
-        }
-        zip.start_file("manifest.json", SimpleFileOptions::default())?;
-        zip.write_all(&serde_json::to_vec_pretty(&about).unwrap_or_default())?;
-        Ok(zip.finish()?.into_inner())
-    };
-    let packed = packed().map_err(|e| Refusal::failed(e.to_string()))?;
+    let about = serde_json::to_vec_pretty(&about).unwrap_or_default();
+    let all = files.iter().map(|(name, content)| (name.as_str(), content.as_slice())).chain([("manifest.json", about.as_slice())]);
+    let packed = crate::exports::packed(all).map_err(|e| Refusal::failed(e.to_string()))?;
     app.own.audit.write(&asked.caller().actor, Entry { event: "config", action: "export", summary: json!({"groups": groups}), ..Entry::default() });
     let stamp = jiff::tz::TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y-%m-%d-%H%M").to_string();
     let name = HeaderValue::from_str(&format!("attachment; filename=\"kopialens-config-backup-{stamp}.zip\"")).map_err(|e| Refusal::failed(e.to_string()))?;

@@ -15,10 +15,10 @@ use kopialens_index::source::{Source, separator_of};
 use kopialens_state::audit::Entry;
 use serde_json::{Map, Value, json};
 
-use crate::free;
-use crate::licence::{Feature, allows};
 use crate::asked::{Asked, Body};
+use crate::free;
 use crate::kopia::{self, Match};
+use crate::licence::{Feature, allows};
 use crate::listing::Listing;
 use crate::panels::batch_of;
 use crate::refusal::Refusal;

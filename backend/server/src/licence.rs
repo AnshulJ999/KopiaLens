@@ -25,8 +25,7 @@ const PRODUCT: &str = "kopialens";
 const CAPABILITY: &str = "reclaim";
 /// Compiled in on purpose: a file beside the program could be swapped for somebody's own keys. `m1` signs licences
 /// made by hand, `w1` those of the licence service. The key for test purchases is never trusted.
-const KEYS: [(&str, &str); 2] =
-    [("m1", "k4.public.CA5tbNuOoF-1TmwqggfVSQrY_jkvDJFKXjo39QwYtDo"), ("w1", "k4.public.DzC7IkTuiro34R86DnVXzLvhH7ouhKL_ZuJhpSyPjZw")];
+const KEYS: [(&str, &str); 2] = [("m1", "k4.public.CA5tbNuOoF-1TmwqggfVSQrY_jkvDJFKXjo39QwYtDo"), ("w1", "k4.public.DzC7IkTuiro34R86DnVXzLvhH7ouhKL_ZuJhpSyPjZw")];
 /// Licences that were paid back or passed on, as far as they were known when this version was made.
 const REVOKED: [&str; 3] = ["94X3-MG6G-7RN9", "AVEE-S6G7-PBFN", "L246-R3SJ-PXAY"];
 
@@ -142,6 +141,12 @@ impl Licences {
         let banned = REVOKED.iter().map(|id| (*id).to_owned()).chain(self.revoked()).collect();
         let major = env!("CARGO_PKG_VERSION_MAJOR").parse().ok();
         Rules { product: PRODUCT.into(), keys: KEYS.iter().map(|(name, key)| ((*name).to_owned(), (*key).to_owned())).collect(), banned, major }
+    }
+
+    /// The service's answer to a question everybody may ask. Any answer shows that the way to it is open.
+    pub fn reach_service(&self) -> Result<u16, crate::web::Error> {
+        let request = crate::web::outside(Duration::from_secs(15)).get(format!("{}/v1/revoked?product={PRODUCT}", self.service));
+        request.header("User-Agent", crate::web::name_and_version()).call().map(|a| a.status().as_u16()).map_err(crate::web::Error::Transport)
     }
 
     /// The best licence there is.

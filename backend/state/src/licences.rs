@@ -70,6 +70,8 @@ pub struct Licence {
     pub is_renewable: bool,
     pub source: String,
     pub is_renewal_due: bool,
+    /// The last version it covers, if it covers only some.
+    pub through: Option<i64>,
     /// Where it was found.
     pub origin: String,
     pub token: String,
@@ -189,7 +191,7 @@ fn read(rules: &Rules, all: &Value, token: &str, now: Timestamp, origin: &str) -
         (State::Active, String::new())
     };
     let is_renewal_due = is_renewal_due && matches!(state, State::Active | State::Expired);
-    Some(Licence { state, reason, id, name, email, plan, capabilities, expires, is_renewable, source, is_renewal_due, origin: origin.into(), token: token.into() })
+    Some(Licence { state, reason, id, name, email, plan, capabilities, expires, is_renewable, source, is_renewal_due, through, origin: origin.into(), token: token.into() })
 }
 
 /// The best of several licences. An active one grants what all active ones grant together.
@@ -245,7 +247,8 @@ impl Shelf {
     }
 
     fn texts(&self) -> Vec<String> {
-        let mut files: Vec<PathBuf> = fs::read_dir(self.folder.join("licences")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "license")).collect();
+        let mut files: Vec<PathBuf> =
+            fs::read_dir(self.folder.join("licences")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "license")).collect();
         files.sort_unstable();
         files.truncate(MOST_STORED);
         [self.single()].into_iter().chain(files).filter_map(|f| content(&f)).collect()

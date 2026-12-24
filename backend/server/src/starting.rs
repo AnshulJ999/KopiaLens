@@ -9,10 +9,10 @@ use axum::http::StatusCode;
 use kopialens_state::permissions::can_rehearse;
 use serde_json::{Map, Value, json};
 
-use crate::licence::{Feature, require};
 use crate::asked::{Asked, Body};
 use crate::jobs::{Job, Kind, OnServer, Order, State, Step, kopia_logs, merged};
 use crate::kopia::{self, Match};
+use crate::licence::{Feature, require};
 use crate::policies::Write;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
@@ -386,6 +386,7 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
         detail: made.detail,
         actor: asked.caller().actor,
     };
+    app.checkin.note(kind.name);
     let job = app.jobs.start(&app, order, afterwards).map_err(refused)?;
     sent(app.jobs.followed(&app, &job.id, 0))
 }

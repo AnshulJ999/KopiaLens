@@ -74,7 +74,8 @@ impl Audit {
         }
     }
 
-    fn last(&self, count: usize) -> Vec<Value> {
+    /// The last entries as they are, the oldest first.
+    pub fn last(&self, count: usize) -> Vec<Value> {
         let damaged = |line: &str| json!({"ts": null, "event": "corrupt", "action": line.chars().take(80).collect::<String>()});
         self.vault.last_lines(&self.file, count).iter().map(|l| serde_json::from_str(l).unwrap_or_else(|_| damaged(l))).collect()
     }
