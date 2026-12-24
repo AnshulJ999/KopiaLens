@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::column::{Column, NONE, counts, starts};
 use crate::error::{Error, Result};
 use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, Snapshots, Splits, Summary};
-use crate::table::{Key, Table, column_i64, column_ids, column_text, column_u8, column_u16, column_u32, column_u64, write};
+use crate::table::{Key, Table, copy, column_i64, column_ids, column_text, column_u8, column_u16, column_u32, column_u64, write};
 use crate::text::Names;
 
 pub const FORMAT: u32 = 1;
@@ -397,10 +397,52 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
         time_unit,
         made_from,
     };
-    let (path, new) = (folder.join(MANIFEST), folder.join("manifest.json.new"));
-    std::fs::write(&new, serde_json::to_vec_pretty(&manifest)?).map_err(|e| Error::file(&new, e))?;
-    std::fs::rename(&new, &path).map_err(|e| Error::file(&path, e))?;
+    publish(folder, &manifest)?;
     Ok(manifest)
+}
+
+fn publish(folder: &Path, manifest: &Manifest) -> Result<()> {
+    let (path, new) = (folder.join(MANIFEST), folder.join("manifest.json.new"));
+    std::fs::write(&new, serde_json::to_vec_pretty(manifest)?).map_err(|e| Error::file(&new, e))?;
+    std::fs::rename(&new, &path).map_err(|e| Error::file(&path, e))
+}
+
+/// What a copy of an index came to.
+pub struct Resealed {
+    pub generation: u64,
+    pub files: usize,
+    pub rows: usize,
+    pub bytes: u64,
+}
+
+/// Writes the index once more, encrypted or not, and points the manifest at the copy when all of it was read back
+/// and compared. `None`: it is in that state already. The key is needed either way.
+pub fn reseal(folder: &Path, key: &Key, encrypted: bool, mut each: impl FnMut(&str)) -> Result<Option<Resealed>> {
+    let store = Store::open(folder, Some(key.clone()))?;
+    if store.manifest.encrypted == encrypted {
+        return Ok(None);
+    }
+    let mut manifest = Manifest { generation: store.manifest.generation + 1, encrypted, tables: BTreeMap::new(), ..store.manifest.clone() };
+    let mut out = Resealed { generation: manifest.generation, files: 0, rows: 0, bytes: 0 };
+    for name in store.manifest.tables.keys() {
+        let (table, file) = (store.open_table(name)?, format!("tables/{name}-{}.parquet", manifest.generation));
+        out.bytes += copy(&table, &folder.join(&file), encrypted.then_some(key))?;
+        out.files += 1;
+        out.rows += table.rows();
+        manifest.tables.insert(name.clone(), vec![file]);
+        each(name);
+    }
+    publish(folder, &manifest)?;
+    Ok(Some(out))
+}
+
+/// Removes the tables the manifest doesn't name. Only for when nobody reads an older index any more. How many went.
+pub fn tidy(folder: &Path) -> usize {
+    let Ok(text) = std::fs::read(folder.join(MANIFEST)) else { return 0 };
+    let Ok(manifest) = serde_json::from_slice::<Manifest>(&text) else { return 0 };
+    let named: std::collections::HashSet<PathBuf> = manifest.tables.values().flatten().map(|f| folder.join(f)).collect();
+    let found = std::fs::read_dir(folder.join("tables")).into_iter().flatten().flatten().map(|e| e.path());
+    found.filter(|p| p.extension().is_some_and(|e| e == "parquet") && !named.contains(p)).filter(|p| std::fs::remove_file(p).is_ok()).count()
 }
 
 impl Oddity {

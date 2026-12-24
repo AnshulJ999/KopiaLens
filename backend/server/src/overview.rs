@@ -260,36 +260,6 @@ pub async fn index_status(app: Shared, asked: Asked) -> Answer {
     }
 }
 
-// ---- encryption
-
-pub async fn encryption(app: Shared, _: Asked) -> Answer {
-    // Whether the files stand as the level asks is known to whoever rewrites them
-    runs_indexing(&app)?;
-    let vault = &app.own.vault;
-    let level = vault.level();
-    let state = |repo: &str| -> (Value, bool) {
-        let file = app.own.data.join("engine").join(format!("repo{repo}")).join("manifest.json");
-        let manifest = fs::read(file).ok().and_then(|t| kopialens_state::document::read_json(&t));
-        manifest.map_or((Value::Null, level != Level::Off), |m| (m["made_from"]["generation"].clone(), truth(&m["encrypted"])))
-    };
-    let list = app.repos.list();
-    let repos: Vec<Value> = list
-        .all
-        .iter()
-        .filter(|r| r.kind == "kopia")
-        .map(|r| {
-            let (generation, is_encrypted) = state(&r.id);
-            json!({"repo": r.id, "generation": generation, "encrypted": is_encrypted, "pending": !generation.is_null() && is_encrypted != (level != Level::Off)})
-        })
-        .collect();
-    let pending: Vec<&Value> = repos.iter().filter(|r| r["pending"] == true).map(|r| &r["repo"]).collect();
-    sent(json!({
-        "configured": vault.is_set_up(), "level": level.name(), "enabled": vault.covers_index(), "unlocked": vault.is_open(), "remembered": false, "remember_state": "off",
-        "has_recovery": vault.has_recovery(), "pending": pending, "repos": repos, "backblaze": {"repo": "bz", "generation": null, "encrypted": false, "pending": false, "exists": false},
-        "files_pending": 0, "set_aside": [],
-    }))
-}
-
 // ---- about
 
 pub async fn about(app: Shared, _: Asked) -> Answer {

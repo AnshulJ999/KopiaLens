@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use kopialens_index::index::Index;
-use kopialens_index::store::{Store, save};
+use kopialens_index::store::{Store, save, tidy};
+use kopialens_index::table::Key;
 use kopialens_index::{Error, v1};
+use kopialens_state::vault::Vault;
 use serde_json::json;
 
 use crate::refusal::Refusal;
@@ -23,6 +25,8 @@ const QUIET: Duration = Duration::from_secs(5);
 pub struct Indexes {
     data: PathBuf,
     repos: Arc<Repos>,
+    /// Has the key of encrypted indexes.
+    vault: Arc<Vault>,
     loaded: Mutex<HashMap<String, Loaded>>,
     /// One load at a time per repository, so that several first questions share it.
     loading: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -39,10 +43,11 @@ struct Loaded {
 }
 
 impl Indexes {
-    pub fn new(data: &Path, repos: Arc<Repos>) -> Self {
+    pub fn new(data: &Path, repos: Arc<Repos>, vault: Arc<Vault>) -> Self {
         Indexes {
             data: data.to_path_buf(),
             repos,
+            vault,
             loaded: Mutex::default(),
             loading: Mutex::default(),
             taking_over: Mutex::default(),
@@ -51,11 +56,16 @@ impl Indexes {
         }
     }
 
-    fn folder(&self, repo: &str) -> PathBuf {
+    pub fn folder(&self, repo: &str) -> PathBuf {
         self.data.join("engine").join(format!("repo{repo}"))
     }
 
-    fn old_folder(&self, repo: &str) -> PathBuf {
+    fn key(&self) -> Option<Key> {
+        self.vault.key().map(Key)
+    }
+
+    /// Where KopiaLens 1.x keeps a repository's index.
+    pub fn old_folder(&self, repo: &str) -> PathBuf {
         self.data.join(format!("repo{repo}"))
     }
 
@@ -77,9 +87,9 @@ impl Indexes {
         if let Some(index) = self.current(repo, written) {
             return Ok(index);
         }
-        let (folder, rules) = (self.folder(repo), self.repos.list().rules.clone());
+        let (folder, rules, key) = (self.folder(repo), self.repos.list().rules.clone(), self.key());
         let start = Instant::now();
-        let index = tokio::task::spawn_blocking(move || Index::load(Store::open(&folder, None)?, &rules)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+        let index = tokio::task::spawn_blocking(move || Index::load(Store::open(&folder, key)?, &rules)).await.map_err(|e| Refusal::failed(e.to_string()))??;
         let index = Arc::new(index);
         tracing::info!("loaded the index of repository {repo} in {} ms, {} MB", start.elapsed().as_millis(), index.bytes() / 1_000_000);
         let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
@@ -92,9 +102,27 @@ impl Indexes {
         self.loaded.lock().unwrap_or_else(PoisonError::into_inner).remove(repo).is_some()
     }
 
+    /// Forgets every index in memory. Questions that run still finish.
+    pub fn close_all(&self) {
+        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        hand_back();
+    }
+
+    /// Lets go of an index whose files were replaced, and waits a while for the questions that still read them.
+    /// Whether nobody does any more.
+    pub fn let_go(&self, repo: &str) -> bool {
+        let before = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).remove(repo).map(|l| Arc::downgrade(&l.index));
+        let Some(index) = before else { return true };
+        let until = Instant::now() + QUIET;
+        while index.strong_count() > 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        index.strong_count() == 0
+    }
+
     /// The number of the index on disk.
     pub fn number(&self, repo: &str) -> Option<u64> {
-        Store::open(&self.folder(repo), None).ok().map(|s| s.manifest.generation)
+        Store::open(&self.folder(repo), self.key()).ok().map(|s| s.manifest.generation)
     }
 
     fn current(&self, repo: &str, written: SystemTime) -> Option<Arc<Index>> {
@@ -151,14 +179,27 @@ impl Indexes {
         for repo in list.all.iter().filter(|r| r.kind == "kopia") {
             let (old, new) = (self.old_folder(&repo.id), self.folder(&repo.id));
             let Ok(generation) = v1::generation(&old) else { continue };
-            if Store::open(&new, None).is_ok_and(|s| s.manifest.made_from["generation"] == json!(generation)) {
+            let key = self.key();
+            match Store::open(&new, key.clone()) {
+                Ok(s) if s.manifest.made_from["generation"] == json!(generation) => continue,
+                // It can't be read now, and it isn't written in the clear instead
+                Err(Error::Locked) => continue,
+                _ => {}
+            }
+            if self.vault.covers_index() && key.is_none() {
                 continue;
             }
+            let writing = key.clone().filter(|_| self.vault.covers_index());
             self.taking_over.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone());
             let start = Instant::now();
-            let done = v1::read(&old, None, &list.rules).and_then(|(facts, ready)| save(&new, &facts, &ready, None, json!({"version": 1, "generation": generation})));
+            let done = v1::read(&old, key.as_ref(), &list.rules).and_then(|(facts, ready)| save(&new, &facts, &ready, writing.as_ref(), json!({"version": 1, "generation": generation})));
             match done {
-                Ok(_) => tracing::info!("took over the index of repository {} in {} ms", repo.id, start.elapsed().as_millis()),
+                Ok(_) => {
+                    if self.let_go(&repo.id) {
+                        tidy(&new);
+                    }
+                    tracing::info!("took over the index of repository {} in {} ms", repo.id, start.elapsed().as_millis());
+                }
                 Err(e) => tracing::error!("the index of repository {} couldn't be taken over: {e}", repo.id),
             }
             self.taking_over.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);

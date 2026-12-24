@@ -12,7 +12,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use kopialens_state::audit::Entry;
 use kopialens_state::random;
-use kopialens_state::vault::Lines;
+use kopialens_state::vault::{Level, Lines};
 use regex_lite::Regex;
 use serde_json::{Map, Value, json};
 
@@ -78,6 +78,8 @@ pub enum Step {
     /// A kopia command, without the program and the connection it begins with.
     Kopia(Vec<String>),
     SavePolicy(Write),
+    /// Makes KopiaLens's own data stand as an encryption level asks.
+    Encrypt(Level),
     /// Something KopiaLens's own kopia server does, with the command that does the same if the server can't.
     Server(OnServer, Vec<String>),
 }
@@ -294,6 +296,11 @@ pub struct Jobs {
 pub type Afterwards = fn(&Shared, &Arc<Job>);
 
 impl Jobs {
+    /// The logs that are being written now.
+    pub fn open_logs(&self) -> Vec<PathBuf> {
+        self.all().iter().filter(|j| j.is_running()).map(|j| j.log.clone()).collect()
+    }
+
     fn all(&self) -> std::sync::MutexGuard<'_, Vec<Arc<Job>>> {
         self.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -351,7 +358,7 @@ impl Jobs {
             .iter()
             .filter_map(|s| match s {
                 Step::Kopia(c) | Step::Server(_, c) => Some([order.repo.start.as_slice(), c].concat()),
-                Step::SavePolicy(_) => None,
+                Step::SavePolicy(_) | Step::Encrypt(_) => None,
             })
             .collect();
         let job = Arc::new(Job {
@@ -525,6 +532,13 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
         let (code, complaint) = match step {
             Step::Kopia(args) => run_kopia(app, job, &args, i + 1, &mut log, handle),
             Step::SavePolicy(write) => save_policy(app, job, write, &mut log, handle),
+            Step::Encrypt(level) => match crate::encrypting::apply(app, level, &mut |line| job.say(&mut log, line)) {
+                Ok(()) => (0, String::new()),
+                Err(why) => {
+                    job.say(&mut log, &format!("failed: {why}"));
+                    (1, why)
+                }
+            },
             Step::Server(what, otherwise) => match on_server(app, job, &what, &mut log) {
                 Some(done) => done,
                 None => run_kopia(app, job, &otherwise, i + 1, &mut log, handle),

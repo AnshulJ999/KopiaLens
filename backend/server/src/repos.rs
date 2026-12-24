@@ -11,7 +11,7 @@ use kopialens_state::document::Document;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 pub struct Repo {
     #[serde(deserialize_with = "text_or_number")]
     pub id: String,
@@ -40,6 +40,11 @@ pub struct Repo {
 }
 
 impl Repo {
+    /// Stands for all of them, in a job that isn't one repository's.
+    pub fn everything() -> Repo {
+        Repo { id: "all".into(), kind: "kopia".into(), ..Repo::default() }
+    }
+
     /// The short name if there is one, else the whole.
     pub fn called(&self) -> String {
         [&self.short_name, &self.name].into_iter().flatten().find(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("repo {}", self.id))

@@ -214,14 +214,33 @@ pub fn column_ids(ids: Vec<u8>, width: usize) -> Result<ArrayRef> {
 /// Writes one table, packing each column in the way that comes out smallest on a sample of it.
 pub fn write(path: &Path, columns: Vec<(&str, ArrayRef)>, key: Option<&Key>) -> Result<u64> {
     let table = RecordBatch::try_from_iter(columns)?;
-    let groups = table.num_rows().div_ceil(GROUP).max(1);
     let block = |g: usize| {
         let from = (g * GROUP).min(table.num_rows());
-        table.slice(from, GROUP.min(table.num_rows() - from))
+        Ok(table.slice(from, GROUP.min(table.num_rows() - from)))
     };
-    let sample = [block(groups / 3), block(2 * groups / 3)];
+    write_blocks(path, table.num_rows().div_ceil(GROUP).max(1), block, key)
+}
+
+/// Writes a table once more, encrypted or not, and makes sure that the copy holds the same.
+pub fn copy(from: &Table, path: &Path, key: Option<&Key>) -> Result<u64> {
+    let columns: Vec<String> = from.about.schema().fields().iter().map(|f| f.name().clone()).collect();
+    let columns: Vec<&str> = columns.iter().map(String::as_str).collect();
+    let empty = RecordBatch::new_empty(Arc::new(from.about.schema().as_ref().clone()));
+    let block = |g: usize| if from.groups().is_empty() { Ok(empty.clone()) } else { from.block(g, &columns) };
+    let size = write_blocks(path, from.groups().len().max(1), block, key)?;
+    let copy = Table::open(path, key)?;
+    let is_same = |g: usize| Ok::<_, Error>(from.block(g, &columns)?.columns() == copy.block(g, &columns)?.columns());
+    if is_encrypted(path)? != key.is_some() || from.groups() != copy.groups() || !(0..from.groups().len()).into_par_iter().map(is_same).collect::<Result<Vec<_>>>()?.into_iter().all(|s| s) {
+        return Err(Error::Damaged(format!("{} came out different from what it was copied from", path.display())));
+    }
+    Ok(size)
+}
+
+fn write_blocks(path: &Path, groups: usize, block: impl Fn(usize) -> Result<RecordBatch>, key: Option<&Key>) -> Result<u64> {
+    let sample = [block(groups / 3)?, block(2 * groups / 3)?];
+    let schema = sample[0].schema();
     let picked: Vec<Result<(ColumnPath, Option<Encoding>)>> =
-        (0..table.num_columns()).into_par_iter().map(|c| Ok((ColumnPath::from(table.schema_ref().field(c).name().as_str()), smallest(&sample, c)?))).collect();
+        (0..schema.fields().len()).into_par_iter().map(|c| Ok((ColumnPath::from(schema.field(c).name().as_str()), smallest(&sample, c)?))).collect();
     let mut plan = base();
     for p in picked {
         let (column, encoding) = p?;
@@ -231,9 +250,9 @@ pub fn write(path: &Path, columns: Vec<(&str, ArrayRef)>, key: Option<&Key>) -> 
         plan = plan.with_file_encryption_properties(FileEncryptionProperties::builder(key.0.to_vec()).build()?);
     }
     let file = File::create(path).map_err(|e| Error::file(path, e))?;
-    let mut writer = ArrowWriter::try_new(&file, table.schema(), Some(plan.build()))?;
+    let mut writer = ArrowWriter::try_new(&file, schema, Some(plan.build()))?;
     for g in 0..groups {
-        writer.write(&block(g))?;
+        writer.write(&block(g)?)?;
     }
     writer.close()?;
     file.sync_all().map_err(|e| Error::file(path, e))?;

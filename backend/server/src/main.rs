@@ -18,6 +18,7 @@ mod deletes;
 mod describing;
 mod diagnostics;
 mod disk;
+mod encrypting;
 mod engine;
 mod everything;
 mod excluded;
@@ -108,6 +109,7 @@ const LARGEST_BODY: usize = 64 << 20;
 pub struct App {
     pub repos: Arc<Repos>,
     pub indexes: Arc<Indexes>,
+    pub remembering: encrypting::Remembering,
     /// The data folder holds sample data only; nothing on this computer is looked at.
     pub is_demo: bool,
     /// Seconds since 1970 at which the clock stands still, for comparing answers. `None`: it runs.
@@ -490,7 +492,18 @@ fn routes() -> Router<Shared> {
         .route("/api/onboarding/state", read(overview::setup))
         .route("/api/index/freshness", read(overview::freshness))
         .route("/api/index/status", read(overview::index_status))
-        .route("/api/encryption/status", read(overview::encryption))
+        .route("/api/encryption/status", read(encrypting::state))
+        .route("/api/encryption/setup", write(encrypting::set_up))
+        .route("/api/encryption/unlock", write(encrypting::unlock))
+        .route("/api/encryption/unlock-recovery", write(encrypting::unlock_with_recovery))
+        .route("/api/encryption/lock", write(encrypting::lock))
+        .route("/api/encryption/change-password", write(encrypting::change_password))
+        .route("/api/encryption/reset-password", write(encrypting::reset_password))
+        .route("/api/encryption/recovery-key", write(encrypting::new_recovery_key))
+        .route("/api/encryption/remember", write(encrypting::remember))
+        .route("/api/encryption/level", write(encrypting::change_level))
+        .route("/api/encryption/reset-preview", read(encrypting::preview_reset))
+        .route("/api/encryption/reset", write(encrypting::reset))
         .route("/api/actions/batch-detail", write(panels::batch_detail))
         .route("/api/actions/remove-bat", write(scripts::removal_script))
         .route("/api/actions/remove-list", write(scripts::removal_list))
@@ -678,7 +691,7 @@ async fn serve() -> std::io::Result<()> {
         Err(_) => None,
     };
     let repos = Arc::new(Repos::new(&own.config, own.backups.clone()));
-    let indexes = Arc::new(Indexes::new(&data, repos.clone()));
+    let indexes = Arc::new(Indexes::new(&data, repos.clone(), own.vault.clone()));
     let programs = Arc::new(programs::Finder::default());
     let keychain = Arc::new(Keychain::default());
     let licences = licence::Licences::new(&data, keychain);
@@ -687,6 +700,7 @@ async fn serve() -> std::io::Result<()> {
     let app = Arc::new(App {
         repos,
         indexes: indexes.clone(),
+        remembering: encrypting::Remembering::default(),
         is_demo: data.join("demo.json").is_file(),
         clock,
         disguise: Default::default(),
@@ -737,8 +751,13 @@ async fn serve() -> std::io::Result<()> {
         let app = app.clone();
         tokio::task::spawn_blocking(move || app.programs.ask_version(&app.own.settings));
     }
-    let taking = indexes.clone();
-    tokio::task::spawn_blocking(move || taking.take_over());
+    {
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || {
+            encrypting::open_at_start(&app);
+            app.indexes.take_over();
+        });
+    }
 
     if !kopialens_state::reach::is_here(&bind) && bind != "localhost" && !app.own.accounts.needed() && app.own.started.access != kopialens_state::reach::Access::Addresses {
         tracing::warn!("listening on {bind} without signing in: anybody who reaches port {port} can browse the backups and delete from them");

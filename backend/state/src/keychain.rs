@@ -18,13 +18,23 @@ pub struct Keychain {
     /// `None`: this computer's keychain isn't used.
     service: Option<String>,
     is_busy: Arc<AtomicBool>,
+    /// The last question ended with an error: there is no keychain, or it refused.
+    has_failed: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Somebody has to answer a window first.
+    Waiting,
+    Unavailable,
+    Ready,
 }
 
 impl Default for Keychain {
     /// `KOPIALENS_KEYCHAIN` names another service, or turns it off.
     fn default() -> Self {
         let service = crate::variable("KOPIALENS_KEYCHAIN").unwrap_or_else(|| SERVICE.into());
-        Keychain { service: Some(service).filter(|s| s != "off"), is_busy: Arc::default() }
+        Keychain { service: Some(service).filter(|s| s != "off"), is_busy: Arc::default(), has_failed: Arc::default() }
     }
 }
 
@@ -34,9 +44,10 @@ impl Keychain {
         if self.is_busy.swap(true, Ordering::AcqRel) {
             return None;
         }
-        let (busy, (send, receive)) = (self.is_busy.clone(), mpsc::channel());
+        let (busy, failed, (send, receive)) = (self.is_busy.clone(), self.has_failed.clone(), mpsc::channel());
         std::thread::spawn(move || {
             let done = work(&service);
+            failed.store(done.is_err(), Ordering::Release);
             busy.store(false, Ordering::Release);
             let _ = send.send(done);
         });
@@ -51,6 +62,45 @@ impl Keychain {
                 None
             }
         }
+    }
+
+    pub fn state(&self) -> State {
+        if self.is_busy.load(Ordering::Acquire) {
+            State::Waiting
+        } else if self.service.is_none() || self.has_failed.load(Ordering::Acquire) {
+            State::Unavailable
+        } else {
+            State::Ready
+        }
+    }
+
+    /// Looks for a secret under its name, else under an older one, from which it is copied to the new. `found` hears
+    /// what came of it, also when the answer comes after everybody stopped waiting.
+    pub fn look(&self, account: String, older: String, found: impl FnOnce(Option<String>) + Send + 'static) {
+        self.ask(move |service| {
+            let mut secret = read(service, &account)?;
+            if secret.is_none() {
+                secret = read(service, &older)?;
+                if let Some(secret) = &secret {
+                    let _ = write(service, &account, secret);
+                }
+            }
+            found(secret);
+            Ok(())
+        });
+    }
+
+    /// Keeps a secret, or takes it out under every name it may have. `done` is called when that worked, however late.
+    pub fn change(&self, accounts: Vec<String>, secret: Option<String>, done: impl FnOnce() + Send + 'static) -> State {
+        let kept = self.ask(move |service| {
+            match (&secret, accounts.first()) {
+                (Some(secret), Some(account)) => write(service, account, secret)?,
+                _ => accounts.iter().try_for_each(|a| delete(service, a))?,
+            }
+            done();
+            Ok(())
+        });
+        if kept.is_some() { State::Ready } else { self.state() }
     }
 
     pub fn get(&self, account: String) -> Option<String> {

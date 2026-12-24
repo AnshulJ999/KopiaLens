@@ -55,6 +55,15 @@ impl Level {
     }
 }
 
+/// How a file stands on disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sealing {
+    Encrypted,
+    Plain,
+    /// Written across a change of the level.
+    Mixed,
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy, thiserror::Error)]
 pub enum KeyError {
     #[error("the password or recovery key is wrong")]
@@ -220,6 +229,53 @@ impl Vault {
         *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Open { key, files: cipher(&files) }));
     }
 
+    /// Takes a data key that was kept elsewhere, unless the vault is open already. Whether it is one.
+    pub fn adopt(&self, key: &str) -> bool {
+        let Some(key) = decoded(key) else { return false };
+        if !self.is_open() {
+            self.hold(key);
+        }
+        true
+    }
+
+    /// The data key as text, for the system's keychain only.
+    pub fn as_text(&self) -> Option<String> {
+        self.key().map(|k| BASE64_STANDARD.encode(k))
+    }
+
+    /// The name of this copy's entry in the keychain. Two copies on one computer have different keys.
+    pub fn entry(&self) -> String {
+        let of: String = Sha256::digest(self.folder.display().to_string().as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect();
+        format!("data-key:{of}")
+    }
+
+    fn description(&self) -> PathBuf {
+        if self.store().is_file() { self.store() } else { self.folder.join("keystore.json") }
+    }
+
+    /// Whether the key was put into the keychain, as far as that was ever said.
+    pub fn is_remembered(&self) -> Option<bool> {
+        read_json(&fs::read(self.description()).ok()?)?["remembered"].as_bool()
+    }
+
+    pub fn note_remembered(&self, on: bool) {
+        let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = self.description();
+        let Some(mut about) = fs::read(&path).ok().and_then(|t| read_json(&t)).filter(|v| v.is_object() && v["remembered"].as_bool() != Some(on)) else { return };
+        about["remembered"] = json!(on);
+        if let Err(e) = serde_json::to_vec_pretty(&about).map_err(std::io::Error::from).and_then(|t| save(&path, &t)) {
+            tracing::warn!("{} couldn't be saved: {e}", path.display());
+        }
+    }
+
+    /// The files of the keystore, of this version and of the one before.
+    pub fn files(&self) -> Vec<PathBuf> {
+        let all = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let mut out: Vec<PathBuf> = all.filter(|e| e.file_name().to_string_lossy().starts_with("keystore")).map(|e| e.path()).collect();
+        out.sort_unstable();
+        out
+    }
+
     pub fn close(&self) {
         *self.open.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
@@ -282,7 +338,10 @@ impl Vault {
         by_password["key"] = wrapped(key, &stretched(password, &by_password)?);
         let kept = self.stored().map(|s| s["recovery"].clone()).unwrap_or(Value::Null);
         let by_recovery = recovery.map_or(kept, |r| wrapped(key, r));
-        let store = json!({"version": 2, "password": by_password, "recovery": by_recovery});
+        let mut store = json!({"version": 2, "password": by_password, "recovery": by_recovery});
+        if let Some(on) = self.is_remembered() {
+            store["remembered"] = json!(on);
+        }
         let text = serde_json::to_vec_pretty(&store).map_err(|_| KeyError::Unsaved)?;
         save(&self.store(), &text).map_err(|e| {
             tracing::error!("the keystore couldn't be saved: {e}");
@@ -325,6 +384,74 @@ impl Vault {
     }
 
     // ---- the small files
+
+    /// How a file stands, from its beginning and its end. `None`: it is empty or not there.
+    pub fn sealing(path: &Path) -> Option<Sealing> {
+        const END: u64 = 4096;
+        let mut file = fs::File::open(path).ok()?;
+        let size = file.metadata().ok()?.len();
+        let mut start = vec![];
+        (&mut file).take(END).read_to_end(&mut start).ok()?;
+        if start.starts_with(FILE_MARK) {
+            return Some(Sealing::Encrypted);
+        }
+        let mut end = vec![];
+        file.seek(SeekFrom::Start(size.saturating_sub(END))).ok()?;
+        file.read_to_end(&mut end).ok()?;
+        let line = |text: &[u8], is_last: bool| -> Option<bool> {
+            let text = String::from_utf8_lossy(text);
+            let mut lines = text.lines().map(str::trim);
+            let line = if is_last { lines.next_back() } else { lines.next() };
+            line.filter(|l| !l.is_empty()).map(|l| l.starts_with(LINE_MARK))
+        };
+        match (line(&start, false), line(&end, true)) {
+            (None, None) => None,
+            (a, b) if a.unwrap_or(b == Some(true)) != b.unwrap_or(a == Some(true)) => Some(Sealing::Mixed),
+            (a, b) => Some(if a.or(b) == Some(true) { Sealing::Encrypted } else { Sealing::Plain }),
+        }
+    }
+
+    /// Writes a file once more, encrypted or not, whatever the level says. What was written is read back and compared
+    /// before it takes the file's place. How many lines couldn't be read and were left out.
+    pub fn rewrite(&self, path: &Path, is_whole: bool, encrypted: bool) -> std::io::Result<usize> {
+        let wrong = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, why.to_owned());
+        let open = self.current().ok_or_else(|| wrong("KopiaLens is locked"))?;
+        let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let content = fs::read(path)?;
+        if is_whole {
+            let plain = match content.strip_prefix(FILE_MARK) {
+                Some(s) => opened(&open.files, s).ok_or_else(|| wrong("the key doesn't fit"))?,
+                None => content,
+            };
+            read_json(&plain).ok_or_else(|| wrong("it isn't readable as JSON"))?;
+            let written = if encrypted { sealed(&open.files, &plain).map(|s| [FILE_MARK, &s].concat()).ok_or_else(|| wrong("it couldn't be encrypted"))? } else { plain.clone() };
+            let back = written.strip_prefix(FILE_MARK).map_or_else(|| Some(written.clone()), |s| opened(&open.files, s));
+            return if back.as_deref() == Some(&plain) { save(path, &written).map(|()| 0) } else { Err(wrong("the copy came out different")) };
+        }
+        let text = String::from_utf8_lossy(&content);
+        let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let lines: Vec<String> = all.iter().filter_map(|l| self.line(l)).collect();
+        if lines.is_empty() && !all.is_empty() {
+            // Another key, or damage: an empty copy would pass for the whole file
+            return Err(wrong("none of its lines can be read"));
+        }
+        let as_written = |line: &String| if encrypted { sealed(&open.files, line.as_bytes()).map(|s| format!("{LINE_MARK}{}", BASE64_STANDARD.encode(s))) } else { Some(line.clone()) };
+        let written = lines.iter().map(as_written).collect::<Option<Vec<_>>>().ok_or_else(|| wrong("it couldn't be encrypted"))?;
+        if written.iter().zip(&lines).any(|(w, l)| self.line(w).as_ref() != Some(l)) {
+            return Err(wrong("the copy came out different"));
+        }
+        save(path, written.iter().flat_map(|l| [l.as_str(), "\n"]).collect::<String>().as_bytes())?;
+        Ok(all.len() - lines.len())
+    }
+
+    /// Leaves only the lines nobody needs a key for. The content as it was.
+    pub fn keep_readable(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let content = fs::read(path)?;
+        let text = String::from_utf8_lossy(&content);
+        save(path, text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with(LINE_MARK)).flat_map(|l| [l, "\n"]).collect::<String>().as_bytes())?;
+        Ok(content)
+    }
 
     /// Whether nothing may be written now: it should be encrypted, and the key isn't there.
     pub fn is_shut(&self) -> bool {
