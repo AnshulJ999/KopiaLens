@@ -67,7 +67,8 @@ export function Start() {
   const estimate = useEstimate();
   const engineOf = useEngines(kopia);
   const sample = isOnly(added, "sample");
-  const interval = about?.index_mode === "interval";
+  const mode = about?.index_mode;
+  const byTime = mode !== "interval" && mode !== "changes";
   return (
     <Page title={t(sample ? "setup:start.sample" : "setup:start.title")} lead={t(sample ? "setup:start.sampleLead" : isOnly(added, "backblaze") ? "setup:start.backblaze" : "setup:start.lead")} gap="space-y-5" data-testid="setup-start"
       {...(!sample && { docs: ["indexing", "first-index", t("settings:sections.indexing")] as const })}
@@ -88,8 +89,8 @@ export function Start() {
           </section>
           <section className="space-y-1.5">
             <h2 className="font-medium">{t("setup:updates.title")}</h2>
-            <Check checked={auto} data-testid="setup-auto" onChange={(e) => set({ auto: e.target.checked })}>{t(interval ? "setup:updates.interval" : "setup:updates.daily")}</Check>
-            {!interval && <DayTime named value={time} disabled={!auto} label={t("setup:updates.time")} onSave={(next) => set({ time: next })} />}
+            <Check checked={auto} data-testid="setup-auto" onChange={(e) => set({ auto: e.target.checked })}>{t(`setup:updates.${byTime ? "daily" : mode}`)}</Check>
+            {byTime && <DayTime named value={time} disabled={!auto} label={t("setup:updates.time")} onSave={(next) => set({ time: next })} />}
             <Note>{t("setup:updates.note")}</Note>
           </section>
         </>
@@ -106,11 +107,12 @@ export function Summary() {
   const engineOf = useEngines(kopia);
   const estimate = useEstimate();
   const sample = isOnly(added, "sample");
-  const interval = about?.index_mode === "interval";
+  const mode = about?.index_mode;
+  const byTime = mode !== "interval" && mode !== "changes";
   const finish = useMutation({
     mutationFn: async (index: boolean) => {
       // The nightly update was only asked about where kopia has something to index.
-      const settings = kopia.length ? { index_mode: auto ? (interval ? "interval" : "daily") : "off", ...(auto && !interval && { index_time: time }) } : {};
+      const settings = kopia.length ? { index_mode: auto ? (byTime ? "daily" : mode) : "off", ...(auto && byTime && { index_time: time }) } : {};
       await api.post("/api/settings", { kopialens: settings, last_repo: added[0]?.id ?? "" });
       await api.post("/api/onboarding/finish");
       const wanted = added.filter((r) => !r.sample).map((r) => r.id);
@@ -120,7 +122,7 @@ export function Summary() {
     },
   });
   const nextRun = (): string => {
-    if (interval) return t("setup:skipIndex.within");
+    if (!byTime) return t(mode === "changes" ? "setup:skipIndex.soon" : "setup:skipIndex.within");
     const [hours = 0, minutes = 0] = time.split(":").map(Number);
     const at = new Date();
     at.setHours(hours, minutes, 0, 0);
@@ -141,7 +143,7 @@ export function Summary() {
     [t("account:signIn"), protection === "account" ? t("setup:on") : protection === "skipped" ? t("setup:off") : unchanged, protect], [t("account:encryption"), encryption, protect],
     ...(kopia.length ? [
       [t("setup:backups.title"), kopia.map((r) => `${r.name}: ${engineOf(r)}`).join(", "), "start"] as [string, string, Step],
-      [t("setup:summary.updates"), !auto ? t("setup:off") : interval ? t("setup:summary.interval") : t("setup:summary.daily", { time }), "start"] as [string, string, Step],
+      [t("setup:summary.updates"), !auto ? t("setup:off") : byTime ? t("setup:summary.daily", { time }) : t(`setup:summary.${mode}`), "start"] as [string, string, Step],
     ] : []),
   ];
   const starts: [page: string, name: string][] = [

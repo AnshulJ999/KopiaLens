@@ -87,6 +87,8 @@ class IndexStatus(TypedDict):
     indexed_snapshots: NotRequired[int]
     files: NotRequired[int | None]
     error: NotRequired[str | None]
+    steps: NotRequired[list[str]]
+    """The steps a run has, in order. Without it, a run has all of them."""
     # Not building
     missing_snapshots: NotRequired[int]
     last_indexed_at: NotRequired[str | None]

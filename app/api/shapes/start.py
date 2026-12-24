@@ -120,7 +120,7 @@ class SetupOpen(TypedDict):
     has_account: bool
     encryption_level: Literal["off", "index", "full"]
     kopia: KopiaProgram
-    index_mode: Literal["daily", "interval", "off"]
+    index_mode: Literal["daily", "changes", "interval", "off"]
     index_time: str
     index_time_set: bool
     allowed_hosts: list[str]

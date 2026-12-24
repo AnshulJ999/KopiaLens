@@ -43,9 +43,10 @@ const stageOf = (status: IndexStatus | undefined): string | null | undefined => 
 function useStages(status: IndexStatus | undefined) {
   const { t } = useTranslation("indexing");
   const stage = stageOf(status);
-  const at = status?.building && isStage(stage) ? STAGES.indexOf(stage) : -1;
+  const steps = status?.steps?.filter(isStage) ?? STAGES;
+  const at = status?.building && isStage(stage) ? steps.indexOf(stage) : -1;
   const usual = new Map(status?.progress?.stages?.map((s) => [s.name, s.seconds]));
-  return STAGES.map((id, i) => ({ id, name: t(`stages.${id}`), usual: usual.get(id) ?? null, state: at < 0 ? "none" : i < at ? "done" : i === at ? "now" : "next" }) as const);
+  return steps.map((id, i) => ({ id, name: t(`stages.${id}`), usual: usual.get(id) ?? null, state: at < 0 ? "none" : i < at ? "done" : i === at ? "now" : "next" }) as const);
 }
 
 const TONES = { none: undefined, next: undefined, now: "warn", done: "ok" } as const;

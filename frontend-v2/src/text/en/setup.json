@@ -135,6 +135,7 @@
     "title": "Keep the index up to date",
     "daily": "Update automatically every day",
     "interval": "Update automatically at the interval set in Settings",
+    "changes": "Update automatically when there are new backups",
     "time": "Update at",
     "note": "Only new snapshots are read. Change this any time in Settings → Indexing."
   },
@@ -146,6 +147,7 @@
     "updates": "Updates the index",
     "daily": "Every day at {{time}}",
     "interval": "At the interval set in Settings",
+    "changes": "When there are new backups",
     "time": "Estimated index time",
     "itself": "unlocks automatically",
     "waiting": "waiting for this computer's keychain",
@@ -166,6 +168,7 @@
     "today": "at {{time}} today",
     "tomorrow": "at {{time}} tomorrow",
     "within": "within the update interval set in Settings",
+    "soon": "within a few minutes",
     "confirm": "Skip for now"
   },
   "startIndexing": "Start indexing",

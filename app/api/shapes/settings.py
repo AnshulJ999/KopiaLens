@@ -87,7 +87,7 @@ class KopiaLensSettings(TypedDict):
     bz_queue_collapse: NotRequired[bool]
     bz_sessions_layout: NotRequired[Literal["stacked", "beside"]]
     # Indexing and background work
-    index_mode: Literal["daily", "interval", "off"]
+    index_mode: Literal["daily", "changes", "interval", "off"]
     index_time: str
     index_interval: int
     index_worker_timeout: int

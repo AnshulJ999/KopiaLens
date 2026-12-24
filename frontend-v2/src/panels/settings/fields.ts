@@ -80,7 +80,9 @@ export const FIELDS = {
   tray_icon: { in: "desktop", kind: "pick", of: ["k3g", "k6s", "k3a", "tile", "mono", "q3", "q1", "s3", "r4", "slice", "q"] },
   notifications: { in: "desktop", kind: "pick", of: ["all", "warnings", "off"] },
 
-  index_mode: { in: "indexing", kind: "pick", of: ["daily", "interval", "off"] },
+  index_mode: { in: "indexing", kind: "pick", of: ["daily", "changes", "interval", "off"] },
+  index_min_gap: { in: "indexing", kind: "pick", of: [1800, 3600, 7200, 14400, 21600] },
+  index_look_every: { in: "indexing", kind: "pick", of: [300, 600, 1800, 3600] },
   index_time: { in: "indexing", kind: "text" },
   index_interval: { in: "indexing", kind: "pick", of: [14400, 21600, 43200, 86400] },
   dashboard_mode: { in: "indexing", kind: "pick", of: ["nightly", "interval"] },

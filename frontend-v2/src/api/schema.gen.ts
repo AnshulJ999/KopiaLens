@@ -7703,6 +7703,8 @@ export interface components {
             indexed_snapshots?: number;
             files?: number | null;
             error?: string | null;
+            /** @description The steps a run has, in order. Without it, a run has all of them. */
+            steps?: string[];
             missing_snapshots?: number;
             last_indexed_at?: string | null;
             summary?: components["schemas"]["IndexSummary"];
@@ -8012,7 +8014,7 @@ export interface components {
             /** @enum {string} */
             bz_sessions_layout?: "stacked" | "beside";
             /** @enum {string} */
-            index_mode: "daily" | "interval" | "off";
+            index_mode: "daily" | "changes" | "interval" | "off";
             index_time: string;
             index_interval: number;
             index_worker_timeout: number;
@@ -9593,7 +9595,7 @@ export interface components {
             /** @enum {string} */
             bz_sessions_layout?: "stacked" | "beside";
             /** @enum {string} */
-            index_mode: "daily" | "interval" | "off";
+            index_mode: "daily" | "changes" | "interval" | "off";
             index_time: string;
             index_interval: number;
             index_worker_timeout: number;
@@ -9780,7 +9782,7 @@ export interface components {
             encryption_level: "off" | "index" | "full";
             kopia: components["schemas"]["KopiaProgram"];
             /** @enum {string} */
-            index_mode: "daily" | "interval" | "off";
+            index_mode: "daily" | "changes" | "interval" | "off";
             index_time: string;
             index_time_set: boolean;
             allowed_hosts: string[];
