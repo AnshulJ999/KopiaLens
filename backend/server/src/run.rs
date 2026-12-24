@@ -2,16 +2,28 @@
 //! end them.
 
 use std::io::{self, BufRead, BufReader, Read};
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// Seconds a program that was asked to stop gets to save what it has.
 const GRACE: Duration = Duration::from_secs(300);
 
+/// Where every kopia this server starts writes its own log files.
+static KOPIA_LOGS: OnceLock<PathBuf> = OnceLock::new();
+
+/// Said once at the start.
+pub fn keep_kopia_logs_in(folder: PathBuf) {
+    let _ = KOPIA_LOGS.set(folder);
+}
+
 pub fn command(program: &str, args: &[String]) -> Command {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null());
+    if let Some(folder) = KOPIA_LOGS.get() {
+        command.env("KOPIA_LOG_DIR", folder);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -92,8 +104,20 @@ impl Running {
 }
 
 /// Runs a program to its end and returns all it said. `limit`: how long it may take.
-pub fn finish(mut command: Command, limit: Option<Duration>) -> io::Result<Said> {
+pub fn finish(command: Command, limit: Option<Duration>) -> io::Result<Said> {
+    finish_with(command, None, limit)
+}
+
+/// The same with something for the program to read.
+pub fn finish_with(mut command: Command, input: Option<String>, limit: Option<Duration>) -> io::Result<Said> {
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    if let (Some(input), Some(mut to)) = (input, child.stdin.take()) {
+        // A program that doesn't want it closes its side, which is no reason to give up
+        std::thread::spawn(move || io::Write::write_all(&mut to, input.as_bytes()));
+    }
     let (out, err) = (child.stdout.take(), child.stderr.take());
     let running = Running(Arc::new(Mutex::new(child)));
     let (over, is_over) = mpsc::channel::<()>();

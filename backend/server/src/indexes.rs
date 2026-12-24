@@ -87,6 +87,11 @@ impl Indexes {
         Ok(index)
     }
 
+    /// Lets go of a repository's index, for good. Whether one was loaded.
+    pub fn close(&self, repo: &str) -> bool {
+        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).remove(repo).is_some()
+    }
+
     /// The number of the index on disk.
     pub fn number(&self, repo: &str) -> Option<u64> {
         Store::open(&self.folder(repo), None).ok().map(|s| s.manifest.generation)

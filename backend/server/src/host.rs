@@ -27,6 +27,43 @@ pub fn is_data_kept(folder: &Path) -> bool {
     folder.ancestors().filter(|a| *a != Path::new("/")).any(|a| points.iter().any(|p| Path::new(p) == a))
 }
 
+/// The folders attached to this container, without the system's and KopiaLens's own.
+pub fn attached_folders(app: &App) -> Vec<String> {
+    const SYSTEM: [&str; 11] = ["/proc", "/sys", "/dev", "/etc", "/run", "/tmp", "/var/run", "/usr", "/lib", "/opt", "/boot"];
+    let is_below = |path: &str, root: &str| path == root || path.strip_prefix(root.trim_end_matches('/')).is_some_and(|rest| rest.starts_with('/'));
+    let own: Vec<String> = [Some(app.own.data.display().to_string()), mount_folder(app)].into_iter().flatten().collect();
+    let mut out: Vec<String> = vec![];
+    for line in std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default().lines() {
+        let Some(point) = line.split(' ').nth(4).map(unescaped).filter(|p| p != "/" && !p.is_empty()) else { continue };
+        let is_ours = SYSTEM.iter().copied().chain(own.iter().map(String::as_str)).any(|r| is_below(&point, r));
+        if !is_ours && !out.contains(&point) && Path::new(&point).is_dir() {
+            out.push(point);
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// The kernel writes spaces and the like as `\\040`.
+fn unescaped(text: &str) -> String {
+    let mut out: Vec<u8> = vec![];
+    let mut rest = text.as_bytes();
+    while let Some((first, after)) = rest.split_first() {
+        let code = after.get(..3).filter(|c| *first == b'\\' && c.iter().all(|d| (b'0'..=b'7').contains(d)));
+        match code.and_then(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 8).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                rest = &after[3..];
+            }
+            None => {
+                out.push(*first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// The computer's memory, and what the container may take of it.
 fn memories() -> (u64, Option<u64>) {
     let mut system = sysinfo::System::new();

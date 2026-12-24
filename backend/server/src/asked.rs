@@ -182,6 +182,16 @@ impl Body {
         out
     }
 
+    /// An object whose fields aren't known beforehand, but all of them texts.
+    pub fn map_of_texts(&mut self, name: &str) -> serde_json::Map<String, Value> {
+        let map = self.map(name);
+        for (key, value) in map.iter().filter(|(_, v)| !v.is_string()) {
+            let place: Vec<Value> = self.at.iter().cloned().chain([json!(name), json!(key)]).collect();
+            self.wrong.push(json!({"type": "string_type", "loc": place, "msg": "Input should be a valid string", "input": value}));
+        }
+        map
+    }
+
     /// An object whose fields aren't known beforehand.
     pub fn map(&mut self, name: &str) -> serde_json::Map<String, Value> {
         match self.field(name) {

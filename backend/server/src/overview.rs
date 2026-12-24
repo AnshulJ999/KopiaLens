@@ -35,7 +35,7 @@ fn is_credential(name: &str) -> bool {
         && (SECRET.contains(&name.as_str()) || ["secret", "password", "token", "credential", "keydata", "storagekey", "sas"].iter().any(|w| name.contains(w)))
 }
 
-fn without_credentials(value: &Value) -> Value {
+pub fn without_credentials(value: &Value) -> Value {
     match value {
         Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), if is_credential(k) { json!("***") } else { without_credentials(v) })).collect::<Map<_, _>>().into(),
         Value::Array(list) => list
@@ -50,7 +50,7 @@ fn without_credentials(value: &Value) -> Value {
     }
 }
 
-fn storage_kind(storage: &str) -> &'static str {
+pub fn storage_kind(storage: &str) -> &'static str {
     match storage {
         "filesystem" => "local",
         "sftp" | "webdav" | "rclone" => "network",
@@ -73,7 +73,7 @@ pub fn storage_of(app: &App, repo: &Repo) -> Value {
     storage.clone()
 }
 
-fn described(app: &App, repo: &Repo, sample: Option<&Value>) -> Value {
+pub fn described(app: &App, repo: &Repo, sample: Option<&Value>) -> Value {
     let (all, connection) = (&repo.record, app.kopia.connection(repo));
     let storage = storage_of(app, repo);
     let kind = storage["type"].as_str().unwrap_or_default();

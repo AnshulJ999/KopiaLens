@@ -11,6 +11,7 @@ mod backups;
 mod checkin;
 mod churn;
 mod coexist;
+mod connecting;
 mod cron;
 mod dashboard;
 mod deletes;
@@ -202,6 +203,11 @@ impl App {
     /// What a folder takes on disk, if that can be found out quickly.
     pub fn folder_size(&self, path: &str) -> Option<u64> {
         disk::size_now(self, path)
+    }
+
+    /// The made-up folder of kopia's connections that sample data shows.
+    pub fn sample_config_folder(&self) -> String {
+        kopia::sample_folder()
     }
 
     /// The desktop app is to start this server anew.
@@ -437,6 +443,20 @@ fn routes() -> Router<Shared> {
         .route("/api/notify/profile/test", write(notify::test))
         .route("/api/notify/profile/delete", write(notify::delete))
         .route("/api/notify/webhook/test", write(notify::test_webhook))
+        .route("/api/setup/kopia", get(ours(connecting::programs)).post(ours(connecting::choose_program)).fallback(pass_on))
+        .route("/api/setup/providers", read(connecting::providers))
+        .route("/api/setup/detect-configs", read(connecting::detect))
+        .route("/api/setup/probe", write(connecting::check))
+        .route("/api/setup/connect", write(connecting::connect))
+        .route("/api/setup/create", write(connecting::create))
+        .route("/api/setup/attach", write(connecting::attach_existing))
+        .route("/api/setup/repos/{repo}", patch(ours(connecting::edit)).merge(delete(ours(connecting::remove_repository))).fallback(pass_on))
+        .route("/api/setup/repos/{repo}/unlock", write(connecting::give_password))
+        .route("/api/setup/repos/{repo}/reconnect", write(connecting::connect_again))
+        .route("/api/setup/repos/{repo}/take-connection", get(ours(connecting::preview_move)).post(ours(connecting::take_over)).fallback(pass_on))
+        .route("/api/setup/repos/{repo}/readonly", write(connecting::read_only))
+        .route("/api/setup/repos/{repo}/summary", read(connecting::summary))
+        .route("/api/setup/repos/{repo}/remove-preview", read(connecting::preview_removal))
         .route("/api/licence", get(ours(licence::show)).post(ours(licence::add)).merge(delete(ours(licence::remove))).fallback(pass_on))
         .route("/api/licence/activate", write(licence::activate))
         .route("/api/licence/renew", write(licence::renew))
@@ -636,6 +656,17 @@ async fn serve() -> std::io::Result<()> {
     let port: u16 = std::env::var("KOPIALENS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7123);
 
     let own = Own::new(&data);
+    // The port comes first: where another copy has it, this one ends without having touched anything
+    let bind = own.started.bind.clone();
+    let listener = match tokio::net::TcpListener::bind((bind.as_str(), port)).await {
+        Ok(listener) => listener,
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            tracing::warn!("port {port} is already in use (another KopiaLens, or another program): this one ends. Set another port in Settings > Advanced, or KOPIALENS_PORT.");
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
+    own.record_server(port);
     if std::env::var_os("KOPIALENS_STAND_IN").is_some() {
         logging::no_files();
     } else {
@@ -695,7 +726,12 @@ async fn serve() -> std::io::Result<()> {
     checkin::begin(&app);
     {
         let app = app.clone();
-        tokio::task::spawn_blocking(move || mounts::look_after(&app));
+        tokio::task::spawn_blocking(move || {
+            mounts::look_after(&app);
+            if !app.is_demo && app.stand_in.is_none() {
+                connecting::look_at_storages(&app);
+            }
+        });
     }
     if !app.is_demo {
         let app = app.clone();
@@ -704,11 +740,9 @@ async fn serve() -> std::io::Result<()> {
     let taking = indexes.clone();
     tokio::task::spawn_blocking(move || taking.take_over());
 
-    let bind = app.own.started.bind.clone();
     if !kopialens_state::reach::is_here(&bind) && bind != "localhost" && !app.own.accounts.needed() && app.own.started.access != kopialens_state::reach::Access::Addresses {
         tracing::warn!("listening on {bind} without signing in: anybody who reaches port {port} can browse the backups and delete from them");
     }
-    let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await?;
     tracing::info!("listening on http://{bind}:{port}");
     let service = routes()
         .layer(tower_http::compression::CompressionLayer::new())

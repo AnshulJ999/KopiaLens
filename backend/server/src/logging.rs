@@ -86,6 +86,7 @@ pub fn begin() {
 
 /// Starts writing the files. Not while another server writes them.
 pub fn write_files(own: &Own) {
+    crate::run::keep_kopia_logs_in(own.data.join("logs").join("kopia"));
     let folder = own.data.join("logs").join("app");
     let files = Files {
         usual: LogFile::new(folder.join("kopialens.log"), own.vault.clone(), LARGEST, OLDER),

@@ -42,28 +42,22 @@ fn places(chosen: &str) -> Vec<(PathBuf, &'static str)> {
     }
     let on_path = std::env::var_os("PATH").and_then(|all| std::env::split_paths(&all).map(|f| f.join(NAME)).find(|f| f.is_file()));
     out.extend(on_path.map(|p| (p, "PATH")));
-    let in_ui = Path::new("KopiaUI").join("resources").join("server").join(NAME);
-    let (usual, with_ui): (Vec<PathBuf>, Vec<PathBuf>) = if cfg!(windows) {
+    let usual: Vec<PathBuf> = if cfg!(windows) {
         let (programs, local) = (folder("ProgramFiles").unwrap_or_default(), folder("LOCALAPPDATA").unwrap_or_default());
-        (
-            vec![
-                programs.join("kopia").join(NAME),
-                local.join("Microsoft").join("WinGet").join("Links").join(NAME),
-                home().join("scoop").join("shims").join(NAME),
-                folder("ProgramData").unwrap_or_default().join("chocolatey").join("bin").join(NAME),
-                home().join("go").join("bin").join(NAME),
-            ],
-            [Some(programs), folder("ProgramFiles(x86)"), Some(local.clone()), Some(local.join("Programs"))].into_iter().flatten().map(|f| f.join(&in_ui)).collect(),
-        )
+        vec![
+            programs.join("kopia").join(NAME),
+            local.join("Microsoft").join("WinGet").join("Links").join(NAME),
+            home().join("scoop").join("shims").join(NAME),
+            folder("ProgramData").unwrap_or_default().join("chocolatey").join("bin").join(NAME),
+            home().join("go").join("bin").join(NAME),
+        ]
     } else if cfg!(target_os = "macos") {
-        let app = "Applications/KopiaUI.app/Contents/Resources/server/kopia";
-        (vec!["/opt/homebrew/bin/kopia".into(), "/usr/local/bin/kopia".into(), home().join(".local/bin/kopia")], vec![Path::new("/").join(app), home().join(app)])
+        vec!["/opt/homebrew/bin/kopia".into(), "/usr/local/bin/kopia".into(), home().join(".local/bin/kopia")]
     } else {
-        let usual = ["/usr/bin/kopia", "/usr/local/bin/kopia", "/snap/bin/kopia"].map(PathBuf::from);
-        (usual.into_iter().chain([home().join(".local/bin/kopia"), "/opt/kopia/kopia".into()]).collect(), vec!["/opt/KopiaUI/resources/server/kopia".into()])
+        ["/usr/bin/kopia", "/usr/local/bin/kopia", "/snap/bin/kopia"].map(PathBuf::from).into_iter().chain([home().join(".local/bin/kopia"), "/opt/kopia/kopia".into()]).collect()
     };
     out.extend(usual.into_iter().map(|p| (p, "install location")));
-    out.extend(with_ui.into_iter().map(|p| (p, "KopiaUI")));
+    out.extend(in_kopiaui().into_iter().map(|p| (p, "KopiaUI")));
     let key = |p: &Path| if cfg!(windows) { p.to_string_lossy().to_lowercase() } else { p.to_string_lossy().into_owned() };
     let mut seen = std::collections::HashSet::new();
     out.retain(|(p, _)| seen.insert(key(p)));
@@ -72,7 +66,17 @@ fn places(chosen: &str) -> Vec<(PathBuf, &'static str)> {
 
 /// The kopia inside each KopiaUI that could be installed.
 fn in_kopiaui() -> Vec<PathBuf> {
-    places("").into_iter().filter(|(_, source)| *source == "KopiaUI").map(|(p, _)| p).collect()
+    let folder = |name: &str| variable(name).map(PathBuf::from);
+    if cfg!(windows) {
+        let local = folder("LOCALAPPDATA");
+        let all = [folder("ProgramFiles"), folder("ProgramFiles(x86)"), local.clone(), local.map(|l| l.join("Programs"))];
+        all.into_iter().flatten().map(|f| f.join("KopiaUI").join("resources").join("server").join(NAME)).collect()
+    } else if cfg!(target_os = "macos") {
+        let app = "Applications/KopiaUI.app/Contents/Resources/server/kopia";
+        vec![Path::new("/").join(app), folder("HOME").unwrap_or_default().join(app)]
+    } else {
+        vec!["/opt/KopiaUI/resources/server/kopia".into()]
+    }
 }
 
 /// Whether KopiaUI is installed and keeps its connections in kopia's own folder. One with a folder `repositories`
@@ -123,6 +127,28 @@ fn compared(version: &str) -> &'static str {
     }
 }
 
+/// What a program says to `--version`, in its first word.
+fn version_of(file: &Path) -> Result<(bool, String), String> {
+    let said =
+        crate::run::finish(crate::run::command(&file.display().to_string(), &["--version".to_owned()]), Some(std::time::Duration::from_secs(20))).map_err(|e| e.to_string())?;
+    let text = if said.out.trim().is_empty() { said.err } else { said.out };
+    Ok((said.code == Some(0), text.trim().to_owned()))
+}
+
+/// Whether a file is kopia: it has to run and to tell a version.
+pub fn check(file: &Path) -> Result<(), String> {
+    if !file.is_file() {
+        return Err("That file does not exist.".into());
+    }
+    let (is_ok, text) = version_of(file).map_err(|e| format!("That file could not be run: {e}"))?;
+    if !is_ok || text.is_empty() {
+        return Err(if text.is_empty() { "That file ended with an error.".into() } else { text.chars().take(200).collect() });
+    }
+    let word = text.split_whitespace().next().unwrap_or_default();
+    let is_version = word.split_once('.').is_some_and(|(a, b)| !a.is_empty() && a.bytes().all(|c| c.is_ascii_digit()) && b.starts_with(|c: char| c.is_ascii_digit()));
+    if is_version { Ok(()) } else { Err("That file did not report a kopia version - is it the kopia program?".into()) }
+}
+
 fn can_run(file: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -169,6 +195,28 @@ impl Finder {
             }
             Err(e) => tracing::warn!("kopia couldn't be asked for its version: {e}"),
         }
+    }
+
+    /// The next question looks for it anew.
+    pub fn forget(&self) {
+        *self.found.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// Every place that is looked at.
+    pub fn searched(&self, settings: &Settings) -> Value {
+        places(&settings.text("kopia_path")).iter().map(|(p, s)| json!({"path": p, "source": s})).collect()
+    }
+
+    /// Every kopia there is, with its version. Starts each of them.
+    pub fn inventory(&self, settings: &Settings) -> Vec<Value> {
+        let used = self.find(settings).map(|f| f.path);
+        let all: Vec<_> = places(&settings.text("kopia_path")).into_iter().filter(|(p, _)| p.is_file()).collect();
+        let versions: Vec<String> =
+            all.iter().map(|(p, _)| version_of(p).map_or(String::new(), |(_, t)| t.split_whitespace().next().unwrap_or_default().chars().take(40).collect())).collect();
+        let newest = versions.iter().filter_map(|v| numbers(v)).max();
+        let first = versions.iter().position(|v| newest.is_some() && numbers(v) == newest);
+        let one = |(i, (path, source)): (usize, &(PathBuf, &'static str))| json!({"path": path, "source": source, "version": versions[i], "in_use": used.as_ref() == Some(path), "newest": first == Some(i)});
+        all.iter().enumerate().map(one).collect()
     }
 
     /// What the screens show. Sample data has no kopia behind it and says nothing about this computer's.

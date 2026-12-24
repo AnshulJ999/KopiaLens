@@ -96,6 +96,14 @@ impl Own {
         }
     }
 
+    /// `server.json`: this server's process and port, by which the desktop app tells it from another program.
+    pub fn record_server(&self, port: u16) {
+        let text = serde_json::json!({"pid": std::process::id(), "port": port}).to_string();
+        if let Err(e) = std::fs::create_dir_all(&self.data).and_then(|()| kopialens_state::files::save(&self.data.join("server.json"), text.as_bytes())) {
+            tracing::warn!("server.json couldn't be written: {e}");
+        }
+    }
+
     /// Takes the first account from the environment, once, and tells the owner of a new server its setup code.
     pub fn begin(&self) {
         // Reading them first sets damaged files aside, so that none of them ends up in a copy

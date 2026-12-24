@@ -24,7 +24,7 @@ pub const PASTED: usize = 8000;
 pub const RUN: usize = 32000;
 /// The code of an answer that took too long.
 pub const LATE: i32 = -9;
-const NOT_FOUND: &str = "kopia was not found. Install Kopia or KopiaUI, or set the path to the kopia program in Settings (see the Kopia setup section).";
+pub const NOT_FOUND: &str = "kopia was not found. Install Kopia or KopiaUI, or set the path to the kopia program in Settings (see the Kopia setup section).";
 /// Commands that only read, by their first words. Nothing else goes through `Kopia::read`.
 const READ_ONLY: [&[&str]; 17] = [
     &["repository", "status"],
@@ -147,6 +147,11 @@ impl Kopia {
         samples.insert(repo.to_owned(), Arc::clone(&answers));
         Ok(answers)
     }
+}
+
+/// The folder of the connection that sample data shows.
+pub fn sample_folder() -> String {
+    SAMPLE_CONFIG.rsplit_once(['\\', '/']).map_or(String::new(), |(folder, _)| folder.to_owned())
 }
 
 /// Runs a whole command to its end. One that can't be started or takes too long is an answer too.

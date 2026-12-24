@@ -41,7 +41,7 @@ pub fn kopia_folder() -> Option<PathBuf> {
     apps_folder().map(|f| f.join("kopia"))
 }
 
-fn blinkdisk_folder() -> Option<PathBuf> {
+pub fn blinkdisk_folder() -> Option<PathBuf> {
     apps_folder().map(|f| f.join("blinkdisk").join("vaults"))
 }
 
@@ -59,7 +59,7 @@ pub fn read_connection(file: &Path) -> Value {
 }
 
 /// A path in a form that two spellings of it share.
-fn same(path: &str) -> String {
+pub fn same(path: &str) -> String {
     let whole = std::path::absolute(path).map_or_else(|_| path.to_owned(), |p| p.display().to_string());
     if cfg!(windows) { whole.replace('/', "\\").to_lowercase() } else { whole }
 }
@@ -370,6 +370,14 @@ impl View {
             "kopiaui_autostart": self.starts_kopiaui, "blinkdisk_vault": path(&self.vault), "blinkdisk": self.is_blinkdisk, "engine": self.engine, "conflict": self.conflict,
             "owner": owner, "owner_is_us": owner.filter(|o| !o.is_empty() && !self.identity.is_empty()).map(|o| o == self.identity),
         })
+    }
+
+    /// The apps besides KopiaLens that run on exactly this file, as they are called.
+    pub fn others_on(&self, file: &Path) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = self.running.iter().filter(|r| r.0 != "kopialens" && is_same_file(&r.2, file)).map(|r| label(r.0)).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// The first app besides KopiaLens that runs on it, as it is called.
