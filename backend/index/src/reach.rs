@@ -161,6 +161,19 @@ pub struct Figures {
     pub only_here: u64,
 }
 
+/// The figures of a source's snapshots, and what the source takes in all.
+#[derive(Clone, Default, Debug)]
+pub struct SourceFigures {
+    /// The newest first.
+    pub snapshots: Vec<Figures>,
+    /// Bytes of everything any of its snapshots holds, each content once.
+    pub packed: u64,
+    /// Bytes of that which no other source uses.
+    pub alone: u64,
+    /// Bytes of everything the newest snapshot holds.
+    pub newest: u64,
+}
+
 /// Works out figures for one source after another. What all of them need is loaded once.
 pub struct Figuring<'a> {
     index: &'a Index,
@@ -198,15 +211,15 @@ impl<'a> Figuring<'a> {
 
     /// Snapshots of one source that stand for all it has, the newest first. The index can still know some that
     /// were deleted since; those would take the credit for what they brought in.
-    pub fn of(&self, snapshots: &[usize]) -> Vec<Figures> {
+    pub fn of(&self, snapshots: &[usize]) -> SourceFigures {
         figures(self, snapshots)
     }
 }
 
-fn figures(work: &Figuring, snapshots: &[usize]) -> Vec<Figures> {
+fn figures(work: &Figuring, snapshots: &[usize]) -> SourceFigures {
     let (index, history, spans) = (work.index, work.history, &work.spans);
     let count = snapshots.len();
-    let mut out = vec![Figures::default(); count];
+    let mut out = SourceFigures { snapshots: vec![Figures::default(); count], ..Default::default() };
     let roots: Vec<u32> = snapshots.iter().map(|s| index.snapshots.root[*s]).collect();
     if roots.iter().all(|r| *r == NONE) {
         return out;
@@ -243,9 +256,17 @@ fn figures(work: &Figuring, snapshots: &[usize]) -> Vec<Figures> {
     }
 
     let mut add = |packed: u32, sources: u32, (newest, oldest): (u32, u32)| {
-        out[oldest as usize].brought_in += packed as u64;
-        if newest == oldest && sources <= 1 {
-            out[oldest as usize].only_here += packed as u64;
+        let packed = packed as u64;
+        out.packed += packed;
+        if newest == 0 {
+            out.newest += packed;
+        }
+        out.snapshots[oldest as usize].brought_in += packed;
+        if sources <= 1 {
+            out.alone += packed;
+            if newest == oldest {
+                out.snapshots[oldest as usize].only_here += packed;
+            }
         }
     };
     // Each content counts once, and its span is wiped for the next source while it is read
@@ -280,7 +301,7 @@ fn figures(work: &Figuring, snapshots: &[usize]) -> Vec<Figures> {
         }
     }
     let mut sum = 0i128;
-    for (f, c) in out.iter_mut().zip(change) {
+    for (f, c) in out.snapshots.iter_mut().zip(change) {
         sum += c;
         f.packed = u64::try_from(sum).unwrap_or(0);
     }

@@ -139,6 +139,9 @@ pub struct Rows {
     /// Where each row's different contents begin in `contents`; one more than there are rows.
     pub contents_of: Vec<u32>,
     pub contents: Vec<u32>,
+    /// When each of them first was at its path, as a place in the list of dates. Only filled when an index is
+    /// made; [`crate::index::Index::first_there`] loads it.
+    pub contents_first: Vec<u32>,
     /// Microseconds since 1970, UTC, sorted.
     pub dates: Vec<i64>,
 }
@@ -284,6 +287,7 @@ struct Block {
     versions: Vec<u32>,
     contents_of: Vec<u32>,
     contents: Vec<u32>,
+    contents_first: Vec<u32>,
 }
 
 /// Finds every file that was ever at a path. `earlier` are first dates that no snapshot can give any
@@ -305,7 +309,7 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
         .map(|b| {
             let mut out = Block::default();
             let mut seen: Vec<Seen> = vec![];
-            let mut contents: Vec<u32> = vec![];
+            let mut contents: Vec<(u32, u32)> = vec![];
             for path in b * STEP..((b + 1) * STEP).min(paths) {
                 seen.clear();
                 for p in &places[first_place[path] as usize..first_place[path + 1] as usize] {
@@ -321,10 +325,11 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
                     let (name, source, newest, _, object) = versions[0];
                     let oldest = versions.iter().map(|v| v.3).max().unwrap_or(newest);
                     let snaps = snapshots.first[source as usize];
+                    // Each content once, with the oldest snapshot that holds it here
                     contents.clear();
-                    contents.extend(versions.iter().map(|v| v.4));
-                    contents.sort_unstable();
-                    contents.dedup();
+                    contents.extend(versions.iter().map(|v| (v.4, v.3)));
+                    contents.sort_unstable_by_key(|c| (c.0, std::cmp::Reverse(c.1)));
+                    contents.dedup_by_key(|c| c.0);
                     out.name.push(name);
                     out.source.push(source);
                     out.object.push(object);
@@ -333,7 +338,8 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
                     out.first_seen.push(snapshot_date[(snaps + oldest) as usize]);
                     out.versions.push(versions.len() as u32);
                     out.contents_of.push(contents.len() as u32);
-                    out.contents.extend_from_slice(&contents);
+                    out.contents.extend(contents.iter().map(|c| c.0));
+                    out.contents_first.extend(contents.iter().map(|c| snapshot_date[(snaps + c.1) as usize]));
                 }
                 out.files.push((out.name.len() - before) as u32);
             }
@@ -363,6 +369,7 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
         versions: Column::new(join(&blocks, |b| &b.versions)),
         contents_of: starts(join(&blocks, |b| &b.contents_of).into_iter()),
         contents: join(&blocks, |b| &b.contents),
+        contents_first: join(&blocks, |b| &b.contents_first),
         dates,
     }
 }

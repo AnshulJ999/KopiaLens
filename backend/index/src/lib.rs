@@ -3,6 +3,7 @@
 //! made for the questions KopiaLens asks, and knows nothing about web requests.
 
 pub mod browse;
+pub mod churn;
 pub mod column;
 pub mod error;
 pub mod groups;

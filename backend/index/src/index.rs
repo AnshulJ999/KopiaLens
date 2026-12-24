@@ -12,7 +12,7 @@ use crate::column::{Column, NONE};
 use crate::error::{Error, Result};
 use crate::history::History;
 use crate::model::{Contents, Paths, Rows, Snapshots, id_text};
-use crate::reach::{Figures, Figuring};
+use crate::reach::{Figuring, SourceFigures};
 use crate::source::{PathRules, Source, separator_of};
 use crate::store::{Manifest, Store};
 use crate::table::{fixed, numbers};
@@ -22,7 +22,7 @@ use crate::text::{Names, extension, lower};
 pub const SHARE_DEPTH: u32 = 4;
 
 /// The snapshots of a source that were asked about last, with their figures.
-type Figured = (Vec<usize>, Arc<Vec<Figures>>);
+type Figured = (Vec<usize>, Arc<SourceFigures>);
 
 pub struct Index {
     pub store: Store,
@@ -44,6 +44,7 @@ pub struct Index {
     extensions: OnceLock<Extensions>,
     path_order: OnceLock<Vec<u32>>,
     history: OnceLock<History>,
+    first_there: OnceLock<Column>,
     id_order: OnceLock<Vec<u64>>,
     figures: Mutex<HashMap<usize, Figured>>,
 }
@@ -95,14 +96,27 @@ impl Index {
             extensions: OnceLock::new(),
             path_order: OnceLock::new(),
             history: OnceLock::new(),
+            first_there: OnceLock::new(),
             id_order: OnceLock::new(),
             figures: Mutex::default(),
         })
     }
 
+    /// When each content of each row first was at its path, as places in the list of dates.
+    pub fn first_there(&self) -> Result<&Column> {
+        if let Some(f) = self.first_there.get() {
+            return Ok(f);
+        }
+        let loaded = self.store.column("row_contents", "first")?;
+        if loaded.len() != self.rows.contents.len() || loaded.max().is_some_and(|d| d as usize >= self.rows.dates.len()) {
+            return Err(Error::Damaged("there isn't one first date per version".into()));
+        }
+        Ok(self.first_there.get_or_init(|| loaded))
+    }
+
     /// What each of these snapshots brought in, takes, and alone holds. Each list stands for all snapshots its
     /// source has, the newest first.
-    pub fn figures(&self, lists: &[(usize, Vec<usize>)]) -> Result<Vec<Arc<Vec<Figures>>>> {
+    pub fn figures(&self, lists: &[(usize, Vec<usize>)]) -> Result<Vec<Arc<SourceFigures>>> {
         let known = |source: usize, snapshots: &Vec<usize>| {
             let figures = self.figures.lock().unwrap_or_else(PoisonError::into_inner);
             figures.get(&source).filter(|f| f.0 == *snapshots).map(|f| f.1.clone())

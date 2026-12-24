@@ -133,6 +133,7 @@ impl Store {
             versions: self.column("rows", "versions")?,
             contents_of: self.starts("rows", "contents")?,
             contents: self.u32s("row_contents", "object")?,
+            contents_first: vec![],
             dates: self.table("dates")?.numbers::<Int64Type>("date", 0)?,
         })
     }
@@ -372,7 +373,7 @@ pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made
                 ("contents", column_u32(counts(&r.contents_of))),
             ],
         ),
-        ("row_contents", vec![("object", column_u32(r.contents.clone()))]),
+        ("row_contents", vec![("object", column_u32(r.contents.clone())), ("first", column_u32(r.contents_first.clone()))]),
         ("dates", vec![("date", column_i64(r.dates.clone()))]),
     ];
     let written: Vec<Result<(String, Vec<String>)>> = tables

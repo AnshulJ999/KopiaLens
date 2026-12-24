@@ -4,6 +4,7 @@
 //! command as a JSON list). That is for previews and tests of an unfinished server only.
 
 mod asked;
+mod churn;
 mod deletes;
 mod indexes;
 mod kopia;
@@ -183,11 +184,20 @@ where
     post(ours(answer)).fallback(pass_on)
 }
 
+/// The version of the API, which other programs check before they use it.
+const API: u32 = 1;
+
+async fn health(_: Shared, _: Asked) -> Answer {
+    sent(serde_json::json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "api": API}))
+}
+
 fn routes() -> Router<Shared> {
     Router::new()
+        .route("/health", read(health))
         .route("/api/actions/batch-detail", write(panels::batch_detail))
         .route("/api/actions/remove-detail", write(deletes::remove_detail))
         .route("/api/actions/remove-plan", for_jobs(deletes::remove_plan))
+        .route("/api/churn", read(churn::churn))
         .route("/api/delete/plan", write(deletes::plan))
         .route("/api/delete/stats", write(deletes::stats))
         .route("/api/prune/plan", for_jobs(pruning::plan))

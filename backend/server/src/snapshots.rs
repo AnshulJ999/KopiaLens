@@ -26,20 +26,32 @@ const GB: f64 = 1_000_000_000.0;
 const PATHS_LOOKED_UP: usize = 25;
 const FOLDERS_COUNTED: usize = 100;
 
+/// Each source's snapshots that are both listed and in the index, the newest first.
+fn listed_in(index: &Index, listing: &Listing, sources: &[String]) -> Vec<(usize, Vec<usize>)> {
+    let of = |key: &String| {
+        let s = index.find_source(key)?;
+        let listed: HashSet<&str> = listing.get(key)?.iter().map(|s| s.id.as_str()).collect();
+        Some((s, index.snapshots.of(s).filter(|i| listed.contains(index.snapshots.id[*i].as_str())).collect()))
+    };
+    sources.iter().filter_map(of).collect()
+}
+
 /// Each source's listed snapshots by id, with their figures. Those the index doesn't know have none.
 fn figures_of(index: &Index, listing: &Listing, sources: &[String]) -> Result<Vec<HashMap<String, Figures>>, Refusal> {
-    let lists: Vec<(usize, Vec<usize>)> = sources
-        .iter()
-        .filter_map(|key| {
-            let s = index.find_source(key)?;
-            let listed: HashSet<&str> = listing.get(key)?.iter().map(|s| s.id.as_str()).collect();
-            Some((s, index.snapshots.of(s).filter(|i| listed.contains(index.snapshots.id[*i].as_str())).collect()))
-        })
-        .collect();
+    let lists = listed_in(index, listing, sources);
     let figures = index.figures(&lists)?;
+    let ids = |list: &[usize]| list.iter().map(|i| index.snapshots.id[*i].clone()).collect::<Vec<_>>();
     let mut by_source: HashMap<usize, HashMap<String, Figures>> =
-        lists.iter().zip(figures).map(|((s, list), f)| (*s, list.iter().map(|i| index.snapshots.id[*i].clone()).zip(f.iter().copied()).collect())).collect();
+        lists.iter().zip(figures).map(|((s, list), f)| (*s, ids(list).into_iter().zip(f.snapshots.iter().copied()).collect())).collect();
     Ok(sources.iter().map(|key| index.find_source(key).and_then(|s| by_source.remove(&s)).unwrap_or_default()).collect())
+}
+
+/// Bytes everything a source's snapshots hold takes, for every source.
+pub fn packed_by_source(index: &Index, listing: &Listing) -> Result<HashMap<String, u64>, Refusal> {
+    let keys: Vec<String> = listing.keys().into_iter().map(str::to_owned).collect();
+    let lists = listed_in(index, listing, &keys);
+    let figures = index.figures(&lists)?;
+    Ok(lists.iter().zip(figures).map(|((s, _), f)| (index.sources[*s].key.clone(), f.packed)).collect())
 }
 
 /// Two decimals, as a number.
