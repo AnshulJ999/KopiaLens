@@ -7880,6 +7880,7 @@ export interface components {
             actor?: string | null;
             note?: string;
             freed?: components["schemas"]["FreedSpace"] | null;
+            not_restored?: components["schemas"]["NotRestored"];
             level?: {
                 [key: string]: unknown;
             };
@@ -7932,6 +7933,7 @@ export interface components {
             actor?: string | null;
             note?: string;
             freed?: components["schemas"]["FreedSpace"] | null;
+            not_restored?: components["schemas"]["NotRestored"];
             level?: {
                 [key: string]: unknown;
             };
@@ -8455,6 +8457,22 @@ export interface components {
             /** @constant */
             found: false;
         };
+        /** @description What a restore had to leave out. */
+        NotRestored: {
+            count: number;
+            folders: number;
+            /** @description Only for one job that is followed, and the first ones where there are many. */
+            items?: components["schemas"]["NotRestoredItem"][];
+        };
+        NotRestoredItem: {
+            path: string;
+            /** @description A folder stands for everything in it. */
+            is_dir: boolean;
+            /** @enum {string} */
+            why: "unreadable" | "full" | "in_use" | "denied" | "name" | "other";
+            /** @description Kopia's own words. */
+            said: string;
+        };
         NotificationProfile: {
             name: string;
             type: string;
@@ -8964,6 +8982,8 @@ export interface components {
             commands: string[][];
             /** @constant */
             executes: false;
+            /** @description Snapshots nobody can look into. */
+            unknown?: number;
         };
         QueuedIndex: {
             repo: string;
@@ -9356,6 +9376,9 @@ export interface components {
             different_paths?: string[];
             extra_paths?: string[];
             bad_paths?: string[];
+            /** @description Folders that can't be read from the backup, each with everything in it. */
+            unreadable?: number;
+            unreadable_paths?: string[];
             capped?: boolean;
             /** @constant */
             archive?: true;
@@ -9378,6 +9401,7 @@ export interface components {
             bad_names: number;
             capped: boolean;
             extra_unchecked: boolean;
+            unreadable?: number;
         };
         RestoredSetting: {
             id: string;
@@ -10622,6 +10646,8 @@ export type NewSnapshotPolicy = components['schemas']['NewSnapshotPolicy'];
 export type NewSnapshotRefused = components['schemas']['NewSnapshotRefused'];
 export type NoSavedSimulation = components['schemas']['NoSavedSimulation'];
 export type NotFound = components['schemas']['NotFound'];
+export type NotRestored = components['schemas']['NotRestored'];
+export type NotRestoredItem = components['schemas']['NotRestoredItem'];
 export type NotificationProfile = components['schemas']['NotificationProfile'];
 export type NotificationProfiles = components['schemas']['NotificationProfiles'];
 export type Ok = components['schemas']['Ok'];

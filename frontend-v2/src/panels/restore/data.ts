@@ -34,7 +34,7 @@ export const PRESETS = {
 export type Preset = keyof typeof PRESETS | "custom";
 
 export const OPTIONS: Options = {
-  restore_owners: true, restore_permissions: true, restore_times: true, ignore_errors: false, write_files_atomically: false, write_sparse_files: false, ignore_permission_errors: true,
+  restore_owners: true, restore_permissions: true, restore_times: true, ignore_errors: true, write_files_atomically: false, write_sparse_files: false, ignore_permission_errors: true,
   parallel: 8, shallow: "", shallow_minsize_kb: "", zip_uncompressed: false, ...PRESETS.safe,
 };
 export const presetOf = (options: Options): Preset =>

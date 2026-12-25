@@ -13,6 +13,20 @@
   "failedCount_one": "{{count}} failed",
   "failedCount_other": "{{count}} failed",
   "finished": "Finished",
+  "finishedWithout_one": "Finished, {{shown}} item couldn't be restored",
+  "finishedWithout_other": "Finished, {{shown}} items couldn't be restored",
+  "notRestored": {
+    "title": "Not restored",
+    "first": "first {{shown}} listed",
+    "folder": "whole folder",
+    "why": {
+      "unreadable": "Can't be read from the backup",
+      "full": "The disk is full",
+      "in_use": "Open in another program",
+      "denied": "No permission to write here",
+      "name": "This computer can't use the name"
+    }
+  },
   "stopped": "Stopped",
   "failed": "Failed",
   "elapsed": "elapsed {{time}}",

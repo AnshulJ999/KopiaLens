@@ -51,6 +51,7 @@ winresource = { version = "0.1", default-features = false }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+known-folders = "1.4"
 socket2 = "0.6.7"
 windows-registry = "0.6"
 

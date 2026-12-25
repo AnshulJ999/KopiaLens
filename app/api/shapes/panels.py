@@ -125,6 +125,8 @@ class PurgePlan(TypedDict):
     items: list[PurgeItem]
     commands: list[list[str]]
     executes: Literal[False]
+    unknown: NotRequired[int]
+    """Snapshots nobody can look into."""
 
 
 # ---- Folder --------------------------------------------------------------------------------

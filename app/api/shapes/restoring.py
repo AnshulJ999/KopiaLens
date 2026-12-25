@@ -36,6 +36,9 @@ class RestoreItemPlan(TypedDict):
     different_paths: NotRequired[list[str]]
     extra_paths: NotRequired[list[str]]
     bad_paths: NotRequired[list[str]]
+    unreadable: NotRequired[int]
+    """Folders that can't be read from the backup, each with everything in it."""
+    unreadable_paths: NotRequired[list[str]]
     capped: NotRequired[bool]
     archive: NotRequired[Literal[True]]
 
@@ -50,6 +53,7 @@ class RestoreTotals(TypedDict):
     bad_names: int
     capped: bool
     extra_unchecked: bool
+    unreadable: NotRequired[int]
 
 
 class RestorePlan(TypedDict):

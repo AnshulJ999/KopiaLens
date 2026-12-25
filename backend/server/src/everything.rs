@@ -132,6 +132,21 @@ pub fn children(app: &App, folder: &str) -> Vec<Entry> {
     rows(&said).into_iter().filter_map(entry).collect()
 }
 
+/// The files, or the folders, below a folder whose name fits a regular expression, in either case, the biggest first.
+/// Everything lists files before folders, whatever their size, so a limit on both together would drop the folders.
+pub fn find_named(app: &App, root: &str, expression: &str, is_folder: bool, most: usize) -> Vec<Hit> {
+    let (most, kind) = (most.max(1).to_string(), if is_folder { "folder:" } else { "file:" });
+    hits(&ask(app, &["-path", root, "-csv", "-full-path-and-name", "-size", "-attributes", "-size-format", "1", "-sort", "size-descending", "-n", &most, kind, "-r", expression]))
+}
+
+fn hits(said: &str) -> Vec<Hit> {
+    let hit = |r: Vec<String>| {
+        let [path, size, attributes, ..] = r.as_slice() else { return None };
+        Some(Hit { path: path.clone(), is_folder: attributes.contains('D'), size: Some(size.parse().unwrap_or(0)) })
+    };
+    rows(said).into_iter().filter_map(hit).collect()
+}
+
 /// Everything below a folder whose name fits, the biggest first.
 pub fn find(app: &App, root: &str, name: &str, only_folders: bool, most: usize) -> Vec<Hit> {
     let most = most.max(1).to_string();
@@ -140,9 +155,5 @@ pub fn find(app: &App, root: &str, name: &str, only_folders: bool, most: usize) 
         args.push("folder:");
     }
     args.push(name);
-    let hit = |r: Vec<String>| {
-        let [path, size, attributes, ..] = r.as_slice() else { return None };
-        Some(Hit { path: path.clone(), is_folder: attributes.contains('D'), size: Some(size.parse().unwrap_or(0)) })
-    };
-    rows(&ask(app, &args)).into_iter().filter_map(hit).collect()
+    hits(&ask(app, &args))
 }

@@ -120,10 +120,8 @@ fn saved_password(file: &Path) -> Option<String> {
     let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();
     let name = file.file_name()?.to_string_lossy().into_owned();
     beside.or_else(|| {
-        spellings(file).iter().find_map(|path| {
-            let code: String = Sha256::digest(path.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
-            keychain::of_another_program(&format!("{name}-{code}"), &user)
-        })
+        let code = |path: &str| Sha256::digest(path.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
+        keychain::of_another_program(spellings(file).iter().map(|path| format!("{name}-{}", code(path))).collect(), user)
     })
 }
 

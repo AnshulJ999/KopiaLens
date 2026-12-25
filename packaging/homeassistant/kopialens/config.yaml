@@ -44,6 +44,7 @@ privileged:
 # The index is rebuilt from the repositories, so Home Assistant backups leave it out (the patterns
 # match the end of the full path: "*_kopialens/" pins them to this add-on's data folder itself).
 backup_exclude:
+  - "*_kopialens/engine"
   - "*_kopialens/repo[0-9]*"
   - "*_kopialens/bz"
   - "*_kopialens/cache"

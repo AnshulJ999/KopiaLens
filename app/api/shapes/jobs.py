@@ -17,6 +17,23 @@ class FreedSpace(TypedDict):
     freed: int
 
 
+class NotRestoredItem(TypedDict):
+    path: str
+    is_dir: bool
+    """A folder stands for everything in it."""
+    why: Literal["unreadable", "full", "in_use", "denied", "name", "other"]
+    said: str
+    """Kopia's own words."""
+
+
+class NotRestored(TypedDict):
+    """What a restore had to leave out."""
+    count: int
+    folders: int
+    items: NotRequired[list[NotRestoredItem]]
+    """Only for one job that is followed, and the first ones where there are many."""
+
+
 class DryRunSummary(TypedDict, total=False):
     entries: int
     snapshots: int
@@ -77,6 +94,7 @@ class Job(TypedDict):
     actor: NotRequired[str | None]
     note: NotRequired[str]
     freed: NotRequired[FreedSpace | None]
+    not_restored: NotRequired[NotRestored]
     level: NotRequired[dict[str, Any]]
     server_task: NotRequired[str]
     snapshot_id: NotRequired[str | None]

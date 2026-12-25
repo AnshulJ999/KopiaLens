@@ -547,13 +547,23 @@ pub fn count(app: &App, path: &str) -> Value {
 
 /// Who answers, and why nobody does.
 pub fn status(app: &App, is_new: bool) -> Value {
+    if app.is_demo { status_for(app, true) } else { status_now(app, is_new) }
+}
+
+/// The same for a question about sample data, which is never looked for on the disk.
+pub fn status_for(app: &App, is_sample: bool) -> Value {
     let limit = short_limit(app).as_secs_f64();
-    if app.is_demo {
+    if app.is_demo || is_sample {
         return json!({
             "mode": "off", "provider": null, "available": false, "everything": {"supported": cfg!(windows), "installed": null, "running": null},
             "note": "Sample data isn't on this computer's disk.", "scan_budget": limit, "scans": [],
         });
     }
+    status_now(app, false)
+}
+
+fn status_now(app: &App, is_new: bool) -> Value {
+    let limit = short_limit(app).as_secs_f64();
     let kept = held(&app.disk.state).clone().filter(|(at, _)| !is_new && at.elapsed() < STATE);
     let mut out = kept.map_or_else(
         || {
@@ -708,6 +718,21 @@ pub fn size_now(app: &App, path: &str) -> Option<u64> {
     }
 }
 
+/// The size and the files of a whole folder, counted now unless that is known.
+pub fn whole(app: &App, path: &str) -> (Option<u64>, Option<u64>) {
+    match provider(app) {
+        None => (None, None),
+        Some(Provider::Everything) => (everything::size(app, path), everything::count(app, path)),
+        Some(Provider::Scan) => {
+            if app.disk.counted(app, path).is_none() {
+                let limit = short_limit(app);
+                count_of(app, path, Lane::Short, limit, 0, false, "measure").wait(limit + Duration::from_secs(35));
+            }
+            app.disk.counted(app, path).map_or((None, None), |c| (Some(c.size), Some(c.files)))
+        }
+    }
+}
+
 /// Something a search found.
 pub struct Hit {
     pub path: String,
@@ -796,24 +821,39 @@ pub struct Drive {
     pub place: Option<Place>,
 }
 
-/// This computer's fixed drives or mounted folders, then the places somebody added.
-pub fn drives(app: &App) -> Vec<Drive> {
-    if app.is_demo {
-        return vec![];
-    }
-    let disks = sysinfo::Disks::new_with_refreshed_list();
-    let used = |d: &sysinfo::Disk| d.total_space().saturating_sub(d.available_space());
+fn used(disk: &sysinfo::Disk) -> u64 {
+    disk.total_space().saturating_sub(disk.available_space())
+}
+
+/// This computer's fixed drives or mounted folders: the path, and bytes used and in all.
+fn own_drives(app: &App, disks: &sysinfo::Disks) -> Vec<(String, u64, u64)> {
     let is_a_users = |path: &Path| {
         let text = path.to_string_lossy();
         // Not a single file a container has mounted, nothing of the system's, and not KopiaLens's own folder
         cfg!(windows) || path.is_dir() && !SYSTEM.iter().any(|s| is_within(&text, s)) && !is_within(&text, &app.own.data.to_string_lossy())
     };
+    let own = disks.iter().filter(|d| !(cfg!(windows) && d.is_removable()) && is_a_users(d.mount_point()));
+    let mut out: Vec<(String, u64, u64)> = own.map(|d| (d.mount_point().display().to_string(), used(d), d.total_space())).collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
+}
+
+/// The same for somebody who picks what to back up, whatever the settings show.
+pub fn all_own_drives(app: &App) -> Vec<Value> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    own_drives(app, &disks).into_iter().map(|(path, used, total)| json!({"path": path, "used": used, "total": total})).collect()
+}
+
+/// This computer's own drives, then the places somebody added.
+pub fn drives(app: &App) -> Vec<Drive> {
+    if app.is_demo {
+        return vec![];
+    }
+    let disks = sysinfo::Disks::new_with_refreshed_list();
     let mut out: Vec<Drive> = vec![];
     if setting(app, "disk_show_local") != false {
-        let own = disks.iter().filter(|d| !(cfg!(windows) && d.is_removable()) && is_a_users(d.mount_point()));
-        out.extend(own.map(|d| Drive { path: d.mount_point().display().to_string(), used: used(d), place: None }));
-        out.sort_by(|a, b| a.path.cmp(&b.path));
-        out.dedup_by(|a, b| a.path == b.path);
+        out.extend(own_drives(app, &disks).into_iter().map(|(path, used, _)| Drive { path, used, place: None }));
     }
     for place in places(app) {
         if !out.iter().any(|d| key(&d.path) == key(&place.path)) {

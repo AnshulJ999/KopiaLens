@@ -187,6 +187,16 @@ impl Body {
         out
     }
 
+    /// Refuses a list that is too long.
+    pub fn at_most(&mut self, name: &str, most: usize) {
+        if let Some(there) = self.field(name).and_then(Value::as_array).map(Vec::len).filter(|n| *n > most) {
+            self.wrong.push(json!({
+                "type": "too_long", "loc": self.place(name), "msg": format!("List should have at most {most} items after validation, not {there}"),
+                "input": self.field(name), "ctx": {"field_type": "List", "max_length": most, "actual_length": there},
+            }));
+        }
+    }
+
     /// An object whose fields aren't known beforehand, but all of them texts.
     pub fn map_of_texts(&mut self, name: &str) -> serde_json::Map<String, Value> {
         let map = self.map(name);

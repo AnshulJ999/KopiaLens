@@ -818,6 +818,39 @@ impl Server {
         self.control.post_to("/api/v1/control/trigger-snapshot", &source_query(source)).map(drop)
     }
 
+    /// Whether a source is being backed up or waits for its turn, and the one that is backed up meanwhile. The server
+    /// takes one folder after another, and asking for one that waits would make a second backup of it.
+    pub fn turn(&self, source: &str) -> Result<(bool, Option<String>), web::Error> {
+        let all = self.control.get("/api/v1/control/sources")?;
+        let all: Vec<(String, &str)> = all["sources"].as_array().into_iter().flatten().map(|s| (source_key(&s["source"]), s["status"].as_str().unwrap_or_default())).collect();
+        let is_on = all.iter().any(|(key, status)| key == source && matches!(*status, "PENDING" | "UPLOADING"));
+        Ok((is_on, all.into_iter().find(|(key, status)| key != source && *status == "UPLOADING").map(|(key, _)| key)))
+    }
+
+    /// The server's tasks that back up a source, also the finished ones it still knows.
+    pub fn backups_of(&self, source: &str) -> Result<Vec<Value>, web::Error> {
+        let start = format!("{source} at ");
+        let all = self.screens.get("/api/v1/tasks")?;
+        let is_its = |t: &&Value| t["kind"] == "Snapshot" && t["description"].as_str().is_some_and(|d| d.starts_with(&start));
+        Ok(all["tasks"].as_array().into_iter().flatten().filter(is_its).cloned().collect())
+    }
+
+    /// Ends a source's next backup when its turn comes: kopia can't take a folder out of its queue. `is_wanted`: somebody
+    /// has asked for it again since.
+    pub fn end_when_it_begins(&self, source: &str, known: &[Value], is_wanted: impl Fn() -> bool) {
+        while !self.is_over() && !self.is_stopping.load(Ordering::Acquire) && !is_wanted() {
+            let Ok(all) = self.backups_of(source) else { return };
+            if let Some(id) = all.iter().find(|t| !known.iter().any(|k| k["id"] == t["id"])).and_then(|t| t["id"].as_str()) {
+                let _ = self.screens.post(&format!("/api/v1/tasks/{id}/cancel"), &json!({}));
+                return;
+            }
+            if !self.turn(source).is_ok_and(|(is_on, _)| is_on) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
     pub fn describe(&self, snapshot: &str, text: &str) -> Result<(), web::Error> {
         self.screens.post("/api/v1/snapshots/edit", &json!({"snapshots": [snapshot], "description": text})).map(drop)
     }

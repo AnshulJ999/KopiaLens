@@ -12,6 +12,8 @@ use keyring::{Entry, Error};
 const SERVICE: &str = "KopiaLens";
 /// On a Linux desktop a question can open a window and wait for a person. Nobody else waits for that longer.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// The same for what another program has saved, over all the names it may have.
+const OTHERS_PATIENCE: Duration = Duration::from_secs(15);
 
 /// One question at a time, so that never two windows open.
 pub struct Keychain {
@@ -117,15 +119,47 @@ impl Keychain {
     }
 }
 
-/// A secret kopia has saved, under the names its own library gives. Nothing where the keychain isn't to be used.
-pub fn of_another_program(item: &str, user: &str) -> Option<String> {
+/// A secret kopia has saved, under one of the names its own library may have given it. Nothing where the keychain isn't
+/// to be used, or where somebody would have to answer a window first: whoever asks can do without it.
+pub fn of_another_program(items: Vec<String>, user: String) -> Option<String> {
     if crate::variable("KOPIALENS_KEYCHAIN").as_deref() == Some("off") {
         return None;
     }
-    let entry = if cfg!(windows) { Entry::new_with_target(&format!("{item}:{user}"), item, user) } else { Entry::new(item, user) };
-    let text = String::from_utf8(entry.ok()?.get_secret().ok()?).ok()?;
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(items.iter().find_map(|item| saved_by_another(item, &user)));
+    });
+    let text = receive.recv_timeout(OTHERS_PATIENCE).inspect_err(|_| tracing::info!("the keychain hasn't answered, so kopia's saved password isn't used")).ok()??;
     let decoded = text.strip_prefix("go-keyring-base64:").and_then(|t| String::from_utf8(BASE64_STANDARD.decode(t).ok()?).ok());
     decoded.or(Some(text)).filter(|secret| !secret.is_empty())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn saved_by_another(item: &str, user: &str) -> Option<String> {
+    let entry = if cfg!(windows) { Entry::new_with_target(&format!("{item}:{user}"), item, user) } else { Entry::new(item, user) };
+    String::from_utf8(entry.ok()?.get_secret().ok()?).ok()
+}
+
+/// macOS lets only the program that saved an entry read it without asking the person, and kopia saves with this one.
+#[cfg(target_os = "macos")]
+fn saved_by_another(item: &str, user: &str) -> Option<String> {
+    use std::process::{Command, Stdio};
+    let mut asked = Command::new("/usr/bin/security")
+        .args(["find-generic-password", "-s", item, "-a", user, "-w"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let until = std::time::Instant::now() + OTHERS_PATIENCE;
+    while asked.try_wait().ok()?.is_none() {
+        if std::time::Instant::now() > until {
+            let _ = asked.kill();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let said = asked.wait_with_output().ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8(said.stdout).ok()?.trim_end_matches('\n').to_owned())
 }
 
 /// `None` where there is no such entry.

@@ -569,7 +569,16 @@ pub fn notify_changes(app: &AppHandle, shell: &Arc<Shell>, state: &Value) {
         if seen.ready && seen.jobs.get(&id).map(String::as_str) == Some("running") {
             let what = if s(&j, "kind_label").is_empty() { "Job" } else { s(&j, "kind_label") };
             match st.as_str() {
-                "done" => out.push((false, format!("{what} finished"), short(s(&j, "label")))),
+                "done" => {
+                    // A restore can be through and still have left something out.
+                    let missing = j.pointer("/not_restored/count").and_then(Value::as_u64).unwrap_or(0);
+                    let about = match missing {
+                        0 => short(s(&j, "label")),
+                        1 => "1 item couldn't be restored.".into(),
+                        n => format!("{n} items couldn't be restored."),
+                    };
+                    out.push((missing > 0, format!("{what} finished"), about));
+                }
                 "failed" => {
                     let detail = if s(&j, "error").is_empty() { s(&j, "label") } else { s(&j, "error") };
                     out.push((true, format!("{what} failed"), short(detail)));
@@ -580,7 +589,12 @@ pub fn notify_changes(app: &AppHandle, shell: &Arc<Shell>, state: &Value) {
         seen.jobs.insert(id, st);
     }
     // Backup engine alerts (backup failed, another app took over, KopiaLens's server stopped).
-    for a in state.get("alerts").and_then(Value::as_array).cloned().unwrap_or_default() {
+    let alerts = state.get("alerts").and_then(Value::as_array).cloned().unwrap_or_default();
+    // A restarted server counts from the beginning.
+    if alerts.iter().filter_map(|a| a.get("id")?.as_i64()).max().unwrap_or(0) < seen.alert {
+        seen.alert = 0;
+    }
+    for a in alerts {
         let id = a.get("id").and_then(Value::as_i64).unwrap_or(0);
         if id <= seen.alert {
             continue;

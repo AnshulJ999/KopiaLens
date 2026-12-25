@@ -488,6 +488,12 @@ impl Server {
         out
     }
 
+    /// An index run is a process of the Python server's worker, or the Rust server started with `--index`.
+    fn is_index_run(p: &sysinfo::Process) -> bool {
+        let is_server = p.name().to_string_lossy().starts_with("kopialens-server");
+        Self::cmdline(p).contains("app.index.worker") || is_server && p.cmd().iter().any(|a| a == "--index")
+    }
+
     /// Ends running index workers on quit, confirmed by command line. A worker reading folders is
     /// first asked to save and stop (the same flag the app's Stop writes) and gets up to a minute;
     /// anything still running after that is killed. The next start records the run as interrupted.
@@ -498,9 +504,7 @@ impl Server {
         for w in self.workers() {
             let Some(pid) = w.get("pid").and_then(Value::as_u64) else { continue };
             let Some(p) = sys.process(Pid::from_u32(pid as u32)) else { continue };
-            let cmd = Self::cmdline(p);
-            let reading = cmd.contains("app.index.worker")
-                && w.get("stage").and_then(Value::as_str) == Some("index");
+            let reading = Self::is_index_run(p) && w.get("stage").and_then(Value::as_str) == Some("index");
             let repo = match w.get("repo") {
                 Some(Value::String(s)) => Some(s.clone()),
                 Some(Value::Number(n)) => Some(n.to_string()),
@@ -515,14 +519,14 @@ impl Server {
                     continue;
                 }
             }
-            if cmd.contains("app.index.worker") || cmd.contains("app.backblaze.worker") {
+            if Self::is_index_run(p) || Self::cmdline(p).contains("app.backblaze.worker") {
                 self.log(&format!("stopping the index worker pid {pid} on quit"));
                 p.kill();
             }
         }
         // A finished worker's pid can be reused, so "still running" means still that worker.
         let still_worker = |sys: &System, pid: u32| {
-            sys.process(Pid::from_u32(pid)).is_some_and(|p| Self::cmdline(p).contains("app.index.worker"))
+            sys.process(Pid::from_u32(pid)).is_some_and(Self::is_index_run)
         };
         let deadline = Instant::now() + GRACE;
         while !asked.is_empty() && Instant::now() < deadline {

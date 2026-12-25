@@ -24,6 +24,7 @@ import { SafePanel } from "@/ui/panel/SafePanel";
 import { Bar, Callout, Note, Segments } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
 import { Counters } from "./Counters";
+import { NotRestored } from "./NotRestored";
 import { closeJob, forgetHeld, startJob, useHeldDeletes, useOpenJob } from "./job";
 
 const DELETES = ["remove_files", "prune_versions", "snapshot_delete"];
@@ -37,8 +38,8 @@ const deletes = (j: FollowedJob) => DELETES.includes(j.kind) || !!j.also_deletes
 
 function useWords(job: FollowedJob) {
   const { t } = useTranslation("jobs");
-  const { state, errors, total, done, kind, dry } = job;
-  const failed = errors ? [t("failedCount", { count: errors })] : [];
+  const { state, errors, total, done, kind, dry, not_restored: missing } = job;
+  const failed = errors && !missing ? [t("failedCount", { count: errors })] : [];
   const progress = () => {
     if (total > 1) return [t(kind === "policy_write" ? "steps" : "batches", { done, count: total }), `${percentOf(job)}%`, ...failed].join(" · ");
     return state === "running" ? job.progress_text || t("working") : "";
@@ -46,6 +47,7 @@ function useWords(job: FollowedJob) {
   const outcome = () => {
     if (state === "running") return dry ? t("dryRunning") : "";
     if (state === "failed") return t("failed");
+    if (state === "done" && missing) return t("finishedWithout", { count: missing.count, shown: format.count(missing.count) });
     return [t(state === "stopped" ? "stopped" : "finished"), ...failed].join(" · ");
   };
 
@@ -160,14 +162,15 @@ function Body({ job }: { job: FollowedJob }) {
   const { t } = useTranslation(["jobs", "repository"]);
   const words = useWords(job);
   const running = job.state === "running";
-  const bad = job.state === "failed" || job.errors > 0;
+  const partly = job.state === "done" && !!job.not_restored;
+  const bad = !partly && (job.state === "failed" || job.errors > 0);
   return (
     <>
       <div className="flex flex-col gap-1.5 border-b border-bd px-4 py-3">
         <Bar value={percentOf(job)} label={job.kind_label} />
         <div className="flex items-center gap-2 text-xs text-muted">
           <span className="min-w-0 flex-1 truncate">{words.progress}</span>
-          <span data-field="outcome" className={cn(bad ? "text-danger" : running || job.state === "stopped" ? "text-warn" : "text-ok")}>{words.outcome}</span>
+          <span data-field="outcome" className={cn(bad ? "text-danger" : partly || running || job.state === "stopped" ? "text-warn" : "text-ok")}>{words.outcome}</span>
           <span className="tabular-nums">{t("jobs:elapsed", { time: format.elapsed(job.elapsed) })}</span>
         </div>
         {job.state === "failed" && job.error && <p className="text-xs break-words text-danger">{job.error}</p>}
@@ -178,6 +181,7 @@ function Body({ job }: { job: FollowedJob }) {
         )}
       </div>
       <Counters of={job.counters} className="border-b border-bd" />
+      {job.not_restored && <NotRestored of={job.not_restored} />}
       <Results job={job} />
       <Output job={job} />
     </>

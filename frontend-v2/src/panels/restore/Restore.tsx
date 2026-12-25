@@ -30,11 +30,16 @@ const isFolder = (plan: RestorePlan | undefined) => !!plan?.items.some((i) => i.
 /** What the user should know before it writes; empty when nothing on disk is at risk. */
 function useWarning() {
   const { t } = useTranslation("restore");
-  return (r: Restoring, { totals }: RestorePlan): string => {
+  const atDestination = (r: Restoring, { totals }: RestorePlan): string => {
     if (r.options.delete_extra && totals.extra_unchecked) return t("warn.unchecked");
     if (r.options.delete_extra && totals.extra) return t("warn.extra", { count: totals.extra, shown: format.count(totals.extra) });
     if (r.options.overwrite_files && totals.different) return t("warn.replaced", { count: totals.different, shown: format.count(totals.different) });
     return r.mode === "original" ? t("warn.original") : "";
+  };
+  return (r: Restoring, plan: RestorePlan): string => {
+    const missing = plan.totals.unreadable ?? 0;
+    const inBackup = missing ? t(r.options.ignore_errors ? "warn.unreadable" : "warn.unreadableStops", { count: missing, shown: format.count(missing) }) : "";
+    return [inBackup, atDestination(r, plan)].filter(Boolean).join(" ");
   };
 }
 
@@ -171,7 +176,7 @@ function MoreOptions({ r }: { r: Restoring }) {
   );
 }
 
-const LISTS = { different: ["different_paths", "different"], bad: ["bad_paths", "bad_names"], extra: ["extra_paths", "extra"] } as const;
+const LISTS = { unreadable: ["unreadable_paths", "unreadable"], different: ["different_paths", "different"], bad: ["bad_paths", "bad_names"], extra: ["extra_paths", "extra"] } as const;
 type ListName = keyof typeof LISTS;
 const pathsIn = (plan: RestorePlan, list: ListName) => plan.items.flatMap((i) => i[LISTS[list][0]] ?? []);
 const pathsTable: TableSpec<{ path: string }> = {
@@ -182,7 +187,7 @@ const pathsTable: TableSpec<{ path: string }> = {
 function Paths({ r, plan, list, title, note }: { r: Restoring; plan: RestorePlan; list: ListName; title: string; note?: string }) {
   const { t } = useTranslation("restore");
   const paths = pathsIn(plan, list);
-  const total = plan.totals[LISTS[list][1]];
+  const total = plan.totals[LISTS[list][1]] ?? 0;
   if (!paths.length) return null;
   const all = () => showFullList({
     title, spec: pathsTable, name: `restore-${list}`, about: aboutOf(r.items.map((i) => i.full_path)),
@@ -200,7 +205,8 @@ function Paths({ r, plan, list, title, note }: { r: Restoring; plan: RestorePlan
 function Preview({ r, plan }: { r: Restoring; plan: RestorePlan }) {
   const { t } = useTranslation(["restore", "files"]);
   const { totals } = plan;
-  const { overwrite_files: replaces, delete_extra: deletes } = r.options;
+  const { overwrite_files: replaces, delete_extra: deletes, ignore_errors: goesOn } = r.options;
+  const missing = totals.unreadable ?? 0;
   return (
     <div className={cn("space-y-3", r.loading && "kl-waiting")} data-testid="restore-result">
       <Cards five={deletes}>
@@ -219,8 +225,9 @@ function Preview({ r, plan }: { r: Restoring; plan: RestorePlan }) {
           {r.check.error && <span className="text-xs text-danger">{r.check.error}</span>}
         </div>
       )}
+      <Paths r={r} plan={plan} list="unreadable" title={t("unreadable", { count: missing, shown: format.count(missing) })} note={t(goesOn ? "restIsRestored" : "stopsThere")} />
       <Paths r={r} plan={plan} list="different" title={t(replaces ? "cards.replaced" : "differentKept")} />
-      <Paths r={r} plan={plan} list="bad" title={t("badNames", { count: totals.bad_names })} note={t("badNamesNote")} />
+      <Paths r={r} plan={plan} list="bad" title={t("badNames", { count: totals.bad_names })} note={t(goesOn ? "restIsRestored" : "badNamesNote")} />
       {deletes && <Paths r={r} plan={plan} list="extra" title={t("deletedThere")} />}
     </div>
   );

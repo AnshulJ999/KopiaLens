@@ -408,7 +408,7 @@ impl Comparing<'_> {
     }
 }
 
-fn is_archive(target: &str) -> bool {
+pub fn is_archive(target: &str) -> bool {
     ARCHIVES.iter().any(|a| target.to_lowercase().ends_with(a))
 }
 
@@ -725,7 +725,8 @@ pub fn command(repo: &crate::repos::Repo, from: &str, to: &str, options: &Value)
         ("overwrite_directories", "--no-overwrite-directories", false),
         ("overwrite_symlinks", "--no-overwrite-symlinks", false),
     ];
-    let chosen = |name: &str| kopialens_state::settings::truth(&options[name]);
+    // One thing that can't be restored doesn't keep the others back, unless somebody wants it that way
+    let chosen = |name: &str| if options[name].is_null() { name == "ignore_errors" } else { kopialens_state::settings::truth(&options[name]) };
     let number = |name: &str| options[name].as_f64().or_else(|| options[name].as_str()?.trim().parse().ok());
     let mut out = crate::kopia::whole(repo, &["restore", from, to])?;
     out.extend(FLAGS.iter().filter(|(name, _, when)| chosen(name) == *when).map(|(_, flag, _)| (*flag).to_owned()));

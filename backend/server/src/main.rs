@@ -42,15 +42,18 @@ mod jobs;
 mod keeping;
 mod kopia;
 mod layers;
+mod leaving_out;
 mod licence;
 mod listing;
 mod logging;
 mod memory;
 mod mounts;
+mod not_restored;
 mod notes;
 mod notify;
 mod overview;
 mod own;
+mod own_folders;
 mod pages;
 mod panels;
 mod passes;
@@ -656,6 +659,8 @@ fn routes() -> Router<Shared> {
         .route("/api/path/disk", read(here::on_disk))
         .route("/api/newsnap/check", read(here::new_snapshot))
         .route("/api/newsnap/source", read(here::source_facts))
+        .route("/api/newsnap/places", read(here::places))
+        .route("/api/newsnap/measure", write(here::measure))
         .route("/api/prune/plan", write(pruning::plan))
         .route("/api/prune/price", write(pruning::price))
         .route("/api/folder/contents", read(panels::folder_contents))

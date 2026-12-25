@@ -30,9 +30,12 @@ const TINY: u64 = 1_000_000;
 
 pub async fn sources(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
-    let repo = q.needed("repo");
+    let (repo, is_asked_anew) = (q.needed("repo"), q.yes("force"));
     q.checked()?;
     check_kopia(&app, &repo)?;
+    if is_asked_anew {
+        app.forget_listing(&repo);
+    }
     sent(json!({"sources": app.listing(&repo)?.keys()}))
 }
 

@@ -54,7 +54,10 @@ fn state_of(app: &Shared) -> Value {
     // Running jobs first: the updater waits for them, so none may be cut off
     let mut jobs: Vec<Value> = app.jobs.list().iter().map(|j| j.shown(app)).filter(|j| !truth(&j["dry"])).collect();
     jobs.sort_by_key(|j| j["state"] != "running");
-    let short = |j: &Value| ["job_id", "kind_label", "label", "repo", "state", "error", "finished"].iter().map(|k| ((*k).to_owned(), j[*k].clone())).collect::<Map<_, _>>();
+    let short = |j: &Value| {
+        let always = ["job_id", "kind_label", "label", "repo", "state", "error", "finished"].iter().map(|k| ((*k).to_owned(), j[*k].clone()));
+        always.chain(j.get("not_restored").map(|n| ("not_restored".to_owned(), n.clone()))).collect::<Map<_, _>>()
+    };
     let update = checkin::status(app);
     let is_under_way = app.checkin.is_install_wished() || update["install"]["state"].as_str().is_some_and(|s| ["waiting", "checking", "downloading", "installing"].contains(&s));
     let update = (update["available"] == true && (update["skipped"] != true || is_under_way)).then(|| {

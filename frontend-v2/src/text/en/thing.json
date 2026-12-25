@@ -199,6 +199,8 @@
     "title": "Delete the snapshots holding it",
     "in": "{{snapshots}} in {{source}}",
     "note": "Every other file in these snapshots goes too.",
+    "unknown_one": "{{count}} snapshot couldn't be checked.",
+    "unknown_other": "{{count}} snapshots couldn't be checked.",
     "button": "Delete {{snapshots}}…"
   },
   "stop": {

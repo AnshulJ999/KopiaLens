@@ -37,8 +37,8 @@ export const versionsQuery = (at: FileAt) => queryOptions({
 export const holdingQuery = (at: FileAt) => queryOptions({
   queryKey: repoKey("snapshots", at.repo, "holding", at.source, at.path),
   queryFn: async ({ signal }) => {
-    const { items, commands } = await api.get("/api/actions/purge-plan", { query: query(at), signal });
-    return items.map((item, i) => ({ ...item, command: (commands[i] ?? []).join(" ") }));
+    const { items, commands, unknown = 0 } = await api.get("/api/actions/purge-plan", { query: query(at), signal });
+    return { snapshots: items.map((item, i) => ({ ...item, command: (commands[i] ?? []).join(" ") })), unknown };
   },
 });
 /** A second pass over the same pieces, so it comes after the figures and behind everything that was clicked. */

@@ -51,6 +51,14 @@ export interface JobResult {
   fields?: FieldChange[];
 }
 
+/** What a restore couldn't restore. The list of jobs has only the numbers. */
+export interface NotRestored {
+  count: number;
+  /** How many of them are folders, with everything in them. */
+  folders: number;
+  items?: { path: string; is_dir: boolean; why: "unreadable" | "full" | "in_use" | "denied" | "name" | "other"; said: string }[];
+}
+
 export interface JobStatus extends Job {
   error: string | null;
   elapsed: number;
@@ -60,6 +68,7 @@ export interface JobStatus extends Job {
   progress_text?: string;
   counters?: Record<string, { value?: number; level?: string; units?: string } | null>;
   freed?: { freed: number; after: number } | null;
+  not_restored?: NotRestored;
   results?: JobResult[];
   commands_text?: string;
   target?: string;

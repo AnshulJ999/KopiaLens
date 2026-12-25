@@ -213,7 +213,7 @@ fn create_snapshot(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refus
     let command = built(kopia::create_snapshot(repo, path, &text(params, "description")))?;
     let mut made = Made::new(repo, vec![command], json!({"path": path, "dry": false}), path.to_owned());
     if yes(params, "via_server") && app.engine.running(&repo.id).is_some() {
-        through_server(&mut made, || OnServer::Snapshot(source.clone()));
+        through_server(&mut made, || OnServer::Snapshot { source: source.clone(), is_first: yes(params, "first") });
     }
     Ok(made)
 }
@@ -393,6 +393,20 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
     sent(app.jobs.followed(&app, &job.id, 0))
 }
 
+fn not_restored(count: u64) -> String {
+    format!("{} couldn't be restored.", counted(count as usize, "item"))
+}
+
+/// Without an index KopiaLens shows nothing of a repository, however many backups it has. So its first backup is followed
+/// by the first index; of several started together, the last one is.
+fn index_the_first(app: &Shared, repo: &Repo) {
+    let is_indexed = crate::passes::kept(app)["success"][&repo.id].as_f64().is_some_and(|at| at != 0.0);
+    let is_off = app.own.settings.text("index_mode") == "off";
+    if !(repo.demo || is_indexed || is_off || app.stand_in.is_some() || app.jobs.runs("snapshot_create", Some(&repo.id))) {
+        crate::scheduler::request(app, &repo.id, Some(0.0), "first");
+    }
+}
+
 /// What the end of a job changes elsewhere: the list of snapshots, the policies, and the index.
 fn afterwards(app: &Shared, job: &Arc<Job>) {
     const DELETES: [&str; 5] = ["remove_files", "snapshot_delete", "prune_versions", "source_delete", "move_history"];
@@ -403,7 +417,15 @@ fn afterwards(app: &Shared, job: &Arc<Job>) {
         let (title, body) = (shown["kind_label"].as_str().unwrap_or("A KopiaLens job"), shown["error"].as_str().or(shown["label"].as_str()).unwrap_or_default());
         crate::web::tell(app, &format!("{title} failed"), &body.chars().take(300).collect::<String>(), "error");
     }
+    if state == State::Done
+        && let Some(count) = shown["not_restored"]["count"].as_u64()
+    {
+        crate::web::tell(app, "Restoring finished", &not_restored(count), "warn");
+    }
+    // What kopia's server did itself it knows already, and reading everything anew has it plan a folder that still waits for
+    // its first backup a second time
     if is_real
+        && shown["server_task"].is_null()
         && (shown["mutating"] == true || matches!(job.kind.name, "snapshot_create" | "snapshot_pin" | "policy_write"))
         && let Some(server) = app.engine.running(&repo.id)
     {
@@ -411,7 +433,12 @@ fn afterwards(app: &Shared, job: &Arc<Job>) {
     }
     match job.kind.name {
         "blob_stats" if state == State::Done => app.stats.keep_blobs(&repo.id, job.output().join("\n")),
-        "snapshot_create" | "snapshot_pin" if state == State::Done => app.forget_listing(&repo.id),
+        "snapshot_create" | "snapshot_pin" if state == State::Done => {
+            app.forget_listing(&repo.id);
+            if job.kind.name == "snapshot_create" {
+                index_the_first(app, repo);
+            }
+        }
         "maintenance" => crate::stats::refresh(app, repo),
         _ => {}
     }
@@ -458,10 +485,11 @@ fn as_task(job: &Value) -> Value {
         other => other,
     };
     let first = |a: &str, b: &str| if kopialens_state::settings::truth(&job[a]) { job[a].clone() } else { job[b].clone() };
+    let error = Some(word("error")).filter(|e| !e.is_empty()).or_else(|| job["not_restored"]["count"].as_u64().map(not_restored)).unwrap_or_default();
     json!({
         "id": format!("job:{}", word("job_id")), "repo": word("repo"), "origin": "kopialens", "kind": Kind::named(&word("kind")).map_or_else(|| word("kind_label"), |k| k.task.to_owned()),
         "description": word("label") + if job["dry"] == true { " (dry run)" } else { "" }, "source": "", "status": status, "start": first("started", "created"), "end": job["finished"],
-        "error": word("error"), "progress": word("progress_text"), "counters": if job["counters"].is_object() { job["counters"].clone() } else { json!({}) }, "done": job["done"], "total": job["total"],
+        "error": error, "progress": word("progress_text"), "counters": if job["counters"].is_object() { job["counters"].clone() } else { json!({}) }, "done": job["done"], "total": job["total"],
     })
 }
 

@@ -171,7 +171,7 @@ fn app_page(app: &App, caller: &Caller, at: &str) -> Response {
         "addresses": app.own.settings.get("page_address") != json!(false), "formats": host::formats(&caller.address),
     });
     let mut page = page
-        .replacen("<html lang=\"en\">", &format!("<html lang=\"en\"{}>", look(app)), 1)
+        .replacen("<html lang=\"en\"", &format!("<html lang=\"en\"{}", look(app)), 1)
         .replacen("<!--kl-boot-->", &format!("<script>window.KL_BOOT = {};</script>{}", in_script(&boot), crate::notes::markup(app, base)), 1)
         .replace("\"./assets/", &format!("\"{}/assets/", escaped(base)));
     if app.has_own_clock() {

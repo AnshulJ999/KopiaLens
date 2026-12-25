@@ -1,4 +1,5 @@
-//! What is on this computer right now: a path looked up on its disk, and a folder somebody wants to back up.
+//! What is on this computer right now: a path looked up on its disk, a folder somebody wants to back up, and what there
+//! is to pick from.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -9,12 +10,13 @@ use kopialens_index::source::Source;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
+use crate::help::apart;
 use crate::layers::is_in;
 use crate::policies::{client_of, defined};
 use crate::policy::{GLOBAL, above, applied, get, texts, whole};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, sent, times};
+use crate::{Answer, App, Shared, disk, leaving_out, own_folders, sent, times};
 
 /// This computer's name in small letters.
 pub fn name() -> &'static str {
@@ -112,6 +114,44 @@ pub async fn new_snapshot(app: Shared, asked: Asked) -> Answer {
             "rules": texts(&policy, "files.ignore").len(),
         },
     }))
+}
+
+/// Whether a question is about sample data, for which this computer's disk is never looked at.
+fn is_sample(app: &App, repo: &str) -> bool {
+    app.is_demo || app.repos.list().get(repo).is_some_and(|r| r.demo)
+}
+
+/// The user's own folders and this computer's drives.
+pub async fn places(app: Shared, asked: Asked) -> Answer {
+    if is_sample(&app, &asked.query().text_or("repo", "")) {
+        return sent(json!({"home": "", "folders": [], "drives": []}));
+    }
+    let look = move || {
+        let mut out = own_folders::found();
+        out["drives"] = disk::all_own_drives(&app).into();
+        out
+    };
+    sent(apart(look).await?)
+}
+
+/// How big a folder is, and what lists of exclusion rules would leave out of it, read from the disk with the rules as
+/// they would be written for that folder.
+pub async fn measure(app: Shared, asked: Asked) -> Answer {
+    let is_sample = is_sample(&app, &asked.query().text_or("repo", ""));
+    let mut b = asked.body()?;
+    let typed = b.needed("path");
+    let lists = if b.value.get("lists").is_none() {
+        vec![]
+    } else {
+        b.objects("lists", |l| {
+            l.at_most("rules", leaving_out::RULES);
+            (l.needed("id"), l.texts("rules"))
+        })
+    };
+    b.at_most("lists", leaving_out::LISTS);
+    b.checked()?;
+    let path = in_full(typed.trim().trim_matches('"')).filter(|p| is_sample || Path::new(p).exists()).ok_or_else(|| Refusal::missing("That folder doesn't exist."))?;
+    sent(apart(move || leaving_out::measure(&app, &path, lists, is_sample)).await?)
 }
 
 /// What goes when a source is deleted.

@@ -35,12 +35,12 @@ export function HoldingSnapshots({ at }: { at: FileAt }) {
   const { t } = useTranslation(["thing", "remove"]);
   const sourceName = useSourceName(at.repo);
   // Asked for on its own, so a failure only leaves this part out.
-  const { data: snapshots = [] } = useQuery(holdingQuery(at));
-  if (!snapshots.length) return null;
+  const { data: { snapshots, unknown } = { snapshots: [], unknown: 0 } } = useQuery(holdingQuery(at));
+  if (!snapshots.length) return unknown ? <Note>{t("holding.unknown", { count: unknown })}</Note> : null;
   const count = t("remove:snapshots", { count: snapshots.length });
   return (
     <Section title={t("holding.title")} count={t("holding.in", { snapshots: count, source: sourceName(at.source) })}>
-      <Note>{t("holding.note")}</Note>
+      <Note>{t("holding.note")}{unknown > 0 && ` ${t("holding.unknown", { count: unknown })}`}</Note>
       <List>
         {snapshots.map((s) => (
           <ListRow key={s.id || s.start_time} title={s.command || undefined}>

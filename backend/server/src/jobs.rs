@@ -16,6 +16,7 @@ use kopialens_state::vault::{Level, Lines};
 use regex_lite::Regex;
 use serde_json::{Map, Value, json};
 
+use crate::not_restored::{End, IN_HISTORY, NotRestored, Restore};
 use crate::policies::Write;
 use crate::repos::Repo;
 use crate::run::{self, From, Running};
@@ -30,6 +31,8 @@ const FINISHED: usize = 50;
 const HISTORY: usize = 1000;
 /// Lines shown of a job from before the last start.
 const TAIL: usize = 400;
+/// How long kopia's server gets to start a new folder by itself.
+const OWN_START: Duration = Duration::from_secs(3);
 /// Seconds before kopia's own log of a job is encrypted, for whoever is still reading it.
 const SETTLE: Duration = Duration::from_secs(15);
 
@@ -89,8 +92,8 @@ pub enum Step {
 pub enum OnServer {
     /// What a snapshot of a folder would hold.
     Estimate(String),
-    /// A snapshot of a source.
-    Snapshot(String),
+    /// A snapshot of a source. `is_first`: it has none yet.
+    Snapshot { source: String, is_first: bool },
 }
 
 /// A job as it is asked for.
@@ -149,6 +152,9 @@ struct Now {
     last_progress: Option<String>,
     /// The server's task this job follows. The list of tasks shows that one.
     server_task: Option<String>,
+    not_restored: NotRestored,
+    /// Why a restore was ended before it was through.
+    broke_off: Option<End>,
 }
 
 pub struct Job {
@@ -256,6 +262,7 @@ impl Job {
         add("snapshot_id", now.snapshot.clone());
         add("freed", now.freed.clone());
         add("server_task", now.server_task.clone().map(Value::from));
+        add("not_restored", (now.not_restored.count > 0).then(|| now.not_restored.shown(None)));
         add("summary", (!now.summary.is_empty()).then(|| Value::Object(now.summary.clone())));
         add("note", self.detail["note"].as_str().filter(|n| !n.is_empty()).map(Value::from));
         out
@@ -274,6 +281,9 @@ impl Job {
         out["cursor"] = json!(now.line_count);
         out["line_count"] = json!(now.line_count);
         out["skipped"] = json!(gone.saturating_sub(after));
+        if now.not_restored.count > 0 {
+            out["not_restored"] = now.not_restored.shown(Some(usize::MAX));
+        }
         out
     }
 
@@ -285,12 +295,16 @@ impl Job {
         if let Some(task) = &now.server_task {
             detail["server_task"] = json!(task);
         }
-        json!({
+        let mut out = json!({
             "job_id": self.id, "kind": self.kind.name, "kind_label": self.label_of_kind(), "also_deletes": self.also_deletes, "repo": self.repo.id, "label": self.label, "dry": self.dry,
             "mutating": self.changes, "state": now.state.name(), "rc": now.code, "error": now.error, "detail": detail, "created": self.created, "started": now.started,
             "finished": now.finished, "elapsed": rounded(end - now.started.unwrap_or(self.created)), "total": self.steps, "done": now.done, "errors": now.errors,
             "log_path": self.log.display().to_string(), "counters": now.counters.clone().unwrap_or(json!({})),
-        })
+        });
+        if now.not_restored.count > 0 {
+            out["not_restored"] = now.not_restored.shown(Some(IN_HISTORY));
+        }
+        out
     }
 }
 
@@ -414,6 +428,8 @@ impl Jobs {
                 folders: 0,
                 last_progress: None,
                 server_task: None,
+                not_restored: NotRestored::default(),
+                broke_off: None,
             }),
             is_stopping: AtomicBool::new(false),
             program: Mutex::default(),
@@ -564,7 +580,7 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
     write(format!("=== job {} {} repo={} {} {} command(s) ===", job.id, job.kind.name, job.repo.id, if job.dry { "dry-run" } else { "execute" }, steps.len()));
     let count = steps.len();
     for (i, step) in steps.into_iter().enumerate() {
-        if job.is_stopping() {
+        if job.is_stopping() || job.now().broke_off.is_some() {
             break;
         }
         if !matches!(step, Step::SavePolicy(_)) && job.kind.name == "policy_write" && job.now().errors > 0 {
@@ -600,6 +616,16 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
         }
     }
     let mut now = job.now();
+    let why = match &now.broke_off {
+        Some(end) => Some(end.sentence()),
+        // kopia says all went well, also when nothing did
+        None => (now.errors == 0 && now.not_restored.count > 0 && now.not_restored.written == 0).then_some("Nothing could be restored."),
+    };
+    if let Some(why) = why {
+        now.errors = now.errors.max(1);
+        now.code = now.code.filter(|c| *c != 0).or(Some(1));
+        now.error = Some(why.to_owned());
+    }
     if now.errors == 0 {
         now.code = Some(0);
     }
@@ -615,6 +641,9 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
     } else {
         State::Done
     };
+    if now.state != State::Failed {
+        now.errors += now.not_restored.count;
+    }
 }
 
 fn finish(app: &Shared, job: &Arc<Job>, afterwards: Afterwards) {
@@ -723,37 +752,75 @@ fn share(counters: &Value, seconds: f64) -> (Option<f64>, String) {
 /// Has KopiaLens's own kopia server do it, and follows its task to the end. `None`: the server can't, and the command
 /// line has to.
 fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lines>) -> Option<(i32, String)> {
+    /// How long the server may take to begin a folder that isn't waiting for another one.
+    const BEGINS: Duration = Duration::from_secs(30);
     let server = app.engine.running(&job.repo.id)?;
-    let tasks_of = |source: &str| -> Result<Vec<Value>, crate::web::Error> {
-        let start = format!("{source} at ");
-        let all = server.screens.get("/api/v1/tasks")?;
-        let is_its = |t: &&Value| t["kind"] == "Snapshot" && t["description"].as_str().is_some_and(|d| d.starts_with(&start));
-        Ok(all["tasks"].as_array().into_iter().flatten().filter(is_its).cloned().collect())
+    // Whether the source has its turn or waits for it, which the job then says
+    let has_turn = |source: &str| -> Result<bool, crate::web::Error> {
+        let (is_on, other) = server.turn(source)?;
+        let name = other.filter(|_| is_on).map(|o| o.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or_default().to_owned());
+        job.now().progress = name.map(|n| format!("Waiting for {n}")).unwrap_or_default();
+        Ok(is_on)
     };
     let begun = || -> Result<Option<String>, crate::web::Error> {
         let id = |t: &Value| t["id"].as_str().map(str::to_owned);
         match what {
             OnServer::Estimate(path) => Ok(id(&server.screens.post("/api/v1/estimate", &json!({"root": path, "maxExamplesPerBucket": 3}))?)),
-            OnServer::Snapshot(source) => {
-                let before = tasks_of(source)?;
-                if let Some(live) = before.iter().find(|t| t["endTime"].as_str().is_none()) {
-                    return Ok(id(live));
-                }
-                server.trigger(source)?;
-                // The server doesn't say which task it made
-                for _ in 0..60 {
-                    std::thread::sleep(Duration::from_millis(500));
-                    if let Some(new) = tasks_of(source)?.iter().find(|t| !before.iter().any(|b| b["id"] == t["id"])) {
-                        return Ok(id(new));
+            OnServer::Snapshot { source, is_first } => {
+                let mut before = server.backups_of(source)?;
+                if *is_first {
+                    // Where it catches up on missed backups, the server starts a new folder by itself, and is done with a
+                    // small one at once. Asking as well would make a second one.
+                    let until = Instant::now() + OWN_START;
+                    while before.is_empty() && Instant::now() < until && !has_turn(source)? {
+                        std::thread::sleep(Duration::from_millis(200));
+                        before = server.backups_of(source)?;
                     }
                 }
-                Ok(None)
+                let has_status = |t: &Value, status: &str| t["status"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(status));
+                let is_live = |t: &Value| t["endTime"].as_str().is_none() && !has_status(t, "canceling");
+                let is_ending = |t: &Value| t["endTime"].as_str().is_none() && has_status(t, "canceling");
+                // One that was just stopped still has to end, and the server is free for the next a moment later
+                let mut was_ending = false;
+                while !job.is_stopping() && !before.iter().any(is_live) && (before.iter().any(is_ending) || was_ending && has_turn(source)?) {
+                    was_ending = true;
+                    std::thread::sleep(Duration::from_millis(300));
+                    before = server.backups_of(source)?;
+                }
+                // One that failed or was stopped before is no backup yet
+                if let Some(live) = before.iter().find(|t| is_live(t) || *is_first && has_status(t, "success")) {
+                    return Ok(id(live));
+                }
+                if !has_turn(source)? {
+                    server.trigger(source)?;
+                }
+                // The server doesn't say which task it made, nor that a folder waits until the ones before it are through
+                let mut until = Instant::now() + BEGINS;
+                loop {
+                    std::thread::sleep(Duration::from_millis(500));
+                    if let Some(new) = server.backups_of(source)?.iter().find(|t| !before.iter().any(|b| b["id"] == t["id"])) {
+                        return Ok(id(new));
+                    }
+                    let is_waiting = has_turn(source)?;
+                    if job.is_stopping() {
+                        let (app, server, job, source) = (app.clone(), server.clone(), job.clone(), source.clone());
+                        let is_wanted =
+                            move || app.jobs.list().iter().any(|j| j.id != job.id && j.repo.id == job.repo.id && j.is_running() && j.detail["path"] == job.detail["path"]);
+                        std::thread::spawn(move || server.end_when_it_begins(&source, &before, is_wanted));
+                        return Ok(None);
+                    }
+                    if is_waiting {
+                        until = Instant::now() + BEGINS;
+                    } else if Instant::now() > until {
+                        return Ok(None);
+                    }
+                }
             }
         }
     };
     let task = match begun() {
         Ok(Some(task)) => task,
-        Ok(None) => return Some((1, "KopiaLens's kopia server didn't start the snapshot.".into())),
+        Ok(None) => return Some((1, if job.is_stopping() { "The snapshot was cancelled." } else { "KopiaLens's kopia server didn't start the snapshot." }.into())),
         Err(e) => {
             tracing::warn!("kopia's server couldn't do it: {e} - using the command line");
             return None;
@@ -845,9 +912,22 @@ fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lin
 /// Runs one command and hands each of its lines to the job. The last complaint becomes the error's text.
 fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: &mut Option<Lines>, handle: &tokio::runtime::Handle) -> (i32, String) {
     let mut complaint = String::new();
+    // `restore <from> <to>`
+    let restore = args.get(1).zip(args.get(2)).filter(|_| job.kind.name == "restore");
+    let restore = restore.map(|(from, to)| Restore { from, to, is_archive: crate::restoring::is_archive(to) });
+    let storage = || job.repo.record["storage"]["config"]["path"].as_str().filter(|_| job.repo.record["storage"]["type"] == "filesystem").map(PathBuf::from);
     let mut each = |from: From, line: &str| {
         if from == From::Errors && !line.trim().is_empty() {
             complaint = line.to_owned();
+            if let Some(restore) = &restore {
+                let end = job.now().not_restored.take(line, restore, storage);
+                if let Some(end) = end {
+                    job.now().broke_off = Some(end);
+                    job.program().inspect(|p| {
+                        p.stop();
+                    });
+                }
+            }
         }
         if !line.is_empty() {
             take_line(app, job, from, line, log);
@@ -1061,6 +1141,10 @@ pub fn merged(app: &App) -> Vec<Value> {
         .into_iter()
         .chain(app.jobs.past(app, 300).into_iter().filter(|r| !known.contains_key(r["job_id"].as_str().unwrap_or_default())).map(|mut r| {
             r["log_path"] = json!(app.shown_text(r["log_path"].as_str().unwrap_or_default()));
+            // Whoever opens the job gets the whole list
+            if let Some(few) = r.get_mut("not_restored").and_then(Value::as_object_mut) {
+                few.remove("items");
+            }
             r
         }))
         .collect();

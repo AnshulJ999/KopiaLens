@@ -88,6 +88,10 @@
   "badNames_one": "{{count}} name this computer can't use",
   "badNames_other": "{{count}} names this computer can't use",
   "badNamesNote": "Restoring may stop at these. Tick Continue on errors to skip them.",
+  "unreadable_one": "{{shown}} folder can't be read from the backup",
+  "unreadable_other": "{{shown}} folders can't be read from the backup",
+  "restIsRestored": "Everything else will be restored.",
+  "stopsThere": "Restoring stops at these. Tick Continue on errors to restore everything else.",
   "deletedThere": "Deleted from the destination",
   "facts": {
     "restore": "Restore",
@@ -116,6 +120,10 @@
     "notInSnapshot_other": "{{shown}} files not in the snapshot"
   },
   "warn": {
+    "unreadable_one": "{{shown}} folder can't be read from the backup. Everything else will be restored.",
+    "unreadable_other": "{{shown}} folders can't be read from the backup. Everything else will be restored.",
+    "unreadableStops_one": "{{shown}} folder can't be read from the backup. Restoring stops there. Tick Continue on errors to restore everything else.",
+    "unreadableStops_other": "{{shown}} folders can't be read from the backup. Restoring stops there. Tick Continue on errors to restore everything else.",
     "unchecked": "Not checked: every file at the destination that isn't in the snapshot gets deleted.",
     "extra_one": "{{shown}} file at the destination is not in the snapshot and will be deleted.",
     "extra_other": "{{shown}} files at the destination are not in the snapshot and will be deleted.",

@@ -16,7 +16,7 @@ function State({ place }: { place: BackupPlace }) {
   const { t } = useTranslation("overview");
   const { engine, late, failed, uploading, last } = place;
   const mine = engine?.choice === "kopialens";
-  if (mine && (engine.state === "blocked" || engine.state === "failed")) return <span className={cn(PILL, "border-danger-bd bg-danger-bg text-danger")}><Warning size={12} />{t("state.stopped")}</span>;
+  if (mine && !engine.until_restart && (engine.state === "blocked" || engine.state === "failed")) return <span className={cn(PILL, "border-danger-bd bg-danger-bg text-danger")}><Warning size={12} />{t("state.stopped")}</span>;
   if (failed) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.unknown")}</span>;
   if (engine?.state === "paused") return <span className={cn(PILL, "border-warn-bd text-warn")}><Pause size={12} weight="bold" />{t("state.paused")}</span>;
   if (late.length) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.late", { count: late.length })}</span>;

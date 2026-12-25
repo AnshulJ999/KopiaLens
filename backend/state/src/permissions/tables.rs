@@ -13,6 +13,7 @@ pub const WRITES: &[(&str, &str, Rule)] = &[
     ("POST", "/api/actions/remove-plan", Rule::Read),
     ("POST", "/api/actions/remove-plan-dry-run", Rule::Read),
     ("POST", "/api/actions/snapshot-delete-dry-run", Rule::Read),
+    ("POST", "/api/newsnap/measure", Rule::Read),
     ("POST", "/api/actions/compact", Rule::Read),
     ("POST", "/api/actions/mount", Rule::Read),
     ("POST", "/api/actions/mount-browse", Rule::Read),
