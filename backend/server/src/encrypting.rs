@@ -459,8 +459,9 @@ pub fn look_again(app: &Shared) {
     crate::backblaze::unlocked(app);
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
-        app.indexes.take_over();
+        let taken = app.indexes.take_over();
         catch_up_all(&app);
+        crate::policies::read_ignore_files_of(&app, &taken);
     });
 }
 

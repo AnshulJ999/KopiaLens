@@ -795,7 +795,7 @@ pub fn live_task(app: &App, repo: &str, tag: &str, id: &str) -> Option<(Value, V
 }
 
 /// Lets go of old tasks and their logs once a day; those that found nothing to do sooner.
-fn prune_history(app: &App) {
+pub fn prune_history(app: &App) {
     {
         let mut last = held(&app.engine.pruned);
         if now() - *last < DAY {

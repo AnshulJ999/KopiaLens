@@ -20,18 +20,10 @@ pub enum Mode {
     Daily(i8, i8),
     /// Every so many seconds.
     Interval(f64),
-    /// When there are new backups, at least so many seconds after the last run.
-    Changes(f64),
+    /// Once a day like `Daily`, and when somebody opens KopiaLens and there are new backups, at least so many seconds
+    /// after the last run.
+    Opened(i8, i8, f64),
     Off,
-}
-
-/// What looking for new backups has shown of one repository.
-#[derive(Clone, Copy, Debug)]
-pub struct Change {
-    /// When backups were first seen that the last run didn't know.
-    pub since: f64,
-    /// Nothing more came between the last two looks. Many folders are often backed up one after another.
-    pub is_settled: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,15 +57,12 @@ pub fn number(value: &Value) -> Option<f64> {
 impl Rules {
     /// From KopiaLens's settings.
     pub fn of(get: impl Fn(&str) -> Value) -> Rules {
+        let (hour, minute) = time_of_day(get("index_time").as_str().unwrap_or("23:00"));
         let mode = match get("index_mode").as_str().map(str::to_lowercase).as_deref() {
             Some("off") => Mode::Off,
             Some("interval") => Mode::Interval(number(&get("index_interval")).unwrap_or(DAY).max(SHORTEST_INTERVAL)),
-            Some("changes") => Mode::Changes(number(&get("index_min_gap")).unwrap_or(GAP).max(SHORTEST_INTERVAL)),
-            _ => {
-                let at = get("index_time");
-                let (hour, minute) = time_of_day(at.as_str().unwrap_or("23:00"));
-                Mode::Daily(hour, minute)
-            }
+            Some("changes") => Mode::Opened(hour, minute, number(&get("index_min_gap")).unwrap_or(GAP).max(SHORTEST_INTERVAL)),
+            _ => Mode::Daily(hour, minute),
         };
         Rules {
             mode,
@@ -98,8 +87,8 @@ impl Rules {
         match self.mode {
             Mode::Off => None,
             Mode::Interval(every) if now - last >= every => Some(now),
-            Mode::Interval(_) | Mode::Changes(_) => slot_of_attempt.filter(|_| self.may_retry(attempt, now)),
-            Mode::Daily(hour, minute) => {
+            Mode::Interval(_) => slot_of_attempt.filter(|_| self.may_retry(attempt, now)),
+            Mode::Daily(hour, minute) | Mode::Opened(hour, minute, _) => {
                 let slot = newest(hour, minute, now, zone)?;
                 (last < slot || slot_of_attempt == Some(slot) && self.may_retry(attempt, now)).then_some(slot)
             }
@@ -108,11 +97,11 @@ impl Rules {
 }
 
 impl Rules {
-    /// Whether a run is due because of new backups. One that never settles is due all the same after the pause, or a
-    /// repository that is backed up all the time would never be indexed.
-    pub fn follows(&self, last: f64, change: Option<Change>, now: f64) -> bool {
-        let Mode::Changes(gap) = self.mode else { return false };
-        change.is_some_and(|c| now - last >= gap && (c.is_settled || now - c.since >= gap))
+    /// Whether kopia is asked for new backups while somebody uses KopiaLens: once it was opened, and then again after
+    /// each pause. Never sooner after a run (`last`) than another one may begin.
+    pub fn looks(&self, last: f64, last_look: Option<f64>, was_opened: bool, now: f64) -> bool {
+        let Mode::Opened(_, _, gap) = self.mode else { return false };
+        now - last >= gap && (was_opened || last_look.is_none_or(|t| now - t >= gap))
     }
 }
 

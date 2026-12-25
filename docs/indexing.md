@@ -23,7 +23,7 @@ After the first index, each run reads only what changed: the snapshots taken sin
 By default, KopiaLens updates the index once a day at 23:00. Change it in **Settings → Indexing → Kopia indexing**:
 
 - **Once a day, at a set time**.
-- **When there are new backups**: KopiaLens looks for new backups every 10 minutes and indexes them, at most once an hour. Set both times below it. A look takes kopia about a second. Online storage is asked less often.
+- **Once a day, and when I open KopiaLens**: besides the daily run, KopiaLens looks for new backups when you open it and indexes them within seconds, at most once an hour. Set both times below it. While KopiaLens isn't open in a window or a browser, it doesn't look for any.
 - **Every N hours**: every 4, 6, 12 or 24 hours.
 - **Off, only when I start it**.
 

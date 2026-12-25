@@ -83,7 +83,7 @@ These apply to the KopiaLens desktop app and its tray icon.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Kopia indexing** | Once a day at 23:00 | When the index updates: **Once a day, at a set time**, **When there are new backups**, **Every N hours**, or **Off, only when I start it** ([Indexing](indexing.md#when-the-index-updates)) |
+| **Kopia indexing** | Once a day at 23:00 | When the index updates: **Once a day, at a set time**, **Once a day, and when I open KopiaLens**, **Every N hours**, or **Off, only when I start it** ([Indexing](indexing.md#when-the-index-updates)) |
 | **Pause indexing** | | Stops automatic index runs for a while |
 | **Full rebuild** | | **Rebuild full index** reads every snapshot again. Rarely needed, and much slower |
 | **Index backups** | | Older versions of the index and a copy in another folder ([Index backups](indexing.md#index-backups)) |

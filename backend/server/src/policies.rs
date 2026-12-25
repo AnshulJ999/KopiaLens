@@ -155,6 +155,15 @@ pub fn read_new_ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Re
     Ok(())
 }
 
+/// The same for indexes of an earlier version that were taken over, since no run follows them soon.
+pub fn read_ignore_files_of(app: &Shared, taken: &[String]) {
+    for repo in taken.iter().filter_map(|id| app.repo(id).ok()).filter(|r| !r.demo) {
+        if let Err(e) = read_again(app, &repo).and_then(|defined| read_new_ignore_files(app, &repo, &defined)) {
+            tracing::warn!("repository {}: its ignore files weren't read: {}", repo.id, e.sentence());
+        }
+    }
+}
+
 fn on_disk_name(repo: &Repo) -> String {
     format!("ignore_files_on_disk_repo{}", repo.id)
 }

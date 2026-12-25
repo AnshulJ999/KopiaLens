@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::column::{Column, NONE, Sizes, starts};
 use crate::error::{Error, Result};
 use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, SUMMARY, Several, Snapshots, Splits, Summary, Unread};
+use crate::table::copy_moved;
 use crate::table::{Key, Table, Written, copy, write};
 use crate::text::Names;
 use crate::versions;
@@ -480,6 +481,27 @@ pub fn reseal(folder: &Path, key: &Key, encrypted: bool, mut each: impl FnMut(&s
         publish(folder, &manifest)?;
     }
     Ok(Some(out).filter(|o| o.files > 0))
+}
+
+/// Moves all times of an index that isn't encrypted by some seconds, for sample data: that is made once and still has to
+/// look recent. The index is written anew, encrypted where a key is given.
+pub fn redate(folder: &Path, by: i64, key: Option<&Key>) -> Result<()> {
+    let micros = by.saturating_mul(1_000_000);
+    let moved = |table: &str| match table {
+        "snapshots" => vec![("start", micros)],
+        "dates" | "earlier" => vec![("date", micros)],
+        "subfolders" | "files" => vec![("seconds", by)],
+        "folders" | "unread" => vec![("newest", by.saturating_mul(SECOND))],
+        _ => vec![],
+    };
+    let (store, number) = (Store::open(folder, None)?, versions::next(folder));
+    let mut manifest = Manifest { generation: number, encrypted: key.is_some(), tables: BTreeMap::new(), ..store.manifest.clone() };
+    for name in store.manifest.tables.keys() {
+        let file = format!("tables/{name}-{number}.parquet");
+        copy_moved(&store.open_table(name)?, &folder.join(&file), key, &moved(name), NO_TIME)?;
+        manifest.tables.insert(name.clone(), vec![file]);
+    }
+    publish(folder, &manifest)
 }
 
 /// Removes the tables neither the current index nor a kept version needs. Only for when nobody reads an older one any

@@ -71,6 +71,7 @@ mod reset;
 mod restoring;
 mod retention;
 mod run;
+mod sample;
 mod saved;
 mod scanner;
 mod scheduler;
@@ -125,6 +126,11 @@ const LARGEST_BODY: usize = 64 << 20;
 /// How long answers that are being given may still take once the server ends.
 const LAST_ANSWERS: std::time::Duration = std::time::Duration::from_secs(2);
 
+tokio::task_local! {
+    /// Set while a request is answered, so that what the server asks itself can be told from it.
+    static REQUEST: ();
+}
+
 pub struct App {
     pub repos: Arc<Repos>,
     pub indexes: Arc<Indexes>,
@@ -159,6 +165,7 @@ pub struct App {
     pub checkin: checkin::Checkin,
     pub changelogs: changelog::Read,
     pub mounts: mounts::Mounts,
+    pub sample: sample::Progress,
     pub passes: Arc<passes::Passes>,
     pub is_restart_wished: AtomicBool,
     /// Rung when the server is to end by itself.
@@ -348,6 +355,9 @@ impl App {
         let _gone = Gone(stop.clone());
         let answer = tokio::task::spawn_blocking(move || work(&index, &stop)).await;
         self.indexes.asked();
+        if REQUEST.try_with(|()| ()).is_ok() {
+            scheduler::is_used(self);
+        }
         answer.map_err(|e| Refusal::failed(e.to_string()))?
     }
 }
@@ -373,7 +383,7 @@ where
                 Ok(b) => b,
                 Err(e) => return Refusal::bad(e.to_string()).into_response(),
             };
-            let mut response = match answer(app.clone(), Asked { parts: parts.clone(), body: body.clone(), open }).await {
+            let mut response = match REQUEST.scope((), answer(app.clone(), Asked { parts: parts.clone(), body: body.clone(), open })).await {
                 Err(Refusal::NotOurs) if app.stand_in.is_some() => return pass_on(State(app), Request::from_parts(parts, Body::from(body))).await,
                 done => done.unwrap_or_else(IntoResponse::into_response),
             };
@@ -500,6 +510,7 @@ fn routes() -> Router<Shared> {
         .route("/api/notify/profile/test", write(notify::test))
         .route("/api/notify/profile/delete", write(notify::delete))
         .route("/api/notify/webhook/test", write(notify::test_webhook))
+        .route("/api/setup/sample", get(ours(sample::state)).post(ours(sample::add)).fallback(pass_on))
         .route("/api/setup/kopia", get(ours(connecting::programs)).post(ours(connecting::choose_program)).fallback(pass_on))
         .route("/api/setup/providers", read(connecting::providers))
         .route("/api/setup/detect-configs", read(connecting::detect))
@@ -845,6 +856,7 @@ async fn serve() -> std::io::Result<()> {
         checkin: checkin::Checkin::default(),
         changelogs: changelog::Read::default(),
         mounts: mounts::Mounts::default(),
+        sample: sample::Progress::default(),
         passes: Arc::default(),
         is_restart_wished: AtomicBool::new(false),
         end: tokio::sync::Notify::new(),
@@ -878,9 +890,10 @@ async fn serve() -> std::io::Result<()> {
         tokio::task::spawn_blocking(move || {
             encrypting::open_at_start(&app);
             backblaze::begin(&app);
-            app.indexes.take_over();
+            let taken = app.indexes.take_over();
             encrypting::catch_up_all(&app);
             scheduler::begin(&app);
+            policies::read_ignore_files_of(&app, &taken);
         });
     }
 

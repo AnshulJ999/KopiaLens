@@ -107,13 +107,14 @@
   },
   "sample": {
     "button": "Add sample data",
-    "tip": "An invented repository, made on this computer, to look around",
+    "tip": "Downloads an invented repository (about 11 MB) to look around",
     "starting": "Starting…",
+    "fetching": "Downloading it…",
     "making": "Making the sample…",
     "checking": "Checking it…",
     "adding": "Adding it…",
     "added": "{{name}} added",
-    "failed": "The sample data couldn't be made."
+    "failed": "The sample data couldn't be added."
   },
   "backblaze": {
     "add": "Add",
