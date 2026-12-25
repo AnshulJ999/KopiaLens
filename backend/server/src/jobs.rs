@@ -31,8 +31,9 @@ const FINISHED: usize = 50;
 const HISTORY: usize = 1000;
 /// Lines shown of a job from before the last start.
 const TAIL: usize = 400;
-/// How long kopia's server gets to start a new folder by itself.
-const OWN_START: Duration = Duration::from_secs(3);
+/// How long kopia's server gets to notice a new folder, and to start one by itself that it has no plan for.
+const NOTICES: Duration = Duration::from_secs(15);
+const OWN_START: Duration = Duration::from_secs(2);
 /// Seconds before kopia's own log of a job is encrypted, for whoever is still reading it.
 const SETTLE: Duration = Duration::from_secs(15);
 
@@ -769,10 +770,18 @@ fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lin
             OnServer::Snapshot { source, is_first } => {
                 let mut before = server.backups_of(source)?;
                 if *is_first {
-                    // Where it catches up on missed backups, the server starts a new folder by itself, and is done with a
-                    // small one at once. Asking as well would make a second one.
-                    let until = Instant::now() + OWN_START;
-                    while before.is_empty() && Instant::now() < until && !has_turn(source)? {
+                    // The server starts a new folder that has a schedule by itself, and is done with a small one at once.
+                    // Asking as well would make a second one.
+                    let asked = Instant::now();
+                    while before.is_empty() && !has_turn(source)? {
+                        let patience = match server.starts_by_itself(source)? {
+                            Some(true) => BEGINS,
+                            Some(false) => OWN_START,
+                            None => NOTICES,
+                        };
+                        if asked.elapsed() > patience {
+                            break;
+                        }
                         std::thread::sleep(Duration::from_millis(200));
                         before = server.backups_of(source)?;
                     }

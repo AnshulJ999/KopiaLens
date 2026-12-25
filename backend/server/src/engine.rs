@@ -827,6 +827,16 @@ impl Server {
         Ok((is_on, all.into_iter().find(|(key, status)| key != source && *status == "UPLOADING").map(|(key, _)| key)))
     }
 
+    /// Whether the server is about to back up a source by itself, as it does with a new one that has a schedule. `None`: it
+    /// doesn't know the source yet.
+    pub fn starts_by_itself(&self, source: &str) -> Result<Option<bool>, web::Error> {
+        /// Its plan is due by then, and its scheduler only has to come round.
+        const SOON: f64 = 10.0;
+        let all = self.control.get("/api/v1/control/sources")?;
+        let known = all["sources"].as_array().into_iter().flatten().find(|s| source_key(&s["source"]) == source);
+        Ok(known.map(|s| seconds(&s["nextSnapshotTime"]).is_some_and(|at| at < kopialens_state::now() + SOON)))
+    }
+
     /// The server's tasks that back up a source, also the finished ones it still knows.
     pub fn backups_of(&self, source: &str) -> Result<Vec<Value>, web::Error> {
         let start = format!("{source} at ");
