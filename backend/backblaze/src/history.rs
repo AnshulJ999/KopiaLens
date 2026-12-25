@@ -87,7 +87,12 @@ pub struct Record {
     pub bytes: u64,
     /// Files Backblaze's server wanted once more.
     pub purged: u64,
+    /// Files that were backed up on each day, and their size.
     pub days: BTreeMap<String, (u64, u64)>,
+    /// How much of a day's size was uploaded: Backblaze doesn't upload what it already has.
+    pub uploaded: BTreeMap<String, u64>,
+    /// Its days leave out what was removed. Those of earlier versions don't, so such a record is read once more.
+    pub is_sorted: bool,
 }
 
 /// Everything about one computer's Backblaze that isn't in its list of files.

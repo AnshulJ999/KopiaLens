@@ -8,7 +8,7 @@ use kopialens_state::vault::KeyError;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
-use crate::gate::{Caller, cookie};
+use crate::gate::{Caller, own_cookies, setup_cookie};
 use crate::pages::{self, too_short};
 use crate::refusal::Refusal;
 use crate::{Answer, App, Shared, sent};
@@ -41,11 +41,11 @@ fn with_cookie(mut response: Response, cookie: Option<HeaderValue>) -> Response 
 fn signed_in(app: &App, response: Response, account: &Account, stay: bool, caller: &Caller) -> Response {
     let accounts = &app.own.accounts;
     let seconds = stay.then(|| accounts.session_days() * 86400);
-    with_cookie(response, kept(&app.own.cookie("session"), &accounts.session(account, stay), seconds, false, caller))
+    with_cookie(response, kept(&app.own.cookies("session", caller.is_secure)[0], &accounts.session(account, stay), seconds, false, caller))
 }
 
 fn signed_out(app: &App, response: Response, caller: &Caller) -> Response {
-    with_cookie(response, kept(&app.own.cookie("session"), "", Some(0), false, caller))
+    app.own.cookies("session", caller.is_secure).iter().fold(response, |r, name| with_cookie(r, kept(name, "", Some(0), false, caller)))
 }
 
 /// Unlocks the encryption when the account's password is the same.
@@ -143,7 +143,7 @@ pub async fn open_window(app: Shared, asked: Asked) -> Answer {
     let (code, next) = (query.text_or("code", ""), query.text_or("next", "/"));
     let mut response = Redirect::to(&format!("{}{}", caller.base, own_path(&next))).into_response();
     if let Some(window) = app.own.reach.open_window(&code) {
-        response = with_cookie(response, kept(&app.own.cookie("window"), &window, None, true, &caller));
+        response = with_cookie(response, kept(&app.own.cookies("window", caller.is_secure)[0], &window, None, true, &caller));
         // Only the desktop app can get a code, so its window can be signed in as well if that is wanted
         if app.own.accounts.needed()
             && app.own.settings.get("desktop_signin") == json!(true)
@@ -189,7 +189,7 @@ fn long_enough(password: &str) -> Result<(), Refusal> {
 }
 
 fn may_set_up(app: &App, asked: &Asked, code: &str) -> Result<(), Refusal> {
-    let cookie = cookie(&asked.parts.headers, &app.own.cookie("setup"));
+    let cookie = setup_cookie(&asked.parts.headers, app, asked.caller().is_secure);
     if app.own.may_set_up(code, cookie) { Ok(()) } else { Err(Refusal::Said(StatusCode::FORBIDDEN, "Setup is closed. Enter the setup code from the KopiaLens log.".into())) }
 }
 
@@ -288,8 +288,9 @@ pub async fn rename(app: Shared, asked: Asked) -> Answer {
     }
     let account = app.own.accounts.rename(&account.username, &name).map_err(as_conflict)?;
     // The cookie holds the name, so this browser gets a new one that lasts as long
-    let stay = cookie(&asked.parts.headers, &app.own.cookie("session")).is_none_or(Accounts::stays);
-    Ok(signed_in(&app, changed(&app)?, &account, stay, &asked.caller()))
+    let caller = asked.caller();
+    let stay = own_cookies(&asked.parts.headers, &app, "session", caller.is_secure).first().is_none_or(|c| Accounts::stays(c));
+    Ok(signed_in(&app, changed(&app)?, &account, stay, &caller))
 }
 
 pub async fn sign_out_everywhere(app: Shared, asked: Asked) -> Answer {
@@ -390,8 +391,8 @@ pub async fn setup_code(app: Shared, asked: Asked) -> Answer {
     if !app.own.may_set_up(&code, None) {
         return Err(Refusal::Said(StatusCode::FORBIDDEN, "That setup code is wrong. It's in the KopiaLens log.".into()));
     }
-    let seconds = crate::own::SETUP_TIME as i64 * 4;
-    Ok(with_cookie(response, kept(&app.own.cookie("setup"), &app.own.setup_cookie(), Some(seconds), true, &asked.caller())))
+    let (caller, seconds) = (asked.caller(), crate::own::SETUP_TIME as i64 * 4);
+    Ok(with_cookie(response, kept(&app.own.cookies("setup", caller.is_secure)[0], &app.own.setup_cookie(), Some(seconds), true, &caller)))
 }
 
 impl App {

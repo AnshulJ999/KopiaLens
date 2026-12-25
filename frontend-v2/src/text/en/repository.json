@@ -27,7 +27,8 @@
     "logical": "Logical {{size}}",
     "packed": "Packed {{size}}",
     "packedSaved": "Packed {{size}} ({{percent}}% saved)",
-    "change": "7-day change {{size}}"
+    "change": "7-day change {{size}}",
+    "changeUnknown": "7-day change not known yet"
   },
   "maintenance": {
     "title": "Maintenance",

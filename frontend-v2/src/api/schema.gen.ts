@@ -6276,6 +6276,8 @@ export interface components {
             day: string;
             files: number | null;
             bytes: number | null;
+            /** @description Without the files whose content Backblaze already had. */
+            uploaded?: number;
         };
         BackblazeDrive: {
             drive: string;
@@ -6561,6 +6563,7 @@ export interface components {
         BackblazeWindow: {
             files: number;
             bytes: number;
+            uploaded?: number;
         };
         /** @description The path this folder has in the backups, when it is another computer's. */
         BackedUpAs: {

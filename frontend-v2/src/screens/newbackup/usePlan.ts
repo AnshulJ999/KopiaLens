@@ -9,7 +9,7 @@ import { useNow } from "@/look/now";
 import { type Choices, type Keep, useChoices, type When } from "./choices";
 import { type Draft, type FolderFacts, inEffect, NO_CHANGES, useFolderFacts, useSystem } from "./facts";
 import { rulesOf } from "./lists";
-import { type Figures, figuresOf, scheduleFields, settled, startsAtOnce, type Write, writesFor } from "./plan";
+import { type Figures, figuresOf, nextTurn, scheduleFields, settled, startsAtOnce, type Write, writesFor } from "./plan";
 
 /** What new rules in a policy leave out of each backup that follows it, in bytes. On many backups it takes the server seconds. */
 const reachQuery = (repo: string, target: string, patterns: readonly string[]) => queryOptions({
@@ -70,8 +70,9 @@ export function usePlan(repo: string): Plan {
   const fields = scheduleFields(when, choices, isFirst ? null : { inheritsCron: !!inEffect(now).scheduling?.cron?.length });
   const { data: after } = useTabQuery({ ...resolvedQuery(repo, target, { ...NO_CHANGES, fields }), enabled: when !== "follow" && target !== "" });
   const planned = when === "follow" ? now : after;
-  const at = planned?.next_snapshots[0] ?? null;
   const time = useNow(60_000);
+  const isNew = folders.some((f) => !f.snapshots);
+  const at = nextTurn(planned, isNew, time);
 
   // List by list, so that a tick asks about one list only; and one after another, to leave the server room.
   const asks = writes.flatMap((w) => figures.lists.flatMap((l) => {
@@ -91,7 +92,7 @@ export function usePlan(repo: string): Plan {
   };
   return {
     repo, choices, folders, figures, isFirst, when, keep, now, writes, reach,
-    next: at, startsAtOnce: folders.some((f) => !f.snapshots) && startsAtOnce(planned, at, time),
+    next: at, startsAtOnce: isNew && startsAtOnce(planned, at, time),
     leftover: !isFirst && (when === "day" || when === "week") ? inEffect(after).scheduling?.intervalSeconds || null : null,
     isKnown: !!sources && !!globalDraft,
     isReady: folders.length > 0 && !figures.isMeasuring && folders.every((f) => !f.problem && f.source !== "" && !!f.draft),

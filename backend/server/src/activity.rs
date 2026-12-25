@@ -12,7 +12,7 @@ use kopialens_state::settings::truth;
 use serde_json::{Map, Value, json};
 
 use crate::asked::Asked;
-use crate::gate::cookie;
+use crate::gate::setup_cookie;
 use crate::refusal::Refusal;
 use crate::{Answer, App, Shared, sent};
 
@@ -209,7 +209,7 @@ pub async fn skip_setup(app: Shared, asked: Asked) -> Answer {
     let (step, code) = (json!(b.text("step").unwrap_or_default()), b.text("code").unwrap_or_default());
     b.checked()?;
     if !app.own.accounts.decided() {
-        if !app.own.may_set_up(&code, cookie(&asked.parts.headers, &app.own.cookie("setup"))) {
+        if !app.own.may_set_up(&code, setup_cookie(&asked.parts.headers, &app, asked.caller().is_secure)) {
             return Err(Refusal::Said(axum::http::StatusCode::FORBIDDEN, "Setup is closed. Enter the setup code from the KopiaLens log.".into()));
         }
         app.own.accounts.switch(false)?;

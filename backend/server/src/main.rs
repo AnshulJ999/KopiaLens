@@ -396,7 +396,7 @@ async fn pass_on(State(app): State<Shared>, request: Request) -> Response {
     match &app.stand_in {
         Some(other) => {
             let accounts = &app.own.accounts;
-            let session = accounts.primary().filter(|_| accounts.needed()).map(|a| format!("{}={}", app.own.cookie("session"), accounts.session(&a, false)));
+            let session = accounts.primary().filter(|_| accounts.needed()).map(|a| format!("{}={}", app.own.cookies("session", true)[0], accounts.session(&a, false)));
             other.pass(request, session).await
         }
         None => Refusal::NotOurs.into_response(),

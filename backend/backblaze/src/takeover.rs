@@ -82,7 +82,9 @@ pub fn history(path: &Path) -> rusqlite::Result<(State, Days)> {
                     let days = state.records.remove(name).map(|r| r.days).unwrap_or_default();
                     // Without the count of files wanted again it is read once more
                     let changed = if listed["purged"].is_u64() { changed.unwrap_or(0.0) } else { 0.0 };
-                    state.records.insert(name.to_owned(), Record { changed, size, files: number("files"), bytes: number("bytes"), purged: number("purged"), days });
+                    state
+                        .records
+                        .insert(name.to_owned(), Record { changed, size, files: number("files"), bytes: number("bytes"), purged: number("purged"), days, ..Record::default() });
                 } else if let Some(name) = source.strip_prefix("bztransmit:") {
                     state.logs.insert(name.to_owned(), size);
                 }

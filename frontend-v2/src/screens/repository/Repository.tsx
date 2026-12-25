@@ -84,7 +84,8 @@ function Content({ parsed: { content, growth_7d: growth } }: { parsed: Parsed })
       <Main>{t("content.count", { count, shown: format.count(count) })}</Main>
       <p className="text-muted">{t("content.logical", { size: format.size(logical) })}</p>
       <p>{saved === null ? t("content.packed", { size: format.size(packed) }) : t("content.packedSaved", { size: format.size(packed), percent: saved })}</p>
-      {growth !== undefined && <p className={cn("text-(length:--fs-xs)", growth > 0 ? "text-muted" : "text-ok")}>{t("content.change", { size: `${growth >= 0 ? "+" : ""}${format.size(growth)}` })}</p>}
+      {growth === undefined ? <p className="text-(length:--fs-xs) text-muted">{t("content.changeUnknown")}</p>
+        : <p className={cn("text-(length:--fs-xs)", growth > 0 ? "text-muted" : "text-ok")}>{t("content.change", { size: `${growth >= 0 ? "+" : ""}${format.size(growth)}` })}</p>}
     </Box>
   );
 }

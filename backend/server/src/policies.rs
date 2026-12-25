@@ -885,6 +885,9 @@ pub async fn resolve(app: Shared, asked: Asked) -> Answer {
     let now = local_time(&app, None).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
     let key = key_of(&target).to_owned();
     let last = listing.get(&key).and_then(|s| s.iter().filter_map(|s| s.started).max()).and_then(|t| local_time(&app, Some(t)));
+    // kopia takes a folder that was never backed up for one whose backup was missed, so it may start at once
+    let is_folder = key.split_once(':').is_some_and(|(_, path)| !path.is_empty());
+    let last = last.or_else(|| is_folder.then(|| DateTime::constant(1, 1, 1, 0, 0, 0, 0)));
     let out = apart(move || {
         let draft = changes.draft(&defined, &key).map_err(Refusal::bad)?;
         let (before, after) = (applied(&defined, &key, None), applied(&defined, &key, Some(&draft)));

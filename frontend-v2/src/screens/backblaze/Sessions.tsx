@@ -36,7 +36,7 @@ const days: TableSpec<Day> = {
   columns: [
     { id: "day", title: "backblaze:columns.day", card: "title", min: 9, cell: { kind: "time", day: true, value: (r) => r.day } },
     { id: "files", title: "backblaze:columns.filesBackedUp", card: "note", cardText: (r) => filesText(r.files ?? 0), min: 9, cell: { kind: "count", value: (r) => r.files } },
-    { id: "bytes", title: "backblaze:columns.uploaded", card: "value", min: 8, cell: { kind: "size", value: (r) => r.bytes } },
+    { id: "bytes", title: "backblaze:columns.uploaded", card: "value", min: 8, cell: { kind: "size", value: (r) => r.uploaded ?? r.bytes } },
   ],
 };
 const runs: TableSpec<Run> = {

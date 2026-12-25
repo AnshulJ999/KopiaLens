@@ -321,11 +321,14 @@ class BackblazeDay(TypedDict):
     day: str
     files: int | None
     bytes: int | None
+    uploaded: NotRequired[int]
+    """Without the files whose content Backblaze already had."""
 
 
 class BackblazeWindow(TypedDict):
     files: int
     bytes: int
+    uploaded: NotRequired[int]
 
 
 class BackblazeSessions(TypedDict):

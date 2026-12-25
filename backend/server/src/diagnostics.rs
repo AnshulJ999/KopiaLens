@@ -36,7 +36,7 @@ const FAILED_RUNS: usize = 3;
 const STATUS_LIMIT: Duration = Duration::from_secs(20);
 
 #[allow(clippy::expect_used)]
-fn pattern(text: &str) -> Regex {
+pub fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("a pattern of this file")
 }
 
@@ -60,7 +60,8 @@ static PRIVATE: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
         ("path", r#"\b[A-Za-z]:\\{1,2}(?:[^\\\r\n"'<>|:*?]+\\{0,2})*"#),
         ("path", r#"\\\\[^\s"'<>|]+"#),
         ("path", r#"(?<![\w:/.])/(?!api/|static/|v1/|health\b)(?:[^/\s"'<>|]+/)+[^\s"'<>|]*"#),
-        ("ip", r"(?<![/\w.])(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b"),
+        // Backblaze's versions have four numbers too
+        ("ip", r"(?<![/\w.])(?<![Vv]ersion )(?<![Vv]ersion: )(?<![Vv]ersion=)(?<!\(newest )(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b"),
         // IPv6 needs "::" or at least six groups, so that a time of day never fits
         (
             "ip",
