@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
-use arrow_array::types::ArrowPrimitiveType;
+use arrow_array::types::{ArrowPrimitiveType, Int64Type};
 use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int64Array, PrimitiveArray, RecordBatch, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array};
 use arrow_schema::DataType;
 use parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
@@ -288,6 +288,23 @@ pub fn copy(from: &Table, path: &Path, key: Option<&Key>) -> Result<u64> {
         return Err(Error::Damaged(format!("{} came out different from what it was copied from", path.display())));
     }
     Ok(size)
+}
+
+/// Writes a table once more with a number added to some of its columns. The value `none` stays what it is.
+pub fn copy_moved(from: &Table, path: &Path, key: Option<&Key>, moved: &[(&str, i64)], none: i64) -> Result<u64> {
+    let schema = Arc::new(from.about.schema().as_ref().clone());
+    let columns: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+    let block = |g: usize| {
+        let batch = if from.groups().is_empty() { RecordBatch::new_empty(schema.clone()) } else { from.block(g, &columns)? };
+        let change = |(name, array): (&&str, &ArrayRef)| -> Result<ArrayRef> {
+            let Some((_, by)) = moved.iter().find(|(n, _)| n == name) else { return Ok(array.clone()) };
+            let times = array.as_primitive_opt::<Int64Type>().ok_or_else(|| Error::Damaged(format!("{name} holds no times")))?;
+            Ok(Arc::new(times.unary::<_, Int64Type>(|t| if t == none { t } else { t.saturating_add(*by) })))
+        };
+        let arrays = columns.iter().zip(batch.columns()).map(change).collect::<Result<Vec<_>>>()?;
+        RecordBatch::try_new(batch.schema(), arrays).map_err(|e| Error::Damaged(e.to_string()))
+    };
+    write_blocks(path, from.groups().len().max(1), block, key)
 }
 
 fn write_blocks(path: &Path, groups: usize, block: impl Fn(usize) -> Result<RecordBatch>, key: Option<&Key>) -> Result<u64> {

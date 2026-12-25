@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::activity::{is_setup_needed, pause_state};
 use crate::asked::Asked;
-use crate::gate::cookie;
+use crate::gate::setup_cookie;
 use crate::host::{self, in_container};
 use crate::indexes::Waiting;
 use crate::refusal::Refusal;
@@ -164,7 +164,7 @@ pub async fn repos(app: Shared, _: Asked) -> Answer {
 
 pub async fn setup(app: Shared, asked: Asked) -> Answer {
     let (own, first_run) = (&app.own, app.own.first_run());
-    let is_open = !first_run.needs_code() || own.is_setup_cookie(cookie(&asked.parts.headers, &own.cookie("setup")));
+    let is_open = !first_run.needs_code() || setup_cookie(&asked.parts.headers, &app, asked.caller().is_secure).is_some();
     let is_addon = kopialens_state::variable("KOPIALENS_HA_INGRESS").is_some();
     let chosen = |name: &str| own.settings.chosen(name).unwrap_or(Value::Null);
     let mut out = json!({

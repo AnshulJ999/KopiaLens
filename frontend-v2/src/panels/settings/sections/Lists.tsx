@@ -126,7 +126,7 @@ function IndexCopies() {
 export function Indexing() {
   const { t } = useTranslation("settings");
   const { value: mode } = useValue("index_mode");
-  // A server that can follow new backups has a usual gap between two updates.
+  // A server that can look for new backups when it is opened has a usual gap between two updates.
   const { standard: gap } = useValue("index_min_gap");
   const { value: at } = useValue("index_time");
   const { value: dashboard } = useValue("dashboard_mode");
@@ -140,9 +140,9 @@ export function Indexing() {
       <Row name="index_mode" below={hasBackblaze && <Note>{t("backblazeOwn")}</Note>}>
         <Setting name="index_mode" only={gap === undefined ? ["daily", "interval", "off"] : undefined} />
       </Row>
-      {mode === "daily" && <Row name="index_time"><DayTime value={String(at)} label={labelOf("index_time")} onSave={(time) => void saveSetting("index_time", time)} /></Row>}
+      {(mode === "daily" || mode === "changes") && <Row name="index_time"><DayTime value={String(at)} label={labelOf("index_time")} onSave={(time) => void saveSetting("index_time", time)} /></Row>}
       {mode === "interval" && <Row name="index_interval" />}
-      {mode === "changes" && <><Row name="index_min_gap" /><Row name="index_look_every" /></>}
+      {mode === "changes" && <Row name="index_min_gap" />}
       <Row name="index_pause"><Pause /></Row>
       <Row name="dashboard_mode" />
       <Row name="full_rebuild"><FullRebuild /></Row>

@@ -155,6 +155,15 @@ pub fn read_new_ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Re
     Ok(())
 }
 
+/// The same for indexes of an earlier version that were taken over, since no run follows them soon.
+pub fn read_ignore_files_of(app: &Shared, taken: &[String]) {
+    for repo in taken.iter().filter_map(|id| app.repo(id).ok()).filter(|r| !r.demo) {
+        if let Err(e) = read_again(app, &repo).and_then(|defined| read_new_ignore_files(app, &repo, &defined)) {
+            tracing::warn!("repository {}: its ignore files weren't read: {}", repo.id, e.sentence());
+        }
+    }
+}
+
 fn on_disk_name(repo: &Repo) -> String {
     format!("ignore_files_on_disk_repo{}", repo.id)
 }
@@ -885,6 +894,9 @@ pub async fn resolve(app: Shared, asked: Asked) -> Answer {
     let now = local_time(&app, None).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
     let key = key_of(&target).to_owned();
     let last = listing.get(&key).and_then(|s| s.iter().filter_map(|s| s.started).max()).and_then(|t| local_time(&app, Some(t)));
+    // kopia takes a folder that was never backed up for one whose backup was missed, so it may start at once
+    let is_folder = key.split_once(':').is_some_and(|(_, path)| !path.is_empty());
+    let last = last.or_else(|| is_folder.then(|| DateTime::constant(1, 1, 1, 0, 0, 0, 0)));
     let out = apart(move || {
         let draft = changes.draft(&defined, &key).map_err(Refusal::bad)?;
         let (before, after) = (applied(&defined, &key, None), applied(&defined, &key, Some(&draft)));

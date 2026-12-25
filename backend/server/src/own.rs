@@ -144,13 +144,16 @@ impl Own {
         cookie.is_some_and(|c| !c.is_empty() && equal(c, &self.setup_cookie()))
     }
 
-    /// Browsers keep cookies per computer, not per port, so every copy of KopiaLens names its own.
-    pub fn cookie(&self, kind: &str) -> String {
+    /// The names of one of KopiaLens's cookies, first the one to write. Browsers keep cookies per computer, not per port,
+    /// so every copy names its own. Over plain HTTP the name differs as well: browsers don't let a page that came over
+    /// HTTP replace a cookie from HTTPS, and with one name nobody could sign in after HTTPS was switched off.
+    pub fn cookies(&self, kind: &str, is_secure: bool) -> [String; 2] {
         let tag = self.tag.get_or_init(|| {
             let id = self.install_id().unwrap_or_else(|| self.accounts.sign("cookie"));
             digest(&format!("cookie:{id}"))[..8].to_owned()
         });
-        format!("kopialens_{kind}_{tag}")
+        let (name, over_http) = (format!("kopialens_{kind}_{tag}"), format!("kopialens_{kind}_{tag}_http"));
+        if is_secure { [name, over_http] } else { [over_http, name] }
     }
 
     /// A random name for this copy, made when it is first needed. `None` while its file is locked.

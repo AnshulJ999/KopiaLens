@@ -50,6 +50,16 @@ pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     all.filter_map(|c| c.trim().split_once('=')).find(|(n, _)| *n == name).map(|(_, v)| v.trim_matches('"'))
 }
 
+/// What a browser holds of one of KopiaLens's own cookies, under either of its names.
+pub fn own_cookies<'a>(headers: &'a HeaderMap, app: &App, kind: &str, is_secure: bool) -> Vec<&'a str> {
+    app.own.cookies(kind, is_secure).iter().filter_map(|name| cookie(headers, name)).collect()
+}
+
+/// The cookie of a browser that gave the right setup code.
+pub fn setup_cookie<'a>(headers: &'a HeaderMap, app: &App, is_secure: bool) -> Option<&'a str> {
+    own_cookies(headers, app, "setup", is_secure).into_iter().find(|c| app.own.is_setup_cookie(Some(c)))
+}
+
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok()).map(str::trim).filter(|v| !v.is_empty())
 }
@@ -133,8 +143,16 @@ async fn admitted(app: &Shared, peer: SocketAddr, mut request: Request) -> Resul
 
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
     if ingress.is_none() && !own.reach.answers_as(host) {
-        let detail = format!("Host '{host}' is not allowed. Add it to settings.kopialens.allowed_hosts if you reach KopiaLens by that name.");
-        return Err(Box::new(said(StatusCode::MISDIRECTED_REQUEST, json!({"detail": detail}))));
+        let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+        let detail = format!(
+            "KopiaLens doesn't know the name '{name}'. Open it by its IP address, and add the name in Settings > Remote access > Hostnames. In Docker, set KOPIALENS_ALLOWED_HOSTS."
+        );
+        let status = StatusCode::MISDIRECTED_REQUEST;
+        return Err(Box::new(if is_api(&path) {
+            said(status, json!({"detail": detail}))
+        } else {
+            (status, pages::plain_with(&detail, "Set up a reverse proxy", "https://kopialens.com/docs/guide-reverse-proxy")).into_response()
+        }));
     }
     let access = own.started.access;
     if !own.reach.may_connect(&address, access) {
@@ -155,22 +173,21 @@ async fn admitted(app: &Shared, peer: SocketAddr, mut request: Request) -> Resul
         caller.token = Some(token);
     } else {
         let is_shell = is_for_shell(&path) && own.reach.is_shell(text(headers, "x-kopialens-shell"), &address);
-        let is_window = || own.reach.is_window(cookie(headers, &own.cookie("window")));
+        let is_window = || own_cookies(headers, app, "window", is_secure).into_iter().any(|c| own.reach.is_window(Some(c)));
         if access == Access::Window && !["/shell/open", "/health"].contains(&path.as_str()) && !is_shell && !is_window() {
             let page = "KopiaLens is set to open only in its own window. Open it from the tray icon, or change this in Settings > Remote access.";
             return Err(Box::new(turned_away(&path, "KopiaLens opens only in its own window.", page)));
         }
-        let setup_cookie = cookie(headers, &own.cookie("setup"));
         let is_for_setup = is_open(&path) || ["/api/onboarding/state", "/api/onboarding/setup-code"].contains(&path.as_str());
         if ingress.is_some() {
             caller.actor = text(headers, "x-remote-user-name").map_or_else(|| "Home Assistant".into(), |n| format!("{n} (Home Assistant)"));
         } else if is_shell {
             caller.actor = "desktop app".into();
-        } else if is_api(&path) && !is_for_setup && own.first_run().needs_code() && !own.is_setup_cookie(setup_cookie) {
+        } else if is_api(&path) && !is_for_setup && own.first_run().needs_code() && setup_cookie(headers, app, is_secure).is_none() {
             let detail = "Setup is closed. Enter the setup code from the KopiaLens log.";
             return Err(Box::new(said(StatusCode::FORBIDDEN, json!({"detail": detail, "setup_code": true}))));
         } else if own.accounts.needed() && !is_open(&path) {
-            match cookie(headers, &own.cookie("session")).and_then(|c| own.accounts.of_session(c)) {
+            match own_cookies(headers, app, "session", is_secure).into_iter().find_map(|c| own.accounts.of_session(c)) {
                 Some(account) => caller.actor = account.username,
                 None if is_api(&path) => return Err(Box::new(said(StatusCode::UNAUTHORIZED, json!({"detail": "Not signed in.", "login": "/login"})))),
                 None => {

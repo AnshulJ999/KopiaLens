@@ -789,7 +789,7 @@ def _history(root: str, backed: list, queued: list, now: float, scale: bool, r: 
         lines = records.setdefault(name, [])
         for path, size, _t in todays:
             t = start + r.uniform(0, 5400)
-            lines.append("\t".join(["5", "-", "---", _stamp(t), "f_" + f"{r.getrandbits(80):020x}", "n--",
+            lines.append("\t".join(["5", "+", "---", _stamp(t), "f_" + f"{r.getrandbits(80):020x}", "n--",
                                     f"{size:016x}", "n-_a-----", "-" * 20, "-" * 16, "-" * 16, "-", "0", path]))
         events.append(f"{_dt.datetime.fromtimestamp(start):%Y-%m-%d %H:%M:%S} - STARTBACKUP")
         if r.random() < 0.3:

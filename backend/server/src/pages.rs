@@ -53,6 +53,12 @@ pub fn plain(text: &str) -> Html<String> {
     Html(format!("<!doctype html><meta charset=utf-8><title>KopiaLens</title><body style=\"font:14px system-ui;margin:3rem\"><p>{}</p></body>", escaped(text)))
 }
 
+/// The same with a way to read more.
+pub fn plain_with(text: &str, label: &str, address: &str) -> Html<String> {
+    let Html(page) = plain(text);
+    Html(page.replacen("</p></body>", &format!("</p><p><a href=\"{}\">{}</a></p></body>", escaped(address), escaped(label)), 1))
+}
+
 /// A length of time as the sign-in page says it.
 fn days(days: i64) -> String {
     match days {

@@ -59,6 +59,12 @@ export function useEngines(repos: readonly Repo[]): (repo: Repo) => string {
   };
 }
 
+/** How the index is kept up to date once it is on, and whether that happens at a time of day. */
+function updatesOf(chosen: "daily" | "changes" | "interval" | "off" | undefined): { mode: "daily" | "changes" | "interval"; byTime: boolean } {
+  const mode = !chosen || chosen === "off" ? "daily" : chosen;
+  return { mode, byTime: mode !== "interval" };
+}
+
 /** The first index: how long it takes, who runs the backups, and when it is brought up to date. */
 export function Start() {
   const { t } = useTranslation(["setup", "settings", "connect", "common"]);
@@ -67,8 +73,7 @@ export function Start() {
   const estimate = useEstimate();
   const engineOf = useEngines(kopia);
   const sample = isOnly(added, "sample");
-  const mode = about?.index_mode;
-  const byTime = mode !== "interval" && mode !== "changes";
+  const { mode, byTime } = updatesOf(about?.index_mode);
   return (
     <Page title={t(sample ? "setup:start.sample" : "setup:start.title")} lead={t(sample ? "setup:start.sampleLead" : isOnly(added, "backblaze") ? "setup:start.backblaze" : "setup:start.lead")} gap="space-y-5" data-testid="setup-start"
       {...(!sample && { docs: ["indexing", "first-index", t("settings:sections.indexing")] as const })}
@@ -89,7 +94,7 @@ export function Start() {
           </section>
           <section className="space-y-1.5">
             <h2 className="font-medium">{t("setup:updates.title")}</h2>
-            <Check checked={auto} data-testid="setup-auto" onChange={(e) => set({ auto: e.target.checked })}>{t(`setup:updates.${byTime ? "daily" : mode}`)}</Check>
+            <Check checked={auto} data-testid="setup-auto" onChange={(e) => set({ auto: e.target.checked })}>{t(`setup:updates.${mode}`)}</Check>
             {byTime && <DayTime named value={time} disabled={!auto} label={t("setup:updates.time")} onSave={(next) => set({ time: next })} />}
             <Note>{t("setup:updates.note")}</Note>
           </section>
@@ -107,8 +112,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
   const engineOf = useEngines(kopia);
   const estimate = useEstimate();
   const sample = isOnly(added, "sample");
-  const mode = about?.index_mode;
-  const byTime = mode !== "interval" && mode !== "changes";
+  const { mode, byTime } = updatesOf(about?.index_mode);
   // A repository made just now holds nothing to index yet.
   const isEmpty = firstRepo({ about, usedKopia, added }) !== null;
   const toPage = endsWithPage({ about, usedKopia, added });
@@ -117,7 +121,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
       // First, so that setup stays open where it can't be started.
       if (first) await first.start();
       // The nightly update was only asked about where kopia has something to index.
-      const settings = kopia.length ? { index_mode: auto ? (byTime ? "daily" : mode) : "off", ...(auto && byTime && { index_time: time }) } : {};
+      const settings = kopia.length ? { index_mode: auto ? mode : "off", ...(auto && byTime && { index_time: time }) } : {};
       await api.post("/api/settings", { kopialens: settings, last_repo: added[0]?.id ?? "" });
       await api.post("/api/onboarding/finish");
       const wanted = added.filter((r) => !r.sample).map((r) => r.id);
@@ -127,7 +131,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
     },
   });
   const nextRun = (): string => {
-    if (!byTime) return t(mode === "changes" ? "setup:skipIndex.soon" : "setup:skipIndex.within");
+    if (!byTime) return t("setup:skipIndex.within");
     const [hours = 0, minutes = 0] = time.split(":").map(Number);
     const at = new Date();
     at.setHours(hours, minutes, 0, 0);
@@ -151,7 +155,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
 
     ...(kopia.length ? [
       [t("setup:backups.title"), kopia.map((r) => `${r.name}: ${engineOf(r)}`).join(", "), isEmpty ? null : "start"] as [string, string, Step | null],
-      [t("setup:summary.updates"), !auto ? t("setup:off") : byTime ? t("setup:summary.daily", { time }) : t(`setup:summary.${mode}`), isEmpty ? null : "start"] as [string, string, Step | null],
+      [t("setup:summary.updates"), auto ? t(`setup:summary.${mode}`, { time }) : t("setup:off"), isEmpty ? null : "start"] as [string, string, Step | null],
     ] : []),
   ];
   const starts: [page: string, name: string][] = [

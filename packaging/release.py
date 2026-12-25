@@ -437,15 +437,12 @@ def check_running(base: str, version: str, data_root: str, kopia_root: str) -> N
         fail(f"smoke: the server can't make an HTTPS request ({web.get('error') or status}); "
              f"certificates: {web.get('certificates')}{hint}")
     log(f"  smoke: HTTPS certificates: {web.get('certificates')}")
-    if RUST_SERVER:   # it doesn't make sample data yet
-        log("  smoke: WARNING: sample data not tested")
-    else:
-        smoke_sample(base)
+    smoke_sample(base)
 
 
 def smoke_sample(base: str) -> None:
-    """The sample data end to end: a worker process builds a small repository and its index, then a
-    search reads it - the packaged build's own subprocess, DuckDB and Parquet paths."""
+    """The sample data end to end, then a search in it. The Rust server downloads it (packaging/sample_data.py
+    makes that file), the Python one builds it on the spot."""
     status, body = http(base + "/api/setup/sample", "POST", timeout=30)
     if status != 200:
         fail(f"smoke: sample data did not start ({status}): {body[:200]!r}")
@@ -464,7 +461,7 @@ def smoke_sample(base: str) -> None:
     found = json.loads(body) if status == 200 else {}
     if not (found.get("results") if isinstance(found, dict) else None):
         fail(f"smoke: searching the sample data returned nothing ({status}): {body[:200]!r}")
-    log(f"  smoke: sample data built and indexed in {time.time() - started:.0f} s, search OK")
+    log(f"  smoke: sample data ready in {time.time() - started:.0f} s, search OK")
 
 
 def smoke_portable(zip_path: str, version: str) -> None:

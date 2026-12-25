@@ -265,7 +265,6 @@ pub fn start(app: &Shared, repo: &str, is_full: bool, trigger: Trigger) -> Value
         if let Some(names) = seen.filter(|_| summary["ok"] == true || summary["stopped"] == true) {
             change(&app, |all| all["followed"][&record.id] = json!(names));
         }
-        app.passes.waiting.forget_look(&record.id);
         complete(&app, &record, summary, trigger.name(), is_full, started);
     });
     json!({"started": true, "repo": repo, "full": is_full})

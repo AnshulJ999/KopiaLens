@@ -269,10 +269,10 @@ impl Indexes {
         }
     }
 
-    /// Makes new indexes from those of KopiaLens 1.x where there is none yet or the old one is newer.
-    pub fn take_over(&self) {
+    /// Makes new indexes from those of KopiaLens 1.x where there is none yet or the old one is newer. Of which repositories.
+    pub fn take_over(&self) -> Vec<String> {
         let _turn = self.one_takes_over.lock().unwrap_or_else(PoisonError::into_inner);
-        let list = self.repos.list();
+        let (list, mut taken) = (self.repos.list(), vec![]);
         for repo in list.all.iter().filter(|r| r.kind == "kopia") {
             let (old, new) = (self.old_folder(&repo.id), self.folder(&repo.id));
             let Ok(generation) = v1::generation(&old) else { continue };
@@ -302,6 +302,7 @@ impl Indexes {
                         tidy(&new);
                     }
                     tracing::info!("took over the index of repository {} in {} ms", repo.id, start.elapsed().as_millis());
+                    taken.push(repo.id.clone());
                 }
                 Err(e) => {
                     tracing::error!("the index of repository {} couldn't be taken over: {e}", repo.id);
@@ -311,5 +312,6 @@ impl Indexes {
             self.taking_over.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
             hand_back();
         }
+        taken
     }
 }

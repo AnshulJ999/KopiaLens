@@ -234,18 +234,17 @@ fn id_of(record: &Value) -> String {
 
 /// Takes the next number, for good: it stands in file names and in what is remembered about a repository, so a number
 /// that was used once never comes back.
-fn reserve(app: &App) -> Done<String> {
-    let taken = app.repos.change(|all| {
+pub fn reserve(app: &App) -> Result<String, String> {
+    app.repos.change(|all| {
         let highest = all["repos"].as_array().into_iter().flatten().filter_map(|r| id_of(r).parse::<u64>().ok()).max().unwrap_or(0);
         let id = number(&all["next_id"]).max(highest + 1).max(1);
         all["next_id"] = json!(id + 1);
         Ok(id.to_string())
-    });
-    taken.map_err(Failed::Said)
+    })
 }
 
 /// Gives a number back whose connection failed, if nobody took one since.
-fn give_back(app: &App, id: &str) {
+pub fn give_back(app: &App, id: &str) {
     let back = app.repos.change(|all| {
         let own: u64 = id.parse().map_err(|_| "no number")?;
         let is_used = all["repos"].as_array().into_iter().flatten().any(|r| id_of(r) == id);

@@ -424,12 +424,8 @@ fn afterwards(app: &Shared, job: &Arc<Job>) {
     }
     // What kopia's server did itself it knows already, and reading everything anew has it plan a folder that still waits for
     // its first backup a second time
-    if is_real
-        && shown["server_task"].is_null()
-        && (shown["mutating"] == true || matches!(job.kind.name, "snapshot_create" | "snapshot_pin" | "policy_write"))
-        && let Some(server) = app.engine.running(&repo.id)
-    {
-        server.refresh();
+    if is_real && shown["server_task"].is_null() && (shown["mutating"] == true || matches!(job.kind.name, "snapshot_create" | "snapshot_pin" | "policy_write")) {
+        app.engine.refresh(&repo.id);
     }
     match job.kind.name {
         "blob_stats" if state == State::Done => app.stats.keep_blobs(&repo.id, job.output().join("\n")),

@@ -4,9 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
+use fancy_regex::{Captures, Regex};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use kopialens_index::index::Index;
@@ -68,14 +69,14 @@ pub fn read_maintenance(app: &App, repo: &Repo) -> Value {
     info
 }
 
-/// `1.5 TB` in bytes, as kopia rounds them.
+/// `1.5 TB` in bytes, or a plain number of them.
 fn size(text: &str) -> u64 {
     let digits = |c: char| c.is_ascii_digit() || c == '.';
     let Some(start) = text.find(digits) else { return 0 };
     let rest = &text[start..];
     let (number, unit) = rest.split_at(rest.find(|c| !digits(c)).unwrap_or(rest.len()));
     let power = ["b", "kb", "mb", "gb", "tb", "pb"].iter().rposition(|u| unit.trim_start().to_lowercase().starts_with(u));
-    power.map_or(0, |p| (number.parse::<f64>().unwrap_or(0.0) * 1000f64.powi(p as i32)) as u64)
+    (number.parse::<f64>().unwrap_or(0.0) * 1000f64.powi(power.unwrap_or(0) as i32)) as u64
 }
 
 fn shown_size(n: u64) -> String {
@@ -88,15 +89,36 @@ fn shown_size(n: u64) -> String {
     format!("{n} B")
 }
 
+/// A size as kopia writes it: `1.1 TB`, `352.6 KB`, `3 MB`.
+fn in_kopias_words(n: u64) -> String {
+    let mut v = n as f64;
+    for unit in ["B", "KB", "MB", "GB"] {
+        if v < 900.0 {
+            return format!("{} {unit}", format!("{v:.1}").trim_end_matches('0').trim_end_matches('.'));
+        }
+        v /= 1000.0;
+    }
+    format!("{} TB", format!("{v:.1}").trim_end_matches('0').trim_end_matches('.'))
+}
+
+/// `content stats --raw` as kopia would have written it without: asking twice takes twice as long.
+fn readable(exact: &str) -> String {
+    static SIZE: LazyLock<Regex> = LazyLock::new(|| crate::diagnostics::pattern(r"(Total Bytes: |Total Packed: |size: |packed: |Average: |between |and |\(total )(\d+)"));
+    let shown = |found: &Captures| format!("{}{}", &found[1], found[2].parse().map_or_else(|_| found[2].to_owned(), in_kopias_words));
+    SIZE.replace_all(exact, shown).into_owned()
+}
+
 fn after<'a>(text: &'a str, label: &str) -> &'a str {
     text.lines().find_map(|l| l.split_once(label)).map_or("", |(_, rest)| rest)
 }
 
 fn contents(text: &str) -> Value {
     let percent = text.split_once("compression ").and_then(|(_, rest)| rest.trim_start().split_once('%')).and_then(|(n, _)| n.trim().parse::<f64>().ok());
+    // Without compression kopia names one size only
+    let (all, packed) = (size(after(text, "Total Bytes:")), size(after(text, "Total Packed:")));
     json!({
-        "count": after(text, "Count:").split_whitespace().next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0), "total_bytes": size(after(text, "Total Bytes:")),
-        "packed_bytes": size(after(text, "Total Packed:")), "compression_pct": percent,
+        "count": after(text, "Count:").split_whitespace().next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0), "total_bytes": all,
+        "packed_bytes": if packed > 0 { packed } else { all }, "compression_pct": percent,
     })
 }
 
@@ -248,20 +270,21 @@ fn retention_check(app: &App, repo: &Repo) -> Value {
     })
 }
 
-/// Notes the size once an hour and returns all that were noted: time and bytes.
-fn growth(app: &App, repo: &Repo, packed: u64) -> Vec<(f64, f64)> {
+/// Notes the size once an hour and returns all that were noted: time, bytes, and whether they are exact. Those of earlier
+/// versions are what kopia had rounded to two digits.
+fn growth(app: &App, repo: &Repo, packed: u64, is_exact: bool) -> Vec<(f64, f64, bool)> {
     let file = app.own.data.join("repo_size_history.json");
     let _turn = app.stats.growing.lock().unwrap_or_else(PoisonError::into_inner);
     let mut all = app.own.vault.read_json(&file).filter(Value::is_object).unwrap_or(json!({}));
     let mut samples: Vec<Value> = all[&repo.id].as_array().cloned().unwrap_or_default();
     let now = app.now();
     if samples.last().is_none_or(|s| now - s[0].as_f64().unwrap_or(0.0) >= SAMPLE) {
-        samples.push(json!([now.round() as i64, packed]));
+        samples.push(if is_exact { json!([now.round() as i64, packed, 1]) } else { json!([now.round() as i64, packed]) });
         samples.drain(..samples.len().saturating_sub(SAMPLES));
         all[&repo.id] = json!(samples);
         app.own.vault.write_json(&file, &all);
     }
-    samples.iter().map(|s| (s[0].as_f64().unwrap_or(0.0), s[1].as_f64().unwrap_or(0.0))).collect()
+    samples.iter().map(|s| (s[0].as_f64().unwrap_or(0.0), s[1].as_f64().unwrap_or(0.0), s[2] == 1)).collect()
 }
 
 /// The repository's settings one by one.
@@ -282,12 +305,14 @@ pub fn compute(app: &App, repo: &Repo) -> Value {
     let status = status(app, repo).filter(Value::is_object);
     let info = read_maintenance(app, repo);
     let has_info = info.as_object().is_some_and(|i| !i.is_empty());
-    let content_stats = text(app, repo, &["content", "stats"]);
+    // Kopia's usual words are rounded to two digits, which hides how a large repository grows. A sample has only those.
+    let exact = (!repo.demo).then(|| text(app, repo, &["content", "stats", "--raw"]));
+    let content_stats = exact.as_deref().map_or_else(|| text(app, repo, &["content", "stats"]), readable);
+    let content = contents(exact.as_deref().unwrap_or(&content_stats));
     let mut out = json!({
         "repo": repo.id, "repository_status": status.clone().unwrap_or_else(|| json!(text(app, repo, &["repository", "status"]))), "content_stats": content_stats,
         "cache_info": text(app, repo, &["cache", "info"]), "maintenance": if has_info { info.clone() } else { json!(text(app, repo, &["maintenance", "info"])) },
     });
-    let content = contents(&content_stats);
     let (card, mut health) = maintenance(app, repo, &info, status.as_ref().unwrap_or(&Value::Null));
     let mut parsed = Map::new();
     if let Some(status) = &status {
@@ -326,11 +351,14 @@ pub fn compute(app: &App, repo: &Repo) -> Value {
     }
     parsed.insert("retention_check".into(), check);
     if let Some(packed) = content["packed_bytes"].as_u64().filter(|p| *p > 0) {
-        let samples = growth(app, repo, packed);
-        let week: Vec<f64> = samples.iter().filter(|s| s.0 >= app.now() - 7.0 * DAY).map(|s| s.1).collect();
+        let samples = growth(app, repo, packed, exact.is_some());
         parsed.insert("growth".into(), samples.iter().map(|s| json!([s.0 as i64, s.1 as i64])).collect());
-        if let [first, .., last] = week[..] {
-            let more = last - first;
+        // Only once the first exact size is about a week old: next to a rounded one it would show growth that never was
+        let week: Vec<_> = samples.iter().filter(|s| (s.2 || repo.demo) && s.0 >= app.now() - 7.0 * DAY).collect();
+        if let [first, .., last] = week[..]
+            && (repo.demo || first.0 <= app.now() - 6.0 * DAY)
+        {
+            let more = last.1 - first.1;
             parsed.insert("growth_7d".into(), json!(more as i64));
             if more > 50e9 {
                 health.push(json!({

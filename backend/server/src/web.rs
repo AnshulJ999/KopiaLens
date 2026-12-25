@@ -175,15 +175,18 @@ pub fn name_and_version() -> String {
     format!("KopiaLens/{}", crate::version::VERSION)
 }
 
-/// Reads a text from an address outside, up to a size.
-pub fn text_from(address: &str, limit: Duration, largest: u64) -> Result<String, Error> {
+/// Reads what lies at an address outside, up to a size.
+pub fn bytes_from(address: &str, limit: Duration, largest: u64) -> Result<Vec<u8>, Error> {
     let mut answer = outside(limit).get(address).header("User-Agent", "KopiaLens").call().map_err(Error::Transport)?;
     let status = answer.status();
     if !status.is_success() {
         return Err(Error::Refused(status.as_u16(), format!("status {status}")));
     }
-    let content = answer.body_mut().with_config().limit(largest).read_to_vec().map_err(|e| Error::Unreadable(e.to_string()))?;
-    Ok(String::from_utf8_lossy(&content).into_owned())
+    answer.body_mut().with_config().limit(largest).read_to_vec().map_err(|e| Error::Unreadable(e.to_string()))
+}
+
+pub fn text_from(address: &str, limit: Duration, largest: u64) -> Result<String, Error> {
+    Ok(String::from_utf8_lossy(&bytes_from(address, limit, largest)?).into_owned())
 }
 
 /// Sends JSON to a service and reads what it says.

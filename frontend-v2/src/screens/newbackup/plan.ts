@@ -83,7 +83,14 @@ export function scheduleFields(when: When, { time, day }: Pick<Choices, "time" |
   }
 }
 
-const SOON = 30 * 60_000;
+const MINUTE = 60_000;
+/** The next turn of a schedule. For a folder without a backup the server may name this moment before it. */
+export function nextTurn(draft: Draft | undefined, isNew: boolean, now: number): string | null {
+  const [first = null, second = null] = draft?.next_snapshots ?? [];
+  return isNew && first && second && toDate(first).getTime() - now < MINUTE ? second : first;
+}
+
+const SOON = 30 * MINUTE;
 /**
  * kopia takes a folder without a backup for one whose backup was missed. Where it catches up on those,
  * and with an interval, it starts at once instead of at the time that was set (NextSnapshotTime in its

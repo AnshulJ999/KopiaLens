@@ -7,9 +7,9 @@ import { queryClient } from "@/data/client";
 import { reloadRepos } from "@/data/repoAdmin";
 import { notifyFailure } from "@/ui/notice";
 
-const STEPS = ["checking", "adding", "making"] as const;
+const STEPS = ["fetching", "checking", "adding", "making"] as const;
 
-/** Makes an invented repository on this computer to look around in, and says how far it is. */
+/** Adds an invented repository to look around in, and says how far it is. */
 export function useSample(onAdded: (repo: Repo) => void) {
   const { t } = useTranslation("repos");
   const [step, setStep] = useState("");

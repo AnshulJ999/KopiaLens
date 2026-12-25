@@ -60,6 +60,8 @@ pub struct Server {
     pub tag: String,
     connected: Mutex<Option<Instant>>,
     is_stopping: AtomicBool,
+    /// Something changed in the repository that it may have read already.
+    is_behind: AtomicBool,
     sources: Mutex<Vec<Value>>,
     tasks: Mutex<HashMap<String, Value>>,
     recorded: Mutex<HashSet<String>>,
@@ -226,6 +228,16 @@ impl Engine {
     /// The server of a repository, once it has opened it.
     pub fn running(&self, repo: &str) -> Option<Arc<Server>> {
         held(&self.servers).get(repo).filter(|s| held(&s.connected).is_some() && !s.is_over()).cloned()
+    }
+
+    /// Has a repository's server read its sources and policies again. One that is still opening the repository does so as
+    /// soon as it is there.
+    pub fn refresh(&self, repo: &str) {
+        let Some(server) = held(&self.servers).get(repo).cloned() else { return };
+        server.is_behind.store(true, Ordering::Release);
+        if held(&server.connected).is_some() {
+            server.catch_up();
+        }
     }
 
     pub fn alerts(&self, after: u64) -> Vec<Value> {
@@ -462,6 +474,7 @@ fn start(app: &Shared, repo: &Repo) -> Result<Arc<Server>, String> {
         tag: (now() as u64).to_string(),
         connected: Mutex::default(),
         is_stopping: AtomicBool::new(false),
+        is_behind: AtomicBool::new(false),
         sources: Mutex::default(),
         tasks: Mutex::default(),
         recorded: Mutex::default(),
@@ -680,6 +693,7 @@ fn poll(app: &Shared, server: &Arc<Server>) -> bool {
     if open_for > Duration::from_secs(600) {
         app.engine.forgive(&server.repo.id);
     }
+    server.catch_up();
     if let Ok(all) = server.control.get("/api/v1/control/sources") {
         *held(&server.sources) = all["sources"].as_array().cloned().unwrap_or_default();
         apply_pauses(app, server);
@@ -781,7 +795,7 @@ pub fn live_task(app: &App, repo: &str, tag: &str, id: &str) -> Option<(Value, V
 }
 
 /// Lets go of old tasks and their logs once a day; those that found nothing to do sooner.
-fn prune_history(app: &App) {
+pub fn prune_history(app: &App) {
     {
         let mut last = held(&app.engine.pruned);
         if now() - *last < DAY {
@@ -869,6 +883,12 @@ impl Server {
     pub fn refresh(&self) {
         if let Err(e) = self.control.post("/api/v1/control/refresh", &json!({})) {
             tracing::debug!("engine refresh repo={}: {e}", self.repo.id);
+        }
+    }
+
+    fn catch_up(&self) {
+        if self.is_behind.swap(false, Ordering::AcqRel) {
+            self.refresh();
         }
     }
 }
