@@ -60,6 +60,11 @@ pub fn generation(folder: &Path) -> Result<u64> {
     man["generation"].as_u64().ok_or_else(|| Error::Damaged("the old manifest has no generation".into()))
 }
 
+/// Whether nobody can read it without the key.
+pub fn is_encrypted(folder: &Path) -> Result<bool> {
+    Ok(manifest(folder)?["encrypted"] == true)
+}
+
 fn manifest(folder: &Path) -> Result<serde_json::Value> {
     let path = folder.join("manifest.json");
     match std::fs::read(&path) {

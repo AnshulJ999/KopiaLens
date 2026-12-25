@@ -1,6 +1,8 @@
 //! What an index run reads from kopia: folder objects, the pieces of split objects, and stored sizes. Everything
 //! is kept in the order it came and gets a number when it is first seen; [`crate::grow`] puts it in place.
 
+use std::collections::HashMap;
+
 use ahash::RandomState;
 use hashbrown::HashTable;
 use serde::Deserialize;
@@ -575,6 +577,16 @@ impl AllSizes {
     }
 }
 
+/// What one of kopia's index files says about a content. Several can name the same one, as when two backups stored it at
+/// the same moment, one of them compressed. kopia then goes by the later record, then by one that isn't deleted, then by
+/// the name of the pack, which is the order of these fields.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Record {
+    when: String,
+    is_there: bool,
+    pack: String,
+}
+
 /// Stored sizes by content, for the ids of a run. The list of a whole repository goes past here, and only what is
 /// needed is kept.
 pub struct Sizes<'a> {
@@ -585,6 +597,8 @@ pub struct Sizes<'a> {
     pub of_folder: Vec<u32>,
     /// Which of them the current index holds already, so that nothing is missing without them.
     is_known: [Vec<bool>; 2],
+    /// The records the sizes so far come from. One without a record comes from kopia's own list, which has chosen.
+    records: [HashMap<u32, Record>; 2],
 }
 
 impl<'a> Sizes<'a> {
@@ -597,6 +611,7 @@ impl<'a> Sizes<'a> {
             of_content: vec![NONE; g.contents.len()],
             of_folder: vec![NONE; g.folders.len()],
             is_known: [known(g.contents.len(), &|b, i| b.has_content(g, i)), known(g.folders.len(), &|b, i| b.has_folder(g, i))],
+            records: Default::default(),
         }
     }
 
@@ -612,6 +627,29 @@ impl<'a> Sizes<'a> {
         for (i, packed) in all.packed.iter().enumerate() {
             if let Some(code) = codes[all.ids.letters[i] as usize] {
                 self.set_parts(code, &all.ids.hash[i * all.ids.width..(i + 1) * all.ids.width], *packed);
+            }
+        }
+    }
+
+    /// Takes a line of `kopia index inspect`: date, time, and zone of the index file and its name, the content, whether
+    /// it was made or deleted, when, its pack, and its place and size in there.
+    pub fn take_record(&mut self, line: &str) {
+        let words: Vec<&str> = line.split_ascii_whitespace().collect();
+        let [_, _, _, _, id, state, date, time, _, pack, _, .., size] = words[..] else { return };
+        let (Some((letters, hash)), Ok(size)) = (parse_id(id), size.parse::<u64>()) else { return };
+        let Some(code) = self.letters.0.iter().position(|l| l == letters) else { return };
+        let size = u32::try_from(size).unwrap_or(NONE - 1);
+        let places = [(self.contents.find(code as u8, &hash), &mut self.of_content), (self.folders.find(code as u8, &hash), &mut self.of_folder)];
+        for ((n, sizes), records) in places.into_iter().zip(&mut self.records) {
+            let Some(n) = n else { continue };
+            let record = Record { when: format!("{date} {time}"), is_there: state != "deleted", pack: pack.to_owned() };
+            let is_better = match records.get(&n) {
+                Some(before) => record > *before,
+                None => sizes[n as usize] == NONE,
+            };
+            if is_better {
+                sizes[n as usize] = size;
+                records.insert(n, record);
             }
         }
     }

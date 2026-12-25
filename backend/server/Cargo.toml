@@ -47,6 +47,9 @@ rpassword = "8.0.0"
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 socket2 = "0.6.7"
 windows-registry = "0.6"

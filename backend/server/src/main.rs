@@ -119,6 +119,8 @@ use stand_in::StandIn;
 static MEMORY: memory::Memory = memory::Memory;
 
 const LARGEST_BODY: usize = 64 << 20;
+/// How long answers that are being given may still take once the server ends.
+const LAST_ANSWERS: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub struct App {
     pub repos: Arc<Repos>,
@@ -133,7 +135,6 @@ pub struct App {
     pub disguise: std::hash::RandomState,
     pub kopia: Kopia,
     listings: Listings,
-    fresh: fresh::Fresh,
     pub own: Own,
     pub imports: Imports,
     pub autostart: shell::Autostart,
@@ -441,6 +442,7 @@ fn routes() -> Router<Shared> {
         .route("/next", get(pages::next))
         .route("/next/{*place}", get(pages::next))
         .route("/assets/{*name}", get(pages::asset))
+        .route("/static/{*name}", get(pages::picture))
         .route("/devnotes/{name}", get(notes::part))
         .route("/api/devnotes/{*path}", any(notes::pass))
         .route("/health", read(health))
@@ -701,6 +703,7 @@ fn routes() -> Router<Shared> {
 }
 
 fn main() -> std::process::ExitCode {
+    memory::settle();
     match std::env::args().nth(1).as_deref() {
         Some("--scan") => {
             scanner::main();
@@ -816,7 +819,6 @@ async fn serve() -> std::io::Result<()> {
         disguise: Default::default(),
         kopia: Kopia::new(&data, programs.clone(), own.settings.clone()),
         listings: Listings::default(),
-        fresh: fresh::Fresh::default(),
         own,
         imports: Imports::default(),
         autostart: shell::Autostart::default(),
@@ -891,9 +893,20 @@ async fn serve() -> std::io::Result<()> {
         .layer(middleware::from_fn_with_state(app.clone(), gate::pass))
         .with_state(app.clone())
         .into_make_service_with_connect_info::<door::Peer>();
-    axum::serve(door, service).with_graceful_shutdown(ended(app.clone())).await?;
-    app.jobs.end_all();
+    let (is_over, over) = tokio::sync::oneshot::channel::<()>();
+    let asked = app.clone();
+    let serving = axum::serve(door, service).with_graceful_shutdown(async move {
+        ended(asked.clone()).await;
+        let _ = is_over.send(());
+        let _ = help::apart(move || asked.jobs.stop_all()).await;
+    });
+    tokio::select! {
+        done = serving => done?,
+        // An answer that takes long doesn't hold up the end
+        () = async { let _ = over.await; tokio::time::sleep(LAST_ANSWERS).await } => {}
+    }
     std::thread::scope(|threads| {
+        threads.spawn(|| app.jobs.end_all());
         // Outside of a container a mount goes on without the server; in one it would leave a dead folder on the host
         if host::in_container() {
             threads.spawn(|| mounts::end_all(&app));

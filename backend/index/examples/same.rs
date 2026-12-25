@@ -87,7 +87,9 @@ fn told(folder: &str, wanted: &[Vec<u64>; 4]) -> kopialens_index::Result<[Said; 
     let (mut lists, mut entries, mut summaries) = (FileLists::new(&index)?, SubEntries::new(&index)?, Summaries::new(&index)?);
     let mut tree = said(2);
     for (f, id) in folders.iter().enumerate() {
-        let mut said = format!("packed {} sources {} {:?}", packed[f], sources[f], summaries.of(f as u32)?);
+        // kopia writes the size of a folder itself in some lists and leaves it out in others, and nothing reads it
+        let summary = kopialens_index::model::Summary { own_size: -1, ..summaries.of(f as u32)? };
+        let mut said = format!("packed {} sources {} {summary:?}", packed[f], sources[f]);
         for e in history.subs_of(f as u32) {
             let sub = history.sub_folder[e];
             said += &format!(" [{} {} {:?}]", index.names.get(history.sub_name[e]), if sub == NONE { "?" } else { &folders[sub as usize] }, entries.of(&index, e)?);

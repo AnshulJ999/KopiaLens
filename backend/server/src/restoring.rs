@@ -9,6 +9,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
+use kopialens_index::Error;
 use kopialens_index::history::IdTexts;
 use kopialens_index::holding::names_below;
 use kopialens_index::panel::versions;
@@ -17,7 +18,7 @@ use kopialens_state::audit::Entry;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
-use crate::fresh::{Folder, Reader, Thing};
+use crate::fresh::{Folder, Reader, Thing, portion};
 use crate::listing::Listing;
 use crate::refusal::Refusal;
 use crate::snapshots::holding;
@@ -278,6 +279,8 @@ struct Compared {
     different_paths: Vec<String>,
     extra_paths: Vec<String>,
     refused: Vec<String>,
+    /// Folders kopia can't read. It restores nothing of them, and deletes nothing in them.
+    unreadable: Vec<String>,
     is_cut_off: bool,
 }
 
@@ -337,23 +340,36 @@ impl Comparing<'_> {
     fn folder(&mut self, reader: &mut Reader, folder: Folder) -> Result<(), Refusal> {
         let mut level = vec![(folder, String::new())];
         while !level.is_empty() {
-            reader.prepare(level.iter().map(|l| &l.0))?;
-            let mut next = vec![];
-            for (folder, at) in level {
-                for e in reader.entries(&folder)? {
-                    let path = if at.is_empty() { e.name.clone() } else { format!("{at}{MAIN_SEPARATOR}{}", e.name) };
-                    if is_refused_here(&e.name) {
-                        self.out.refused.push(path.clone());
-                    }
-                    match e.thing {
-                        Thing::Folder { at, .. } => next.push((at, path)),
-                        Thing::File { .. } => {
-                            if !self.file(&path, e.size, e.time)? {
-                                return Ok(());
+            let (mut next, mut open) = (vec![], level.as_slice());
+            while !open.is_empty() {
+                let (some, later) = open.split_at(portion(open.iter().map(|l| &l.0)));
+                reader.prepare(some.iter().map(|l| &l.0))?;
+                for (folder, at) in some {
+                    let entries = match reader.listed(folder)? {
+                        Ok(entries) => entries,
+                        // Without the list of the folder itself there is nothing to compare
+                        Err(why) if at.is_empty() => return Err(Refusal::failed(why)),
+                        Err(_) => {
+                            self.out.unreadable.push(at.clone());
+                            continue;
+                        }
+                    };
+                    for e in entries {
+                        let path = if at.is_empty() { e.name.clone() } else { format!("{at}{MAIN_SEPARATOR}{}", e.name) };
+                        if is_refused_here(&e.name) {
+                            self.out.refused.push(path.clone());
+                        }
+                        match e.thing {
+                            Thing::Folder { at, .. } => next.push((at, path)),
+                            Thing::File { .. } => {
+                                if !self.file(&path, e.size, e.time)? {
+                                    return Ok(());
+                                }
                             }
                         }
                     }
                 }
+                open = later;
             }
             level = next;
         }
@@ -363,6 +379,7 @@ impl Comparing<'_> {
     /// Files in the target that the backup doesn't have.
     fn find_extra(&mut self) -> Result<(), Refusal> {
         let Some(wanted) = self.wanted.take() else { return Ok(()) };
+        let unreadable: HashSet<String> = self.out.unreadable.iter().map(|below| as_known_here(&joined(self.target, below))).collect();
         let mut open = vec![std::path::PathBuf::from(self.target)];
         while let Some(folder) = open.pop() {
             if self.check.is_some_and(|c| c.stop.load(Ordering::Relaxed)) {
@@ -370,7 +387,11 @@ impl Comparing<'_> {
             }
             for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
                 match entry.file_type() {
-                    Ok(t) if t.is_dir() => open.push(entry.path()),
+                    Ok(t) if t.is_dir() => {
+                        if !unreadable.contains(&as_known_here(&entry.path().display().to_string())) {
+                            open.push(entry.path());
+                        }
+                    }
                     _ => {
                         let path = entry.path().display().to_string();
                         if !wanted.contains(&as_known_here(&path)) {
@@ -426,6 +447,10 @@ fn compare(reader: &mut Reader, found: &Found, target: &str, plan: &Plan, limit:
     });
     if archive {
         out["archive"] = json!(true);
+    }
+    if !o.unreadable.is_empty() {
+        out["unreadable"] = json!(o.unreadable.len());
+        out["unreadable_paths"] = o.unreadable.into_iter().take(plan.shown).collect();
     }
     Ok(out)
 }
@@ -489,7 +514,7 @@ fn work_out(reader: &mut Reader, work: &Work, check: Option<&Check>, stop: &Atom
         lines.push(line);
     }
     let sum = |name: &str| lines.iter().filter_map(|l| l[name].as_u64()).sum::<u64>();
-    let totals = json!({
+    let mut totals = json!({
         "files": sum("files"),
         "size": sum("size"),
         "new": sum("new"),
@@ -500,6 +525,9 @@ fn work_out(reader: &mut Reader, work: &Work, check: Option<&Check>, stop: &Atom
         "capped": lines.iter().any(|l| l["capped"] == json!(true)),
         "extra_unchecked": lines.iter().any(|l| l.get("extra").is_some_and(Value::is_null)),
     });
+    if sum("unreadable") > 0 {
+        totals["unreadable"] = json!(sum("unreadable"));
+    }
     Ok(json!({"repo": repo, "target_mode": plan.mode, "items": lines, "totals": totals, "full_check": check.is_some()}))
 }
 
@@ -518,7 +546,7 @@ fn work_asked(app: &App, asked: &Asked) -> Result<Work, Refusal> {
 pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let work = work_asked(&app, &asked)?;
     let (repo, mine) = (work.repo.clone(), app.clone());
-    let mut out = app.ask(&repo, move |index, stop| work_out(&mut Reader::new(&mine, &work.repo, index)?, &work, None, stop)).await?;
+    let mut out = app.ask(&repo, move |index, stop| work_out(&mut Reader::new(&mine, &work.repo, index, stop)?, &work, None, stop)).await?;
     crate::free::restore_plan(&app, &repo, &mut out);
     sent(out)
 }
@@ -527,7 +555,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
 pub async fn newest_holding(app: &Shared, repo: &str, source: &Source, path: &str) -> Result<String, Refusal> {
     let item = Item { source: source.key.clone(), path: path.to_owned(), snapshot: None, content: None, is_version: false };
     let (listing, source, mine, of) = (app.listing(repo)?, source.clone(), app.clone(), repo.to_owned());
-    app.ask(repo, move |index, _| Ok(resolve(&mut Reader::new(&mine, &of, index)?, &listing, &source, &item)?.snapshot)).await
+    app.ask(repo, move |index, stop| Ok(resolve(&mut Reader::new(&mine, &of, index, stop)?, &listing, &source, &item)?.snapshot)).await
 }
 
 /// `attachment` with a name of any letters.
@@ -578,7 +606,7 @@ pub async fn download(app: Shared, asked: Asked) -> Answer {
         return Err(Refusal::bad("Not available in the demo."));
     }
     let (listing, from, mine, of) = (app.listing(&repo)?, Source::new(&source, &app.repos.list().rules), app.clone(), repo.clone());
-    let found = app.ask(&repo, move |index, _| resolve(&mut Reader::new(&mine, &of, index)?, &listing, &from, &item)).await?;
+    let found = app.ask(&repo, move |index, stop| resolve(&mut Reader::new(&mine, &of, index, stop)?, &listing, &from, &item)).await?;
     let is_folder = found.folder.is_some();
     let summary = json!({"path": path, "snapshot_id": found.snapshot, "type": if is_folder { "d" } else { "f" }});
     app.own.audit.write(&asked.caller().actor, Entry { event: "executed", action: "download", repo: Some(&repo), summary, ..Entry::default() });
@@ -641,9 +669,9 @@ pub async fn start_check(app: Shared, asked: Asked) -> Answer {
     }
     let mine = app.clone();
     tokio::task::spawn_blocking(move || {
-        let done = Reader::new(&mine, &work.repo, &index).and_then(|mut r| work_out(&mut r, &work, Some(&check), &AtomicBool::new(false))).map_err(|e| match e {
-            Refusal::Said(_, text) => text,
-            other => format!("{other:?}"),
+        let done = Reader::new(&mine, &work.repo, &index, &check.stop).and_then(|mut r| work_out(&mut r, &work, Some(&check), &check.stop)).map_err(|e| match e {
+            Refusal::Index(Error::Cancelled) => STOPPED.to_owned(),
+            other => other.sentence(),
         });
         let done = done.map(|mut plan| {
             crate::free::restore_plan(&app, &work.repo, &mut plan);

@@ -5,7 +5,7 @@
 Output: <OUT_DIR>/kopialens.dist/, the same place and program name as build_server.py uses for the Python server:
 
     kopialens-server(.exe)    the server, the index worker, the disk scanner, and the command line
-    ui/  docs/                what it serves
+    ui/  docs/  static/       what it serves
     devnotes/                 the Notes widget, when its sources are there (packaging/notes_bundle.py)
     VERSION  COMMIT           for whoever looks into the folder; the program has both compiled in
 
@@ -30,6 +30,8 @@ import build_ui  # noqa: E402
 OUT_DIR = build_server.OUT_DIR
 DIST = os.path.join(OUT_DIR, "kopialens.dist")
 TARGET = os.environ.get("KOPIALENS_BUILD_TARGET") or os.path.join(OUT_DIR, "server-target")
+# Pictures the page asks for by name, from the old page's folder.
+PICTURES = ("vendor/icons/material", "vendor/icons/fluent-emoji", "logos/tray")
 
 
 def revoked() -> str:
@@ -85,6 +87,8 @@ def main() -> int:
     os.makedirs(DIST)
     shutil.copy2(program, DIST)
     shutil.copytree(ui, os.path.join(DIST, "ui"), ignore=shutil.ignore_patterns(".built-from", "*.map"))
+    for pictures in PICTURES:
+        shutil.copytree(os.path.join(KL_ROOT, "frontend", pictures), os.path.join(DIST, "static", pictures))
     shutil.copytree(build_server.tracked("docs"), os.path.join(DIST, "docs"))
     notes = build_server.notes_folder()
     if notes:

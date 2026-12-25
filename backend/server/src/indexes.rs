@@ -14,6 +14,7 @@ use kopialens_index::{Error, v1, versions};
 use kopialens_state::vault::Vault;
 use serde_json::json;
 
+use crate::fresh::Fresh;
 use crate::memory::hand_back;
 use crate::refusal::Refusal;
 use crate::repos::Repos;
@@ -36,10 +37,23 @@ pub struct Indexes {
     /// One load at a time per repository, so that several first questions share it.
     loading: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     taking_over: Mutex<HashSet<String>>,
+    /// Held by whoever takes over: the start and a password that comes at the same moment both want to.
+    one_takes_over: Mutex<()>,
+    /// Those whose index of 1.x can't be taken over, so that a run has to make a new one.
+    given_up: Mutex<HashSet<String>>,
+    /// Folders of newer snapshots, which rest with the indexes.
+    pub fresh: Fresh,
     last_question: Mutex<Instant>,
     began: Instant,
     /// Something waits for the questions to end.
     is_watched: AtomicBool,
+}
+
+/// What an index of KopiaLens 1.x still waits for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Waiting {
+    Key,
+    Turn,
 }
 
 /// Whether an index was made by a run of this version, as far as its manifest can be read.
@@ -66,6 +80,9 @@ impl Indexes {
             older: Mutex::default(),
             loading: Mutex::default(),
             taking_over: Mutex::default(),
+            one_takes_over: Mutex::default(),
+            given_up: Mutex::default(),
+            fresh: Fresh::default(),
             last_question: Mutex::new(began),
             is_watched: AtomicBool::new(false),
         }
@@ -84,16 +101,33 @@ impl Indexes {
         self.data.join(format!("repo{repo}"))
     }
 
+    /// Set while there is no index only because the one of KopiaLens 1.x hasn't been taken over yet.
+    pub fn waiting(&self, repo: &str) -> Option<Waiting> {
+        let has = |of: &Mutex<HashSet<String>>| of.lock().unwrap_or_else(PoisonError::into_inner).contains(repo);
+        if has(&self.taking_over) {
+            return Some(Waiting::Turn);
+        }
+        if self.folder(repo).join("manifest.json").exists() || has(&self.given_up) {
+            return None;
+        }
+        let is_encrypted = v1::is_encrypted(&self.old_folder(repo)).ok()?;
+        let needs_key = is_encrypted || self.vault.covers_index();
+        Some(if needs_key && self.vault.key().is_none() { Waiting::Key } else { Waiting::Turn })
+    }
+
     /// The index to ask. A new one on disk is loaded here, while questions that run finish on the old one.
     pub async fn get(self: &Arc<Self>, repo: &str) -> Result<Arc<Index>, Refusal> {
         if self.repos.list().get(repo).is_none_or(|r| r.kind != "kopia") {
             return Err(Refusal::NotOurs);
         }
         if self.taking_over.lock().unwrap_or_else(PoisonError::into_inner).contains(repo) {
-            return Err(Refusal::NotOurs);
+            return Err(Refusal::Index(Error::NoIndex));
         }
         let manifest = self.folder(repo).join("manifest.json");
-        let Ok(written) = std::fs::metadata(&manifest).and_then(|m| m.modified()) else { return Err(Refusal::Index(Error::NoIndex)) };
+        let Ok(written) = std::fs::metadata(&manifest).and_then(|m| m.modified()) else {
+            // The page asks for the password then, instead of offering a run
+            return Err(Refusal::Index(if self.waiting(repo) == Some(Waiting::Key) { Error::Locked } else { Error::NoIndex }));
+        };
         if let Some(index) = self.current(repo, written) {
             return Ok(index);
         }
@@ -229,6 +263,7 @@ impl Indexes {
         loaded.retain(|_, l| l.asked.elapsed() < IDLE);
         let gone = before - loaded.len();
         drop(loaded);
+        self.fresh.clear();
         if gone > 0 {
             hand_back();
         }
@@ -236,6 +271,7 @@ impl Indexes {
 
     /// Makes new indexes from those of KopiaLens 1.x where there is none yet or the old one is newer.
     pub fn take_over(&self) {
+        let _turn = self.one_takes_over.lock().unwrap_or_else(PoisonError::into_inner);
         let list = self.repos.list();
         for repo in list.all.iter().filter(|r| r.kind == "kopia") {
             let (old, new) = (self.old_folder(&repo.id), self.folder(&repo.id));
@@ -267,7 +303,10 @@ impl Indexes {
                     }
                     tracing::info!("took over the index of repository {} in {} ms", repo.id, start.elapsed().as_millis());
                 }
-                Err(e) => tracing::error!("the index of repository {} couldn't be taken over: {e}", repo.id),
+                Err(e) => {
+                    tracing::error!("the index of repository {} couldn't be taken over: {e}", repo.id);
+                    self.given_up.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone());
+                }
             }
             self.taking_over.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
             hand_back();

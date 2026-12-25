@@ -228,7 +228,7 @@ fn one_snapshot((app, repo): (&App, &str), index: &Index, listing: &Listing, a: 
     let from = Source::new(&a.source, &app.repos.list().rules);
     let below = a.prefix.strip_prefix(from.root.as_str()).unwrap_or(&a.prefix);
     let names: Vec<&str> = below.split(from.separator).filter(|n| !n.is_empty()).collect();
-    let mut reader = Reader::new(app, repo, index)?;
+    let mut reader = Reader::new(app, repo, index, stop)?;
     let mut folder = reader.roots(&a.source, &[listed])?.remove(0);
     if !names.is_empty() {
         folder = match reader.find(&[folder], &names, false)?.remove(0) {

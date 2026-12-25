@@ -6,8 +6,8 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use jiff::tz::TimeZone;
 use kopialens_state::audit::Entry;
@@ -21,6 +21,8 @@ use crate::repos::Repo;
 use crate::run::{self, From, Running};
 use crate::{App, Shared, kopia, playback};
 
+/// How long kopia gets to save what it has when the server ends. A container gives everything ten seconds.
+const FAREWELL: Duration = Duration::from_secs(8);
 /// Lines kept in memory for each job. The file has them all.
 const IN_MEMORY: usize = 2000;
 /// Finished jobs kept in memory, and on disk.
@@ -185,6 +187,11 @@ impl Job {
         self.now().state == State::Running
     }
 
+    /// The program it started last.
+    fn program(&self) -> Option<Running> {
+        self.program.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// Whether it changes this repository.
     pub fn is_changing(&self, repo: &str) -> bool {
         self.changes && self.repo.id == repo
@@ -295,6 +302,8 @@ pub struct Jobs {
     all: Mutex<Vec<Arc<Job>>>,
     /// One writer of the history at a time.
     history: Mutex<()>,
+    /// When the server began to end.
+    closing: OnceLock<Instant>,
 }
 
 /// What a job's last lines tell about it once it is over, for those that act on it.
@@ -450,8 +459,7 @@ impl Jobs {
             return Some(json!({"ok": false, "state": state.name()}));
         }
         job.is_stopping.store(true, Ordering::Release);
-        let program = job.program.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let how = match program.filter(|p| !p.is_over()) {
+        let how = match job.program().filter(|p| !p.is_over()) {
             None => "flagged",
             Some(program) if program.stop() => "event",
             Some(_) => "terminated",
@@ -460,14 +468,34 @@ impl Jobs {
         Some(json!({"ok": true, "how": how, "state": job.state().name()}))
     }
 
-    /// Ends what runs when the server closes, or kopia would go on with nobody watching.
-    pub fn end_all(&self) {
-        for job in self.all().iter().filter(|j| j.is_running()) {
-            job.is_stopping.store(true, Ordering::Release);
-            if let Some(program) = job.program.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
-                program.kill();
+    /// Asks everything that runs to stop, since the server ends. A snapshot keeps what it has uploaded.
+    pub fn stop_all(&self) {
+        self.closing.get_or_init(Instant::now);
+        let running: Vec<Arc<Job>> = self.all().iter().filter(|j| j.is_running()).cloned().collect();
+        for job in running {
+            if !job.is_stopping.swap(true, Ordering::AcqRel) {
+                if let Some(program) = job.program().filter(|p| !p.is_over()) {
+                    program.stop();
+                }
+                tracing::warn!("JOB SHUTDOWN {} {} repo={} asked to stop", job.id, job.kind.name, job.repo.id);
             }
-            tracing::warn!("JOB SHUTDOWN {} {} repo={} terminated", job.id, job.kind.name, job.repo.id);
+        }
+    }
+
+    /// Waits for what was asked to stop, and ends what goes on regardless, or kopia would run with nobody watching.
+    pub fn end_all(&self) {
+        const WRITTEN_DOWN: Duration = Duration::from_secs(1);
+        const PAUSE: Duration = Duration::from_millis(20);
+        self.stop_all();
+        let with_program: Vec<(Arc<Job>, Running)> = self.all().iter().filter(|j| j.is_running()).filter_map(|j| Some((j.clone(), j.program()?))).collect();
+        let until = *self.closing.get_or_init(Instant::now) + FAREWELL;
+        while with_program.iter().any(|(_, p)| !p.is_over()) && Instant::now() < until {
+            std::thread::sleep(PAUSE);
+        }
+        with_program.iter().filter(|(_, p)| !p.is_over()).for_each(|(_, p)| p.kill());
+        let until = Instant::now() + WRITTEN_DOWN;
+        while with_program.iter().any(|(j, _)| j.is_running()) && Instant::now() < until {
+            std::thread::sleep(PAUSE);
         }
     }
 

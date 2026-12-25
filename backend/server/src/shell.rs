@@ -47,7 +47,7 @@ pub async fn state(app: Shared, _: Asked) -> Answer {
     sent(crate::help::apart(move || state_of(&app)).await?)
 }
 
-fn state_of(app: &App) -> Value {
+fn state_of(app: &Shared) -> Value {
     const JOBS: usize = 20;
     const ALERTS: usize = 20;
     let fresh = crate::overview::freshness_of(app);

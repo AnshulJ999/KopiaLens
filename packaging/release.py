@@ -411,6 +411,10 @@ def check_running(base: str, version: str, data_root: str, kopia_root: str) -> N
     status, page = http(base + "/")
     if status != 200 or b"<html" not in page[:2000].lower():
         fail(f"smoke: / returned {status}")
+    for picture in ("vendor/icons/material/file.svg", "logos/tray/k3g.png"):
+        status, body = http(f"{base}/static/{picture}")
+        if status != 200 or not body:
+            fail(f"smoke: /static/{picture} returned {status}")
     status, body = http(base + "/api/app/about")
     if status != 200:
         fail(f"smoke: /api/app/about returned {status}")

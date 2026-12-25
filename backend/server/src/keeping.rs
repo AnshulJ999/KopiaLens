@@ -34,7 +34,7 @@ pub async fn save(app: Shared, asked: Asked) -> Answer {
     let before = crate::backblaze::place(&app);
     let all = app.own.settings.save(given)?;
     logging::follow_settings(&app.own);
-    crate::backblaze::follow(&app, &before);
+    crate::help::apart(move || crate::backblaze::follow(&app, &before)).await?;
     sent(all)
 }
 

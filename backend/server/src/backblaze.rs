@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use axum::http::{HeaderValue, header};
@@ -37,6 +37,8 @@ const NAMED: usize = 300;
 const LOCKED: &str = "the Backblaze store is encrypted and locked - unlock KopiaLens";
 /// How long a change of the encryption level waits for a reading to end.
 const PATIENCE: Duration = Duration::from_secs(600);
+/// How long the badge of the repository waits for Backblaze's folder before it shows what was seen last.
+const GLANCE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub struct Backblaze {
@@ -49,7 +51,31 @@ pub struct Backblaze {
     is_building: AtomicBool,
     /// It has to be read once more when this reading ends, as when another folder was chosen meanwhile.
     is_queued: AtomicBool,
+    is_looking: AtomicBool,
     work: Mutex<Work>,
+    seen: Mutex<Glance>,
+    is_seen: Condvar,
+}
+
+/// What every open page shows and asks for again and again.
+#[derive(Clone, Default)]
+struct Badge {
+    last_build: Option<f64>,
+    last_look: Option<f64>,
+    is_changed: bool,
+    last_scan: Option<f64>,
+    waits_for_scan: bool,
+    computer: String,
+}
+
+/// The badge as it was seen last. The folder can lie on another computer that is off, and then only one thread waits.
+#[derive(Default)]
+struct Glance {
+    badge: Badge,
+    /// When somebody began to look, as long as that goes on.
+    since: Option<Instant>,
+    /// Counts the folders that were chosen: what comes of an earlier one doesn't count any more.
+    turn: u64,
 }
 
 /// Keeps others from working on the index while this value lives.
@@ -173,6 +199,10 @@ impl Backblaze {
 
     /// Forgets what is in memory, as when the folder or the key changed.
     pub fn forget(&self) {
+        {
+            let mut seen = locked(&self.seen);
+            *seen = Glance { turn: seen.turn + 1, ..Glance::default() };
+        }
         *locked(&self.kept) = None;
         *locked(&self.loaded) = None;
     }
@@ -415,18 +445,39 @@ fn is_automatic(app: &App) -> bool {
     setting(app, "updates") != "off" && app.repos.list().get(ID).is_some()
 }
 
-/// A cheap look for something new, once an hour. It also copies what Backblaze will lock or forget.
+/// A cheap look for something new, once an hour. It also copies what Backblaze will lock or forget. Nobody waits for it:
+/// the folder can lie on another computer.
 pub fn look(app: &Shared) {
-    let place = place(app);
-    if !is_automatic(app) || app.backblaze.is_building() || place.access() != Access::Open || app.own.vault.is_shut() {
+    if !is_automatic(app) || app.backblaze.is_looking.swap(true, Ordering::AcqRel) {
         return;
     }
-    let at = app.now();
-    app.backblaze.with(app, &place, |k| {
-        reports::note(&place, &mut k.state, at);
-        k.state.is_changed |= has_changed(&place, &mut k.state) || k.state.last_build.is_none();
-        k.state.last_look = Some(at);
-        ((), true)
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| look_through(&app))).is_err() {
+            tracing::error!("the look at Backblaze's data broke off");
+        }
+        app.backblaze.is_looking.store(false, Ordering::Release);
+        hand_back();
+    });
+}
+
+fn look_through(app: &App) {
+    let (me, place) = (&app.backblaze, place(app));
+    if me.is_building() || place.access() != Access::Open || app.own.vault.is_shut() {
+        return;
+    }
+    let (at, before) = (app.now(), me.state(app, &place));
+    let mut state = before.clone();
+    reports::note(&place, &mut state, at);
+    state.is_changed |= has_changed(&place, &mut state) || state.last_build.is_none();
+    state.last_look = Some(at);
+    me.with(app, &place, |k| {
+        // A reading that began meanwhile notes all of this itself
+        let is_current = !me.is_building() && (k.state.last_build, k.state.last_look) == (before.last_build, before.last_look);
+        if is_current {
+            k.state = state;
+        }
+        ((), is_current)
     });
 }
 
@@ -435,37 +486,77 @@ pub fn tick(app: &Shared) {
     if !is_automatic(app) || app.backblaze.is_building() {
         return;
     }
-    let state = app.backblaze.state(app, &place(app));
+    let seen = badge(app);
     let gap = number(&setting(app, "bz_reindex_min_gap")).unwrap_or(USUAL_GAP).max(SHORTEST_GAP);
     let retry = number(&app.own.settings.get("index_retry_delay")).unwrap_or(900.0).max(60.0);
     let (at, tried) = (app.now(), locked(&app.backblaze.work).tried);
-    if state.is_changed && state.last_build.is_none_or(|b| at - b >= gap) && at - tried >= retry {
+    if seen.is_changed && seen.last_build.is_none_or(|b| at - b >= gap) && at - tried >= retry {
         start(app, false);
     }
 }
 
-/// Makes the first index, also of sample data.
+/// Makes the first index, also of sample data. Nothing else at the start waits for it.
 pub fn begin(app: &Shared) {
-    let place = place(app);
-    let is_wanted = app.repos.list().get(ID).is_some() && place.access() == Access::Open && !app.own.vault.is_shut();
-    if is_wanted && Manifest::read(&folder(app, &place.computer())).is_none() {
-        start(app, false);
+    if app.repos.list().get(ID).is_none() || app.own.vault.is_shut() {
+        return;
     }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let place = place(&app);
+        if place.access() == Access::Open && Manifest::read(&folder(&app, &place.computer())).is_none() {
+            start(&app, false);
+        }
+    });
 }
 
 // ---- for other parts of the server
 
-/// What the badge of the repository says about how current it is.
-pub fn freshness(app: &App, row: &mut Value) {
+fn look_at_badge(app: &App) -> Badge {
     let place = place(app);
     let state = app.backblaze.state(app, &place);
+    Badge {
+        last_build: state.last_build,
+        last_look: state.last_look,
+        is_changed: state.is_changed,
+        last_scan: place.newest_scan(),
+        waits_for_scan: state.waits_for_scan,
+        computer: place.computer(),
+    }
+}
+
+fn badge(app: &Shared) -> Badge {
+    let me = &app.backblaze;
+    let mut seen = locked(&me.seen);
+    if seen.since.is_none() {
+        seen.since = Some(Instant::now());
+        let (app, turn) = (app.clone(), seen.turn);
+        std::thread::spawn(move || {
+            let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| look_at_badge(&app)));
+            let mut seen = locked(&app.backblaze.seen);
+            if seen.turn == turn {
+                seen.since = None;
+                if let Ok(badge) = found {
+                    seen.badge = badge;
+                }
+                app.backblaze.is_seen.notify_all();
+            }
+        });
+    }
+    let left = GLANCE.saturating_sub(seen.since.map_or(GLANCE, |s| s.elapsed()));
+    let (seen, _) = me.is_seen.wait_timeout_while(seen, left, |s| s.since.is_some()).unwrap_or_else(PoisonError::into_inner);
+    seen.badge.clone()
+}
+
+/// What the badge of the repository says about how current it is.
+pub fn freshness(app: &Shared, row: &mut Value) {
+    let seen = badge(app);
     row["running"] = json!(app.backblaze.is_building());
-    row["last_index"] = json!(state.last_build);
-    row["last_check_ts"] = json!(state.last_look);
-    row["pending"] = json!(state.is_changed);
-    row["last_scan"] = json!(place.newest_scan());
-    row["waiting_for_scan"] = json!(state.waits_for_scan);
-    row["computer"] = json!(place.computer());
+    row["last_index"] = json!(seen.last_build);
+    row["last_check_ts"] = json!(seen.last_look);
+    row["pending"] = json!(seen.is_changed);
+    row["last_scan"] = json!(seen.last_scan);
+    row["waiting_for_scan"] = json!(seen.waits_for_scan);
+    row["computer"] = json!(seen.computer);
 }
 
 /// Files and bytes that are backed up of everything directly in a folder, by its name (in lower case where a computer
@@ -473,6 +564,8 @@ pub fn freshness(app: &App, row: &mut Value) {
 pub fn backed_children(app: &App, path: &str) -> Option<Vec<(String, u64, u64)>> {
     let place = counts_here(app)?;
     let files = app.backblaze.files(app, &place).ok()?;
+    // The list goes again when nobody asks any more
+    app.me().iter().for_each(Backblaze::watch);
     let name = |e: &Entry| if files.separator == '\\' { e.name.to_lowercase() } else { e.name.clone() };
     Some(files.children(path).iter().filter(|e| e.sum.files > 0).map(|e| (name(e), e.sum.files, e.sum.bytes)).collect())
 }
@@ -622,7 +715,8 @@ pub async fn refresh(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let is_forced = q.yes("force");
     q.checked()?;
-    there(&app)?;
+    let mine = app.clone();
+    apart(move || there(&mine)).await??;
     sent(if start(&app, is_forced) { json!({"started": true}) } else { json!({"started": false, "reason": "already running"}) })
 }
 
@@ -871,7 +965,8 @@ pub async fn exclusions(app: Shared, _: Asked) -> Answer {
 pub async fn make_rule(app: Shared, request: Asked) -> Answer {
     let body = request.body()?.value;
     let text = |name: &str, other: &str| body.get(name).map_or(other.to_owned(), |v| v.as_str().map_or_else(|| v.to_string(), str::to_owned));
-    sent(made(&text("kind", "folder"), &text("value", ""), place(&app).volumes().is_mac))
+    let is_mac = apart(move || place(&app).volumes().is_mac).await?;
+    sent(made(&text("kind", "folder"), &text("value", ""), is_mac))
 }
 
 pub async fn named(app: Shared, request: Asked) -> Answer {

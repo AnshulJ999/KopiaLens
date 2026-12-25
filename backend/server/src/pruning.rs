@@ -2,6 +2,7 @@
 //! back, and the price of ticking several.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::StatusCode;
@@ -145,7 +146,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let listing = app.listing(&repo)?;
     let index = app.indexes.get(&repo).await?;
     let (target, mine, of) = (path.clone(), app.clone(), repo.clone());
-    let work = move || work_out(&mut Reader::new(&mine, &of, &index)?, &listing, &mine.repos.list().rules, source.as_deref(), &target);
+    let work = move || work_out(&mut Reader::new(&mine, &of, &index, &AtomicBool::new(false))?, &listing, &mine.repos.list().rules, source.as_deref(), &target);
     let made = tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))??;
     let Some(made) = made else { return sent(json!({"found": false})) };
     let token = app.new_token(32);

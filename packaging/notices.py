@@ -159,6 +159,10 @@ def add_python(n: Notices, python: str) -> None:
     n.section("Python runtime and packages (server)", lines)
 
 
+# The sets for files and folders in Settings > Appearance: two as pictures, two in the page's styles.
+NEW_UI_ICONS = ("material", "fluent-emoji", "tabler", "tabler-filled")
+
+
 def _vendor_version(pattern: str) -> str:
     found = glob.glob(os.path.join(VENDOR, pattern))
     m = re.search(r"-(\d+(?:\.\d+)+)", os.path.basename(found[0])) if found else None
@@ -166,7 +170,7 @@ def _vendor_version(pattern: str) -> str:
 
 
 def add_web(n: Notices, classic: bool) -> None:
-    """What stands in frontend/vendor. The new UI takes its fonts from there, and nothing else."""
+    """What stands in frontend/vendor. The new UI takes its fonts and the icons of files from there."""
     items = [] if not classic else [
         ("Alpine.js", _vendor_version("alpine-*.min.js"), "MIT", [os.path.join(VENDOR, "alpine-LICENSE.txt")]),
         ("Tabulator", _vendor_version("tabulator-*.min.js"), "MIT", [os.path.join(VENDOR, "tabulator-LICENSE.txt")]),
@@ -176,10 +180,10 @@ def add_web(n: Notices, classic: bool) -> None:
     ]
     for lic in sorted(glob.glob(os.path.join(VENDOR, "fonts", "*-LICENSE.txt"))):
         items.append((os.path.basename(lic).removesuffix("-LICENSE.txt") + " font", "", "SIL Open Font License 1.1", [lic]))
-    for folder in sorted(glob.glob(os.path.join(VENDOR, "icons", "*", ""))) if classic else []:
-        lic = os.path.join(folder, "LICENSE.txt")
-        if os.path.isfile(lic):
-            items.append((os.path.basename(os.path.dirname(folder)) + " icons", "", "", [lic]))
+    for folder in sorted(glob.glob(os.path.join(VENDOR, "icons", "*", ""))):
+        lic, name = os.path.join(folder, "LICENSE.txt"), os.path.basename(os.path.dirname(folder))
+        if os.path.isfile(lic) and (classic or name in NEW_UI_ICONS):
+            items.append((name + " icons", "", "", [lic]))
     lines = []
     for name, version, lic, files in items:
         missing = [f for f in files if not os.path.isfile(f)]

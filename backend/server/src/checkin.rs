@@ -253,7 +253,12 @@ pub fn payload(app: &App, with_statistics: bool) -> Value {
     let kopia: Vec<_> = list.all.iter().filter(|r| r.kind == "kopia" && !r.demo).collect();
     let storages: BTreeSet<String> = kopia.iter().map(|r| storage_of(app, r)["type"].as_str().filter(|t| !t.is_empty()).unwrap_or("unknown").to_owned()).collect();
     let folder = |id: &str| app.own.data.join("engine").join(format!("repo{id}"));
-    let program = app.programs.shown(&app.own.settings, false);
+    let mut program = app.programs.shown(&app.own.settings, false);
+    if !app.is_demo && program["available"] == true && program["version"] == "" {
+        // The first message can come before kopia has answered the question of the start
+        app.programs.ask_version(&app.own.settings);
+        program = app.programs.shown(&app.own.settings, false);
+    }
     let memory = host::memory();
     let chosen = |name: &str| app.own.settings.chosen(name).unwrap_or(Value::Null);
     let setup = if truth(&chosen("setup_skipped")) {

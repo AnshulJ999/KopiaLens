@@ -49,14 +49,14 @@ fn signed_out(app: &App, response: Response, caller: &Caller) -> Response {
 }
 
 /// Unlocks the encryption when the account's password is the same.
-fn unlock(app: &App, account: &Account, password: &str) {
+fn unlock(app: &Shared, account: &Account, password: &str) {
     let vault = &app.own.vault;
-    if account.unlocks_encryption
-        && vault.is_set_up()
-        && !vault.is_open()
-        && let Err(e) = vault.unlock(password)
-    {
-        tracing::warn!("the sign-in password didn't unlock the index: {e}");
+    if !account.unlocks_encryption || !vault.is_set_up() || vault.is_open() {
+        return;
+    }
+    match vault.unlock(password) {
+        Ok(()) => crate::encrypting::look_again(app),
+        Err(e) => tracing::warn!("the sign-in password didn't unlock the index: {e}"),
     }
 }
 
@@ -129,6 +129,8 @@ pub async fn recover(app: Shared, asked: Asked) -> Answer {
     let account = apart(move || -> Result<Account, Refusal> {
         let account = own.own.accounts.set_password(&account.username, hash_password(&new))?;
         unlock(&own, &account, &new);
+        // The recovery key may have opened it already
+        crate::encrypting::look_again(&own);
         Ok(account)
     })
     .await??;
@@ -229,6 +231,9 @@ pub async fn create(app: Shared, asked: Asked) -> Answer {
     let account = apart(move || -> Result<Account, Refusal> {
         // An encryption password that is the same serves both from now on
         let linked = own.own.vault.is_set_up() && own.own.vault.unlock(&password).is_ok();
+        if linked {
+            crate::encrypting::look_again(&own);
+        }
         let account = own.own.accounts.create(&name, hash_password(&password), linked).map_err(as_conflict)?;
         own.own.accounts.switch(true)?;
         Ok(account)

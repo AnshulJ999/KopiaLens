@@ -128,14 +128,19 @@ impl Passes {
     }
 
     /// Keeps runs of a repository, or of all of them, from beginning for as long as the answer lives. `None`: one is
-    /// on, or somebody else keeps them out.
+    /// on, or somebody else keeps them out, of all or, when it is about all, of any.
     pub fn keep_out(self: &Arc<Self>, repo: Option<&str>) -> Option<KeptOut> {
         let now = held(&self.now);
         if now.as_ref().is_some_and(|n| repo.is_none_or(|r| r == n.repo)) {
             return None;
         }
+        let mut closed = held(&self.closed);
+        if repo.is_none_or(|r| closed.contains(r) || closed.contains("")) && !closed.is_empty() {
+            return None;
+        }
         let name = repo.unwrap_or_default().to_owned();
-        held(&self.closed).insert(name.clone()).then(|| KeptOut(self.clone(), name))
+        closed.insert(name.clone());
+        Some(KeptOut(self.clone(), name))
     }
 
     fn reserve(&self, repo: &str, started: f64, is_full: bool) -> Result<(), String> {
@@ -233,6 +238,9 @@ pub fn start(app: &Shared, repo: &str, is_full: bool, trigger: Trigger) -> Value
     }
     if record.demo && !app.is_showcase() {
         return refused("a demo copy is not indexed".into());
+    }
+    if app.indexes.waiting(repo) == Some(crate::indexes::Waiting::Turn) {
+        return refused("the index of the earlier version is being taken over".into());
     }
     let started = now();
     if let Err(why) = app.passes.reserve(repo, started, is_full) {

@@ -200,6 +200,29 @@ pub fn at_address(app: &App, request: &Request) -> Option<Response> {
     (request.method() == Method::GET && wants_page && !NOT_PAGES.contains(&first)).then(|| app_page(app, &caller(request), ""))
 }
 
+/// Where the pictures lie that the page asks for by name: beside it in an install, in the old page's folder of a checkout.
+fn pictures() -> PathBuf {
+    let ui = folder();
+    let beside = ui.with_file_name("static");
+    if beside.is_dir() { beside } else { ui.ancestors().nth(2).unwrap_or(Path::new(".")).join("frontend") }
+}
+
+/// A file's icon, or one of the tray's. Their names stay the same through updates, so browsers ask again after a day.
+pub async fn picture(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let is_one = ["vendor/icons/", "logos/tray/"].iter().any(|folder| name.starts_with(folder));
+    let path = Path::new(&name);
+    let kind = match path.extension().and_then(|e| e.to_str()) {
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        _ => return Refusal::missing("Not Found").into_response(),
+    };
+    if !is_one || !path.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Refusal::missing("Not Found").into_response();
+    }
+    let Ok(content) = tokio::fs::read(pictures().join(path)).await else { return Refusal::missing("Not Found").into_response() };
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "public, max-age=86400")], content).into_response()
+}
+
 /// A built file. Its name changes with its content, so browsers may keep it for good.
 pub async fn asset(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
     let name = Path::new(&name);

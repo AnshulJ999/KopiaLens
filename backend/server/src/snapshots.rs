@@ -199,8 +199,8 @@ pub async fn browse(app: Shared, asked: Asked) -> Answer {
     }
     let (key, folder, mine, of, begins) = (source.clone(), full.clone(), app.clone(), repo.clone(), snapshot.clone());
     let entries = app
-        .ask(&repo, move |index, _| {
-            let mut reader = Reader::new(&mine, &of, index)?;
+        .ask(&repo, move |index, stop| {
+            let mut reader = Reader::new(&mine, &of, index, stop)?;
             let mut at = reader.roots(&key, &[&begins])?.remove(0);
             for name in &names {
                 match reader.find(&[at], &[name], !from.case_sensitive)?.remove(0) {
@@ -564,8 +564,8 @@ pub async fn holders(app: Shared, asked: Asked) -> Answer {
     }
     let (listing, rules, mine, of) = (app.listing(&repo)?, app.repos.list().rules.clone(), app.clone(), repo.clone());
     let out = app
-        .ask(&repo, move |index, _| {
-            let mut reader = Reader::new(&mine, &of, index)?;
+        .ask(&repo, move |index, stop| {
+            let mut reader = Reader::new(&mine, &of, index, stop)?;
             let mut out = serde_json::Map::new();
             for path in paths {
                 let mut sources = sources_with_file(index, &path);
@@ -608,12 +608,15 @@ pub async fn purge_plan(app: Shared, asked: Asked) -> Answer {
     let (Some(source), Some(path)) = (q.text("source"), q.text("full_path")) else { return Err(Refusal::bad("source and full_path are required")) };
     let listing = app.listing(&repo)?;
     let (from, file, mine, of) = (Source::new(&source, &app.repos.list().rules), path.clone(), app.clone(), repo.clone());
-    let held = app.ask(&repo, move |index, _| holding(&mut Reader::new(&mine, &of, index)?, &listing, &from, &file)).await?.holders;
+    let Holding { holders: held, unknown } = app.ask(&repo, move |index, stop| holding(&mut Reader::new(&mine, &of, index, stop)?, &listing, &from, &file)).await?;
     let ids: Vec<String> = held.iter().map(|h| h.snapshot.id.clone()).collect();
     let items: Vec<Value> =
         held.iter().map(|h| json!({"id": h.snapshot.id, "retention": h.snapshot.retention, "pinned": h.snapshot.is_pinned(), "start_time": h.snapshot.start})).collect();
     let commands = kopia::delete_snapshots(&app.repo(&repo)?, &ids, false)?;
     let mut out = json!({"repo": repo, "source": source, "full_path": path, "snapshot_ids": ids, "items": items, "commands": commands, "executes": false});
+    if !unknown.is_empty() {
+        out["unknown"] = json!(unknown.len());
+    }
     free::purge_plan(&app, &repo, &mut out);
     sent(out)
 }
@@ -648,7 +651,7 @@ pub async fn folder_versions(app: Shared, asked: Asked) -> Answer {
     let Some(prefix) = q.text("prefix") else { return Err(Refusal::bad("prefix is required")) };
     let (path, source, listing) = (prefix.clone(), q.text("source"), app.listing(&repo)?);
     let (mine, of, rules) = (app.clone(), repo.clone(), app.repos.list().rules.clone());
-    let (versions, snapshots, sources) = app.ask(&repo, move |index, _| states(&mut Reader::new(&mine, &of, index)?, &listing, &rules, &path, source.as_deref())).await?;
+    let (versions, snapshots, sources) = app.ask(&repo, move |index, stop| states(&mut Reader::new(&mine, &of, index, stop)?, &listing, &rules, &path, source.as_deref())).await?;
     sent(json!({"prefix": prefix, "folder_versions": versions, "snapshots": snapshots, "sources": sources}))
 }
 
@@ -661,8 +664,8 @@ pub async fn versions_of_folders(app: Shared, asked: Asked) -> Answer {
     let listing = app.listing(&repo)?;
     let (mine, of, rules) = (app.clone(), repo.clone(), app.repos.list().rules.clone());
     let versions = app
-        .ask(&repo, move |index, _| {
-            let mut reader = Reader::new(&mine, &of, index)?;
+        .ask(&repo, move |index, stop| {
+            let mut reader = Reader::new(&mine, &of, index, stop)?;
             folders.into_iter().map(|f| Ok((f.clone(), states(&mut reader, &listing, &rules, &f, None)?.0))).collect::<Result<BTreeMap<String, usize>, Refusal>>()
         })
         .await?;

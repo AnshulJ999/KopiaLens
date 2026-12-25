@@ -49,6 +49,17 @@ unsafe impl GlobalAlloc for Memory {
     }
 }
 
+/// Called before anything else. The C library of most Linux systems raises the size from which it asks the system for a
+/// block by itself, with every large one that is freed. From then on, freed tables would stay with the program.
+#[allow(unsafe_code)]
+pub fn settle() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: the call sets a number of the allocator; no other thread runs yet.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE as libc::c_int);
+    }
+}
+
 /// Hands back what the small blocks left behind. Freed memory stays with its thread until that is told to return it.
 #[allow(unsafe_code)]
 pub fn hand_back() {
@@ -56,4 +67,9 @@ pub fn hand_back() {
     let tidy = || unsafe { libmimalloc_sys::mi_collect(true) };
     rayon::broadcast(|_| tidy());
     tidy();
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: as above, for what C libraries and blocks the system couldn't map have left.
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }

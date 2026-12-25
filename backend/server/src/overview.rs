@@ -12,6 +12,7 @@ use crate::activity::{is_setup_needed, pause_state};
 use crate::asked::Asked;
 use crate::gate::cookie;
 use crate::host::{self, in_container};
+use crate::indexes::Waiting;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::{Answer, App, Shared, sent};
@@ -197,10 +198,10 @@ fn runs_indexing(app: &App) -> Result<(), Refusal> {
 
 pub async fn freshness(app: Shared, _: Asked) -> Answer {
     runs_indexing(&app)?;
-    sent(freshness_of(&app))
+    sent(crate::help::apart(move || freshness_of(&app)).await?)
 }
 
-pub fn freshness_of(app: &App) -> Value {
+pub fn freshness_of(app: &Shared) -> Value {
     let kept = app.own.vault.read_json(&app.own.data.join("bg_worker_state.json")).unwrap_or_default();
     let is_showcase = app.is_showcase();
     let time = |v: &Value| v.as_f64().filter(|t| *t != 0.0);
@@ -217,6 +218,8 @@ pub fn freshness_of(app: &App) -> Value {
                 (last, tried) = (Some(app.started_at() - 7200.0), Some(app.started_at() - 7200.0));
             }
             let (run, is_running) = crate::passes::now_and_last(app, &r.id);
+            // An index of 1.x that becomes one of this version looks like a run, and its end as well
+            let is_running = is_running || r.kind == "kopia" && app.indexes.waiting(&r.id) == Some(Waiting::Turn);
             if is_showcase && (is_running || run.is_object()) {
                 (last, tried) = (run["started"].as_f64(), run["started"].as_f64());
             }
@@ -279,7 +282,8 @@ pub async fn index_status(app: Shared, asked: Asked) -> Answer {
             "building": false, "error": null, "steps": crate::passes::STEPS,
         })),
         Err(Refusal::Index(kopialens_index::Error::NoIndex)) => sent(json!({
-            "repo": repo, "snapshots": total, "indexed_snapshots": 0, "missing_snapshots": total, "files": 0, "last_indexed_at": null, "never_indexed": true, "building": false, "error": null,
+            "repo": repo, "snapshots": total, "indexed_snapshots": 0, "missing_snapshots": total, "files": 0, "last_indexed_at": null, "never_indexed": true,
+            "building": app.indexes.waiting(&repo).is_some(), "error": null,
             "steps": crate::passes::STEPS,
         })),
         Err(e) => Err(e),

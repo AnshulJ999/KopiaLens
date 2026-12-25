@@ -435,13 +435,7 @@ impl Run {
             if reply.rc != 0 {
                 tracing::warn!("kopia couldn't read some index files: {}", reply.err.trim().chars().take(200).collect::<String>());
             }
-            for line in reply.out.lines() {
-                // Date, time, and zone, the index file, the content, whether it was made or deleted, ..., its size
-                let mut words = line.split_ascii_whitespace();
-                if let (Some(id), Some(size)) = (words.nth(4), words.last().and_then(|w| w.parse().ok())) {
-                    sizes.set(id, size);
-                }
-            }
+            reply.out.lines().for_each(|line| sizes.take_record(line));
         }
         self.check()
     }

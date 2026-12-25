@@ -3,6 +3,7 @@
 //! comes from the index.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use kopialens_index::Error;
@@ -140,6 +141,10 @@ impl Fresh {
             all.pop_front();
         }
     }
+
+    pub fn clear(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = VecDeque::new();
+    }
 }
 
 /// What is in a folder object, or why kopia couldn't say. Never an empty folder instead.
@@ -155,24 +160,27 @@ fn parsed(text: &str) -> Known {
 }
 
 /// Reads folder objects the index doesn't have, each in its place.
-fn read(app: &App, repo: &str, ids: &[String]) -> Result<Vec<Known>, Refusal> {
+fn read(app: &App, repo: &str, ids: &[String], stop: &AtomicBool) -> Result<Vec<Known>, Refusal> {
     let mut found: HashMap<&str, Known> = HashMap::new();
-    let mut missing: Vec<&str> = vec![];
-    for id in ids {
-        match app.fresh.get(repo, id) {
+    let (mut missing, mut looked_up): (Vec<&str>, HashSet<&str>) = (vec![], HashSet::new());
+    for id in ids.iter().map(String::as_str) {
+        if !looked_up.insert(id) {
+            continue;
+        }
+        match app.indexes.fresh.get(repo, id) {
             Some(entries) => drop(found.insert(id, Ok(entries))),
-            None if !missing.contains(&id.as_str()) => missing.push(id),
-            None => {}
+            None => missing.push(id),
         }
     }
     if !missing.is_empty() {
+        let go_on = || if stop.load(Ordering::Relaxed) { Err(Refusal::Index(Error::Cancelled)) } else { Ok(()) };
         let record = app.repo(repo)?;
         let is_through_server = app.kopia.connection(&record).is_through_server;
         let why = |err: &str| format!("kopia couldn't read a folder of this snapshot: {}", last_words(err));
         let mut keep = |id, text: &str| {
             let entries = parsed(text);
             if let Ok(entries) = &entries {
-                app.fresh.put(repo, id, text.len(), entries.clone());
+                app.indexes.fresh.put(repo, id, text.len(), entries.clone());
             }
             found.insert(id, entries);
         };
@@ -180,12 +188,15 @@ fn read(app: &App, repo: &str, ids: &[String]) -> Result<Vec<Known>, Refusal> {
         let (alone, together): (Vec<&str>, Vec<&str>) = missing.into_iter().partition(|id| is_through_server || id.starts_with('I'));
         let mut unread: Vec<(&str, String)> = vec![];
         for id in alone {
+            go_on()?;
             let reply = app.kopia.read(&record, &["show", id])?;
             if reply.rc == 0 { keep(id, &reply.out) } else { unread.push((id, why(&reply.err))) }
         }
+        let mut is_there = None;
         for some in together.chunks(PER_CALL) {
-            let (mut open, mut skips) = (some, 0);
+            let (mut open, mut skips, mut silent) = (some, 0, 0);
             while !open.is_empty() {
+                go_on()?;
                 let reply = app.kopia.read(&record, &[&["content", "show"], open].concat())?;
                 // The answer holds no ids: a line's place says whose it is. kopia stops at the first it can't read.
                 let lines: Vec<&str> = reply.out.lines().filter(|l| !l.trim().is_empty()).take(open.len()).collect();
@@ -193,8 +204,10 @@ fn read(app: &App, repo: &str, ids: &[String]) -> Result<Vec<Known>, Refusal> {
                 let Some((bad, rest)) = open[lines.len()..].split_first() else { break };
                 unread.push((bad, why(&reply.err)));
                 skips += 1;
-                // Two answers in a row without any line: the repository is away, not these folders
-                if skips > MOST_SKIPS || lines.is_empty() && skips > 1 {
+                silent = if lines.is_empty() { silent + 1 } else { 0 };
+                // Answers in a row without any line: the repository is away, or damaged folders lie side by side
+                let mut is_away = || !*is_there.get_or_insert_with(|| app.kopia.read(&record, &["repository", "status", "--json"]).is_ok_and(|r| r.rc == 0));
+                if skips > MOST_SKIPS || silent > 1 && is_away() {
                     unread.extend(rest.iter().map(|id| (*id, why(&reply.err))));
                     break;
                 }
@@ -224,14 +237,30 @@ pub struct Reader<'a> {
     known_ids: HashMap<(bool, u32), String>,
     known_sums: HashMap<u32, (u64, u64)>,
     known_times: HashMap<u32, i64>,
+    /// The folders that were prepared last.
+    ready: HashMap<String, Known>,
+    /// Nobody waits for the answer any more.
+    stop: &'a AtomicBool,
+}
+
+/// How many of these folders to prepare at once: as many as one start of kopia reads.
+pub fn portion<'f>(folders: impl Iterator<Item = &'f Folder>) -> usize {
+    let mut new = 0;
+    let is_in = |f: &&Folder| {
+        new += usize::from(matches!(f, Folder::New(_)));
+        new <= PER_CALL
+    };
+    folders.take_while(is_in).count()
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(app: &'a App, repo: &'a str, index: &'a Index) -> Result<Self, Refusal> {
+    pub fn new(app: &'a App, repo: &'a str, index: &'a Index, stop: &'a AtomicBool) -> Result<Self, Refusal> {
         Ok(Reader {
             app,
             repo,
             index,
+            stop,
+            ready: HashMap::new(),
             finder: Finder::new(index)?,
             contents: IdTexts::contents(index)?,
             folders: IdTexts::folders(index)?,
@@ -299,14 +328,22 @@ impl<'a> Reader<'a> {
         Ok(sum)
     }
 
-    /// Reads the folders of these the index doesn't have, all with one question, so that each costs nothing more.
-    pub fn prepare<'f>(&self, folders: impl Iterator<Item = &'f Folder>) -> Result<(), Refusal> {
+    /// Reads the folders of these the index doesn't have, all with one question, so that each costs nothing more. They
+    /// stay at hand until the next ones are prepared.
+    pub fn prepare<'f>(&mut self, folders: impl Iterator<Item = &'f Folder>) -> Result<(), Refusal> {
         let new: Vec<String> = folders.filter_map(|f| if let Folder::New(id) = f { Some(id.clone()) } else { None }).collect();
-        if new.is_empty() { Ok(()) } else { read(self.app, self.repo, &new).map(drop) }
+        let lists = if new.is_empty() { vec![] } else { read(self.app, self.repo, &new, self.stop)? };
+        self.ready = new.into_iter().zip(lists).collect();
+        Ok(())
     }
 
     /// What is in a folder.
     pub fn entries(&mut self, at: &Folder) -> Result<Vec<Entry>, Refusal> {
+        self.listed(at)?.map_err(Refusal::failed)
+    }
+
+    /// The same, or why nobody can say what is in it.
+    pub fn listed(&mut self, at: &Folder) -> Result<Result<Vec<Entry>, String>, Refusal> {
         match at {
             Folder::Known(folder) => {
                 let mut out = vec![];
@@ -318,13 +355,19 @@ impl<'a> Reader<'a> {
                     };
                     out.push(Entry { name: self.index.names.get(name).to_owned(), size, time: time_of(time), thing, id: None });
                 }
-                Ok(out)
+                Ok(Ok(out))
             }
             Folder::New(id) => {
-                let raw = read(self.app, self.repo, std::slice::from_ref(id))?.remove(0).map_err(Refusal::failed)?;
-                self.of_kopia(raw.iter())
+                let known = match self.ready.get(id) {
+                    Some(known) => known.clone(),
+                    None => read(self.app, self.repo, std::slice::from_ref(id), self.stop)?.remove(0),
+                };
+                match known {
+                    Ok(raw) => self.of_kopia(raw.iter()).map(Ok),
+                    Err(why) => Ok(Err(why)),
+                }
             }
-            Folder::Unread => Err(Error::NotHeld.into()),
+            Folder::Unread => Ok(Err(Error::NotHeld.to_string())),
         }
     }
 
@@ -371,7 +414,7 @@ impl<'a> Reader<'a> {
                 break;
             }
             let ids: Vec<String> = new.iter().map(|n| n.1.clone()).collect();
-            let lists = read(self.app, self.repo, &ids)?;
+            let lists = read(self.app, self.repo, &ids, self.stop)?;
             let folded = lower(names[depth]);
             let (mut places, mut next) = (vec![], vec![]);
             for ((i, _), list) in new.into_iter().zip(&lists) {

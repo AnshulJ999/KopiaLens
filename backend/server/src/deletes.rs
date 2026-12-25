@@ -165,7 +165,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let listing = if removes { None } else { Some(app.listing(&repo)?) };
     let mine = app.clone();
     let mut out = app
-        .ask(&repo, move |index, _| {
+        .ask(&repo, move |index, stop| {
             let picked = Picked::new(index, asks.files.clone())?;
             let with_content = keys(index, &sources_with(index, &picked.objects));
             let mut candidates = picked.all_holders.clone();
@@ -188,7 +188,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
             });
             match &listing {
                 None => removal(index, &of, &asks, &picked, if cap == 0 { LISTED } else { cap.min(ALL) }, &mut out)?,
-                Some(listing) => whole_snapshots(&mut Reader::new(&mine, &of.id, index)?, listing, &of, &asks, &picked, copies, candidates, &mut out)?,
+                Some(listing) => whole_snapshots(&mut Reader::new(&mine, &of.id, index, stop)?, listing, &of, &asks, &picked, copies, candidates, &mut out)?,
             }
             Ok(out)
         })
