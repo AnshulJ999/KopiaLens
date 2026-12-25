@@ -1,9 +1,11 @@
 //! What the computer KopiaLens runs on can do for the person using it, and how it writes numbers and dates.
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, mpsc};
+use std::time::{Duration, Instant};
 
 use kopialens_state::reach::is_here;
 use kopialens_state::variable;
@@ -11,6 +13,32 @@ use serde_json::{Map, Value, json};
 
 use crate::asked::Asked;
 use crate::{Answer, App, Shared, sent};
+
+/// Which of these folders are there. Windows can take more than a minute to say so about a computer that is off, so each
+/// drive and each share is asked on its own, and what hasn't answered after a few seconds counts as not there.
+pub fn folders_there(all: impl IntoIterator<Item = String>) -> HashSet<String> {
+    const PATIENCE: Duration = Duration::from_secs(5);
+    let mut places: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for path in all {
+        let place = match path.strip_prefix(r"\\") {
+            Some(share) => share.split('\\').take(2).collect::<Vec<_>>().join("\\"),
+            None => path.chars().take(2).collect(),
+        };
+        places.entry(place.to_lowercase()).or_default().push(path);
+    }
+    let (tell, heard) = mpsc::channel();
+    for paths in places.into_values() {
+        let tell = tell.clone();
+        std::thread::spawn(move || paths.into_iter().filter(|p| Path::new(p).is_dir()).for_each(|p| drop(tell.send(p))));
+    }
+    drop(tell);
+    let until = Instant::now() + PATIENCE;
+    let mut out = HashSet::new();
+    while let Ok(path) = heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        out.insert(path);
+    }
+    out
+}
 
 pub fn in_container() -> bool {
     variable("KOPIALENS_IN_DOCKER").as_deref() == Some("1") || Path::new("/.dockerenv").exists()
