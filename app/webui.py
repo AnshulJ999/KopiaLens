@@ -90,7 +90,7 @@ def render(client_host: str | None, at: str = "") -> str:
     boot = {"base": base, "page": base + at, "homeAssistant": basepath.from_ingress(client_host),
             "addresses": _kl().get("page_address") is not False, "formats": formats(client_host)}
     page = (DIST / "index.html").read_text(encoding="utf-8")
-    page = page.replace('<html lang="en">', f'<html lang="en"{attrs}>', 1)
+    page = page.replace('<html lang="en"', f'<html lang="en"{attrs}', 1)
     page = page.replace("<!--kl-boot-->", f"<script>window.KL_BOOT = {script_json(boot)};</script>", 1)
     page = page.replace('"./assets/', f'"{_html.escape(base, quote=True)}/assets/')
     return _finish(page)

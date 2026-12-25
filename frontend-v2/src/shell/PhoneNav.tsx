@@ -1,9 +1,10 @@
 import { Dialog } from "@base-ui/react/dialog";
 import {
-  Archive, ChartLineUp, ClockCounterClockwise, Database, EyeSlash, Gauge, Heartbeat, type Icon, List, ListChecks, MagnifyingGlass,
+  Archive, ChartLineUp, ClockCounterClockwise, Database, EyeSlash, FolderOpen, Gauge, Heartbeat, type Icon, List, ListChecks, MagnifyingGlass,
   Prohibit, Queue, Scroll, Shield, TreeStructure, X,
 } from "@phosphor-icons/react";
 import { TabLink } from "@/address/TabLink";
+import { useTabName } from "@/address/tabNames";
 import { openRepo } from "@/address/view";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,13 +17,10 @@ import { IndexButton, RefreshButton, SettingsButton, ThemeButton, TimesButton } 
 import { HelpMenu } from "./HelpMenu";
 
 const ICONS: Record<string, Icon> = {
-  dashboard: Gauge, snapshots: ClockCounterClockwise, tree: TreeStructure, search: MagnifyingGlass, churn: ChartLineUp, excluded: EyeSlash,
+  overview: Gauge, dashboard: FolderOpen, snapshots: ClockCounterClockwise, tree: TreeStructure, search: MagnifyingGlass, churn: ChartLineUp, excluded: EyeSlash,
   repository: Database, policies: Shield, tasks: ListChecks, logs: Scroll, exclusions: Prohibit, queue: Queue, sessions: Archive, health: Heartbeat,
 };
-const useTabName = () => {
-  const { t } = useTranslation("shell");
-  return (slug: string) => t(`tabs.${slug}` as "tabs.dashboard");
-};
+
 
 interface Props {
   tabs: readonly Tab[];
@@ -33,10 +31,10 @@ interface Props {
 /** On a phone: everything there is, in a sheet that slides in from the left. */
 export function Sidebar({ tabs, repos, open }: Props) {
   const { t } = useTranslation(["shell", "common"]);
-  const name = useTabName();
+  const kind = repoKind(open);
+  const name = useTabName(kind);
   const [shown, setShown] = useState(false);
   const close = () => setShown(false);
-  const kind = repoKind(open);
   const row = "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm data-[status=active]:bg-tab-on data-[status=active]:text-tab-on-fg";
   return (
     <Dialog.Root open={shown} onOpenChange={setShown}>
@@ -73,13 +71,14 @@ export function Sidebar({ tabs, repos, open }: Props) {
   );
 }
 
-const FIRST = ["dashboard", "snapshots", "tree", "search", "tasks"];
+const FIRST = ["snapshots", "tree", "search", "tasks"];
 
 /** The five tabs used most, in reach of a thumb. */
 export function BottomBar({ tabs, open }: { tabs: readonly Tab[]; open: Repo }) {
-  const name = useTabName();
+  const name = useTabName(repoKind(open));
   const { t } = useTranslation("shell");
-  const chosen = FIRST.flatMap((slug) => tabs.find((x) => x.slug === slug) ?? []);
+  const start = tabs.some((x) => x.slug === "overview") ? "overview" : "dashboard";
+  const chosen = [start, ...FIRST].flatMap((slug) => tabs.find((x) => x.slug === slug) ?? []);
   const shown = [...chosen, ...tabs.filter((x) => !chosen.includes(x))].slice(0, 5);
   return (
     <nav aria-label={t("header.mainTabs")} className="flex shrink-0 border-t border-bd bg-surface pb-[env(safe-area-inset-bottom)]">

@@ -9,6 +9,9 @@ const follow = (changed: () => void) => {
   return () => window.removeEventListener("design-change", changed);
 };
 
+/** The choice for `key` as it is now, for something that isn't drawn. */
+export const designNow = <T extends string>(key: string, fallback: T): T =>
+  (document.documentElement.dataset[`d${key[0]?.toUpperCase()}${key.slice(1)}`] ?? fallback) as T;
+
 /** The choice for `key` in camel case ("help" reads `data-d-help`). */
-export const useDesign = <T extends string>(key: string, fallback: T): T =>
-  useSyncExternalStore(follow, () => (document.documentElement.dataset[`d${key[0]?.toUpperCase()}${key.slice(1)}`] ?? fallback) as T);
+export const useDesign = <T extends string>(key: string, fallback: T): T => useSyncExternalStore(follow, () => designNow(key, fallback));

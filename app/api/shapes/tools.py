@@ -185,6 +185,59 @@ class NewSnapshotRefused(TypedDict):
 type NewSnapshotCheck = NewSnapshotPlace | NewSnapshotRefused
 
 
+class UserFolder(TypedDict):
+    id: Literal["documents", "pictures", "desktop", "music", "videos", "saves", "downloads", "apps"]
+    path: str
+
+
+class DriveSpace(TypedDict):
+    path: str
+    used: int
+    total: int
+
+
+class BackupPlaces(TypedDict):
+    """What there is to back up on this computer."""
+    home: str
+    """The user's folder; empty where there is none, as in a container."""
+    folders: list[UserFolder]
+    drives: list[DriveSpace]
+
+
+class LeftOutPart(TypedDict):
+    lists: list[str]
+    """All the lists these bytes fall under. They are left out when one of them is on."""
+    bytes: int
+
+
+class LeftOutItem(TypedDict):
+    path: str
+    size: int | None
+    is_dir: bool
+
+
+class LeftOutFinds(TypedDict):
+    count: int
+    examples: list[LeftOutItem]
+
+
+class FolderMeasure(TypedDict):
+    """How big a folder is, and what lists of exclusion rules would leave out of it."""
+    provider: Literal["everything", "scan"] | None
+    available: bool
+    note: str
+    size: int | None
+    files: int | None
+    complete: bool
+    sized: bool
+    """False where only the number of finds is known."""
+    parts: list[LeftOutPart]
+    found: dict[str, LeftOutFinds]
+    """By list."""
+    unread: list[str]
+    """Rules that kopia couldn't read either."""
+
+
 class SourceFacts(TypedDict):
     source: str
     snapshots: int

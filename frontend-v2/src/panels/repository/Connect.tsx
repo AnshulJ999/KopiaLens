@@ -107,7 +107,7 @@ export interface ConnectProps {
   onAdded: (repo: Repo) => void;
   onRemoved: (repo: Repo) => void;
   /** In setup: Backblaze waits with its index, and someone new to kopia is led to a new repository. */
-  setup?: { newcomer: boolean; kopiaMissing: boolean };
+  setup?: { newcomer: boolean; kopiaMissing: boolean; /** Nothing here is about kopia. */ onlyBackblaze?: boolean };
 }
 
 /** Everything about adding repositories: what is on this computer, connecting to one, making one. */
@@ -120,7 +120,7 @@ export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
   const [picked, setPicked] = useState<readonly string[]>([]);
   const [skipBackblaze, setSkipBackblaze] = useState(false);
   const newName = useNewName();
-  const works = !setup?.kopiaMissing;
+  const works = !setup?.kopiaMissing && !setup?.onlyBackblaze;
   const connections = works ? (found.data?.configs ?? []).filter((c) => !c.in_store) : [];
   const container = found.data?.container;
   const { data: attached, isLoading: isSearching } = useQuery({ ...attachedQuery, enabled: !!container?.attached.length });
@@ -188,7 +188,7 @@ export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
               );
             })}
           </div>
-          {(connections.length > 0 || offered) && <div><Button look="primary" data-testid="connect-use" disabled={!count || use.isPending} onClick={() => use.mutate()}>{use.isPending ? t("existing.busy") : t("found.use", { count: Math.max(1, count) })}</Button></div>}
+          {(connections.length > 0 || offered) && <div><Button look="primary" data-testid="connect-use" disabled={!count || use.isPending} onClick={() => use.mutate()}>{use.isPending ? t("existing.busy") : setup?.onlyBackblaze ? t("backblaze.use") : t("found.use", { count: Math.max(1, count) })}</Button></div>}
           {use.error && <p role="alert" className="text-xs break-words whitespace-pre-line text-danger">{use.error.message}</p>}
         </Section>
       )}

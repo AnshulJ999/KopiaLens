@@ -80,6 +80,18 @@ export function useLayout(table: string): [SavedLayout, (change: Partial<SavedLa
   return [layoutIn(data, table), (part) => changeLayout(table, part)];
 }
 
+/** The layout of something that isn't a table, such as a page of cards, kept in the same place. Null: as it comes. */
+export function useKeptLayout<Layout extends { version: 1 }>(name: string): [Layout | null, (next: Layout | null) => void] {
+  const key = `cards:${name}`;
+  const { data } = useQuery({ ...layoutsQuery, select: (all) => all[key] });
+  const change = (next: Layout | null) => {
+    const layout = next as SavedLayout | null;
+    queryClient.setQueryData(layoutsQuery.queryKey, (all) => ({ ...all, [key]: layout }));
+    api.post("/api/settings/table", { id: key, config: layout }).catch(notifyFailure);
+  };
+  return [data?.version === 1 ? data as unknown as Layout : null, change];
+}
+
 export interface OwnTimes { table: string; column: string; name: string; as: TimeAs }
 /** Every column, of all tables, that writes its times its own way. */
 export function useOwnTimes(): OwnTimes[] {

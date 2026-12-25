@@ -146,7 +146,7 @@ def _resolve_params(kind: str, repo: str, params: dict) -> dict:
         if not _on_this_computer(repo, path):
             raise jobs.JobRefused(f"{path} is not on this computer")
         return {"path": path, "description": (params.get("description") or "").strip(),
-                "source": source, "via_server": bool(params.get("via_server"))}
+                "source": source, "via_server": bool(params.get("via_server")), "first": bool(params.get("first"))}
     if kind == "snapshot_estimate":
         path = (params.get("path") or "").strip()
         if not path or not _on_this_computer(repo, path):
@@ -251,6 +251,21 @@ def _local_storage_path(repo: str) -> str | None:
     return (storage.get("config") or {}).get("path") or None
 
 
+def _index_first(repo: str) -> None:
+    """Without an index the app shows nothing of a repository, however many backups it has. So its
+    first backup is followed by the first index; of several started together, the last one is."""
+    from config import is_demo
+
+    from ..core import reindexq
+    from ..main import nightly_success_ts
+    from ..settings import load_settings
+    if is_demo(repo) or nightly_success_ts(repo) or (load_settings().get("kopialens") or {}).get("index_mode") == "off":
+        return
+    if any(j["kind"] == "snapshot_create" and j["repo"] == repo and j["state"] == "running" for j in jobs.list_jobs()):
+        return
+    reindexq.request(repo, wait=0, reason="first")
+
+
 def _on_done(job: dict) -> None:
     """A completed remove/delete refreshes the source listing and queues the incremental
     reindex so the UI reflects reality. A maintenance run refreshes the Stats figures. Any write
@@ -279,6 +294,8 @@ def _on_done(job: dict) -> None:
         return
     if job.get("kind") in ("snapshot_create", "snapshot_pin") and job.get("state") == "done":
         invalidate_sources(job["repo"])  # the snapshot list reads kopia's own listing
+        if job["kind"] == "snapshot_create":
+            _index_first(job["repo"])
         return
     if job.get("dry") or not job.get("mutating") or job.get("held"):
         return

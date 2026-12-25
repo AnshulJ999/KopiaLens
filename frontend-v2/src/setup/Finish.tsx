@@ -15,7 +15,7 @@ import { HelpButton } from "@/ui/Help";
 import { Check, Facts, Note } from "@/ui/parts";
 import { leaveAfterSetup } from "./after";
 import { Hint, Page, Problem, Space } from "./parts";
-import { change, goOn, goTo, isOnly, kopiaOnes, type Step, useSetup } from "./state";
+import { change, endsWithPage, firstRepo, goOn, goTo, isOnly, kopiaOnes, type Step, stepsOf, useSetup } from "./state";
 
 const set = useSetup.setState;
 
@@ -34,7 +34,7 @@ function useEstimate(): { time: string; size: string } | null {
  * so KopiaLens takes it on, once: handing it back afterwards stays.
  */
 const taken = new Set<string>();
-function useEngines(repos: readonly Repo[]): (repo: Repo) => string {
+export function useEngines(repos: readonly Repo[]): (repo: Repo) => string {
   const { t } = useTranslation(["setup", "backups", "engine"]);
   const states = useQueries({ queries: repos.map((r) => whoRunsQuery(r.id)) });
   useEffect(() => {
@@ -99,8 +99,8 @@ export function Start() {
   );
 }
 
-/** Everything that was chosen, before anything starts. */
-export function Summary() {
+/** Everything that was chosen, before anything starts. `first`: the first backup, for someone new. */
+export function Summary({ first }: { first?: { rows: readonly (readonly [name: string, value: string])[]; isReady: boolean; start: () => Promise<void> } }) {
   const { t } = useTranslation(["setup", "account", "common"]);
   const { about, added, protection, recoveryKey, form, remembered, auto, time, usedKopia } = useSetup();
   const kopia = kopiaOnes(added);
@@ -109,15 +109,20 @@ export function Summary() {
   const sample = isOnly(added, "sample");
   const mode = about?.index_mode;
   const byTime = mode !== "interval" && mode !== "changes";
+  // A repository made just now holds nothing to index yet.
+  const isEmpty = firstRepo({ about, usedKopia, added }) !== null;
+  const toPage = endsWithPage({ about, usedKopia, added });
   const finish = useMutation({
     mutationFn: async (index: boolean) => {
+      // First, so that setup stays open where it can't be started.
+      if (first) await first.start();
       // The nightly update was only asked about where kopia has something to index.
       const settings = kopia.length ? { index_mode: auto ? (byTime ? "daily" : mode) : "off", ...(auto && byTime && { index_time: time }) } : {};
       await api.post("/api/settings", { kopialens: settings, last_repo: added[0]?.id ?? "" });
       await api.post("/api/onboarding/finish");
       const wanted = added.filter((r) => !r.sample).map((r) => r.id);
-      if (index && wanted.length) await api.post("/api/onboarding/start-indexing", { repos: wanted });
-      if (!about?.rerun) leaveAfterSetup("tour");
+      if (index && !isEmpty && wanted.length) await api.post("/api/onboarding/start-indexing", { repos: wanted });
+      if (!about?.rerun) leaveAfterSetup(toPage ? "new-backup" : "tour");
       location.reload();
     },
   });
@@ -138,28 +143,31 @@ export function Summary() {
   const encryption = recoveryKey ? [t(`account:levels.${form.level}.name`), kept].filter(Boolean).join(", ") : was !== "off" ? t(`account:levels.${was}.name`) : protection === "account" && form.level === "off" ? t("setup:off") : unchanged;
   // An account that exists changes in Settings, where the password is asked for.
   const protect = protection === "account" ? null : "protect" as const;
-  const rows: [name: string, value: string, step: Step | null][] = [
-    [t("setup:summary.repositories"), added.map((r) => (r.via_server ? t("setup:summary.browseOnly", { name: r.name }) : r.name)).join(", ") || t("account:none"), "connect"],
+  const rows: [name: string, value: string, step: Step | "above" | null][] = [
+    [t(first ? "setup:first.goTo" : "setup:summary.repositories"), added.map((r) => (r.via_server ? t("setup:summary.browseOnly", { name: r.name }) : r.name)).join(", ") || t("account:none"), "connect"],
+    // They are all on one page, so one button leads there.
+    ...(first ? first.rows.map(([name, value], i) => [name, value, i ? "above" : "start"] as [string, string, Step | "above"]) : []),
     [t("account:signIn"), protection === "account" ? t("setup:on") : protection === "skipped" ? t("setup:off") : unchanged, protect], [t("account:encryption"), encryption, protect],
+
     ...(kopia.length ? [
-      [t("setup:backups.title"), kopia.map((r) => `${r.name}: ${engineOf(r)}`).join(", "), "start"] as [string, string, Step],
-      [t("setup:summary.updates"), !auto ? t("setup:off") : byTime ? t("setup:summary.daily", { time }) : t(`setup:summary.${mode}`), "start"] as [string, string, Step],
+      [t("setup:backups.title"), kopia.map((r) => `${r.name}: ${engineOf(r)}`).join(", "), isEmpty ? null : "start"] as [string, string, Step | null],
+      [t("setup:summary.updates"), !auto ? t("setup:off") : byTime ? t("setup:summary.daily", { time }) : t(`setup:summary.${mode}`), isEmpty ? null : "start"] as [string, string, Step | null],
     ] : []),
   ];
   const starts: [page: string, name: string][] = [
-    usedKopia === "no" && !about.rerun && kopia.length ? ["guide-start-from-scratch", t("setup:next.first")] : ["dashboard", t("setup:next.dashboard")],
+    usedKopia === "no" && !about.rerun && kopia.length && !first && !toPage ? ["guide-start-from-scratch", t("setup:next.first")] : ["dashboard", t("setup:next.dashboard")],
     ["guide-find-space", t("setup:next.space")], ["getting-started", t("setup:next.read")],
   ];
   const busy = finish.isPending;
   return (
     <Page title={t("setup:summary.title")} lead={t("setup:summary.lead")} data-testid="setup-summary"
-      footer={<><Button disabled={busy} onClick={() => goTo("start")}>{t("common:back")}</Button><Space />
-        {!sample && <Button look="quiet" disabled={busy} data-testid="setup-skip-index" onClick={() => void skip()}>{t("setup:skipIndex.confirm")}</Button>}
-        <Button look="primary" disabled={busy} data-testid="setup-finish" onClick={() => finish.mutate(!sample)}>{t(sample ? busy ? "setup:opening" : "setup:open" : busy ? "setup:starting" : "setup:startIndexing")}</Button></>}>
+      footer={<><Button disabled={busy} onClick={() => goTo(stepsOf(about).at(-2) ?? "connect")}>{t("common:back")}</Button><Space />
+        {!sample && !isEmpty && <Button look="quiet" disabled={busy} data-testid="setup-skip-index" onClick={() => void skip()}>{t("setup:skipIndex.confirm")}</Button>}
+        <Button look="primary" disabled={busy || first?.isReady === false} data-testid="setup-finish" onClick={() => finish.mutate(!sample)}>{t(first ? busy ? "setup:starting" : "setup:first.start" : toPage ? "setup:next.first" : sample || isEmpty ? busy ? "setup:opening" : "setup:open" : busy ? "setup:starting" : "setup:startIndexing")}</Button></>}>
       <Facts rows={[
         ...rows.map(([name, value, step]) => [name, (
           <span key={name} className="flex min-w-0 items-center gap-2"><span className="truncate" title={value}>{value}</span>
-            {step ? <Button className="h-5.5" disabled={busy} data-testid={`setup-change-${step}`} onClick={() => change(step)}>{t("setup:change")}</Button> : <Note className="shrink-0">{t("setup:inSettings")}</Note>}</span>
+            {step === "above" ? null : step ? <Button className="h-5.5" disabled={busy} data-testid={`setup-change-${step}`} onClick={() => change(step)}>{t("setup:change")}</Button> : <Note className="shrink-0">{t("setup:inSettings")}</Note>}</span>
         )] as const),
         ...(estimate ? [[t("setup:summary.time"), <span key="time" className="inline-block first-letter:uppercase">{estimate.time}</span>] as const] : []),
       ]} />

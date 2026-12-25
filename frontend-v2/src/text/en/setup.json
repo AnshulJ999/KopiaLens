@@ -15,6 +15,7 @@
     "connect": "Connect",
     "protect": "Protect",
     "start": "Index",
+    "first": "First backup",
     "summary": "Summary"
   },
   "help": {
@@ -38,7 +39,13 @@
     "yes": "Yes, I already have kopia backups",
     "yesNote": "Connect the repositories you use.",
     "no": "No, I'm new to kopia",
-    "noNote": "Create a repository for your first backup.",
+    "noNote": "Choose a place for your backups, and make the first one.",
+    "backblaze": "I only use Backblaze Personal Backup",
+    "backblazeNote": "See what it backs up and what it leaves out.",
+    "found": "Found on this computer",
+    "backblazeStep": "Add Backblaze",
+    "place": "Choose where your backups go",
+    "first": "Pick what to back up, and when",
     "next": "Next",
     "connect": "Connect your repositories",
     "protect": "Protect KopiaLens",
@@ -66,7 +73,22 @@
     "title": "Connect a repository",
     "about": "Connect your repositories",
     "lead": "Pick the kopia repositories you already use, or add one.",
-    "newcomer": "Create a repository for your first backup."
+    "newcomerTitle": "Where should your backups go?",
+    "newcomer": "Best is a place away from the files you back up, such as another drive. KopiaLens makes an encrypted folder there, called a repository.",
+    "backblazeTitle": "Backblaze on this computer",
+    "backblaze": "KopiaLens reads Backblaze's own file lists. It never changes anything in Backblaze.",
+    "more": "Want backups of your own as well, on a drive you choose? You can add them any time with New backup.",
+    "kopiaToo": "I have kopia backups too"
+  },
+  "first": {
+    "lead": "Filled in with what suits most people. Change anything you like, now or later. Nothing starts before the summary.",
+    "skip": "Skip the first backup",
+    "start": "Start the first backup",
+    "failed": "The backup couldn't be started.",
+    "goTo": "Backups go to",
+    "backsUp": "Backs up",
+    "leavesOut": "Leaves out",
+    "follows": "as in the Global policy"
   },
   "kopia": {
     "missing": "KopiaLens couldn't find kopia on this computer. Enter where kopia is installed.",

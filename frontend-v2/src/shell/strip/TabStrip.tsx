@@ -4,6 +4,7 @@ import { CaretDown, Pause, Warning } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { TabLink } from "@/address/TabLink";
+import { useTabName } from "@/address/tabNames";
 import { openRepo } from "@/address/view";
 import { useTranslation } from "react-i18next";
 import type { Place, Tab } from "@/address/places";
@@ -58,12 +59,14 @@ export function TabStrip({ open, tabs, repos }: Props) {
   const repoLabel = useRepoLabel();
   const label = (f: Freshness) => repoLabel(f.repo);
   const { data: running = 0 } = useQuery({ ...engineQuery, select: (s) => s.running_tasks ?? 0 });
-  const tabName = (slug: string) => t(`tabs.${slug}` as "tabs.dashboard") + (slug === "tasks" && running ? ` (${format.count(running)})` : "");
+
   const where = usePref("repo_status");
   const switches = usePref("repo_chip_click") === "switch";
   const here = repos.find((r) => r.id === open.repo);
   const kind = here && repoKind(here);
-  const tip = (slug: string) => (kind === "backblaze" ? undefined : t(`tabTips.${slug}` as "tabTips.dashboard"));
+  const nameOf = useTabName(kind);
+  const tabName = (slug: string) => nameOf(slug) + (slug === "tasks" && running ? ` (${format.count(running)})` : "");
+  const tip = (slug: string) => (kind === "backblaze" && slug !== "overview" ? undefined : t(`tabTips.${slug}` as "tabTips.dashboard"));
 
   const plan = planStrip(fit, {
     tabs: tabs.map((x) => x.slug), openTab: open.tab,

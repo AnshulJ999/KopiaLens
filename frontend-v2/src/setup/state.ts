@@ -3,6 +3,7 @@ import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { type Repo, repoKind, setupQuery } from "@/data/app";
 import { queryClient } from "@/data/client";
+import { designNow } from "@/look/design";
 import type { EncryptionLevel } from "@/panels/account/AccountForm";
 
 export type About = Extract<Answer<"/api/onboarding/state", "get">, { setup_unlocked: true }>;
@@ -26,7 +27,11 @@ interface State {
   step: Step;
   /** "Change" on the summary: the next Continue leads back there. */
   returns: boolean;
-  usedKopia: "yes" | "no";
+  usedKopia: "yes" | "no" | "backblaze";
+  /** The usual folders were filled in once for the first backup. */
+  suggested: boolean;
+  /** The first backup was left for later. */
+  firstLater: boolean;
   added: readonly Repo[];
   protection: "" | "account" | "skipped";
   /** An account was made, though the page it was made on may not be finished. */
@@ -43,7 +48,7 @@ interface State {
 
 const EMPTY: Protection = { username: "admin", password: "", again: "", level: "index", same: true, encryption: "", encryptionAgain: "", remember: true, hosts: "" };
 export const useSetup = create<State>()(() => ({
-  about: null, step: "welcome", returns: false, usedKopia: "yes", added: [], protection: "", hasAccount: false, form: EMPTY, recoveryKey: "", keyNote: "", remembered: "", auto: true, time: "02:00",
+  about: null, step: "welcome", returns: false, usedKopia: "yes", suggested: false, firstLater: false, added: [], protection: "", hasAccount: false, form: EMPTY, recoveryKey: "", keyNote: "", remembered: "", auto: true, time: "02:00",
 }));
 const set = useSetup.setState;
 export const setForm = (change: Partial<Protection>): void => set(({ form }) => ({ form: { ...form, ...change } }));
@@ -61,8 +66,22 @@ export function beginSetup(about: About): void {
   void api.post("/api/onboarding/begin").catch(() => { /* a reload then starts setup over, which loses nothing */ });
 }
 
+const way = () => designNow<"first" | "steps" | "page" | "today">("suway", "first");
+/**
+ * The repository someone new to kopia has just made, which is empty: its first backup takes the place
+ * of an index. For everyone else setup is as it was.
+ */
+export function firstRepo({ about, usedKopia, added }: Pick<State, "about" | "usedKopia" | "added">): Repo | null {
+  if (usedKopia !== "no" || !about || about.rerun || way() === "today") return null;
+  const mine = kopiaOnes(added);
+  return mine.every((r) => (r as { source?: string }).source === "created") ? mine[0] ?? null : null;
+}
+/** Setup ends with the New backup page instead of a step of its own. */
+export const endsWithPage = (state: Pick<State, "about" | "usedKopia" | "added">): boolean => way() === "page" && firstRepo(state) !== null;
+
 /** "Run setup again" starts at connecting. */
-export const stepsOf = (about: About): readonly (typeof STEPS)[number][] => STEPS.filter((s) => s !== "welcome" || !about.rerun);
+export const stepsOf = (about: About): readonly (typeof STEPS)[number][] =>
+  STEPS.filter((s) => (s !== "welcome" || !about.rerun) && (s !== "start" || !endsWithPage(useSetup.getState())));
 export const numberOf = (about: About, step: Step): number => stepsOf(about).indexOf(step === "key" ? "protect" : step);
 
 export function goTo(step: Step): void { set({ step }); }

@@ -1,0 +1,247 @@
+{
+  "open": {
+    "backup": "New backup…",
+    "snapshot": "New snapshot…"
+  },
+  "name": {
+    "backup": "New backup",
+    "snapshot": "New snapshot",
+    "first": "Your first backup"
+  },
+  "firstNote": "Everything here can be changed later.",
+  "back": "Back to the Dashboard",
+  "continue": "Continue",
+  "toBackUp": "{{size}} to back up",
+  "part": {
+    "what": "What to back up",
+    "leave": "What to leave out",
+    "when": "When, and how long to keep it",
+    "check": "Check and start"
+  },
+  "what": {
+    "set": {
+      "mine": "My files",
+      "apps": "My files and app settings",
+      "user": "My whole user folder",
+      "drive": "All of {{path}}"
+    },
+    "about": {
+      "mine": "Documents, Pictures, Desktop, Music, Videos, and Saved Games",
+      "apps": "The same, plus Downloads and what your apps remember",
+      "user": "Everything in {{path}}",
+      "drive": "Everything on it, apps and the system included"
+    },
+    "folder": {
+      "documents": "Documents",
+      "pictures": "Pictures",
+      "desktop": "Desktop",
+      "music": "Music",
+      "videos": "Videos",
+      "saves": "Saved Games",
+      "downloads": "Downloads",
+      "apps": "App settings"
+    },
+    "home": "Your user folder",
+    "none": "Pick a suggestion above, or add a folder.",
+    "here_one": "Backed up here already ({{count}} snapshot). This adds to it.",
+    "here_other": "Backed up here already ({{count}} snapshots). This adds to them.",
+    "within": "The backup of {{folder}} has it too.",
+    "drop": "Take it out",
+    "path": "Folder to add",
+    "hint": "/home/me/photos",
+    "hintWindows": "D:\\Photos",
+    "add": "Add",
+    "wrong": "Enter a full path.",
+    "covered": "{{folder}} is in the list already.",
+    "holdsRepo": "Your backups are kept in {{path}}, inside this folder. Leave that out, or each backup copies the earlier ones again.",
+    "leaveRepo": "Leave it out"
+  },
+  "leave": {
+    "pickFirst": "Pick what to back up first.",
+    "lead": "Found in your folders just now. What comes back by itself is ticked, the rest is up to you.",
+    "leadUnseen": "Things most people leave out. What comes back by itself is ticked, the rest is up to you.",
+    "looking": "Looking through your folders…",
+    "nothing": "Nothing here that's worth leaving out.",
+    "already": "Left out already by the rules of the {{policy}} policy.",
+    "alreadyMany": "Left out already by these folders' rules.",
+    "seeRules": "See its rules",
+    "list": {
+      "temp": {
+        "name": "Temporary files",
+        "about": "What apps leave behind and make again"
+      },
+      "caches": {
+        "name": "Caches",
+        "about": "Copies of web pages and pictures that load again by themselves"
+      },
+      "dev": {
+        "name": "Developer packages",
+        "about": "Downloaded libraries, not your own code"
+      },
+      "logs": {
+        "name": "Log files",
+        "about": "What apps write down about themselves"
+      },
+      "vm": {
+        "name": "Virtual machine disks",
+        "about": "Docker, WSL, and virtual machines. They change all the time, so each backup copies much of them again"
+      },
+      "system": {
+        "name": "The system itself",
+        "about": "Comes back with a new installation"
+      },
+      "programs": {
+        "name": "Installed apps",
+        "about": "You can install them again. Their settings are kept"
+      },
+      "games": {
+        "name": "Steam games",
+        "about": "Steam downloads them again. Saved games are usually kept elsewhere"
+      },
+      "installers": {
+        "name": "Installers and disc images",
+        "about": "Downloaded setup files you may not need again"
+      }
+    },
+    "yourCall": "your call",
+    "own": "Your own rule",
+    "unread": "Kopia can't read this rule.",
+    "nothingYet": "Your own rule. It matches nothing yet",
+    "drop": "Remove this rule",
+    "details": "Rules and what they match",
+    "rules": "Rules:",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "noSizes": "KopiaLens can't look into folders here, so there are no sizes.",
+    "turnOn": "Turn on disk scanning",
+    "ownLabel": "Your own rule",
+    "ownHint": "*.iso or /Folder/",
+    "add": "Add a rule"
+  },
+  "when": {
+    "label": "When it runs",
+    "followGlobal": "As in the Global policy",
+    "followOther": "As in the policy of {{policy}}",
+    "followEach": "As each folder has it",
+    "differ": "These folders follow different schedules. Each keeps its own.",
+    "hour": "Every hour",
+    "day": "Every day",
+    "week": "Every week",
+    "hand": "Only when I start it",
+    "about": {
+      "hour": "For work that changes all day.",
+      "day": "Enough for most people.",
+      "week": "For things that rarely change.",
+      "hand": "Nothing runs by itself."
+    },
+    "missed": "If the computer is off then, the backup runs once it's on again.",
+    "dayLabel": "Day of the week",
+    "timeLabel": "Time of day",
+    "leftover": "The policy above these folders also runs them {{every}}, and that stays. You can change it in Policies."
+  },
+  "runs": {
+    "hour": "every hour",
+    "day": "every day at {{time}}",
+    "week": "every week at {{time}}",
+    "hand": "when you start it"
+  },
+  "keep": {
+    "title": "How long to keep backups",
+    "help": "Older backups are removed bit by bit. The space only they used comes back later, with kopia's maintenance.",
+    "month": {
+      "name": "A month",
+      "short": "a month",
+      "about": "One for each of the last 30 days."
+    },
+    "year": {
+      "name": "A year",
+      "short": "a year",
+      "about": "Every day for 30 days, then every week for 3 months, then every month."
+    },
+    "years": {
+      "name": "Several years",
+      "short": "several years",
+      "about": "The same, plus one for each of the last 5 years."
+    },
+    "hourly": "Plus every hour of the last day.",
+    "differ": "These folders keep different numbers of backups."
+  },
+  "soon": {
+    "today": "today at {{time}}",
+    "tomorrow": "tomorrow at {{time}}"
+  },
+  "more": {
+    "title": "More settings",
+    "about": "Description, compression, large files, scripts",
+    "editor": "All settings in the policy editor…",
+    "several": "For compression, large files, or scripts, save first, then pick these folders in Policies and choose Edit several."
+  },
+  "sum": {
+    "label": "Summary",
+    "toBackUp": "To back up",
+    "onDisk": "{{size}} on disk",
+    "leftOut": "{{size}} left out",
+    "to": "Going to",
+    "runs": "Runs",
+    "kept": "Keeps",
+    "nextOne": "Next backup",
+    "nextCopies": "only copies what changed since the last one",
+    "first": "First backup",
+    "firstCopies": "copies everything, later ones only what changed",
+    "firstLong": "copies everything and can take hours, later ones only copy what changed",
+    "space": "Space",
+    "spaceOf": "up to {{need}} of {{free}} free",
+    "tight": "There may not be enough room for this backup.",
+    "oneDrive": "The backups go to the same drive ({{drive}}). If it fails, both are gone.",
+    "reach_one": "The rules you ticked are shared: {{count}} other backup here follows them too.",
+    "reach_other": "The rules you ticked are shared: {{count}} other backups here follow them too.",
+    "reachSize_one": "The rules you ticked are shared: {{count}} other backup here follows them too, and leaves out up to {{size}} more from now on.",
+    "reachSize_other": "The rules you ticked are shared: {{count}} other backups here follow them too, and leave out up to {{size}} more from now on.",
+    "reachLooking": "Checking what these rules change elsewhere…",
+    "reachUnknown": "The rules you ticked are shared: other backups here that follow the same policy leave these things out too.",
+    "later": "You can add more folders at any time."
+  },
+  "now": "Back up now",
+  "save": "Save for later",
+  "saveOnly": "Save without starting it here",
+  "saveChanges": "Save without a backup now",
+  "nothingToSave": "Nothing to save: these folders are backed up already, and you changed nothing.",
+  "savePlanned": "Save, start {{when}}",
+  "saving": "Saving…",
+  "starting": "Starting…",
+  "notSaved": "Nothing was backed up, because the {{policy}} policy couldn't be saved. {{reason}}",
+  "started_one": "Backing up {{count}} folder to {{repo}}",
+  "started_other": "Backing up {{count}} folders to {{repo}}",
+  "saved": "Saved. Start it any time in Sources.",
+  "savedPlanned": "Saved. The first backup starts {{when}}.",
+  "savedKnown": "Saved. It holds from the next backup on.",
+  "savedAtOnce": "Saved. The first backup starts by itself.",
+  "ask": {
+    "now_one": "Back up {{count}} folder now?",
+    "now_other": "Back up {{count}} folders now?",
+    "planned": "The first backup starts {{when}}",
+    "plannedNext": "Save for the next backup, {{when}}?",
+    "atOnce": "The first backup starts by itself",
+    "atOnceAbout": "The app that runs this repository's backups takes a new folder for a missed backup. It starts as soon as it notices the folder, not {{when}}. After that, the schedule holds.",
+    "plannedSize": "It copies up to {{size}}, which can take a while. You can keep working meanwhile. Later backups only copy what changed.",
+    "plannedAbout": "It copies everything, which can take a while. You can keep working meanwhile. Later backups only copy what changed.",
+    "unplanned": "Save without backing up?",
+    "unplannedAbout": "Nothing runs until you start it in Sources.",
+    "save": "Save",
+    "folders": "Folders",
+    "rules": "New rules in {{policy}}",
+    "also": "Also changes",
+    "alsoUnknown": "Other backups that follow the same rules",
+    "alsoNone_one": "{{count}} other backup",
+    "alsoNone_other": "{{count}} other backups",
+    "alsoSize_one": "{{count}} other backup, which leaves out up to {{size}} more",
+    "alsoSize_other": "{{count}} other backups, which leave out up to {{size}} more"
+  },
+  "suggest": {
+    "lead": "Suggested for this computer. Each one leaves out caches and temporary files. You can change everything on the next page.",
+    "best": "Good start",
+    "take": "Choose",
+    "own": "Choose folders myself",
+    "ownAbout": "Any folder or drive, with your own rules and times"
+  }
+}

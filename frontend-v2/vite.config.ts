@@ -10,6 +10,9 @@ import { textTypes } from "./scripts/text-types.mjs";
 const target = process.env.KOPIALENS_URL || "http://127.0.0.1:7123";
 const writable = (process.env.KOPIALENS_UI_WRITES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
+// Routes that KopiaLens doesn't have yet, and what answers them meanwhile: "<address> <path> <path>".
+const [newTarget = "", ...newPaths] = (process.env.KOPIALENS_NEW_ROUTES ?? "").split(" ").filter(Boolean);
+
 const proxy = Object.fromEntries(
   ["/api", "/login", "/static", "/shell", "/devnotes"].map((p) => [p, { target, changeOrigin: true }]),
 );
@@ -22,7 +25,7 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
-    backend({ target, writable }),
+    backend({ target, writable, newRoutes: { target: newTarget, paths: newPaths } }),
   ],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
   // The licences of what is in the build, for packaging/notices.py.

@@ -1,0 +1,107 @@
+{
+  "looking": "Checking your backups…",
+  "good": "All backups are up to date",
+  "first": "No backups yet",
+  "firstNote": "Your backups show here once the first one has run.",
+  "firstRuns": "Your first backup is running",
+  "firstRunsNote": "It can take a while. You can keep working meanwhile. Your files show here once it's done.",
+  "summary": "{{folders}} in {{places}}",
+  "folders_one": "{{count}} folder",
+  "folders_other": "{{count}} folders",
+  "places_one": "{{count}} place",
+  "places_other": "{{count}} places",
+  "drives_one": "{{count}} drive",
+  "drives_other": "{{count}} drives",
+  "last": "Last backup {{when}}",
+  "next": "Next {{when}}",
+  "never": "No backups yet",
+  "toUpload_one": "{{count}} file to upload ({{size}})",
+  "toUpload_other": "{{count}} files to upload ({{size}})",
+  "by": "by {{app}}",
+  "cards": {
+    "places": "Where your backups go",
+    "today": "Today",
+    "recent": "Lately",
+    "space": "Disk space"
+  },
+  "state": {
+    "fine": "Up to date",
+    "late_one": "{{count}} late",
+    "late_other": "{{count}} late",
+    "paused": "Paused",
+    "stopped": "Stopped",
+    "unknown": "Can't check",
+    "uploading": "Uploading"
+  },
+  "days": {
+    "label": "Backups on {{count}} of the last {{days}} days",
+    "loading": "Reading the last days",
+    "backups_zero": "no backups",
+    "backups_one": "{{count}} backup",
+    "backups_other": "{{count}} backups"
+  },
+  "disk": {
+    "tip": "{{held}} of backups, {{other}} of other files, {{free}} free",
+    "free": "{{size}} free"
+  },
+  "today": {
+    "none": "Nothing ran today, and nothing is planned.",
+    "reading": "Reading today's backups…",
+    "ran": "{{when}} · {{what}}",
+    "missed": "{{when}} · {{what}} didn't run",
+    "planned": "{{when}} · {{what}} planned",
+    "key": {
+      "ran": "Ran",
+      "missed": "Didn't run",
+      "planned": "Planned"
+    }
+  },
+  "recent": {
+    "none": "Nothing has run yet.",
+    "reading": "Reading the last backups…",
+    "backedUp": "{{what}} backed up to {{repo}}",
+    "added": "{{size}} new",
+    "nothingNew": "nothing new",
+    "running": "running"
+  },
+  "space": {
+    "none": "Only repositories on a drive or share of this computer show here.",
+    "backups": "Backups {{size}}",
+    "other": "Other files {{size}}",
+    "free": "Free {{size}}"
+  },
+  "trouble": {
+    "title_one": "{{count}} thing needs you",
+    "title_other": "{{count}} things need you",
+    "late": "{{folder}} wasn't backed up on time",
+    "lateSince": "Due {{when}} in {{repo}}.",
+    "lateMany_one": "{{count}} folder in {{repo}} wasn't backed up on time",
+    "lateMany_other": "{{count}} folders in {{repo}} weren't backed up on time",
+    "stopped": "Backups to {{repo}} have stopped",
+    "jobFailed": "{{job}} failed",
+    "jobErrors": "{{job}} finished with errors",
+    "index": "KopiaLens couldn't read {{repo}}",
+    "backblaze": "KopiaLens couldn't read Backblaze's files",
+    "until": "Until {{when}}.",
+    "backUpNow": "Back up now",
+    "show": "Show",
+    "details": "Details"
+  },
+  "dismissed": {
+    "title": "No new problems",
+    "count": "{{count}} dismissed",
+    "back": "Show again"
+  },
+  "arrange": {
+    "open": "Arrange",
+    "label": "Arrange the cards",
+    "hint": "Drag a card to move it.",
+    "add": "Add this card",
+    "reset": "Back to the default",
+    "earlier": "Move up",
+    "later": "Move down",
+    "half": "Half width",
+    "full": "Full width",
+    "hide": "Hide this card"
+  }
+}
