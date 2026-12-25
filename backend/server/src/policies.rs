@@ -183,7 +183,8 @@ fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_
     };
     let here = client_of(app, repo).ok().and_then(|c| c["host"].as_str().map(str::to_lowercase)).filter(|h| !h.is_empty());
     let Some(here) = here.filter(|_| is_allowed && !names.is_empty()) else { return vec![] };
-    let ours: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && std::path::Path::new(&s.root).is_dir()).collect();
+    let there = crate::host::folders_there(index.sources.iter().filter(|s| s.host == here).map(|s| s.root.clone()));
+    let ours: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && there.contains(&s.root)).collect();
     let holds = |s: &Source, path: &str| is_in(path, &s.root, s.separator, !s.case_sensitive);
     // One inside another is searched with it
     let mut tops: Vec<&Source> = vec![];
