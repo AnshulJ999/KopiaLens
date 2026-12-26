@@ -58,3 +58,5 @@ In the desktop app, the **?** menu also has:
 
 - **Zoom:** smaller, larger and back to 100%. Ctrl+minus, Ctrl+plus, Ctrl+0 and Ctrl+mouse wheel do the same.
 - **Open in browser:** the same KopiaLens in your web browser. It isn't shown when **Settings → Remote access** is set to **This window only**.
+
+**Ctrl+N** (Cmd+N on a Mac) opens another window at the same place, for example to look at two repositories side by side.

@@ -175,6 +175,7 @@
   "scripts": {
     "areOn": "Scripts are on for this computer.",
     "areOff": "Scripts are off on this computer, so they won't run.",
+    "askServer": "To allow them on a server, start KopiaLens with KOPIALENS_ALLOW_SCRIPTS=1.",
     "on": "Turn on scripts",
     "off": "Turn off scripts",
     "askOn": "Turn on snapshot scripts for this computer?",

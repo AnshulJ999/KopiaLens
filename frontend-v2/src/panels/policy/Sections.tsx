@@ -65,13 +65,13 @@ function Schedule({ e }: { e: Editing }) {
   );
 }
 
-/** Scripts run only where the connection file allows it, which the desktop app can change for its own computer. */
+/** Scripts run only where the connection file allows it. The desktop app can change that for its own computer, a server when whoever starts it allows it. */
 function ScriptsSwitch({ e }: { e: Editing }) {
   const { t } = useTranslation("policy");
   const client = useQueryClient();
   const off = useWhyOff(e.repo, "non_destructive");
   const { data: repoName } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === e.repo)?.name });
-  const { user, host, enable_actions: isOn } = e.meta?.client ?? {};
+  const { user, host, enable_actions: isOn, server_allows_scripts: serverAllows } = e.meta?.client ?? {};
   const change = useMutation({
     mutationFn: (enable: boolean) => api.post("/api/client/scripts", { repo: e.repo, enable }) as Promise<{ restart_apps?: string[] }>,
     onSuccess: ({ restart_apps: apps = [] }, enable) => {
@@ -89,9 +89,10 @@ function ScriptsSwitch({ e }: { e: Editing }) {
     });
     if (yes) change.mutate(enable);
   };
-  const button = inDesktopApp && <Button look="quiet" data-testid="scripts-switch" disabled={off !== null || change.isPending} title={off ?? undefined} onClick={() => void turn(!isOn)}>{t(isOn ? "scripts.off" : "scripts.on")}</Button>;
+  const hasSwitch = serverAllows === undefined ? inDesktopApp : serverAllows || isOn;
+  const button = hasSwitch && <Button look="quiet" data-testid="scripts-switch" disabled={off !== null || change.isPending} title={off ?? undefined} onClick={() => void turn(!isOn)}>{t(isOn ? "scripts.off" : "scripts.on")}</Button>;
   if (isOn) return button && <Note className="mb-2 flex items-center gap-2"><span className="flex-1">{t("scripts.areOn")}</span>{button}</Note>;
-  return <Callout className="mb-2 flex items-center gap-2"><span className="flex-1">{t("scripts.areOff")}</span>{button}</Callout>;
+  return <Callout className="mb-2 flex items-center gap-2"><span className="flex-1">{t("scripts.areOff")}{serverAllows === false && ` ${t("scripts.askServer")}`}</span>{button}</Callout>;
 }
 
 const Group = ({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) => (

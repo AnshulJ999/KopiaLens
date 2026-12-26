@@ -60,6 +60,15 @@ pub fn settle() {
     }
 }
 
+/// The most memory this program has had at once, as the system counted it.
+#[allow(unsafe_code)]
+pub fn peak() -> u64 {
+    let (nothing, mut peak) = (std::ptr::null_mut(), 0);
+    // SAFETY: the call writes to the one place it is given; it leaves out what has none.
+    unsafe { libmimalloc_sys::mi_process_info(nothing, nothing, nothing, nothing, &mut peak, nothing, nothing, nothing) };
+    peak as u64
+}
+
 /// Hands back what the small blocks left behind. Freed memory stays with its thread until that is told to return it.
 #[allow(unsafe_code)]
 pub fn hand_back() {

@@ -342,6 +342,8 @@ class KopiaClient(TypedDict):
     user: str
     host: str
     enable_actions: bool
+    server_allows_scripts: NotRequired[bool]
+    """Only on a server: whether whoever starts it allows scripts to be turned on (``KOPIALENS_ALLOW_SCRIPTS``)."""
 
 
 class ConfigNotice(TypedDict):

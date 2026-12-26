@@ -9,14 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::estimates;
+use crate::listing::Listing;
 use kopialens_index::grow::Grown;
 use kopialens_state::now;
 use serde_json::{Value, json};
-use sysinfo::{Pid, ProcessesToUpdate, System};
-
-use crate::estimates;
-use crate::listing::Listing;
-use crate::run::whole_programs;
 
 const EVERY: Duration = Duration::from_secs(2);
 /// Runs a repository's record keeps.
@@ -46,7 +43,6 @@ struct Live {
     folders: Option<Folders>,
     waits_since: Option<f64>,
     unread: Option<Value>,
-    peak: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -85,7 +81,6 @@ impl Reporter {
             folders: None,
             waits_since: None,
             unread: None,
-            peak: 0,
         };
         let me = Arc::new(Reporter {
             file: file(data, repo),
@@ -98,14 +93,7 @@ impl Reporter {
         });
         let teller = me.clone();
         let thread = std::thread::spawn(move || {
-            let (mut system, id) = (System::new(), Pid::from_u32(std::process::id()));
             while !teller.is_over.load(Ordering::Acquire) {
-                system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), false, whole_programs().with_memory());
-                let taken = system.process(id).map_or(0, sysinfo::Process::memory);
-                {
-                    let mut live = teller.live();
-                    live.peak = live.peak.max(taken);
-                }
                 teller.tell();
                 std::thread::park_timeout(EVERY);
             }
@@ -230,7 +218,7 @@ impl Reporter {
             summary["warnings"] = json!({"count": count, "first": first});
         }
         let phases: Vec<Value> = l.past.iter().map(|(name, seconds)| json!({"name": name, "secs": seconds})).collect();
-        let more = json!({"inputs": l.inputs, "counts": l.counts, "phases": phases, "peak_rss_mb": l.peak >> 20, "started": l.began});
+        let more = json!({"inputs": l.inputs, "counts": l.counts, "phases": phases, "peak_rss_mb": crate::memory::peak() >> 20, "started": l.began});
         (rounded(now() - l.began), more)
     }
 

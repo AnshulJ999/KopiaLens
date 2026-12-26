@@ -100,8 +100,9 @@ pub async fn scripts(app: Shared, asked: Asked) -> Answer {
     let on = b.yes("enable");
     b.checked()?;
     let record = crate::policies::check(&app, &repo)?;
-    if app.own.reach.profile() != "desktop" {
-        return Err(Refusal::Said(StatusCode::FORBIDDEN, "Scripts can only be turned on or off in the desktop app.".into()));
+    if on && !app.own.reach.allows_scripts() {
+        let why = "On a server, scripts have to be allowed first: start KopiaLens with KOPIALENS_ALLOW_SCRIPTS=1.";
+        return Err(Refusal::Said(StatusCode::FORBIDDEN, why.into()));
     }
     let (state, actor) = (app.clone(), asked.caller().actor);
     let done = apart(move || -> Result<Value, String> {

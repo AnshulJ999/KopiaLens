@@ -765,9 +765,11 @@ pub fn client_of(app: &App, repo: &Repo) -> Result<Value, Refusal> {
             of[name] = connection[name].clone();
         }
     }
-    Ok(
-        json!({"user": of["username"].as_str().unwrap_or_default(), "host": of["hostname"].as_str().unwrap_or_default(), "enable_actions": of["enableActions"].as_bool() == Some(true)}),
-    )
+    let mut out = json!({"user": of["username"].as_str().unwrap_or_default(), "host": of["hostname"].as_str().unwrap_or_default(), "enable_actions": of["enableActions"].as_bool() == Some(true)});
+    if !app.own.reach.is_desktop {
+        out["server_allows_scripts"] = json!(app.own.reach.allows_scripts());
+    }
+    Ok(out)
 }
 
 pub async fn client(app: Shared, asked: Asked) -> Answer {

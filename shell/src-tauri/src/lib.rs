@@ -141,6 +141,30 @@ pub fn open_window(app: &AppHandle, repo: Option<String>) {
                 .get("name")?.as_str().map(str::to_string));
         title = format!("{title} - {}", name.unwrap_or_else(|| format!("Repo {r}")));
     }
+    build_window(app, label, title, next);
+}
+
+/// Another window at the address one of them shows. Not on the thread that asks: Windows waits forever for a window that
+/// is made while a page is being answered.
+fn open_another(app: &AppHandle, from: &Url) {
+    let rest: Vec<(String, String)> = from.query_pairs().into_owned().filter(|(k, _)| k != "new-window").collect();
+    let mut at = from.clone();
+    at.set_query(None);
+    if !rest.is_empty() {
+        at.query_pairs_mut().extend_pairs(rest);
+    }
+    let next = at.query().map_or_else(|| at.path().to_string(), |q| format!("{}?{q}", at.path()));
+    let app = app.clone();
+    thread::spawn(move || {
+        let free = (2..=50).map(|n| format!("window-{n}")).find(|l| app.get_webview_window(l).is_none());
+        if let Some(label) = free {
+            build_window(&app, label, tray::product(&app), next);
+        }
+    });
+}
+
+fn build_window(app: &AppHandle, label: String, title: String, next: String) {
+    let sh = shell(app);
     // A one-time code turns into the window cookie the "This window only" access mode asks for.
     let url = match sh.server.post("/api/shell/open-code", json!({})).ok()
         .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_string)) {
@@ -178,6 +202,8 @@ pub fn open_window(app: &AppHandle, repo: Option<String>) {
             // menu's "Open in browser" marks its link to leave the window instead.
             if same_origin(&u, port) && u.query_pairs().any(|(k, _)| k == "open-in-browser") {
                 open_external(u.as_str());
+            } else if same_origin(&u, port) && u.query_pairs().any(|(k, _)| k == "new-window") {
+                open_another(&app2, &u);
             } else if same_origin(&u, port) {
                 if let Some(w) = app2.get_webview_window(&label2) {
                     let _ = w.navigate(u);

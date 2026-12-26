@@ -35,6 +35,13 @@ export const resetZoom = (): void => setZoom(1);
 
 export const openInBrowser = (): void => void window.open(location.origin + appUrl("/?open-in-browser=1"), "_blank");
 
+/** Another window at the same place. The app takes the word out of the address again. */
+function openAnother(): void {
+  const at = new URL(location.href);
+  at.searchParams.set("new-window", "1");
+  window.open(at, "_blank");
+}
+
 function sayDownloaded(event: Event): void {
   const { ok, name = "", folder = "" } = (event as CustomEvent<{ ok?: boolean; name?: string; folder?: string } | null>).detail ?? {};
   if (!ok) return notifyWarning(i18next.t("help:download.failed", { name: name || i18next.t("help:download.it") }));
@@ -51,6 +58,7 @@ export function startDesktop(): void {
     if (e.key === "=" || e.key === "+") stepZoom(true);
     else if (e.key === "-" || e.key === "_") stepZoom(false);
     else if (e.key === "0") resetZoom();
+    else if (e.key.toLowerCase() === "n" && !e.shiftKey) { if (!e.repeat) openAnother(); }
     else return;
     e.preventDefault();
   });

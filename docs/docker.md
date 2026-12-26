@@ -115,6 +115,18 @@ Without FUSE everything else works, and the Mount buttons say what is missing.
 
 Docker Desktop (Windows and macOS) runs containers inside a hidden Linux machine, so mounts work inside the container but can't appear in Explorer or Finder.
 
+## Snapshot scripts in Docker
+
+A policy can [run a script before and after a backup](backups.md#snapshot-scripts). In a container this is off, because everybody who may change policies could then run commands in it. To allow it, add this to the `environment` part of your compose file and recreate the container:
+
+```yaml
+      KOPIALENS_ALLOW_SCRIPTS: "1"
+```
+
+Then open a policy's Advanced section and use **Turn on scripts**, once for each repository.
+
+The scripts run inside KopiaLens's own container, so they can't stop or start other containers. If you already have a script on the host that prepares your data, let it start the backup when it's done: `docker exec kopialens klens snapshot <repo> <source>` ([Command line](cli.md)).
+
 ## Restarting and updating
 
 - **Restart…** at the bottom of Settings, next to Close, stops the container, and Docker starts it again through `restart: unless-stopped`.

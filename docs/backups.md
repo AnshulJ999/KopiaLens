@@ -35,9 +35,13 @@ Pausing works where KopiaLens runs the backups. Elsewhere the menu item is greye
 
 The Tasks tab lists every backup, maintenance run and KopiaLens job, running or finished. Click a row for its details: counters, start and finish times, and kopia's log, with **Stop** while it runs. History is kept for 90 days by default (**Settings → Advanced**). Anything mounted is listed at the top.
 
+If the storage goes away during a backup, for example because a NAS is switched off, kopia keeps trying instead of giving up. The backup then says since when the storage hasn't answered. After 5 minutes you also get a notification. When the storage is back, the backup goes on by itself.
+
 ## Snapshot scripts
 
 A policy can run your own commands before and after a backup, for example to stop a database or flush a cache. For safety, kopia runs them only on a computer whose connection allows it. KopiaUI can't turn this on. In the desktop app, open the policy's Advanced section and use **Turn on scripts**. KopiaLens keeps a copy of the connection file first. Restart KopiaUI afterwards if it uses the same repository.
+
+In Docker and on a server, the switch appears once KopiaLens is started with `KOPIALENS_ALLOW_SCRIPTS=1` ([Snapshot scripts in Docker](docker.md#snapshot-scripts-in-docker)).
 
 ## Several computers in one repository
 

@@ -91,6 +91,12 @@ impl Reach {
         if self.is_desktop { "desktop" } else { "server" }
     }
 
+    /// Whether snapshot scripts can be turned on here. On a server they give everybody who may change policies the run of
+    /// it, so only whoever starts it can allow that.
+    pub fn allows_scripts(&self) -> bool {
+        self.is_desktop || variable("KOPIALENS_ALLOW_SCRIPTS").is_some_and(|v| ["1", "true", "yes", "on"].contains(&v.to_lowercase().as_str()))
+    }
+
     fn chosen(&self, name: &str) -> Option<String> {
         self.settings.chosen(name).and_then(|v| v.as_str().map(|t| t.trim().to_owned())).filter(|t| !t.is_empty())
     }
