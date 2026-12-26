@@ -270,7 +270,6 @@ pub fn of_paths<'a>(ready: &'a Ready, earlier: &'a [(u32, i64)]) -> Vec<Planned<
                 Written::u8s("latest", |i| r.latest[i]),
                 Written::u32s("first_seen", |i| r.first_seen.get(i)),
                 Written::u32s("last_seen", |i| r.last_seen.get(i)),
-                Written::u32s("versions", |i| r.versions.get(i)),
                 Written::u32s("there", |i| r.there[i]),
             ],
         ),

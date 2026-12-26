@@ -44,12 +44,13 @@ async function openInside({ repo, source, path }: FolderAt, child: { child: stri
 }
 
 export function FolderCards({ view: { folder, space, spaceWorking, isLoading } }: { view: FolderView }) {
-  const { t } = useTranslation("thing");
+  const { t } = useTranslation(["thing", "files"]);
   const size = (value: number | null | undefined) => (value === null || value === undefined ? "—" : format.size(value));
   // Added up file by file at first; the exact figure counts what they share once.
   const added = folder?.physical;
   const newest = space?.physical_newest;
   const shared = added && newest && added > newest * 1.02 ? added - newest : 0;
+  const more = space ? (space.freeable_with_copies ?? space.freeable) - space.freeable : 0;
   return (
     <div className="space-y-2">
       {space?.stale && <Callout>{t("folder.stale", { when: format.moment(space.computed_at) })}</Callout>}
@@ -57,7 +58,8 @@ export function FolderCards({ view: { folder, space, spaceWorking, isLoading } }
         <Card field="logical" name={t("cards.logical")} tip={t("tips.logical")} value={isLoading ? "…" : size(folder?.logical)} />
         <Card field="physical-all" name={t(space || spaceWorking ? "cards.physicalAll" : "cards.physicalAllApprox")} tip={t(space ? "tips.physicalAll" : "tips.physicalAdded")}
           value={spaceWorking ? "…" : size(space?.physical ?? added)} below={space && t("folder.newest", { size: size(newest ?? added) })} />
-        <Card field="reclaimable" look="ok" name={t("cards.reclaimable")} tip={t("tips.reclaimable")} value={spaceWorking ? t("folder.working") : size(space?.freeable)} />
+        <Card field="reclaimable" look="ok" name={t("cards.reclaimable")} tip={[t("tips.reclaimableFolder"), ...(more > 0 ? [t("files:withCopiesTip", { size: size(more) })] : [])].join("\n")}
+          value={spaceWorking ? t("folder.working") : size(space?.freeable)} below={more > 0 && t("folder.withCopies", { size: size(more) })} />
         <Card field="shared" name={t("cards.shared")} tip={t("tips.shared")} value={spaceWorking ? "…" : size(space?.shared)} />
         <Card field="files" name={t("cards.files")} value={isLoading ? "…" : format.count(folder?.files ?? 0)} />
       </Cards>

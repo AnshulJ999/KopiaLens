@@ -11,6 +11,7 @@ import { shortNameNow } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { say } from "@/text/text";
 import { type Column, FAILED, later, NOTHING, type Pill, type TableSpec } from "@/ui/table/columns";
+import { copiesAdd } from "@/ui/table/withCopies";
 import type { FolderMode, OldVersion } from "./data";
 import { againFor, type FolderRow, type SearchRow } from "./rows";
 
@@ -63,7 +64,7 @@ export function filesTable(everyRepo: boolean, mode: FolderMode): TableSpec<Sear
     { id: "physical", title: "search:columns.physical", tip: "search:tips.physical", min: 5.5, sort: by("physical"), cell: { kind: "size", value: (r) => later(r.physical) } },
     { id: "sources", title: "search:columns.sources", tip: "search:tips.sources", sort: false, cell: { kind: "count", value: (r) => r.sources || 1, tone: (r) => warnAbove1(r.sources), tip: (r) => heldBy(r.sources) } },
     { id: "stored", title: "search:columns.physicalAll", tip: "search:tips.physicalAll", min: 5.5, sort: by("stored"), cell: { kind: "size", value: (r) => later(r.stored) } },
-    { id: "frees", title: "search:columns.reclaimable", tip: "search:tips.reclaimableAll", min: 5.5, sort: by("frees"), cell: { kind: "size", value: (r) => later(r.frees) } },
+    { id: "frees", title: "search:columns.reclaimable", tip: "search:tips.reclaimableAll", min: 5.5, sort: by("frees"), cell: { kind: "size", value: (r) => later(r.frees), before: (r) => copiesAdd(r.frees, r.withCopies) } },
     { id: "ext", title: "search:columns.ext", max: 7, sort: by("ext"), cell: { kind: "text", value: (r) => (r.item.folder ? say({ key: "search:folder" }) : r.ext || NOTHING), tone: (r) => (r.item.folder ? "neutral" : undefined) } },
     { id: "versions", title: "search:columns.versions", sort: by("versions"), cell: { kind: "count", value: (r) => later(r.versions) } },
     { id: "copies", title: "search:columns.copies", tip: "search:tips.copies", sort: false,
@@ -110,7 +111,7 @@ export const foldersTable = (mode: FolderMode): TableSpec<FolderRow> => ({
     { id: "deleted_files", title: "search:columns.deleted", cell: { kind: "count", value: (r) => r.deleted } },
     { id: "deleted_pct", title: "search:columns.deletedShare", cell: { kind: "percent", digits: 0, value: (r) => (r.files ? (r.deleted / r.files) * 100 : null) } },
     { id: "avg_size", title: "search:columns.average", min: 5.5, cell: { kind: "size", value: (r) => (!r.files ? null : typeof r.physical === "number" ? Math.round(r.physical / r.files) : later(r.physical)) } },
-    { id: "reclaim_val", title: "search:columns.reclaimable", tip: "search:tips.reclaimableShown", min: 5.5, cell: { kind: "size", value: (r) => later(r.reclaimable), tone: () => "ok" } },
+    { id: "reclaim_val", title: "search:columns.reclaimable", tip: "search:tips.reclaimableShown", min: 5.5, cell: { kind: "size", value: (r) => later(r.reclaimable), before: (r) => copiesAdd(r.reclaimable, r.withCopies), tone: () => "ok" } },
     { id: "last_seen", title: "search:columns.lastSeen", card: "note", cell: { kind: "time", value: (r) => r.lastSeen } },
   ],
 });

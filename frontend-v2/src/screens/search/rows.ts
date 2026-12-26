@@ -22,6 +22,8 @@ export interface SearchRow {
   physical: Value<number>;
   stored: Value<number>;
   frees: Value<number>;
+  /** A folder's figure when the identical copies elsewhere go too. */
+  withCopies?: Value<number>;
   sources: number;
   sourceName: string | null;
   ext: string;
@@ -42,6 +44,7 @@ interface FolderValues {
   physical: Value<number>;
   stored: Value<number>;
   frees: Value<number>;
+  withCopies?: Value<number>;
 }
 
 /** What the filters leave of a folder is what its figures are about, so they belong to the key. */
@@ -70,7 +73,7 @@ export function useFolderValues<Row>(repo: string, view: SearchView, folderIn: (
       const folder = row && folderIn(row);
       if (!folder) return {};
       const found = await api.fill.post("/api/search/folder-values", { repo, folder: folder.path, loose: folder.loose, ...filters }, { signal });
-      return { [id(folder)]: { physical: found.physical, stored: found.physical_all, frees: found.freeable ?? 0 } };
+      return { [id(folder)]: { physical: found.physical, stored: found.physical_all, frees: found.freeable ?? 0, withCopies: found.freeable_with_copies } };
     },
   });
   const valuesOf = (path: string, loose: boolean): FolderValues => {
@@ -105,7 +108,7 @@ export function useRows(repo: string, view: SearchView, hits: readonly (MixedHit
       const later = folders.valuesOf(hit.full_path, hit.loose);
       return {
         id: `folder|${hit.loose}|${hit.full_path}`, item: { repo, path: hit.full_path, folder: true, source: hit.source, size: hit.size, physical: hit.physical }, repoName: names.repo(repo), elsewhere: false, loose: hit.loose, owner: null,
-        size: hit.size, physical: hit.physical ?? later.physical, stored: hit.stored_all_versions ?? later.stored, frees: hit.frees_all_versions ?? later.frees,
+        size: hit.size, physical: hit.physical ?? later.physical, stored: hit.stored_all_versions ?? later.stored, frees: hit.frees_all_versions ?? later.frees, withCopies: hit.frees_with_copies ?? later.withCopies,
         sources: hit.sources, sourceName: sourceNameOf(hit.source, hit.sources), ext: "", versions: hit.loose ? NOTHING : hit.versions ?? versions.values[hit.full_path], copies: NOTHING,
         lastSeen: hit.last_seen, firstSeen: hit.first_seen, files: hit.files, deleted: hit.deleted_files,
       };
@@ -141,6 +144,7 @@ export interface FolderRow {
   rank: number;
   physicalAll: Value<number>;
   reclaimable: Value<number>;
+  withCopies?: Value<number>;
   size: number | null;
   sources: number;
   files: number;
@@ -156,7 +160,7 @@ export function useFolderRows(repo: string, view: SearchView, hits: readonly Fol
     const later = values.valuesOf(hit.folder, hit.loose);
     return {
       id: `${hit.loose}|${hit.folder}`, item: { repo, path: hit.folder, folder: true, source: hit.source, size: hit.logical, physical: hit.physical }, repoName, loose: hit.loose,
-      physical: hit.physical ?? later.physical, rank: hit.physical ?? hit.phys ?? 0, physicalAll: hit.physical_all ?? later.stored, reclaimable: hit.freeable ?? later.frees,
+      physical: hit.physical ?? later.physical, rank: hit.physical ?? hit.phys ?? 0, physicalAll: hit.physical_all ?? later.stored, reclaimable: hit.freeable ?? later.frees, withCopies: hit.freeable_with_copies ?? later.withCopies,
       size: hit.logical, sources: hit.sources, files: hit.files, versions: hit.loose ? NOTHING : hit.folder_versions ?? versions.values[hit.folder], deleted: hit.deleted_files, lastSeen: hit.last_seen,
     };
   });

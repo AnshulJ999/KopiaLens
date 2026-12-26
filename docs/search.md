@@ -87,6 +87,8 @@ In **Folders** view, these filters apply:
 - **Min GB** and **Min files**: hide small folders.
 - **Loose files as their own rows**: a folder above **Max depth** that has subfolders gets an extra row for the files lying directly in it.
 
+A folder's **Reclaimable** is what deleting only that folder gives back. A small **+** beside it is what more comes back if the identical copies elsewhere go too ([more](space.md#what-reclaimable-counts)).
+
 ## What you can do
 
 Right-click a file for **Details** ([File panel](file-panel.md)), **Show in Tree**, **Show source in Snapshots**, **Restore…**, **Download**, **Mount** (latest), **Exclude…**, **Prune versions…**, **Delete from backups…**, **Exclude & delete…**, and **Copy**.

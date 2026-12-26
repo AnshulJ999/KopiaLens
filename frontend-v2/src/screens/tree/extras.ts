@@ -47,8 +47,8 @@ export function useExtras(repo: string, source: string | null) {
     ask: async ([row], signal) => {
       if (!row) return {};
       const { path } = row.item;
-      const { physical_all, freeable } = await api.fill.post("/api/search/folder-values", { repo, folder: path, ...(source && { source }) }, { signal });
-      return { [path]: { physicalAll: physical_all, reclaimable: freeable } };
+      const { physical_all, freeable, freeable_with_copies } = await api.fill.post("/api/search/folder-values", { repo, folder: path, ...(source && { source }) }, { signal });
+      return { [path]: { physicalAll: physical_all, reclaimable: freeable, withCopies: freeable_with_copies } };
     },
   });
   const extrasOf = (path: string, folder: boolean): Extras => {

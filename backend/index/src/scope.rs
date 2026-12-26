@@ -170,7 +170,7 @@ impl<'a> Merger<'a> {
             name: here.1,
             size: self.index.size(row),
             packed: self.index.packed(row),
-            versions: rows.versions.get(row),
+            versions: rows.versions(row),
             first_seen: rows.first_seen.get(row),
             last_seen: rows.last_seen.get(row),
             latest: rows.latest[row] != 0,

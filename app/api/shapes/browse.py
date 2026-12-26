@@ -89,6 +89,8 @@ class SearchFolder(TypedDict):
     """None when several sources hold it."""
     stored_all_versions: int | None
     frees_all_versions: int | None
+    frees_with_copies: NotRequired[int | None]
+    """When the identical copies elsewhere go too."""
     versions: int | None
 
 
@@ -148,6 +150,8 @@ class FolderGroup(TypedDict):
     physical: int | None
     physical_all: int | None
     freeable: int | None
+    freeable_with_copies: NotRequired[int | None]
+    """When the identical copies elsewhere go too."""
     folder_versions: int | None
 
 
@@ -163,6 +167,8 @@ class FolderValues(TypedDict):
     physical: int | None
     physical_all: int | None
     freeable: int | None
+    freeable_with_copies: NotRequired[int | None]
+    """When the identical copies elsewhere go too."""
     files: int | None
     logical: int | None
 

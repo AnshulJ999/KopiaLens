@@ -153,7 +153,7 @@ pub fn changed(index: &Index, scope: &Scope, wanted: &[bool], source: Option<usi
                                     size: index.contents.size.get(e.object as usize),
                                     packed: index.packed_of(e.object),
                                     time: e.time,
-                                    most_versions: row.map_or(0, |r| index.rows.versions.get(r)),
+                                    most_versions: row.map_or(0, |r| index.rows.versions(r)),
                                     last_seen: row.map_or(0, |r| index.rows.last_seen.get(r)),
                                 },
                             ));

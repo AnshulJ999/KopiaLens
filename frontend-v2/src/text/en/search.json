@@ -192,7 +192,7 @@
     "physicalAll": "Space every version takes in the repository. Data shared between its versions counts once.",
     "physicalAllShown": "Space every version takes in the repository. Data shared between its versions counts once. Worked out for the folders on screen.",
     "reclaimableAll": "Space you get back by removing every version of this file from every snapshot.",
-    "reclaimableShown": "Space you get back by deleting this. It comes back after the next full maintenance. Worked out for the folders on screen, one at a time.",
+    "reclaimableShown": "Space you get back if only this folder is deleted. It comes back after the next full maintenance. Worked out for the folders on screen, one at a time.",
     "reclaimableOwn": "Space you get back if only this is deleted. Pieces it shares with other files stay.",
     "sources": "How many sources hold this content. Copies inside one source count once.",
     "folderSources": "How many sources hold files in this folder",

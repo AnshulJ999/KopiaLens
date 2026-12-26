@@ -59,7 +59,7 @@ fn told(folder: &str, wanted: &[Vec<u64>; 4]) -> kopialens_index::Result<[Said; 
                 "size {} packed {} versions {} first {} last {} latest {} newest {} of {versions:?}",
                 index.size(row),
                 index.packed(row),
-                index.rows.versions.get(row),
+                index.rows.versions(row),
                 index.first_seen(row),
                 index.last_seen(row),
                 index.rows.latest[row],

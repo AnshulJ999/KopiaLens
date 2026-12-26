@@ -160,7 +160,6 @@ pub struct Rows {
     /// When it was first and last backed up, as places in the list of dates.
     pub first_seen: Column,
     pub last_seen: Column,
-    pub versions: Column,
     pub several: Several,
     /// When the content of a row that never had another first was at its path, as a place in the list of dates.
     /// Only filled when an index is made; [`crate::index::Index::first_there`] loads it.
@@ -201,6 +200,17 @@ impl Rows {
             None => std::slice::from_ref(&self.object[row]),
             Some(i) => self.several.of(i),
         }
+    }
+
+    /// How many versions a row has: its different contents, however many snapshots hold them.
+    #[inline]
+    pub fn versions(&self, row: usize) -> u32 {
+        self.contents(row).len() as u32
+    }
+
+    /// The versions of all rows.
+    pub fn all_versions(&self) -> usize {
+        self.object.len() - self.several.row.len() + self.several.object.len()
     }
 }
 
@@ -379,7 +389,6 @@ struct Block {
     latest: Vec<u8>,
     first_seen: Vec<u32>,
     last_seen: Vec<u32>,
-    versions: Vec<u32>,
     there: Vec<u32>,
     /// Row in the block, content, and when it first was there.
     several: Vec<(u32, u32, u32)>,
@@ -402,7 +411,6 @@ impl Block {
         add(&mut self.latest, &next.latest);
         add(&mut self.first_seen, &next.first_seen);
         add(&mut self.last_seen, &next.last_seen);
-        add(&mut self.versions, &next.versions);
         add(&mut self.there, &next.there);
     }
 }
@@ -450,7 +458,6 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
                 out.latest.push((newest == 0) as u8);
                 out.last_seen.push(snapshot_date[(snaps + newest) as usize]);
                 out.first_seen.push(snapshot_date[(snaps + oldest) as usize]);
-                out.versions.push(versions.len() as u32);
                 let there = |oldest: u32| snapshot_date[(snaps + oldest) as usize];
                 if let [only] = contents.as_slice() {
                     out.there.push(there(only.1));
@@ -481,7 +488,6 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
         latest: all.latest,
         first_seen: Column::new(all.first_seen),
         last_seen: Column::new(all.last_seen),
-        versions: Column::new(all.versions),
         there: all.there,
         dates,
     }

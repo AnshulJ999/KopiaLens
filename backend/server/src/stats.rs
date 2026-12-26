@@ -235,8 +235,8 @@ fn maintenance(app: &App, repo: &Repo, info: &Value, status: &Value) -> (Value, 
 /// How much there is of the index: its size on disk and what it holds.
 fn index_facts(app: &App, repo: &Repo) -> (Value, u64) {
     let folder = app.own.data.join("engine").join(format!("repo{}", repo.id));
-    let count = |index: &Index| (index.rows.name.len(), (0..index.rows.name.len()).map(|r| u64::from(index.rows.versions.get(r))).sum::<u64>());
-    let Ok((number, files, versions)) = app.wait(app.ask(&repo.id, move |index, _| Ok((crate::deletes::generation(index), count(index).0, count(index).1)))) else {
+    let count = |index: &Index| (crate::deletes::generation(index), index.rows.name.len(), index.rows.all_versions() as u64);
+    let Ok((number, files, versions)) = app.wait(app.ask(&repo.id, move |index, _| Ok(count(index)))) else {
         return (json!([{"id": "index-missing", "status": "warn", "title": "No index yet", "detail": "This repo has not been indexed. Run an index to populate it."}]), 0);
     };
     let all = json!([{

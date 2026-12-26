@@ -99,7 +99,7 @@ impl<'a> Test<'a> {
             && f.seen_from.is_none_or(|t| self.index.last_seen(row) >= t)
             && f.seen_to.is_none_or(|t| self.index.last_seen(row) <= t)
             && f.first_from.is_none_or(|t| self.index.first_seen(row) >= t)
-            && (f.min_versions == 0 || rows.versions.get(row) >= f.min_versions)
+            && (f.min_versions == 0 || rows.versions(row) >= f.min_versions)
             && self.spread.as_ref().is_none_or(|ok| ok[object])
     }
 
@@ -246,7 +246,7 @@ pub fn files(index: &Index, filter: &Filter, page: Page, stop: &AtomicBool) -> R
             Sort::Physical => index.packed(row),
             Sort::Name => index.rows.name[row] as u64,
             Sort::Extension => index.extensions().of_name.get(index.rows.name[row] as usize) as u64,
-            Sort::Versions => index.rows.versions.get(row) as u64,
+            Sort::Versions => index.rows.versions(row) as u64,
             Sort::LastSeen => index.rows.last_seen.get(row) as u64,
             Sort::FirstSeen => index.rows.first_seen.get(row) as u64,
             Sort::Latest => index.rows.latest[row] as u64,

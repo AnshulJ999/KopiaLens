@@ -12,6 +12,7 @@ use crate::column::{Column, NONE};
 use crate::error::{Error, Result};
 use crate::history::History;
 use crate::model::{Contents, Paths, Rows, Snapshots, id_text};
+use crate::price::Holding;
 use crate::reach::{Figuring, SourceFigures};
 use crate::source::{PathRules, Source, separator_of};
 use crate::store::{Manifest, Store};
@@ -48,6 +49,7 @@ pub struct Index {
     history: Lent<History>,
     first_there: Lent<FirstThere>,
     id_order: Lent<Vec<u64>>,
+    holding: Lent<Holding>,
 }
 
 /// Something that is loaded when it is needed and can be let go at any time: whoever uses it keeps it alive.
@@ -118,7 +120,14 @@ impl Index {
 
         let computer = sources.iter().map(|s| sources.iter().position(|o| o.host == s.host).unwrap_or(0) as u32).collect();
 
-        let split_packed = (0..contents.splits.first_folder as usize).map(|i| contents.splits.pieces(i).iter().map(|p| contents.packed[*p as usize] as u64).sum()).collect();
+        // A file can repeat a piece, as a mostly empty disk image does. It is stored once
+        let once = |i: usize| {
+            let mut pieces = contents.splits.pieces(i).to_vec();
+            pieces.sort_unstable();
+            pieces.dedup();
+            pieces.iter().map(|p| contents.packed[*p as usize] as u64).sum()
+        };
+        let split_packed = (0..contents.splits.first_folder as usize).into_par_iter().map(once).collect();
         Ok(Index {
             manifest: store.manifest.clone(),
             store,
@@ -138,12 +147,13 @@ impl Index {
             history: Lent::default(),
             first_there: Lent::default(),
             id_order: Lent::default(),
+            holding: Lent::default(),
         })
     }
 
     /// Lets go of what only some questions need. Whether there was any.
     pub fn rest(&self) -> bool {
-        let gone = [self.history.now().take().is_some(), self.first_there.now().take().is_some(), self.id_order.now().take().is_some()];
+        let gone = [self.history.now().take().is_some(), self.first_there.now().take().is_some(), self.id_order.now().take().is_some(), self.holding.now().take().is_some()];
         gone.contains(&true)
     }
 
@@ -206,6 +216,11 @@ impl Index {
         Ok(order)
     }
 
+    /// How many rows hold each file object.
+    pub fn holding(&self) -> Result<Arc<Holding>> {
+        self.holding.get(|| Ok(Holding::of(self)))
+    }
+
     /// Which folder object stood where.
     pub fn history(&self) -> Result<Arc<History>> {
         self.history.get(|| History::load(self))
@@ -225,7 +240,7 @@ impl Index {
             + words(&r.object)
             + r.several.bytes()
             + r.latest.capacity()
-            + [&r.source, &r.first_seen, &r.last_seen, &r.versions, &self.contents.sources, &self.contents.pairs].iter().map(|c| c.bytes()).sum::<usize>()
+            + [&r.source, &r.first_seen, &r.last_seen, &self.contents.sources, &self.contents.pairs].iter().map(|c| c.bytes()).sum::<usize>()
             + self.contents.size.bytes()
             + words(&self.contents.packed)
             + words(&self.contents.splits.piece)
@@ -524,7 +539,7 @@ fn check(names: &Names, paths: &Paths, rows: &Rows, contents: &Contents, sources
     if !nested || !below(&paths.name, names.len()) || paths.first_posix as usize > n {
         return bad("folders");
     }
-    let same = [rows.source.len(), rows.object.len(), rows.latest.len(), rows.first_seen.len(), rows.last_seen.len(), rows.versions.len()].iter().all(|l| *l == r);
+    let same = [rows.source.len(), rows.object.len(), rows.latest.len(), rows.first_seen.len(), rows.last_seen.len()].iter().all(|l| *l == r);
     let dated = |c: &Column| c.max().is_none_or(|d| (d as usize) < rows.dates.len());
     if !same || !below(&rows.name, names.len()) || !dated(&rows.first_seen) || !dated(&rows.last_seen) || rows.source.max().is_some_and(|s| s as usize >= sources.len()) {
         return bad("files");

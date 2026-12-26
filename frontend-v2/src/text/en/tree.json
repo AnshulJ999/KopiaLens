@@ -70,7 +70,7 @@
     "size": "Logical size. The real size of the file or folder, as on disk. Newest version.",
     "physical": "Space the newest version takes in the repository, after compression and deduplication.",
     "physicalAll": "Space every version takes in the repository. Data shared between its versions counts once. Worked out for the rows on screen.",
-    "reclaimable": "Space you get back by deleting this. It comes back after the next full maintenance. Worked out for the rows on screen.",
+    "reclaimable": "Space you get back if only this is deleted. It comes back after the next full maintenance. Worked out for the rows on screen.",
     "share": "Its part of the open folder's size",
     "versions": "Files: how many versions are backed up. Folders: how many different states the folder has had.",
     "lastSeen": "When a snapshot last held it",

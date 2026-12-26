@@ -2,16 +2,15 @@
 //! deleting some of them gives back, and what each one brought in.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use arrow_array::types::{UInt8Type, UInt32Type};
+use arrow_array::types::UInt32Type;
 use rayon::prelude::*;
 
 use crate::column::NONE;
 use crate::error::{Error, Result};
 use crate::history::History;
 use crate::index::Index;
-use crate::model::LINK;
 use crate::table::numbers;
 
 /// A set of numbers below a limit.
@@ -156,7 +155,7 @@ pub fn given(index: &Index, deleted: &Reached, kept: Option<&Reached>, goes: imp
 pub struct Figures {
     /// Bytes of contents no older snapshot of the source holds.
     pub brought_in: u64,
-    /// Bytes its files take, the same folder counted once.
+    /// Bytes of everything it holds, each content once.
     pub packed: u64,
     /// Bytes only this snapshot holds, and no other source.
     pub only_here: u64,
@@ -181,10 +180,11 @@ pub struct Figuring<'a> {
     history: Arc<History>,
     /// The object of every file of every folder object.
     objects: Vec<u32>,
-    /// Which of them are links, by their places in that list. They take no part in a snapshot's size.
-    links: Vec<u32>,
     /// The newest and the oldest snapshot of every content, for the source at hand.
     spans: Vec<AtomicU64>,
+    /// The one folder object that holds a content, or [`MANY`], and in the upper half which source that is about.
+    holder: Vec<AtomicU64>,
+    sources_done: AtomicU32,
     folders: FolderContents,
 }
 
@@ -195,19 +195,79 @@ impl<'a> Figuring<'a> {
         if objects.par_iter().any(|o| *o as usize >= known) {
             return Err(Error::Damaged("a file entry points at something that isn't there".into()));
         }
-        let links = index.store.table("files")?.numbers::<UInt8Type>("kind", 0)?.par_iter().enumerate().filter(|(_, kind)| *kind & LINK != 0).map(|(i, _)| i as u32).collect();
-        let spans = (0..index.contents.packed.len()).map(|_| AtomicU64::new(NEVER)).collect();
-        Ok(Figuring { index, history: index.history()?, objects, links, spans, folders: FolderContents::load(index)? })
+        let each = |value: u64| (0..index.contents.packed.len()).map(|_| AtomicU64::new(value)).collect();
+        Ok(Figuring { index, history: index.history()?, objects, spans: each(NEVER), holder: each(0), sources_done: AtomicU32::new(0), folders: FolderContents::load(index)? })
     }
 
     fn files_of(&self, folder: u32) -> &[u32] {
         &self.objects[self.history.files_of(folder)]
     }
 
-    fn links_in(&self, folder: u32) -> &[u32] {
-        let files = self.history.files_of(folder);
-        let at = |entry: usize| self.links.partition_point(|l| (*l as usize) < entry);
-        &self.links[at(files.start)..at(files.end)]
+    /// The contents of a folder object's files, and of its own list when that is split, each once.
+    fn contents_of(&self, folder: u32, out: &mut Vec<u32>) {
+        let contents = &self.index.contents;
+        out.clear();
+        for object in self.files_of(folder) {
+            match contents.splits.of_file(*object).filter(|_| contents.packed[*object as usize] == 0) {
+                Some(pieces) => out.extend_from_slice(pieces),
+                None => out.push(*object),
+            }
+        }
+        out.extend_from_slice(contents.splits.of_folder(folder).unwrap_or_default());
+        out.sort_unstable();
+        out.dedup();
+    }
+
+    /// Bytes each of a source's snapshots holds. Most contents belong to a single folder object and count wherever that
+    /// one stands. The others count in every snapshot that holds any of their folder objects.
+    fn held(&self, spread: &Spread, count: usize) -> Vec<u64> {
+        const MANY: u32 = u32::MAX;
+        let packed = |c: u32| self.index.contents.packed[c as usize] as u64;
+        let source = u64::from(self.sources_done.fetch_add(1, Ordering::Relaxed) + 1) << 32;
+        let folders = || spread.order.par_iter().enumerate();
+        folders().for_each_init(Vec::new, |mine, (i, folder)| {
+            self.contents_of(*folder, mine);
+            for c in &*mine {
+                let _ = self.holder[*c as usize].try_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
+                    let new = source | u64::from(if old >> 32 == source >> 32 { MANY } else { i as u32 });
+                    (new != old).then_some(new)
+                });
+            }
+        });
+
+        let mut shared: Vec<(u32, u32)> = vec![];
+        let mut change = vec![0i128; count.next_multiple_of(64) + 65];
+        let parts: Vec<(Vec<(u32, u32)>, u64)> = folders()
+            .map_init(Vec::new, |mine, (i, folder)| {
+                self.contents_of(*folder, mine);
+                let (mut shared, mut own) = (vec![], 0);
+                for c in &*mine {
+                    if self.holder[*c as usize].load(Ordering::Relaxed) as u32 == MANY { shared.push((*c, i as u32)) } else { own += packed(*c) }
+                }
+                (shared, own)
+            })
+            .collect();
+        for (i, (some, own)) in parts.into_iter().enumerate() {
+            shared.extend(some);
+            add_to(&mut change, spread.set(i), own + self.folders.packed[spread.order[i] as usize] as u64);
+        }
+        shared.par_sort_unstable();
+        let mut set = vec![0u64; spread.words];
+        for same in shared.chunk_by(|a, b| a.0 == b.0) {
+            set.fill(0);
+            for (_, i) in same {
+                set.iter_mut().zip(spread.set(*i as usize)).for_each(|(a, b)| *a |= b);
+            }
+            add_to(&mut change, &set, packed(same[0].0));
+        }
+        let mut sum = 0i128;
+        change[..count]
+            .iter()
+            .map(|c| {
+                sum += c;
+                u64::try_from(sum).unwrap_or(0)
+            })
+            .collect()
     }
 
     /// Snapshots of one source that stand for all it has, the newest first. The index can still know some that
@@ -230,16 +290,7 @@ fn figures(work: &Figuring, snapshots: &[usize]) -> SourceFigures {
     let (order, place) = (&spread.order, &spread.place);
 
     let folder_spans: Vec<(u32, u32)> = (0..order.len()).into_par_iter().map(|i| spread.span(i)).collect();
-    let own: Vec<u64> = order
-        .par_iter()
-        .zip(&folder_spans)
-        .map(|(folder, span)| {
-            let files = work.files_of(*folder);
-            files.iter().for_each(|o| widen(&spans[*o as usize], *span));
-            let packed = |o: u32| index.packed_of(o);
-            files.iter().map(|o| packed(*o)).sum::<u64>() - work.links_in(*folder).iter().map(|l| packed(work.objects[*l as usize])).sum::<u64>()
-        })
-        .collect();
+    order.par_iter().zip(&folder_spans).for_each(|(folder, span)| work.files_of(*folder).iter().for_each(|o| widen(&spans[*o as usize], *span)));
     // Pieces take over the spans of the split objects that list them
     let splits = &index.contents.splits;
     let mut touched = vec![];
@@ -282,31 +333,26 @@ fn figures(work: &Figuring, snapshots: &[usize]) -> SourceFigures {
         add(work.folders.packed[*f as usize], work.folders.sources[*f as usize], folder_spans[i]);
     }
 
-    // A folder's bytes count in every run of snapshots that holds it: added where a run begins, taken off after it
-    let mut change = vec![0i128; count + 1];
-    for i in 0..order.len() {
-        let bytes = own[i] as i128;
-        let set = spread.set(i);
-        let has = |r: usize| r < count && set[r / 64] >> (r % 64) & 1 != 0;
-        let (mut r, last) = (folder_spans[i].0 as usize, folder_spans[i].1 as usize);
-        while r <= last {
-            let from = r;
-            while has(r) {
-                r += 1;
-            }
-            change[from] += bytes;
-            change[r] -= bytes;
-            while r <= last && !has(r) {
-                r += 1;
-            }
-        }
-    }
-    let mut sum = 0i128;
-    for (f, c) in out.snapshots.iter_mut().zip(change) {
-        sum += c;
-        f.packed = u64::try_from(sum).unwrap_or(0);
-    }
+    out.snapshots.iter_mut().zip(work.held(&spread, count)).for_each(|(f, packed)| f.packed = packed);
     out
+}
+
+/// Counts bytes in every run of snapshots in a set: added where a run begins, taken off after it.
+fn add_to(change: &mut [i128], set: &[u64], bytes: u64) {
+    let mut before = 0;
+    for (i, word) in set.iter().chain([&0]).enumerate() {
+        let shifted = word << 1 | before;
+        let (mut begins, mut ends) = (word & !shifted, shifted & !word);
+        while begins != 0 {
+            change[i * 64 + begins.trailing_zeros() as usize] += i128::from(bytes);
+            begins &= begins - 1;
+        }
+        while ends != 0 {
+            change[i * 64 + ends.trailing_zeros() as usize] -= i128::from(bytes);
+            ends &= ends - 1;
+        }
+        before = word >> 63;
+    }
 }
 
 const NEVER: u64 = (u32::MAX as u64) << 32;

@@ -7303,6 +7303,8 @@ export interface components {
             physical: number;
             physical_newest?: number | null;
             freeable: number;
+            /** @description When the identical copies elsewhere go too. */
+            freeable_with_copies?: number;
             shared: number;
             files: number;
             objects: number;
@@ -7351,6 +7353,8 @@ export interface components {
             physical: number | null;
             physical_all: number | null;
             freeable: number | null;
+            /** @description When the identical copies elsewhere go too. */
+            freeable_with_copies?: number | null;
             folder_versions: number | null;
         };
         FolderGroups: {
@@ -7426,6 +7430,8 @@ export interface components {
             physical: number | null;
             physical_all: number | null;
             freeable: number | null;
+            /** @description When the identical copies elsewhere go too. */
+            freeable_with_copies?: number | null;
             files: number | null;
             logical: number | null;
         };
@@ -7898,6 +7904,10 @@ export interface components {
             kept_last?: number;
             /** @description Files a restore kept as they are, though they differ from the backup. */
             kept_existing?: number;
+            /** @description Files a restore had begun when it ended early. They were taken away again, so that the next one brings them back. */
+            removed_unfinished?: number;
+            /** @description Only while a backup runs whose storage doesn't answer: since when. */
+            storage_silent_since?: number;
             level?: {
                 [key: string]: unknown;
             };
@@ -7956,6 +7966,8 @@ export interface components {
             already_gone?: number;
             kept_last?: number;
             kept_existing?: number;
+            removed_unfinished?: number;
+            storage_silent_since?: number;
             level?: {
                 [key: string]: unknown;
             };
@@ -7984,6 +7996,8 @@ export interface components {
             user: string;
             host: string;
             enable_actions: boolean;
+            /** @description Only on a server: whether whoever starts it allows scripts to be turned on (``KOPIALENS_ALLOW_SCRIPTS``). */
+            server_allows_scripts?: boolean;
         };
         KopiaCommands: {
             commands: string[];
@@ -8321,6 +8335,7 @@ export interface components {
             done?: number | null;
             total?: number | null;
             in_line?: number;
+            storage_silent_since?: number;
             log_path?: string;
             removed?: components["schemas"]["RemovedSnapshots"];
             /** @description Finished cleanly within a moment, such as a backup with nothing new. */
@@ -9607,6 +9622,8 @@ export interface components {
             source: string | null;
             stored_all_versions: number | null;
             frees_all_versions: number | null;
+            /** @description When the identical copies elsewhere go too. */
+            frees_with_copies?: number | null;
             versions: number | null;
         };
         SearchPage: {
@@ -10161,6 +10178,7 @@ export interface components {
             done?: number | null;
             total?: number | null;
             in_line?: number;
+            storage_silent_since?: number;
             log_path?: string;
             removed?: components["schemas"]["RemovedSnapshots"];
             lines: string[];

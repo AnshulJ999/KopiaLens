@@ -58,10 +58,8 @@ pub async fn file_versions(app: Shared, asked: Asked) -> Answer {
             let Some(row) = row_of(index, &source, &path) else { return Ok((vec![], 0)) };
             let mut ids = IdTexts::contents(index)?;
             let all = versions(index, row)?;
-            let mut different: Vec<u32> = all.iter().map(|v| v.object).collect();
-            different.sort_unstable();
-            different.dedup();
-            let mut lines = Vec::with_capacity(all.len());
+            let count = all.len();
+            let mut lines = Vec::with_capacity(count);
             for v in all {
                 lines.push(json!({
                     "snapshot_id": index.snapshots.id[v.snapshot],
@@ -71,7 +69,7 @@ pub async fn file_versions(app: Shared, asked: Asked) -> Answer {
                     "content_id": ids.get(v.object)?,
                 }));
             }
-            Ok((lines, different.len()))
+            Ok((lines, count))
         })
         .await?;
     let mut out = json!({"versions": lines, "contents": contents});
@@ -221,7 +219,9 @@ struct FolderSpace {
     logical: u64,
     physical: u64,
     physical_newest: u64,
+    /// When this folder alone goes, and when the identical copies elsewhere go too.
     freeable: u64,
+    freeable_with_copies: u64,
     shared: u64,
     files: u64,
     objects: u64,
@@ -262,6 +262,7 @@ pub async fn folder_detail(app: Shared, asked: Asked) -> Answer {
         physical: p.all.packed,
         physical_newest: p.newest,
         freeable: p.all.freed,
+        freeable_with_copies: p.all.freed_with_copies,
         shared: p.all.packed - p.all.freed,
         files: p.files,
         objects: p.all.objects,
@@ -293,7 +294,9 @@ pub async fn folder_values(app: Shared, asked: Asked) -> Answer {
             folder_price(index, &scope, &filter, stop)
         })
         .await?;
-    sent(json!({"folder": path, "loose": loose, "physical": p.newest, "physical_all": p.all.packed, "freeable": p.all.freed, "files": p.files, "logical": p.size}))
+    sent(
+        json!({"folder": path, "loose": loose, "physical": p.newest, "physical_all": p.all.packed, "freeable": p.all.freed, "freeable_with_copies": p.all.freed_with_copies, "files": p.files, "logical": p.size}),
+    )
 }
 
 /// Sources by how they relate to a folder: whether each one backs up all of it or begins inside it, and how

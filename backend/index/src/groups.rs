@@ -12,7 +12,7 @@ use rayon::prelude::*;
 
 use crate::error::{Error, Result};
 use crate::index::{Index, SHARE_DEPTH};
-use crate::price::{contents_of, newest_of, pair, price, stored};
+use crate::price::{contents_of, kept_outside, newest_of, pair, price, stored};
 use crate::scope::{File, Files, Merger, Per, Scope, Sum, blocks};
 use crate::search::{Filter, Test};
 
@@ -60,10 +60,17 @@ pub struct Group {
     /// Bytes of all versions, each content once, and those that removing the files gives back. `None` for a very
     /// large folder, unless the list goes by it.
     pub stored: Option<u64>,
-    pub freed: Option<u64>,
+    pub freed: Option<Freed>,
     /// How many sources these files are in, and which when it is a single one.
     pub sources: u32,
     pub source: Option<usize>,
+}
+
+/// Bytes that come back when a group's files go, and when identical copies elsewhere go with them.
+#[derive(Clone, Copy, Debug)]
+pub struct Freed {
+    pub alone: u64,
+    pub with_copies: u64,
 }
 
 /// Sums by folder, with a set of sources for each.
@@ -137,27 +144,28 @@ pub fn group(index: &Index, filter: &Filter, wanted: &Wanted, stop: &AtomicBool)
     let is_rising = is_known && !wanted.descending;
     candidates.par_sort_unstable_by(|a, b| if is_rising { bound(*a).cmp(&bound(*b)) } else { bound(*b).cmp(&bound(*a)) });
 
-    /// A folder with what it is placed by, and what its newest versions take.
-    type Priced = (usize, u64, u64);
+    /// A folder with what it is placed by, what its newest versions take, and what it gives back when it goes by that.
+    type Priced = (usize, u64, u64, Option<Freed>);
     let order = |a: &Priced, b: &Priced| turned(a.1.cmp(&b.1)).then_with(|| by_path(all.keys[a.0], all.keys[b.0]));
     let mut best: Vec<Priced> = vec![];
     let mut rest = &candidates[..];
     while !rest.is_empty() && wanted.limit > 0 {
         let (now, later) = rest.split_at(rest.len().min(wanted.limit.clamp(64, 512)));
         rest = later;
-        let priced: Vec<Priced> = now
+        let priced = now
             .par_iter()
-            .map(|i| {
+            .map(|i| -> Result<Priced> {
                 let packed = if wanted.by == By::Packed || wanted.min_packed > 0 { members.space(all.keys[*i], false) } else { 0 };
+                let freed = if wanted.by == By::Freed { Some(members.freed(all.keys[*i])?) } else { None };
                 let value = match wanted.by {
                     By::Packed => packed,
                     By::Stored => members.space(all.keys[*i], true),
-                    By::Freed => members.freed(all.keys[*i]),
+                    By::Freed => freed.map_or(0, |f| f.alone),
                     By::Size | By::Files => bound(*i),
                 };
-                (*i, value, packed)
+                Ok((*i, value, packed, freed))
             })
-            .collect();
+            .collect::<Result<Vec<Priced>>>()?;
         if stop.load(Memory::Relaxed) {
             return Err(Error::Cancelled);
         }
@@ -176,26 +184,26 @@ pub fn group(index: &Index, filter: &Filter, wanted: &Wanted, stop: &AtomicBool)
     best.par_sort_by(order);
     best.truncate(wanted.limit);
 
-    let out: Vec<Group> = best
+    let out = best
         .par_iter()
-        .map(|&(i, value, packed)| {
+        .map(|&(i, value, packed, freed)| {
             let (key, set) = (all.keys[i], all.set(i));
             let sources: u32 = set.iter().map(|w| w.count_ones()).sum();
             let first = set.iter().position(|w| *w != 0).map(|w| w * 64 + set[w].trailing_zeros() as usize);
             let is_priced = wanted.by == By::Packed || wanted.min_packed > 0;
             let is_small = members.rows(key).len() <= FEW_ROWS;
-            Group {
+            Ok(Group {
                 folder: key.0,
                 loose: key.1,
                 sum: all.sums[i],
                 packed: if is_priced { packed } else { members.space(key, false) },
                 stored: if wanted.by == By::Stored { Some(value) } else { is_small.then(|| members.space(key, true)) },
-                freed: if wanted.by == By::Freed { Some(value) } else { is_small.then(|| members.freed(key)) },
+                freed: if freed.is_none() && is_small { Some(members.freed(key)?) } else { freed },
                 sources,
                 source: first.filter(|_| sources == 1),
-            }
+            })
         })
-        .collect();
+        .collect::<Result<Vec<Group>>>()?;
     if stop.load(Memory::Relaxed) { Err(Error::Cancelled) } else { Ok(out) }
 }
 
@@ -297,14 +305,14 @@ impl Members<'_> {
             .sum()
     }
 
-    /// Bytes that removing a group's files, in all versions, gives back.
-    fn freed(&self, key: Key) -> u64 {
+    /// What removing a group's files, in all versions, gives back.
+    fn freed(&self, key: Key) -> Result<Freed> {
         let folders = self.folders(key);
         let runs = if self.rows(key).len() <= FEW_ROWS { vec![folders] } else { blocks(self.index, folders) };
-        let pairs: Vec<Vec<u64>> = runs
+        let (pairs, objects): (Vec<Vec<u64>>, Vec<Vec<u32>>) = runs
             .into_par_iter()
             .map(|run| {
-                let mut out = vec![];
+                let (mut out, mut objects) = (vec![], vec![]);
                 if !self.stop.load(Memory::Relaxed) {
                     self.each(
                         key,
@@ -312,14 +320,16 @@ impl Members<'_> {
                         |row| {
                             let source = self.index.rows.source.get(row);
                             out.extend(self.index.contents_of(row).iter().map(|o| pair(*o, source)));
+                            objects.extend_from_slice(self.index.contents_of(row));
                         },
                         || (),
                     );
                 }
-                out
+                (out, objects)
             })
-            .collect();
-        price(self.index, pairs.concat(), &[]).freed
+            .unzip();
+        let price = price(self.index, pairs.concat(), &kept_outside(self.index, objects.concat())?);
+        Ok(Freed { alone: price.freed, with_copies: price.freed_with_copies })
     }
 }
 

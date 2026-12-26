@@ -38,7 +38,7 @@ impl Merged {
             folder: index.folder_of(row),
             size: index.size(row),
             packed: index.packed(row),
-            versions: rows.versions.get(row),
+            versions: rows.versions(row),
             first_seen: rows.first_seen.get(row),
             last_seen: rows.last_seen.get(row),
             latest: rows.latest[row] != 0,
@@ -200,7 +200,7 @@ fn merge_places(index: &Index, places: &[(u32, u32, u32)]) -> Merged {
         }
         out.size = out.size.max(index.size(row));
         out.packed = out.packed.max(index.packed(row));
-        out.versions = out.versions.max(rows.versions.get(row));
+        out.versions = out.versions.max(rows.versions(row));
         out.first_seen = out.first_seen.min(rows.first_seen.get(row));
         out.latest |= rows.latest[row] != 0;
         if before != Some((folder, rows.name[row])) {

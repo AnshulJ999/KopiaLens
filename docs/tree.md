@@ -29,7 +29,7 @@ The bar at the top sets what the Tree lists.
 | **Size** | Its size, as on disk ([logical](glossary.md#logical)) |
 | **Physical** | The space its newest version takes in the repository |
 | **Physical (all)** | The space every version takes together. Worked out for the rows on screen |
-| **Reclaimable** | The space that removing it from the backups gives back. Worked out for the rows on screen |
+| **Reclaimable** | The space that removing only this from the backups gives back. A small **+** beside a folder's figure is what more comes back if the identical copies elsewhere go too. Worked out for the rows on screen |
 | **Share of folder** | Its share of the folder's size, as a bar |
 | **Files** | Files inside it |
 | **Versions** | For a file, how many versions are backed up. For a folder, how many different states it has had |

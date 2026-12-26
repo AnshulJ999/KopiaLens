@@ -8,6 +8,7 @@ import { viewNow } from "@/address/views";
 import { extensionOf } from "@/format/paths";
 import { showSelection } from "@/panels/selection/Selection";
 import { later, NOTHING, type TableSpec } from "@/ui/table/columns";
+import { copiesAdd } from "@/ui/table/withCopies";
 import { openFolder, toggleFolder } from "./data";
 import type { TreeRow } from "./rows";
 
@@ -39,7 +40,7 @@ export const treeTable: TableSpec<TreeRow> = {
     { id: "size", title: "tree:columns.size", tip: "tree:tips.size", card: "value", min: 5.5, cell: { kind: "size", value: (r) => r.size } },
     { id: "physical", title: "tree:columns.physical", tip: "tree:tips.physical", min: 5.5, cell: { kind: "size", value: (r) => r.physical } },
     { id: "physical_all", title: "tree:columns.physicalAll", tip: "tree:tips.physicalAll", sort: false, min: 5.5, cell: { kind: "size", value: (r) => later(r.physicalAll) } },
-    { id: "reclaim", title: "tree:columns.reclaimable", tip: "tree:tips.reclaimable", sort: false, min: 5.5, cell: { kind: "size", value: (r) => later(r.reclaimable), tone: () => "ok" } },
+    { id: "reclaim", title: "tree:columns.reclaimable", tip: "tree:tips.reclaimable", sort: false, min: 5.5, cell: { kind: "size", value: (r) => later(r.reclaimable), before: (r) => copiesAdd(r.reclaimable, r.withCopies), tone: () => "ok" } },
     { id: "pct", title: "tree:columns.share", tip: "tree:tips.share", cell: { kind: "bar", value: (r) => r.share } },
     { id: "files", title: "tree:columns.files", card: "note", cardText: (r) => filesText(r.files), cell: { kind: "count", value: (r) => r.files } },
     { id: "versions", title: "tree:columns.versions", tip: "tree:tips.versions", cell: { kind: "count", value: (r) => later(r.versions) } },

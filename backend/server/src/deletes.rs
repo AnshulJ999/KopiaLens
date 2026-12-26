@@ -959,7 +959,7 @@ fn detail(index: &Index, asks: &PlanAsks, everywhere: Option<&Vec<String>>, stop
         let filter = Filter { sources: Some(vec![source.clone()]), ..Default::default() };
         let p = price::folder(index, &Scope::path(index, prefix), &Test::new(index, &filter), asks.all_versions, stop)?;
         return Ok(json!({
-            "logical": p.size, "physical": p.all.packed, "freeable": p.all.freed, "files": p.files, "shared": p.all.packed - p.all.freed,
+            "logical": p.size, "physical": p.all.packed, "freeable": p.all.freed_with_copies, "files": p.files, "shared": p.all.packed - p.all.freed_with_copies,
             "objects": p.all.objects, "all_versions": asks.all_versions, "physical_newest": p.newest, "scope": "folder",
         }));
     }

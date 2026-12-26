@@ -23,6 +23,8 @@ pub struct Price {
     pub contents: u64,
     pub packed: u64,
     pub freed: u64,
+    /// The same when identical copies outside the deletion go too.
+    pub freed_with_copies: u64,
     /// Bytes of contents that files outside the deletion still need.
     pub kept: u64,
 }
@@ -34,6 +36,7 @@ impl Price {
         self.contents += o.contents;
         self.packed += o.packed;
         self.freed += o.freed;
+        self.freed_with_copies += o.freed_with_copies;
         self.kept += o.kept;
         self
     }
@@ -43,11 +46,10 @@ impl Price {
         let packed = index.contents.packed[content as usize] as u64;
         self.contents += 1;
         self.packed += packed;
-        if is_kept {
-            self.kept += packed;
-        } else if is_freed(index, content, sources, pairs) {
-            self.freed += packed;
-        }
+        let is_freed = is_freed(index, content, sources, pairs);
+        self.kept += if is_kept { packed } else { 0 };
+        self.freed += if is_freed && !is_kept { packed } else { 0 };
+        self.freed_with_copies += if is_freed { packed } else { 0 };
     }
 }
 
@@ -215,6 +217,23 @@ pub struct FolderPrice {
     pub newest: u64,
 }
 
+/// The contents that rows outside a deletion need, sorted. `objects`: those of every row inside, in all its
+/// versions, one after the other.
+pub fn kept_outside(index: &Index, mut objects: Vec<u32>) -> Result<Vec<u32>> {
+    let held = index.holding()?;
+    objects.par_sort_unstable();
+    let mut kept: Vec<u32> = vec![];
+    for same in objects.chunk_by(|a, b| a == b) {
+        if held.get(same[0]) > same.len() as u32 {
+            kept.push(same[0]);
+            kept.extend_from_slice(contents_of(index, &same[0]).unwrap_or_default());
+        }
+    }
+    kept.par_sort_unstable();
+    kept.dedup();
+    Ok(kept)
+}
+
 /// Prices deleting every version, or each row's newest one, of every file in a scope that passes.
 pub fn folder(index: &Index, scope: &Scope, test: &Test, all_versions: bool, stop: &AtomicBool) -> Result<FolderPrice> {
     struct Part {
@@ -222,9 +241,10 @@ pub fn folder(index: &Index, scope: &Scope, test: &Test, all_versions: bool, sto
         size: u64,
         all: Vec<u64>,
         newest: Vec<u64>,
+        objects: Vec<u32>,
     }
     let parts = scope.blocks(index, stop, |area, block| {
-        let mut part = Part { files: 0, size: 0, all: vec![], newest: vec![] };
+        let mut part = Part { files: 0, size: 0, all: vec![], newest: vec![], objects: vec![] };
         let mut files = Files::new(index);
         let rows = &index.rows;
         let mut add = |file: &[usize]| {
@@ -232,6 +252,7 @@ pub fn folder(index: &Index, scope: &Scope, test: &Test, all_versions: bool, sto
             let mut size = 0;
             for row in file {
                 let source = rows.source.get(*row);
+                part.objects.extend_from_slice(index.contents_of(*row));
                 for object in if all_versions { index.contents_of(*row) } else { std::slice::from_ref(&rows.object[*row]) } {
                     size = size.max(index.contents.size.get(*object as usize));
                     part.all.push(pair(*object, source));
@@ -263,8 +284,9 @@ pub fn folder(index: &Index, scope: &Scope, test: &Test, all_versions: bool, sto
     };
     let (all, newest) = (gather(|p| &p.all), gather(|p| &p.newest));
     let (files, size) = parts.iter().fold((0, 0), |(f, s), p| (f + p.files, s + p.size));
-    drop(parts);
-    let (all, newest) = rayon::join(|| price(index, all, &[]), || price(index, newest, &[]));
+    let objects = parts.into_iter().flat_map(|p| p.objects).collect();
+    let kept = kept_outside(index, objects)?;
+    let (all, newest) = rayon::join(|| price(index, all, &kept), || price(index, newest, &[]));
     Ok(FolderPrice { files, size, all, newest: newest.packed })
 }
 

@@ -9,7 +9,7 @@ use crate::history::FileLists;
 use crate::index::Index;
 use crate::price::{Price, contents_of, files, holders, is_freed, objects};
 
-/// One state a file was in, credited to the newest snapshot that holds it in the same folder object.
+/// A file in a snapshot: the newest one that holds its content, or that holds it in the same folder object.
 #[derive(Clone, Copy, Debug)]
 pub struct Version {
     /// The snapshot's number in the index.
@@ -20,8 +20,17 @@ pub struct Version {
     pub time: i64,
 }
 
-/// All versions of a row, the newest first.
+/// All versions of a row, each content once, the newest first.
 pub fn versions(index: &Index, row: usize) -> Result<Vec<Version>> {
+    let mut all = states(index, row)?;
+    let mut seen = HashSet::default();
+    all.retain(|v| seen.insert(v.object));
+    Ok(all)
+}
+
+/// The file in every folder object that held it, the newest first. The same content comes again whenever
+/// something else in the folder changed.
+pub fn states(index: &Index, row: usize) -> Result<Vec<Version>> {
     let history = index.history()?;
     let (path, name, source) = (index.folder_of(row), index.rows.name[row], index.rows.source.get(row));
     let first = index.snapshots.first[source as usize];
@@ -320,7 +329,7 @@ pub fn batch(index: &Index, rows: &[usize], all_versions: bool, keep_copies: boo
         files: different.len(),
         contents: newest.len(),
         sources,
-        versions: if all_versions { rows.iter().map(|r| index.rows.versions.get(*r) as u64).sum() } else { rows.len() as u64 },
+        versions: if all_versions { rows.iter().map(|r| index.rows.versions(*r) as u64).sum() } else { rows.len() as u64 },
         size: newest.iter().map(|o| index.contents.size.get(*o as usize)).sum(),
         price: files(index, rows, all_versions, keep_copies),
     }

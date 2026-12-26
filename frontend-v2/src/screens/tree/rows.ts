@@ -21,6 +21,8 @@ export interface TreeRow {
   lastSeen: string | null;
   physicalAll: Value<number>;
   reclaimable: Value<number>;
+  /** The same when the identical copies elsewhere go too. */
+  withCopies?: Value<number>;
   sources: Value<number>;
   level: number;
   /** Undefined in the list, which has no carets. */
@@ -37,6 +39,7 @@ export interface Level {
 export interface Extras {
   physicalAll: Value<number>;
   reclaimable: Value<number>;
+  withCopies?: Value<number>;
   sources?: Value<number>;
 }
 
@@ -69,7 +72,7 @@ const blank = (b: Build, id: string, level: number, plain: PlainRow): TreeRow =>
 
 function rowOf(b: Build, child: TreeChild, total: number, level: number): TreeRow {
   const folder = child.type === "folder";
-  const { physicalAll, reclaimable, sources = null } = b.extrasOf(child.path, folder);
+  const { physicalAll, reclaimable, withCopies = null, sources = null } = b.extrasOf(child.path, folder);
   const level0 = b.levels.get(child.path);
   const isOpen = !!b.opened?.has(child.path);
   return {
@@ -86,7 +89,7 @@ function rowOf(b: Build, child: TreeChild, total: number, level: number): TreeRo
     modified: child.modified || null,
     lastSeen: child.last_seen ?? null,
     physicalAll,
-    reclaimable,
+    reclaimable, withCopies,
     sources: b.source ? 1 : sources,
     level,
     branch: !b.opened ? undefined : !folder ? null : !isOpen ? "closed" : level0?.children || level0?.failed ? "open" : "loading",

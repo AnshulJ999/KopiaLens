@@ -273,8 +273,7 @@ pub async fn index_status(app: Shared, asked: Asked) -> Answer {
         // Only those kopia still lists: one that was deleted since doesn't count
         let known: std::collections::HashSet<&str> = index.snapshots.id.iter().map(String::as_str).collect();
         let held = listing.keys().iter().filter_map(|k| listing.get(k)).flatten().filter(|s| known.contains(s.id.as_str())).count();
-        let versions: usize = (0..index.rows.name.len()).map(|row| index.rows.versions.get(row) as usize).sum();
-        Ok((held, versions))
+        Ok((held, index.rows.all_versions()))
     });
     match known.await {
         Ok((held, versions)) => sent(json!({

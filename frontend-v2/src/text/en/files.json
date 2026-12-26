@@ -6,6 +6,8 @@
   "restore": "Restore…",
   "exclude": "Exclude…",
   "pruneVersions": "Prune versions…",
+  "withCopies": "+{{size}}",
+  "withCopiesTip": "{{size}} more if the identical copies elsewhere go too",
   "pruneSnapshots": "Prune snapshots…",
   "deleteFile": "Delete from backups…",
   "deleteFolder": "Delete folder from backups…",

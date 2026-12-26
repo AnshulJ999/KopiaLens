@@ -403,7 +403,9 @@ struct FolderLine {
     physical: Option<u64>,
     /// What is missing, the page asks for row by row: the first two for a very large folder, and the versions.
     physical_all: Option<u64>,
+    /// When the folder alone goes, and when the identical copies elsewhere go too.
     freeable: Option<u64>,
+    freeable_with_copies: Option<u64>,
     folder_versions: Option<u64>,
 }
 
@@ -422,7 +424,8 @@ fn folder_line(index: &Index, g: &Group) -> FolderLine {
         source: g.source.map(|s| index.sources[s].key.clone()),
         physical: Some(g.packed),
         physical_all: g.stored,
-        freeable: g.freed,
+        freeable: g.freed.map(|f| f.alone),
+        freeable_with_copies: g.freed.map(|f| f.with_copies),
         folder_versions: None,
     }
 }
@@ -462,6 +465,7 @@ struct FolderInList {
     source: Option<String>,
     stored_all_versions: Option<u64>,
     frees_all_versions: Option<u64>,
+    frees_with_copies: Option<u64>,
     versions: Option<u64>,
     #[serde(skip)]
     first: i64,
@@ -590,6 +594,7 @@ pub async fn mixed(app: Shared, asked: Asked) -> Answer {
                     source: l.source,
                     stored_all_versions: l.physical_all,
                     frees_all_versions: l.freeable,
+                    frees_with_copies: l.freeable_with_copies,
                     versions: None,
                     first: index.rows.dates[g.sum.first_seen as usize],
                     last: index.rows.dates[g.sum.last_seen as usize],

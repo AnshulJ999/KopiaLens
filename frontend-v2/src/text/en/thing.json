@@ -61,6 +61,7 @@
     "reclaimable": "Space you get back by deleting this. It comes back after the next full maintenance.",
     "reclaimableFolders": "For folders, the delete plan works it out.",
     "reclaimableOwn": "Space you get back if only this is deleted. Pieces it shares with other files stay.",
+    "reclaimableFolder": "Space you get back if only this folder is deleted. It comes back after the next full maintenance.",
     "reclaimableHolders": "Counts removing it from all {{count}} sources that back it up.",
     "shared": "Stays stored after a delete, because data elsewhere uses the same pieces"
   },
@@ -228,6 +229,7 @@
     "mountOpenTip": "Mount the latest snapshot of this folder and open it in {{app}}",
     "stale": "These figures are from {{when}}. A fresh number is being computed in the background.",
     "newest": "newest versions: {{size}}",
+    "withCopies": "+{{size}} with copies",
     "working": "working…",
     "added": "Added up file by file: {{size}}. Duplicates in here share {{shared}} of that, stored once.",
     "files": "{{files}} · {{deleted}} deleted from disk",

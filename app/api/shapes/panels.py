@@ -226,6 +226,8 @@ class FolderDetail(TypedDict):
     physical: int
     physical_newest: NotRequired[int | None]
     freeable: int
+    freeable_with_copies: NotRequired[int]
+    """When the identical copies elsewhere go too."""
     shared: int
     files: int
     objects: int

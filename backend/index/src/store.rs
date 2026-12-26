@@ -135,7 +135,7 @@ impl Store {
             latest: self.table("rows")?.numbers::<UInt8Type>("latest", 0)?,
             first_seen: self.column("rows", "first_seen")?,
             last_seen: self.column("rows", "last_seen")?,
-            versions: self.column("rows", "versions")?,
+
             several: Several::new(count, several, contents, vec![]),
             there: vec![],
             dates: self.dates()?,

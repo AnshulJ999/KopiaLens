@@ -11,7 +11,7 @@ The folder panel shows what one folder holds in your backups, what it costs in s
 | **Logical** | The folder's size, as on disk |
 | **Physical (all)** | The space every version of every file in it takes. Until the exact figure arrives, it adds up the files one by one, so duplicates count twice |
 | **Physical**, newest versions | The space the newest versions take |
-| **Reclaimable** | The space deleting the folder from the backups gives back. It shows **working…** while KopiaLens works it out |
+| **Reclaimable** | The space deleting only this folder from the backups gives back. Below it, **with copies** says how much more comes back if the identical copies elsewhere go too ([more](space.md#what-reclaimable-counts)). It shows **working…** while KopiaLens works it out |
 | **Shared elsewhere** | Data that stays stored after a delete, because files elsewhere use the same pieces |
 
 When a figure comes from an earlier index, the panel says so and works out a fresh one in the background.

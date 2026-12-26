@@ -12,7 +12,7 @@ use axum::response::IntoResponse;
 use kopialens_index::Error;
 use kopialens_index::history::IdTexts;
 use kopialens_index::holding::names_below;
-use kopialens_index::panel::versions;
+use kopialens_index::panel::states;
 use kopialens_index::source::Source;
 use kopialens_state::audit::Entry;
 use serde_json::{Value, json};
@@ -121,7 +121,7 @@ fn resolve(reader: &mut Reader, listing: &Listing, source: &Source, item: &Item)
     if item.content.is_some() || item.is_version && item.snapshot.is_some() {
         let mut ids = IdTexts::contents(index)?;
         let mut all = vec![];
-        for v in row.map(|r| versions(index, r)).transpose()?.unwrap_or_default() {
+        for v in row.map(|r| states(index, r)).transpose()?.unwrap_or_default() {
             all.push((index.snapshots.id[v.snapshot].clone(), ids.get(v.object)?, v.size, index.snapshots.start[v.snapshot]));
         }
         let of_snapshot = all.iter().find(|v| Some(&v.0) == item.snapshot.as_ref());
