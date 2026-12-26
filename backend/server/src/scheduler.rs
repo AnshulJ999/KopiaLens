@@ -145,8 +145,8 @@ fn try_start(app: &Shared, repo: &str, asked_by: Option<&str>) -> Value {
     if !is_asked && wish.reason != "first" && pause_state(app)["paused"] == true {
         return refused("indexing is paused");
     }
-    if app.jobs.list().iter().any(|j| j.is_running() && j.is_changing(repo)) {
-        return refused("a delete is still running");
+    if let Some(why) = app.jobs.holds_index(repo) {
+        return refused(why);
     }
     let trigger = match asked_by {
         _ if wish.reason == "first" => Trigger::First,
@@ -229,8 +229,7 @@ fn follow(app: &Shared) {
             (looks.opened.contains(&repo.id), looks.last.get(&repo.id).copied())
         };
         let last = kept["nightly"][&repo.id].as_f64().unwrap_or(0.0).max(app.passes.last_start(&repo.id).unwrap_or(0.0));
-        let is_changing = app.jobs.list().iter().any(|j| j.is_running() && j.is_changing(&repo.id));
-        if is_changing || !rules.looks(last, last_look, was_opened, now()) {
+        if app.jobs.holds_index(&repo.id).is_some() || !rules.looks(last, last_look, was_opened, now()) {
             continue;
         }
         let names = names_now(app, &repo);
@@ -259,7 +258,7 @@ fn scheduled(app: &App) -> Vec<Repo> {
 
 /// Whether a run may begin by itself.
 fn may_run(app: &App) -> bool {
-    app.passes.running().is_none() && !app.jobs.runs("maintenance", None) && pause_state(app)["paused"] != true
+    app.passes.running().is_none() && pause_state(app)["paused"] != true
 }
 
 /// Starts the run of the first repository that is due. The others get their turn when it is over.
@@ -269,7 +268,7 @@ fn tick(app: &Shared) {
     }
     let rules = rules(app);
     let (kept, at, zone) = (passes::kept(app), now(), jiff::tz::TimeZone::system());
-    for repo in scheduled(app) {
+    for repo in scheduled(app).into_iter().filter(|r| app.jobs.holds_index(&r.id).is_none()) {
         let begun = kept["nightly"][&repo.id].as_f64().unwrap_or(0.0);
         let added = number(&repo.record["created"]).unwrap_or(0.0);
         if let Some(slot) = rules.due(begun.max(added), &kept["attempts"][&repo.id], at, &zone) {

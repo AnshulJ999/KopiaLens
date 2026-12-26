@@ -72,6 +72,8 @@ class Job(TypedDict):
     created: float
     started: float | None
     """None while it waits for indexing or for another change of the repository; ``progress_text`` says which."""
+    in_line: NotRequired[int]
+    """Only while it waits: its place among the jobs of the repository that do."""
     finished: float | None
     elapsed: float
     total: int
@@ -101,6 +103,8 @@ class Job(TypedDict):
     """It was to remove something, and nothing of it was there any more."""
     already_gone: NotRequired[int]
     """Snapshots it named that weren't there any more."""
+    kept_last: NotRequired[int]
+    """Snapshots it left alone, since no newer copy of them was there any more."""
     kept_existing: NotRequired[int]
     """Files a restore kept as they are, though they differ from the backup."""
     level: NotRequired[dict[str, Any]]

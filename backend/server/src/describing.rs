@@ -45,11 +45,9 @@ pub async fn of_snapshot(app: Shared, asked: Asked) -> Answer {
     let (state, id, handle) = (app.clone(), snapshot.clone(), tokio::runtime::Handle::current());
     let done = apart(move || {
         // kopia writes the snapshot anew for this, as a delete does, and two of them at a time would both leave theirs
-        let Some(_turn) = Ticket::take(&state, &record.id) else {
-            return Err(Refusal::Said(StatusCode::CONFLICT, "A delete is still running. Try again when it's done.".into()));
-        };
+        let _turn = Ticket::take(&state, &record.id).map_err(|why| Refusal::Said(StatusCode::CONFLICT, why))?;
         let now = id_now(&state, &record, &id, &handle)?.ok_or_else(|| Refusal::Said(StatusCode::CONFLICT, "This snapshot isn't there any more.".into()))?;
-        Ok(edit(&state, &record, &now, text.trim(), typed.as_deref()))
+        Ok::<_, Refusal>(edit(&state, &record, &now, text.trim(), typed.as_deref()))
     })
     .await??;
     match done {

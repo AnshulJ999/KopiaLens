@@ -22,7 +22,7 @@ use crate::not_restored::{End, IN_HISTORY, NotRestored, Restore};
 use crate::policies::Write;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::returned::Gone;
+use crate::returned::{Gone, last_ones};
 use crate::run::{self, From, Running};
 use crate::{App, Shared, cut_off, fresh, kopia, playback};
 
@@ -190,6 +190,10 @@ struct Now {
     removed_nothing: bool,
     /// Snapshots it named that weren't there any more.
     already_gone: usize,
+    /// Snapshots it left alone, since no newer copy of them is there.
+    kept_last: usize,
+    /// Its place among the jobs that wait, while it does.
+    in_line: Option<usize>,
     /// What it replaced or took away.
     took_away: Gone,
 }
@@ -223,6 +227,8 @@ impl Default for Now {
             says_changed: false,
             removed_nothing: false,
             already_gone: 0,
+            kept_last: 0,
+            in_line: None,
             took_away: vec![],
         }
     }
@@ -233,15 +239,18 @@ impl Now {
     fn outcome(&self) -> impl Iterator<Item = (&'static str, Value)> {
         let removed_nothing = self.removed_nothing.then(|| ("removed_nothing", json!(true)));
         let already_gone = (self.already_gone > 0).then(|| ("already_gone", json!(self.already_gone)));
+        let kept_last = (self.kept_last > 0).then(|| ("kept_last", json!(self.kept_last)));
         let kept = (self.not_restored.kept > 0).then(|| ("kept_existing", json!(self.not_restored.kept)));
-        [removed_nothing, already_gone, kept].into_iter().flatten()
+        [removed_nothing, already_gone, kept_last, kept].into_iter().flatten()
     }
 }
 
 pub struct Job {
     pub id: String,
-    /// Its place in the queue: changes wait for those with a smaller one.
+    /// Grows with each job, so that changes of a repository get their turns in the order they were asked for.
     number: AtomicU64,
+    /// It waits for nothing any more. Taken while the list of jobs is held, so that no two that exclude each other have it.
+    has_turn: AtomicBool,
     pub kind: &'static Kind,
     pub repo: Repo,
     label: String,
@@ -283,6 +292,7 @@ impl Job {
         Some(Arc::new(Job {
             id: word("job_id"),
             number: AtomicU64::new(0),
+            has_turn: AtomicBool::new(true),
             kind: Kind::named(&word("kind"))?,
             repo: if word("kind") == "encryption_level" { Repo::everything() } else { app.repo(&word("repo")).ok()? },
             label: word("label"),
@@ -340,14 +350,58 @@ impl Job {
         self.program.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Whether it changes this repository.
-    pub fn is_changing(&self, repo: &str) -> bool {
-        self.changes && self.repo.id == repo
+    fn number(&self) -> u64 {
+        self.number.load(Ordering::Relaxed)
+    }
+
+    fn has_turn(&self) -> bool {
+        self.has_turn.load(Ordering::Acquire)
+    }
+
+    /// Whether it changes only what kopia notes about a snapshot, which takes a moment.
+    fn is_quick(&self) -> bool {
+        self.kind.name == "snapshot_pin" && !self.dry
     }
 
     /// Whether kopia writes snapshots anew for it. Two such at a time don't see each other: both would leave theirs.
     fn rewrites(&self) -> bool {
-        self.kind.name == "snapshot_pin" && !self.dry || self.changes && !matches!(self.kind.name, "maintenance" | "encryption_level")
+        self.is_quick() || self.changes && !matches!(self.kind.name, "maintenance" | "encryption_level")
+    }
+
+    /// Whether nothing else may write to the repository meanwhile. Kopia's own rules let its usual maintenance run beside
+    /// everything; without its safety times it deletes files that somebody else has just written.
+    fn needs_repo_alone(&self) -> bool {
+        self.kind.name == "maintenance" && self.detail["safety"] == "none"
+    }
+
+    /// Whether it waits for others of its repository, and they for it.
+    fn takes_turns(&self) -> bool {
+        self.rewrites() || self.kind.name == "maintenance"
+    }
+
+    /// Whether it excludes a pin or a new description.
+    fn excludes_quick(&self) -> bool {
+        self.rewrites() || self.needs_repo_alone()
+    }
+
+    /// Whether it goes before a pin or a description with this number. Those take a moment, so they wait only for what has
+    /// already begun, and for each other.
+    fn is_before_quick(&self, number: u64) -> bool {
+        if self.is_quick() { self.number() < number } else { self.excludes_quick() && self.has_turn() }
+    }
+
+    /// Whether it goes before another one of the same repository.
+    fn is_before(&self, other: &Job) -> bool {
+        if other.is_quick() {
+            return self.is_before_quick(other.number());
+        }
+        // Whatever takes longer lets pins go first, also those that were asked for later
+        if self.is_quick() {
+            return other.excludes_quick();
+        }
+        let is_maintenance = |j: &Job| j.kind.name == "maintenance";
+        let exclude_each_other = is_maintenance(self) == is_maintenance(other) || self.needs_repo_alone() || other.needs_repo_alone();
+        self.changes && self.number() < other.number() && exclude_each_other
     }
 
     pub fn state(&self) -> State {
@@ -419,6 +473,7 @@ impl Job {
         add("counters", now.counters.clone());
         add("snapshot_id", now.snapshot.clone());
         add("freed", now.freed.clone());
+        add("in_line", now.in_line.map(Value::from));
         add("server_task", now.server_task.clone().map(Value::from));
         add("not_restored", (now.not_restored.count > 0).then(|| now.not_restored.shown(None)));
         now.outcome().for_each(|(name, value)| add(name, Some(value)));
@@ -487,15 +542,15 @@ pub struct Jobs {
 /// What a job's last lines tell about it once it is over, for those that act on it.
 pub type Afterwards = fn(&Shared, &Arc<Job>);
 
-/// The turn of a change that isn't a job, such as a new description. Later changes wait until it is dropped.
+/// The turn of a change that isn't a job, such as a new description. Deletes don't begin until it is dropped.
 pub struct Ticket {
     app: Shared,
     number: u64,
 }
 
 impl Ticket {
-    /// Waits for the changes before it, or gives up after a while.
-    pub fn take(app: &Shared, repo: &str) -> Option<Ticket> {
+    /// Waits for what goes before it, or gives up after a while and says why.
+    pub fn take(app: &Shared, repo: &str) -> Result<Ticket, String> {
         const PATIENCE: Duration = Duration::from_secs(60);
         let ticket = {
             let _all = app.jobs.all();
@@ -504,13 +559,13 @@ impl Ticket {
             Ticket { app: app.clone(), number }
         };
         let until = Instant::now() + PATIENCE;
-        while app.jobs.before(repo, ticket.number, false, true).is_some() {
+        while let Some(what) = app.jobs.before_ticket(repo, ticket.number) {
             if Instant::now() > until {
-                return None;
+                return Err(format!("{what} is still running. Try again when it's done."));
             }
             std::thread::sleep(TURN);
         }
-        Some(ticket)
+        Ok(ticket)
     }
 }
 
@@ -529,12 +584,50 @@ impl Jobs {
         self.tickets.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What stands before a place in a repository's queue, in words. `only_rewriting`: only what writes snapshots anew.
-    fn before(&self, repo: &str, number: u64, by_a_delete: bool, only_rewriting: bool) -> Option<&'static str> {
-        let counts = |j: &Job| j.rewrites() || j.changes && !only_rewriting;
-        let is_before = |j: &&Arc<Job>| j.repo.id == repo && j.number.load(Ordering::Relaxed) < number && counts(j) && j.is_running();
-        let job = self.all().iter().find(is_before).map(|j| j.kind.waited_for(by_a_delete));
-        job.or_else(|| self.tickets().iter().any(|(n, r)| *n < number && r == repo).then_some("the new description"))
+    /// What a description has to wait for.
+    fn before_ticket(&self, repo: &str, number: u64) -> Option<&'static str> {
+        let all = self.all();
+        let job = all.iter().find(|j| j.repo.id == repo && j.is_before_quick(number) && j.is_running());
+        let job = job.map(|j| {
+            if j.is_quick() {
+                "A pin"
+            } else if j.kind.name == "maintenance" {
+                "Maintenance"
+            } else {
+                "A delete"
+            }
+        });
+        job.or_else(|| self.tickets().iter().any(|(n, r)| *n < number && r == repo).then_some("Another change"))
+    }
+
+    /// Whether a job has its turn now, which it then keeps. Until then it says what it waits for, and its place in line.
+    fn has_its_turn(&self, app: &App, job: &Job) -> bool {
+        if job.has_turn() {
+            return true;
+        }
+        let waits = {
+            let all = self.all();
+            let before: Vec<&Arc<Job>> = all.iter().filter(|j| j.id != job.id && j.repo.id == job.repo.id && j.is_before(job) && j.is_running()).collect();
+            let has_ticket_before = || job.excludes_quick() && self.tickets().iter().any(|(n, r)| *r == job.repo.id && (!job.is_quick() || *n < job.number()));
+            // An index run reads what is there, which a pin doesn't disturb
+            let is_indexed = || !job.is_quick() && job.excludes_quick() && app.passes.is_running(&job.repo.id);
+            let what = before.first().map(|j| j.kind.waited_for(job.kind.is_delete()));
+            let what = what.or_else(|| has_ticket_before().then_some("the new description")).or_else(|| is_indexed().then_some("indexing"));
+            if what.is_none() {
+                job.has_turn.store(true, Ordering::Release);
+            }
+            what.map(|what| (what, before.iter().filter(|j| !j.has_turn()).count() + 1))
+        };
+        let mut now = job.now();
+        (now.progress, now.in_line) = waits.map_or_else(Default::default, |(what, place)| (format!("Waiting for {what} to finish"), Some(place)));
+        now.in_line.is_none()
+    }
+
+    /// What keeps an index run of a repository from beginning by itself, in words. A delete is followed by a run anyway.
+    pub fn holds_index(&self, repo: &str) -> Option<&'static str> {
+        let all = self.all();
+        let has = |is_one: fn(&Job) -> bool| all.iter().any(|j| j.repo.id == repo && is_one(j) && j.is_running());
+        if has(|j| j.changes && j.rewrites()) { Some("a delete is still running") } else { has(|j| j.needs_repo_alone() && j.has_turn()).then_some("maintenance is still running") }
     }
 
     /// The logs that are being written now.
@@ -590,7 +683,7 @@ impl Jobs {
         all.retain(|j| !over[..gone].contains(&j.id));
     }
 
-    /// Starts a job. One that changes a repository waits until its index run and every change before it are over.
+    /// Starts a job. One that changes a repository may have to wait for its turn, which it then does by itself.
     pub fn start(&self, app: &Shared, order: Order, afterwards: Afterwards) -> Result<Arc<Job>, Refused> {
         if order.steps.is_empty() {
             return Err("nothing to run for this job".into());
@@ -612,6 +705,7 @@ impl Jobs {
             log: folder.join(format!("job_{}_repo{}_{time}_{id}.log", order.kind.name, order.repo.id)),
             id,
             number: AtomicU64::new(0),
+            has_turn: AtomicBool::new(false),
             changes,
             kind: order.kind,
             repo: order.repo,
@@ -639,6 +733,10 @@ impl Jobs {
             }
             job.number.store(self.next_number(), Ordering::Relaxed);
             all.push(job.clone());
+        }
+        if job.takes_turns() {
+            // So that the first answer already tells when it has to wait
+            self.has_its_turn(app, &job);
         }
         if !job.dry {
             cut_off::note(app, &job);
@@ -812,27 +910,20 @@ fn indexed_snapshots(app: &App, repo: &str, ids: HashSet<String>, handle: &tokio
     handle.block_on(app.ask(repo, find)).unwrap_or_default()
 }
 
-/// What a job has to wait for, in words. A pin only waits for what writes snapshots anew: maintenance can take hours, and
-/// an index run reads what is there.
-fn obstacle(app: &App, job: &Job) -> Option<String> {
-    let before = app.jobs.before(&job.repo.id, job.number.load(Ordering::Relaxed), job.kind.is_delete(), !job.changes);
-    before.or_else(|| (job.changes && app.passes.is_running(&job.repo.id)).then_some("indexing")).map(|what| format!("Waiting for {what} to finish"))
-}
-
 /// Waits until a job may begin. Its steps, with a line about what changed since the preview; `None` when it was stopped
 /// first.
 fn in_turn(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, named: &HashMap<String, Moment>, handle: &tokio::runtime::Handle) -> Result<Option<(Vec<Step>, String)>, String> {
     let mut has_waited = false;
-    if (job.changes || job.rewrites()) && job.kind.name != "encryption_level" {
-        while let Some(why) = obstacle(app, job) {
-            job.now().progress = why;
+    if job.takes_turns() {
+        while !app.jobs.has_its_turn(app, job) {
             has_waited = true;
             if job.is_stopping() {
+                let mut now = job.now();
+                (now.progress, now.in_line) = Default::default();
                 break;
             }
             std::thread::sleep(TURN);
         }
-        job.now().progress.clear();
     }
     if job.is_stopping() {
         return Ok(None);
@@ -902,14 +993,25 @@ fn with_new_ids(app: &App, job: &Job, steps: Vec<Step>, named: &HashMap<String, 
         return Ok((steps, String::new()));
     }
     let failed = |e: Refusal| format!("Nothing was changed: kopia couldn't read the snapshots again. {}", e.sentence());
-    let (now, listing) = ids_now(app, &job.repo, wanted, named, handle).map_err(failed)?;
+    let (mut now, listing) = ids_now(app, &job.repo, wanted, named, handle).map_err(failed)?;
     let known: HashMap<&str, (&str, &Snapshot)> = listing.sources.iter().flat_map(|(source, all)| all.iter().map(move |s| (s.id.as_str(), (source.as_str(), s)))).collect();
+    // These were picked because a newer copy stands beside each. That one is never what was meant.
+    let has_newer_beside = job.detail["beside_newer"] == true;
+    if has_newer_beside {
+        now.iter_mut().filter(|(id, new)| new.as_ref().is_some_and(|n| n != *id)).for_each(|(_, new)| *new = None);
+    }
     // One id kopia doesn't know would keep it from changing any of the others
     let gone = now.values().filter(|n| n.is_none()).count();
+    let last = if has_newer_beside { last_ones(app, &job.repo.id, &listing, &now.values().flatten().cloned().collect()) } else { vec![] };
+    let kept = last.len();
+    now.extend(last.into_iter().map(|id| (id, None)));
     if !job.changes && gone == now.len() {
         return Err(format!("Nothing was changed: the {} there any more.", if gone == 1 { "snapshot isn't" } else { "snapshots aren't" }));
     }
-    job.now().already_gone = gone;
+    {
+        let mut now = job.now();
+        (now.already_gone, now.kept_last) = (gone, kept);
+    }
     let mut out = vec![];
     for step in steps {
         match step {
@@ -918,7 +1020,11 @@ fn with_new_ids(app: &App, job: &Job, steps: Vec<Step>, named: &HashMap<String, 
         }
     }
     let renamed = now.iter().filter(|(id, new)| new.as_ref().is_some_and(|n| n != *id)).count();
-    let notes = [(renamed, "got a new id since the preview"), (gone, if gone == 1 { "was already gone" } else { "were already gone" })];
+    let notes = [
+        (renamed, "got a new id since the preview"),
+        (gone, if gone == 1 { "was already gone" } else { "were already gone" }),
+        (kept, if kept == 1 { "was kept: no newer copy of it is left" } else { "were kept: no newer copies of them are left" }),
+    ];
     let notes = notes.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{} {what}.", crate::starting::counted(*n, "snapshot")));
     Ok((out, notes.collect::<Vec<_>>().join(" ")))
 }
@@ -1013,7 +1119,8 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
                 }
             },
             Step::Gone => {
-                job.say(&mut log, "What this names is gone already.");
+                let has_kept = job.now().kept_last > 0;
+                job.say(&mut log, if has_kept { "Nothing is left to remove." } else { "What this names is gone already." });
                 (0, String::new())
             }
             Step::Server(what, otherwise) => match on_server(app, job, &what, &mut log) {

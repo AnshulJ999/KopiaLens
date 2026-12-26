@@ -106,7 +106,7 @@ const FORMER: usize = 20_000;
 struct Known {
     at: Instant,
     list: Arc<Listing>,
-    /// How many changes KopiaLens knew of when it asked kopia for it.
+    /// Larger than those of all lists and changes KopiaLens knew of when it asked kopia for it.
     number: u64,
 }
 
@@ -161,8 +161,8 @@ impl Listings {
         self.changed.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), number);
     }
 
-    /// The list in memory, if kopia was asked for it after the last change KopiaLens knows of, with a number that grows
-    /// with each change.
+    /// The list in memory, if kopia was asked for it after the last change KopiaLens knows of, with a number that no other
+    /// list has: kopia can say something else also when KopiaLens has changed nothing.
     pub fn settled(&self, repo: &str) -> Option<(Arc<Listing>, u64)> {
         let newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner).get(repo).copied();
         let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
@@ -218,7 +218,7 @@ impl Listings {
     }
 
     fn read_in_turn(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
-        let (change, number) = (self.change(&repo.id), self.changes.load(Ordering::Relaxed));
+        let (change, number) = (self.change(&repo.id), self.changes.fetch_add(1, Ordering::Relaxed));
         let read = || {
             let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
             if reply.rc != 0 {
