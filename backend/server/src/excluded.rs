@@ -27,8 +27,8 @@ const KEPT: usize = 200;
 pub struct Listings(Mutex<HashMap<String, (Instant, Value)>>);
 
 impl Listings {
-    /// Counting changes the disk's side of all of them.
-    fn forget(&self) {
+    /// Counting changes the disk's side of all of them, and so does another setting.
+    pub fn forget(&self) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 }
@@ -121,7 +121,7 @@ pub struct Backed {
     pub size: u64,
     pub files: u64,
     is_file: bool,
-    last: String,
+    last: Option<i64>,
     pub repos: BTreeSet<String>,
     /// Bytes and files Backblaze holds. They stand beside kopia's and are never added to them.
     in_backblaze: (u64, u64),
@@ -142,17 +142,14 @@ pub fn backed_children(app: &App, folder: &str, computer: Option<&str>) -> Resul
         let found = app.wait(app.ask(&repo.id, move |index, stop| {
             let filter = held_by(index, &computer);
             let all = children(index, &Scope::path(index, &path), &Test::new(index, &filter), Per::Path, stop)?;
-            Ok(all.into_iter().map(|c| (c.name, c.is_folder, c.sum.files, c.sum.size, times::iso(index.rows.dates[c.sum.last_seen as usize]))).collect::<Vec<_>>())
+            Ok(all.into_iter().map(|c| (c.name, c.is_folder, c.sum.files, c.sum.size, index.rows.dates[c.sum.last_seen as usize])).collect::<Vec<_>>())
         }))?;
         for (name, is_folder, files, size, last) in found {
             let one = out.entry(if is_folded { name.to_lowercase() } else { name }).or_default();
             one.size += size;
             one.files += files;
             one.is_file |= !is_folder;
-            let last: String = last.chars().take(19).collect();
-            if last > one.last {
-                one.last = last;
-            }
+            one.last = one.last.max(Some(last));
             one.repos.insert(repo.id.clone());
         }
     }
@@ -189,7 +186,7 @@ fn line(entry: &Entry, backed: Option<&Backed>, newest: &str, tolerance: f64) ->
     let repos = held.repos.iter().cloned().collect::<Vec<_>>().join("+");
     let (on_disk, tenth) = (entry.size.unwrap_or(0), |n: f64| (n * 10.0).round() / 10.0);
     let mut out = json!({
-        "name": entry.name, "is_dir": entry.is_folder, "disk_bytes": on_disk, "last_backed": held.last, "repo": repos, "bz_backed_bytes": held.in_backblaze.0, "bz_backed_files": held.in_backblaze.1,
+        "name": entry.name, "is_dir": entry.is_folder, "disk_bytes": on_disk, "last_backed": held.last.map(times::iso).unwrap_or_default(), "repo": repos, "bz_backed_bytes": held.in_backblaze.0, "bz_backed_files": held.in_backblaze.1,
         "mtime": entry.changed, "total_size": on_disk,
     });
     if entry.is_folder {

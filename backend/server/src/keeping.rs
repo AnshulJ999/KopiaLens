@@ -34,6 +34,8 @@ pub async fn save(app: Shared, asked: Asked) -> Answer {
     let (before, settings) = (crate::backblaze::place(&app), app.own.settings.all());
     let all = app.own.settings.save(given)?;
     note_changes(&app, &asked.caller().actor, &settings);
+    // What was listed may depend on who looks at the disk, and where
+    app.excluded.forget();
     logging::follow_settings(&app.own);
     crate::help::apart(move || crate::backblaze::follow(&app, &before)).await?;
     sent(all)
