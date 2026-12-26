@@ -136,7 +136,7 @@ fn path_of(scope: &Scope, name: &str) -> String {
 }
 
 fn of_sum(index: &Index, scope: &Scope, c: Child<Sum>) -> Line {
-    let seen = times::plain(index.rows.dates[c.sum.last_seen as usize]);
+    let seen = times::iso(index.rows.dates[c.sum.last_seen as usize]);
     Line {
         path: path_of(scope, &c.name),
         size: c.sum.size,
@@ -158,9 +158,9 @@ fn of_changes(index: &Index, a: &Asks, wanted: &[bool], source: Option<usize>, s
         size: c.sum.size,
         physical: Some(c.sum.packed),
         files: c.sum.files,
-        modified: time_of(c.sum.time).map(|t| times::plain(t.div_euclid(1000))).unwrap_or_default(),
+        modified: time_of(c.sum.time).map(|t| times::iso(t.div_euclid(1000))).unwrap_or_default(),
         versions: Some((!c.is_folder).then_some(c.sum.most_versions)),
-        last_seen: Some(times::plain(index.rows.dates[c.sum.last_seen as usize])),
+        last_seen: Some(times::iso(index.rows.dates[c.sum.last_seen as usize])),
         kind: kind(c.is_folder),
         name: c.name,
         ..Default::default()
@@ -203,7 +203,7 @@ fn flat_files(index: &Index, a: &Asks, filter: &Filter, stop: &AtomicBool) -> Re
             size: index.size(row),
             physical: Some(index.packed(row)),
             files: 1,
-            modified: times::plain(index.last_seen(row)),
+            modified: times::iso(index.last_seen(row)),
             kind: "file",
             content_id: Some(id),
             content: Some(index.rows.object[row]),

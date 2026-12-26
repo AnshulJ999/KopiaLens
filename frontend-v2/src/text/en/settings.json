@@ -172,7 +172,7 @@
     "full_rebuild": "Reads every snapshot again instead of only what changed. Rarely needed, and much slower.",
     "index_keep_versions": "If the index is damaged, KopiaLens switches to the newest good version and tells you. Changes apply at the next index.",
     "index_backup_dir": "Updated after each index. A folder on another drive keeps a copy if this one fails.",
-    "light_mode": "Keeps next snapshot times and the Search start page current. Repository details refresh once a day, and when you open them.",
+    "light_mode": "Keeps next snapshot times current. Repository details refresh once a day, and when you open them.",
     "dashboard_refresh": "How often an open Dashboard checks for new numbers.", "dashboard_interval": "How often the Dashboard's size columns are rebuilt during the day.",
     "disk_scan_budget": "How long a folder you open is counted while you wait. Folders that need longer show \"Not counted\".", "disk_scan_background": "A folder you open is counted to the end, even after you leave it. Shown in the Excluded tab with Stop.",
     "disk_count_drives": "The Excluded tab counts each drive's total when it opens. A big drive takes a while.", "disk_ignore_search": "Each index run searches this computer's backed-up folders for ignore files (like .kopiaignore) that the backups leave out.",

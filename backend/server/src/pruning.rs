@@ -44,7 +44,7 @@ pub async fn suggestions(app: Shared, asked: Asked) -> Answer {
                     "source": index.sources[index.rows.source.get(o.row) as usize].key,
                     "full_path": index.file_path(o.folder, index.rows.name[o.row]),
                     "obj": ids.get(o.object)?,
-                    "first": times::plain(o.first),
+                    "first": times::iso(o.first),
                     "size": o.size,
                     "versions": o.versions,
                     "frees": o.freed,

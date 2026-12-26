@@ -412,6 +412,18 @@ fn index_the_first(app: &Shared, repo: &Repo) {
 
 /// What the end of a job changes elsewhere: the list of snapshots, the policies, and the index.
 pub fn afterwards(app: &Shared, job: &Arc<Job>) {
+    tell_others(app, job);
+    job.settle();
+    // What kopia's server did itself it knows already, and reading everything anew has it plan a folder that still waits for
+    // its first backup a second time
+    let shown = job.shown(app);
+    let changes = shown["mutating"] == true || matches!(job.kind.name, "snapshot_create" | "snapshot_pin" | "policy_write");
+    if changes && shown["dry"] != true && shown["server_task"].is_null() && !shown["started"].is_null() {
+        app.engine.refresh(&job.repo.id);
+    }
+}
+
+fn tell_others(app: &Shared, job: &Arc<Job>) {
     const DELETES: [&str; 5] = ["remove_files", "snapshot_delete", "prune_versions", "source_delete", "move_history"];
     let (state, repo) = (job.state(), &job.repo);
     let shown = job.shown(app);
@@ -429,11 +441,7 @@ pub fn afterwards(app: &Shared, job: &Arc<Job>) {
     if shown["started"].is_null() {
         return;
     }
-    // What kopia's server did itself it knows already, and reading everything anew has it plan a folder that still waits for
-    // its first backup a second time
-    if is_real && shown["server_task"].is_null() && (shown["mutating"] == true || matches!(job.kind.name, "snapshot_create" | "snapshot_pin" | "policy_write")) {
-        app.engine.refresh(&repo.id);
-    }
+
     match job.kind.name {
         "blob_stats" if state == State::Done => app.stats.keep_blobs(&repo.id, job.output().join("\n")),
         "snapshot_create" | "snapshot_pin" if state == State::Done => {

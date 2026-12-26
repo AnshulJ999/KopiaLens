@@ -51,9 +51,13 @@ impl Question {
 }
 
 fn date(q: &Query, name: &str) -> Result<Option<i64>, Refusal> {
-    let Some(text) = q.text(name) else { return Ok(None) };
-    let read = times::read(&text);
-    read.map(Some).ok_or_else(|| Refusal::bad(format!("{name}: {text:?} isn't a date")))
+    q.text(name).map(|text| filter_date(name, &text)).transpose()
+}
+
+/// A date of a filter. A range that ends on a day includes that day.
+pub fn filter_date(name: &str, text: &str) -> Result<i64, Refusal> {
+    let read = if name == "date_to" { times::read_end(text) } else { times::read(text) };
+    read.ok_or_else(|| Refusal::bad(format!("{name}: {text:?} isn't a date")))
 }
 
 fn question(q: &mut Query) -> Result<Question, Refusal> {
@@ -250,7 +254,7 @@ pub async fn export(app: Shared, asked: Asked) -> Answer {
                 let (paths, sources) = copies.get(&index.rows.object[m.row]).copied().unwrap_or((m.paths, m.sources));
                 let number = |n: Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
                 let name = index.rows.name[m.row];
-                let date = |place: u32| times::plain(index.rows.dates[place as usize]);
+                let date = |place: u32| times::here(index.rows.dates[place as usize]);
                 let fields = [
                     index.file_path(m.folder, name),
                     m.size.to_string(),

@@ -17,6 +17,7 @@ const Line = ({ name, children, tip }: { name: string; children: ReactNode; tip?
 );
 const ICONS: Readonly<Record<string, Icon>> = { github: GithubLogo, patreon: PatreonLogo, coffee: Coffee, paypal: PaypalLogo };
 const SupportIcon = ({ name }: { name: string | undefined }) => { const Shown = ICONS[name ?? ""] ?? Heart; return <Shown size={14} />; };
+const systemOf = ({ os, python }: { os: string; python: string }): string => (python ? `${os} · Python ${python}` : os);
 const LINK = "inline-flex h-8 items-center gap-1.5 rounded-md border border-bd bg-surface px-3 text-xs hover:bg-hover";
 
 export function About() {
@@ -32,7 +33,7 @@ export function About() {
   const runs = t(about.profile === "desktop" ? "about:desktop" : "about:server");
   const details = [
     `KopiaLens ${about.version}${beta}${commit}`, `kopia ${about.kopia.version || "unknown"} (${about.kopia.path || "not found"})`, `Data format ${about.data_format}`,
-    `${about.os} · Python ${about.python}${about.compiled ? " · compiled" : ""}`, `Running as ${about.profile === "desktop" ? "desktop app" : "server"}`, `Data folder ${about.data_dir}`, `HTTPS certificates: ${about.certificates || "unknown"}`,
+    `${systemOf(about)}${about.compiled ? " · compiled" : ""}`, `Running as ${about.profile === "desktop" ? "desktop app" : "server"}`, `Data folder ${about.data_dir}`, `HTTPS certificates: ${about.certificates || "unknown"}`,
   ].join("\n");
   const support = (Array.isArray(help?.links.support) ? help.links.support : []) as { url: string; label: string; icon?: string; note?: string }[];
   return (
@@ -42,7 +43,7 @@ export function About() {
       <Line name={t("about:runningAs")}>{runs}</Line>
       <Line name={t("about:dataFolder")} tip={about.data_dir}>{about.data_dir}</Line>
       <Line name={t("about:dataFormat")}>{about.data_format}</Line>
-      <Line name={t("about:system")}>{about.os} · Python {about.python}</Line>
+      <Line name={t("about:system")}>{systemOf(about)}</Line>
       {about.certificates && <Line name={t("about:certificates")} tip={about.certificates}>{about.certificates}</Line>}
       <div className="flex items-center justify-between gap-3"><span className="font-medium">{t("about:updates")}</span>
         <span className="flex items-center gap-2 text-xs">{update?.available ? t(update.skipped ? "about:isSkipped" : "about:isOut", { version: versionName({ version: update.latest ?? "", beta: update.latest_beta }) }) : t(update?.checked_at ? "about:upToDate" : "about:notChecked")}

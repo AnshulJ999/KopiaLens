@@ -118,7 +118,7 @@ fn detail(index: &Index, source: &str, path: &str, others_cap: usize) -> Result<
     let mut listed = Vec::with_capacity(price.versions.len());
     for v in &price.versions {
         listed.push(
-            json!({"snapshot_id": index.snapshots.id[v.snapshot], "start_time": times::plain(index.snapshots.start[v.snapshot]), "size": v.size, "content_id": ids.get(v.object)?}),
+            json!({"snapshot_id": index.snapshots.id[v.snapshot], "start_time": times::iso(index.snapshots.start[v.snapshot]), "size": v.size, "content_id": ids.get(v.object)?}),
         );
     }
     Ok(json!({
@@ -375,8 +375,8 @@ pub async fn folder_summary(app: Shared, asked: Asked) -> Answer {
                 "files": all.files,
                 "physical": all.packed,
                 "logical": all.size,
-                "first_seen": if all.files > 0 { date(all.first_seen).map(times::plain) } else { None },
-                "last_seen": if all.files > 0 { date(all.last_seen).map(times::plain) } else { None },
+                "first_seen": if all.files > 0 { date(all.first_seen).map(times::iso) } else { None },
+                "last_seen": if all.files > 0 { date(all.last_seen).map(times::iso) } else { None },
                 "deleted_files": all.deleted,
                 "versions": all.versions,
                 "source_count": by_source.iter().filter(|(s, _)| only.as_ref().is_none_or(|o| *o == index.sources[*s].key)).count(),
@@ -419,7 +419,7 @@ pub async fn folder_contents(app: Shared, asked: Asked) -> Answer {
                         "physical": c.sum.packed,
                         "logical": c.sum.size,
                         "versions": c.sum.versions,
-                        "last_seen": times::plain(index.rows.dates[c.sum.last_seen as usize]),
+                        "last_seen": times::iso(index.rows.dates[c.sum.last_seen as usize]),
                         "deleted_files": c.sum.deleted,
                         "source": by_rank.get(&c.sum.source_rank).map(|s| index.sources[*s].key.clone()),
                     })

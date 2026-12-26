@@ -859,11 +859,6 @@ pub fn local_time(app: &App, micros: Option<i64>) -> Option<DateTime> {
     Some(TimeZone::system().to_datetime(t))
 }
 
-/// `2026-01-02T03:04:05` on this computer's clock.
-fn shown_time(t: DateTime) -> String {
-    TimeZone::UTC.to_timestamp(t).map(|t| times::iso(t.as_microsecond())).unwrap_or_default()
-}
-
 /// Sources that would keep another number of snapshots.
 fn retention_impact(listing: &Listing, before: &Defined, after: &Defined, key: &str) -> Vec<Value> {
     let mut out = vec![];
@@ -913,13 +908,13 @@ pub async fn resolve(app: Shared, asked: Asked) -> Answer {
                     && next.len() < 3
                     && let Some(t) = cron::next(line, at)
                 {
-                    next.push(shown_time(t));
+                    next.push(times::clock(t));
                     at = t;
                 }
                 json!({"line": line, "error": error, "meaning": cron::meaning(line), "next": next})
             })
             .collect();
-        let next = |p: &Value| cron::next_backups(&p["scheduling"], last, now, 5).into_iter().map(shown_time).collect::<Vec<_>>();
+        let next = |p: &Value| cron::next_backups(&p["scheduling"], last, now, 5).into_iter().map(times::clock).collect::<Vec<_>>();
         let none = json!({});
         let mut keys: Vec<&str> = listing.keys().into_iter().chain(defined.keys().map(String::as_str).filter(|k| *k != GLOBAL)).collect();
         keys.sort_unstable();

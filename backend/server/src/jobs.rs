@@ -250,6 +250,9 @@ pub struct Job {
     is_stopping: AtomicBool,
     /// It stands in the history.
     is_recorded: AtomicBool,
+    /// What it changed elsewhere is up to date. Until then others see it as running, or a page that asks at once for the
+    /// list of snapshots would get the old one.
+    is_settled: AtomicBool,
     program: Mutex<Option<Running>>,
 }
 
@@ -294,6 +297,7 @@ impl Job {
             }),
             is_stopping: AtomicBool::new(false),
             is_recorded: AtomicBool::new(false),
+            is_settled: AtomicBool::new(false),
             program: Mutex::default(),
         }))
     }
@@ -372,13 +376,19 @@ impl Job {
         format!("{}-kopia-{command}.log", self.log.with_extension("").display())
     }
 
+    /// Lets others see that it is over.
+    pub fn settle(&self) {
+        self.is_settled.store(true, Ordering::Release);
+    }
+
     pub fn shown(&self, app: &App) -> Value {
         let now = self.now();
+        let is_settled = self.is_settled.load(Ordering::Acquire);
         let mut out = json!({
             "job_id": self.id, "kind": self.kind.name, "repo": self.repo.id, "kind_label": self.label_of_kind(), "also_deletes": self.also_deletes, "label": self.label,
             "mutating": self.changes, "dry": self.dry, "results": now.results, "held": now.held,
-            "target": if self.kind.name == "restore" { self.detail["target"].clone() } else { Value::Null }, "state": now.state.name(), "rc": now.code, "error": now.error,
-            "created": self.created, "started": now.started, "finished": now.finished, "total": self.steps(), "done": now.done, "errors": now.errors, "line_count": now.line_count,
+            "target": if self.kind.name == "restore" { self.detail["target"].clone() } else { Value::Null }, "state": if is_settled { now.state } else { State::Running }.name(), "rc": now.code, "error": now.error,
+            "created": self.created, "started": now.started, "finished": now.finished.filter(|_| is_settled), "total": self.steps(), "done": now.done, "errors": now.errors, "line_count": now.line_count,
             "log_path": app.shown_path(&self.log), "commands_text": self.commands, "dry_summary": now.summary, "progress_pct": now.percent, "progress_text": now.progress,
             "stop_requested": self.is_stopping(), "actor": self.actor, "elapsed": rounded(now.finished.unwrap_or_else(kopialens_state::now) - now.started.unwrap_or(self.created)),
         });
@@ -543,6 +553,7 @@ impl Jobs {
             now: Mutex::default(),
             is_stopping: AtomicBool::new(false),
             is_recorded: AtomicBool::new(false),
+            is_settled: AtomicBool::new(false),
             program: Mutex::default(),
         });
         {
@@ -1018,6 +1029,7 @@ pub fn finish(app: &Shared, job: &Arc<Job>, afterwards: Afterwards) {
         });
     }
     afterwards(app, job);
+    job.settle();
 }
 
 fn save_policy(app: &Shared, job: &Arc<Job>, write: Write, log: &mut Option<Lines>, handle: &tokio::runtime::Handle) -> (i32, String) {
