@@ -107,6 +107,7 @@
     "snapshot_progress": "panel",
     "repo_status": "auto",
     "repo_chip_click": "card",
+    "start_page": "dashboard",
     "task_view": "popup",
     "retention_chips": "kopiaui",
     "retention_chip_color": "#2563eb",

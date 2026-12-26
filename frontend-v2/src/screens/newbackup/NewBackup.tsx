@@ -9,10 +9,11 @@ import { Button, IconButton } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { ItemIcon } from "@/ui/icons/fileIcon";
 import { Loading } from "@/ui/Loading";
+import { notifyInfo } from "@/ui/notice";
 import { Note } from "@/ui/parts";
-import { choose, type SetId } from "./choices";
+import { choose, isStarted, type SetId, startOver, takeSet } from "./choices";
 import { lookAgain, placesQuery, useFolderFacts, useSystem } from "./facts";
-import { leave } from "./finish";
+import { goBack } from "./finish";
 import { Leave } from "./parts/Leave";
 import { Summary } from "./parts/Summary";
 import { setsOf, What } from "./parts/What";
@@ -96,8 +97,8 @@ function Suggestions({ plan }: { plan: Plan }) {
   return (
     <div className="mx-auto max-w-4xl space-y-3">
       <Note>{t("suggest.lead")}</Note>
-      <ul className="space-y-2">{sets.map((s, i) => <Suggestion key={s.id + s.name} repo={plan.repo} set={s} isBest={i === 0} onTake={() => choose({ folders: s.folders, taken: true })} />)}</ul>
-      <button type="button" onClick={() => choose({ folders: [], taken: true })} className="flex w-full items-center gap-3.5 rounded-lg border border-dashed border-bd p-3.5 text-left hover:bg-hover">
+      <ul className="space-y-2">{sets.map((s, i) => <Suggestion key={s.id + s.name} repo={plan.repo} set={s} isBest={i === 0} onTake={() => { takeSet(s.folders); choose({ taken: true }); }} />)}</ul>
+      <button type="button" onClick={() => choose({ taken: true })} className="flex w-full items-center gap-3.5 rounded-lg border border-dashed border-bd p-3.5 text-left hover:bg-hover">
         <span className="min-w-0 flex-1"><span className="block font-medium">{t("suggest.own")}</span><span className="block text-xs text-muted">{t("suggest.ownAbout")}</span></span><CaretRight size={14} className="text-muted" />
       </button>
     </div>
@@ -117,13 +118,15 @@ export function NewBackup({ repo }: { repo: string }) {
   const Way = WAYS[useDesign("nbway", "page")] ?? OnePage;
   useRefresh(lookAgain);
   if (!plan.isKnown) return <Loading />;
+  const clear = () => { const before = startOver(); notifyInfo(t("cleared"), { label: t("undo"), run: () => choose(before) }); };
   return (
     <div className="h-full overflow-auto" data-testid="new-backup">
       <div className="@container mx-auto max-w-6xl space-y-3 pb-4">
         <header className="flex items-center gap-2">
-          <IconButton icon={ArrowLeft} label={t("back")} onClick={() => leave(repo)} />
+          <IconButton icon={ArrowLeft} label={t("back")} data-testid="backup-back" onClick={() => goBack(repo)} />
           <h1 className="text-lg font-semibold">{plan.isFirst ? t("name.first") : t(`name.${name}`)}</h1>
-          {plan.isFirst && <span className="text-xs text-muted">{t("firstNote")}</span>}
+          {plan.isFirst && <span className="min-w-0 truncate text-xs text-muted">{t("firstNote")}</span>}
+          {isStarted(plan.choices) && <Button look="quiet" className="ml-auto" data-testid="start-over" onClick={clear}>{t("startOver")}</Button>}
         </header>
         <Way plan={plan} />
       </div>

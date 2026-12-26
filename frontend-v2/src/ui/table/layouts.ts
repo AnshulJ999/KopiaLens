@@ -37,9 +37,9 @@ export const layoutsQuery = queryOptions({
 
 // A layout changed in one window is applied in the others at once.
 const windows = new BroadcastChannel("kl-table-layouts");
-const keep = (name: string, layout: SavedLayout) =>
+const keep = (name: string, layout: SavedLayout | null) =>
   queryClient.setQueryData(layoutsQuery.queryKey, (all) => ({ ...all, [name]: layout }));
-windows.addEventListener("message", (e: MessageEvent<{ name: string; layout: SavedLayout }>) => keep(e.data.name, e.data.layout));
+windows.addEventListener("message", (e: MessageEvent<{ name: string; layout: SavedLayout | null }>) => keep(e.data.name, e.data.layout));
 
 const ALIGN = { left: "start", center: "center", right: "end" } as const;
 
@@ -102,16 +102,44 @@ export function useLayout(table: string): [SavedLayout, (change: Partial<SavedLa
   return [layoutIn(data, table), (part) => changeLayout(table, part)];
 }
 
+/** What is kept of something that isn't a table, made anew from what it is. */
+type Remake<Layout> = (now: Layout | null) => Layout | null;
+const readKept = <Layout,>(saved: SavedLayout | null | undefined): Layout | null => (saved?.version === 1 ? saved as unknown as Layout : null);
+
+const turns = new Map<string, { last: Promise<void>; waiting: number }>();
+/** One change after another, each on top of what is saved by then: another window or device may have changed it too. */
+function saveKept<Layout>(key: string, remake: Remake<Layout>): Promise<void> {
+  const turn = turns.get(key) ?? { last: Promise.resolve(), waiting: 0 };
+  turns.set(key, turn);
+  turn.waiting += 1;
+  const mine = turn.last.then(async () => {
+    try {
+      const saved = await api.get("/api/settings/tables") as Record<string, SavedLayout | null>;
+      const layout = remake(readKept<Layout>(saved[key])) as SavedLayout | null;
+      await api.post("/api/settings/table", { id: key, config: layout });
+      if (turn.waiting === 1) keep(key, layout);
+      windows.postMessage({ name: key, layout });
+    } finally {
+      turn.waiting -= 1;
+    }
+  });
+  turn.last = mine.catch(() => undefined);
+  return mine;
+}
+
+const keptAs = (name: string) => `cards:${name}`;
+/** Keeps it before anything shows it. */
+export const keepLayout = <Layout extends { version: 1 }>(name: string, layout: Layout): Promise<void> => saveKept<Layout>(keptAs(name), () => layout);
+
 /** The layout of something that isn't a table, such as a page of cards, kept in the same place. Null: as it comes. */
-export function useKeptLayout<Layout extends { version: 1 }>(name: string): [Layout | null, (next: Layout | null) => void] {
-  const key = `cards:${name}`;
+export function useKeptLayout<Layout extends { version: 1 }>(name: string): [Layout | null, (remake: Remake<Layout>) => void] {
+  const key = keptAs(name);
   const { data } = useQuery({ ...layoutsQuery, select: (all) => all[key] });
-  const change = (next: Layout | null) => {
-    const layout = next as SavedLayout | null;
-    queryClient.setQueryData(layoutsQuery.queryKey, (all) => ({ ...all, [key]: layout }));
-    api.post("/api/settings/table", { id: key, config: layout }).catch(notifyFailure);
+  const change = (remake: Remake<Layout>) => {
+    queryClient.setQueryData(layoutsQuery.queryKey, (all) => ({ ...all, [key]: remake(readKept<Layout>(all?.[key])) as SavedLayout | null }));
+    saveKept(key, remake).catch(notifyFailure);
   };
-  return [data?.version === 1 ? data as unknown as Layout : null, change];
+  return [readKept<Layout>(data), change];
 }
 
 export interface OwnTimes { table: string; column: string; name: string; as: TimeAs }

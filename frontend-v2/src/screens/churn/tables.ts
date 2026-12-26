@@ -1,14 +1,14 @@
-import { ClockCounterClockwise, Copy, Flask, Info, MagnifyingGlass, TreeStructure } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Flask, Info, MagnifyingGlass, TreeStructure } from "@phosphor-icons/react";
 import { type Action, actionFor } from "@/actions/action";
 import { excludeDelete, remove } from "@/actions/changes";
-import { copyPath, details, inSearch, openDetails } from "@/actions/files";
+import { details, inSearch, itemCopies, openDetails } from "@/actions/files";
 import type { Item } from "@/actions/holders";
 import { openTab } from "@/address/view";
 import { folderKey, folderOf } from "@/data/owners";
 import * as format from "@/format/format";
 import { simulateSource } from "@/screens/snapshots/place";
 import { say } from "@/text/text";
-import { copyText } from "@/ui/copy";
+
 import { type Column, later, NOTHING, type TableSpec, type Value } from "@/ui/table/columns";
 import type { Churn } from "./data";
 
@@ -50,7 +50,8 @@ export function folderTable(repo: string): TableSpec<FolderRow> {
   const itemOf = (row: FolderRow): Item => ({ repo, path: row.folder, folder: true, source: null });
   return {
     id: "churn-folder", rowId: (r) => r.folder, sort: { column: "bytes", descending: true }, select: "one", empty: "churn:empty", open: (row) => void openDetails(itemOf(row)),
-    actions: [details, inSearch, null, excludeDelete, remove, null, copyPath].map((a) => a && actionFor(a, itemOf)),
+    actions: [details, inSearch, null, excludeDelete, remove].map((a) => a && actionFor(a, itemOf)),
+    copy: itemCopies(itemOf),
     columns: [
       { id: "folder", title: "churn:columns.folder", card: "title", grows: true, min: 16, max: 70, cell: { kind: "name", value: (r) => r.folder, folder: () => true } },
       ...figures<FolderRow>(),
@@ -72,9 +73,8 @@ export function sourceTable(repo: string): TableSpec<SourceRow> {
       action("show-in-tree", TreeStructure, "dashboard:actions.showInTree", (row) => openTab(repo, "tree", { source: row.source })),
       action("search-source", MagnifyingGlass, "churn:actions.searchSource", search),
       action("simulate-source", Flask, "dashboard:actions.simulate", (row) => simulateSource(repo, row.source)),
-      null,
-      action("copy-source", Copy, "dashboard:actions.copySource", (row) => copyText(row.source)),
     ],
+    copy: { path: (r) => folderOf(r.source), source: (r) => r.source },
     columns: [
       { id: "source", title: "churn:columns.source", card: "title", grows: true, min: 13, max: 50, raw: (r) => r.source, cell: { kind: "path", value: (r) => r.name }, sort: { by: "value", key: (r) => folderKey(r.source) } },
       ...figures<SourceRow>(),

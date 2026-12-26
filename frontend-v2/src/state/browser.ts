@@ -7,6 +7,8 @@ type Kept = {
   /** Unsaved changes to policies (panels/policy/drafts.ts). Somebody may miss these, but they were never saved. */
   "kl-policy-drafts": Record<string, unknown>;
   "kl-jobseen": string[]; "kl-jobmode": "clean" | "raw"; "kl-indexmode": "clean" | "raw"; "kl-diffmode": "changes" | "full"; "kl-pol-rail": string; "kl-kopia-newer-seen": string; "kl-update-offered": string;
+  /** The tab that was open last, for people who want to start where they left off. */
+  "kl-last-tab": string;
   [zoomOfAWindow: `kl-zoom-${string}`]: string;
 };
 

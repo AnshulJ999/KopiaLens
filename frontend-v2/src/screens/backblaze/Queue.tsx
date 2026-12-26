@@ -17,7 +17,7 @@ import { type QueueFolder, queueQuery } from "./queries";
 const DEPTHS = ["1", "2", "3", "4", "5", "6", "7", "8"];
 
 const table: TableSpec<QueueFolder> = {
-  id: "bz-queue", rowId: (r) => r.folder, sort: { column: "bytes", descending: true }, select: "one", empty: "backblaze:empty", actions: [],
+  id: "bz-queue", rowId: (r) => r.folder, sort: { column: "bytes", descending: true }, select: "one", empty: "backblaze:empty", actions: [], copy: { path: (r) => r.folder },
   columns: [
     { id: "folder", title: "backblaze:columns.folder", card: "title", grows: true, min: 20, max: 200, cell: { kind: "path", value: (r) => r.folder } },
     { id: "files", title: "backblaze:columns.files", card: "note", cardText: (r) => filesText(r.files), cell: { kind: "count", value: (r) => r.files } },

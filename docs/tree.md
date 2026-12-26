@@ -59,7 +59,7 @@ Right-click a row:
 - **Prune versions…** on a file, or **Prune snapshots…** on a folder, removes old versions and keeps the ones you choose ([Prune versions](prune.md)).
 - **Delete from backups…** or **Delete folder from backups…** removes it from existing snapshots ([Delete from backups](delete-files.md)).
 - **Exclude & delete…** does both: no future snapshots and none of the old ones.
-- **Copy path**.
+- **Copy**: the name, the path, the source, or the whole row ([Tables](tables.md#copy-from-a-table)).
 
 To act on several rows, select them with Ctrl or Shift and right-click.
 

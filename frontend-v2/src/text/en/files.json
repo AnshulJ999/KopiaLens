@@ -17,7 +17,7 @@
   "copyPath": "Copy path",
   "copyPaths_one": "Copy {{count}} path",
   "copyPaths_other": "Copy {{count}} paths",
-  "copySource": "Copy source",
+
   "count_one": "{{shown}} file",
   "count_other": "{{shown}} files",
   "many": {

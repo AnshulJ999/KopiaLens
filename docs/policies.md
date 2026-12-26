@@ -58,8 +58,8 @@ If you leave a policy with unsaved changes, KopiaLens asks whether to save them,
 
 The same editor opens in a popup from other screens, so you don't lose your place:
 
-- **Policy** on a Dashboard row, and **Open policy** in its right-click menu.
-- **Give it its own policy…** or **Edit its policy…** in [New snapshot](new-snapshot.md).
+- **Policy** on a row in **Sources**, and **Open policy** in its right-click menu.
+- **All settings in the policy editor…** under **More settings** in [New backup](new-snapshot.md).
 - **Policy…** in the file and folder panels, and on each source under **Backed up by**.
 - **Policy…** in a row's right-click menu on the [Excluded](excluded.md) tab.
 

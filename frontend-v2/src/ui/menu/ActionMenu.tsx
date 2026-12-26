@@ -1,4 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
+import { Copy } from "@phosphor-icons/react";
+import { useTranslation } from "react-i18next";
 import { type Action, type Permissions, stateOf } from "@/actions/action";
 import { say } from "@/text/text";
 import { testId } from "@/ui/testids";
@@ -22,14 +24,19 @@ interface Props<Thing> {
   things: readonly Thing[];
   actions: readonly (Action<Thing> | null)[];
   may: Permissions;
+  /** What of them can be copied: a list of its own behind "Copy", or the whole menu where there is nothing else to do. */
+  copies?: MenuEntry[];
   /** Entries of the place it opens in, after the things' own. */
   after?: MenuEntry[];
   onClose: () => void;
 }
 
 /** The menu of one or more things, built from their actions: right-click, the menu key or "…". */
-export function ActionMenu<Thing>({ at, things, actions, may, after = [], onClose }: Props<Thing>) {
-  const entries = [...entriesOf(actions, things, may), ...after];
+export function ActionMenu<Thing>({ at, things, actions, may, copies = [], after = [], onClose }: Props<Thing>) {
+  const { t } = useTranslation("common");
+  const own = entriesOf(actions, things, may);
+  const copy: MenuEntry[] = !copies.length ? [] : own.some((e) => e !== "line") ? ["line", { id: "copy", label: t("copy"), icon: Copy, more: copies, testId: testId.action("copy") }] : [{ heading: t("copy") }, ...copies];
+  const entries = [...own, ...copy, ...after];
   const anchor = at && { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) };
   return (
     <Menu.Root open={at !== null && entries.some((e) => e !== "line")} onOpenChange={(open) => { if (!open) onClose(); }}>

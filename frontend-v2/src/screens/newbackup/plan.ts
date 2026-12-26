@@ -1,7 +1,7 @@
 import { GLOBAL } from "@/data/policies";
 import { toDate } from "@/format/format";
 import { separatorOf, withoutEnd } from "@/format/paths";
-import type { Choices, Keep, When } from "./choices";
+import { type Choices, isInside, isSame, type Keep, type When } from "./choices";
 import { type Draft, type FolderFacts, inEffect, type Measure } from "./facts";
 import { isReady, LISTS, NOW, ownId, READY, ruleOf, rulesOf, type System } from "./lists";
 
@@ -39,6 +39,10 @@ export interface Figures {
   lists: readonly ListFigure[];
   /** False where nothing can say how big a folder is. */
   isSized: boolean;
+  /** False where nothing was looked into, so an empty list wouldn't mean that nothing is there. */
+  canLook: boolean;
+  /** The folders that couldn't be looked into this time. */
+  unseen: readonly string[];
   isMeasuring: boolean;
 }
 
@@ -48,9 +52,11 @@ export const isOn = (id: string, { lists }: Pick<Choices, "lists">): boolean => 
 export function figuresOf(folders: readonly FolderFacts[], system: System, choices: Pick<Choices, "lists" | "rules">): Figures {
   const measures = folders.flatMap((f) => (f.measure ? [f.measure] : []));
   const isMeasuring = folders.some((f) => f.isMeasuring && !f.problem);
-  const canLook = measures.every((m) => m.available);
+  const unseen = folders.filter((f) => !f.problem && f.unseen !== null).map((f) => f.path);
+  const canLook = !unseen.length && measures.every((m) => m.available);
   const isSized = measures.every((m) => m.sized) && canLook;
-  const parts = measures.flatMap((m) => m.parts);
+  // Figures for some of the folders only would pass for all of them.
+  const parts = canLook ? measures.flatMap((m) => m.parts) : [];
   const sum = (wanted: (lists: readonly string[]) => boolean) => parts.reduce((all, p) => (wanted(p.lists) ? all + p.bytes : all), 0);
   const known = (of: "size" | "files"): number | null => (folders.length && folders.every((f) => f[of] !== null) ? folders.reduce((all, f) => all + (f[of] ?? 0), 0) : null);
 
@@ -61,12 +67,12 @@ export function figuresOf(folders: readonly FolderFacts[], system: System, choic
       examples: found.flatMap((f) => f.examples).toSorted((a, b) => (b.size ?? 0) - (a.size ?? 0)).slice(0, EXAMPLES),
       unread: measures.some((m) => m.unread.includes(ruleOf(id) ?? "")),
     };
-  }).filter((l) => ruleOf(l.id) !== null || (measures.length > 0 && (!canLook || (l.bytes === null ? l.count > 0 : l.bytes >= WORTH))));
+  }).filter((l) => ruleOf(l.id) !== null || ((measures.length > 0 || unseen.length > 0) && (!canLook || (l.bytes === null ? l.count > 0 : l.bytes >= WORTH))));
 
   const on = new Set([NOW, ...lists.filter((l) => l.on).map((l) => l.id)]);
   const size = known("size");
   const out = sum((all) => all.some((id) => on.has(id)));
-  return { size, files: known("files"), already: sum((all) => all.includes(NOW)), out, left: size === null || !isSized ? size : Math.max(0, size - out), lists, isSized, isMeasuring };
+  return { size, files: known("files"), already: sum((all) => all.includes(NOW)), out, left: size === null || !isSized ? size : Math.max(0, size - out), lists, isSized, isMeasuring, canLook, unseen };
 }
 
 /** kopia's fields for a schedule. `own`: a folder's own policy, which has to stop what it would inherit. */
@@ -154,8 +160,32 @@ export function writesFor(folders: readonly FolderFacts[], figures: Figures, sys
   return [...writes.values()];
 }
 
-/** The rule that keeps the repository's own folder out of a backup of the folder it lies in. */
-export function ruleFor(path: string, folder: string): string {
+/** The rule for one path in a backed-up folder, counted from there. `isFolder`: only when it is one. */
+export function ruleFor(path: string, folder: string, isFolder = true): string {
   const rest = withoutEnd(path).slice(withoutEnd(folder).length);
-  return `/${rest.split(separatorOf(folder)).filter(Boolean).join("/")}/`;
+  // A bracket in a name would stand for a choice of letters.
+  const steps = rest.split(separatorOf(folder)).filter(Boolean).map((name) => name.replace(/[\\[\]]/g, "\\$&"));
+  return `/${steps.join("/")}${isFolder ? "/" : ""}`;
+}
+
+/**
+ * What the user typed, as kopia reads rules. People paste full paths: one inside a folder that is backed
+ * up becomes the rule for it. Null for a path that no rule can name.
+ */
+export function ruleFrom(typed: string, folders: readonly string[], system: System): string | null {
+  const isFull = /^([a-z]:[\\/]|\\\\)/i.test(typed);
+  const path = isFull ? typed.replaceAll("/", "\\") : typed;
+  const folder = folders.find((f) => isInside(path, f));
+  if (folder !== undefined) return ruleFor(path, folder, /[\\/]$/.test(typed));
+  // In a rule a backslash only takes the meaning from the sign after it.
+  const isPath = isFull || (system === "windows" && /\\[^*?[\]\\!# ]/.test(typed));
+  return isPath ? null : typed;
+}
+
+/** The drive or disk a path is on, by its letter or by where it is mounted; null for a share, or where nobody can say. */
+export function driveOf(path: string, drives: readonly { path: string }[]): string | null {
+  const letter = /^[a-z]:/i.exec(path)?.[0];
+  if (letter) return letter.toUpperCase();
+  if (!path.startsWith("/")) return null;
+  return drives.map((d) => d.path).filter((d) => isSame(d, path) || isInside(path, d)).toSorted((a, b) => b.length - a.length)[0] ?? null;
 }

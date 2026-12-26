@@ -28,7 +28,7 @@ const STATES = ["all", "backed", "excluded"] as const;
 
 export const filesTable = (repo: string, v: Volumes): TableSpec<FoundFile> => ({
   id: "bz-search", rowId: (r) => r.full_path, sort: { column: "size", descending: true }, order: "given", select: "one", empty: "backblaze:empty",
-  open: (row) => showFile(repo, v, row), actions: fileActions(repo, v),
+  open: (row) => showFile(repo, v, row), actions: fileActions(repo, v), copy: { path: (r) => r.full_path },
   columns: [
     { id: "path", title: "backblaze:columns.path", card: "title", grows: true, min: 20, max: 200, sort: { by: "server", name: "path" }, cell: { kind: "path", files: true, value: (r) => r.full_path, mark: (r) => !r.excluded } },
     { id: "size", title: "backblaze:columns.size", card: "value", min: 5.5, sort: { by: "server", name: "size" }, cell: { kind: "size", value: (r) => r.size } },
@@ -40,7 +40,7 @@ export const filesTable = (repo: string, v: Volumes): TableSpec<FoundFile> => ({
 });
 
 const groupsTable = (repo: string): TableSpec<FolderGroup> => ({
-  id: "bz-folders", rowId: (r) => r.folder, sort: { column: "bytes", descending: true }, select: "one", empty: "backblaze:empty", actions: [], open: (r) => listFolder(repo, r.folder),
+  id: "bz-folders", rowId: (r) => r.folder, sort: { column: "bytes", descending: true }, select: "one", empty: "backblaze:empty", actions: [], copy: { path: (r) => r.folder }, open: (r) => listFolder(repo, r.folder),
   columns: [
     { id: "folder", title: "backblaze:columns.folder", card: "title", grows: true, min: 20, max: 200, cell: { kind: "name", value: (r) => r.folder, folder: () => true } },
     { id: "files", title: "backblaze:columns.files", card: "note", cardText: (r) => filesText(r.files), min: 7, cell: { kind: "count", value: (r) => r.files } },

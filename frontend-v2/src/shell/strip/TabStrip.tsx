@@ -66,7 +66,7 @@ export function TabStrip({ open, tabs, repos }: Props) {
   const kind = here && repoKind(here);
   const nameOf = useTabName(kind);
   const tabName = (slug: string) => nameOf(slug) + (slug === "tasks" && running ? ` (${format.count(running)})` : "");
-  const tip = (slug: string) => (kind === "backblaze" && slug !== "overview" ? undefined : t(`tabTips.${slug}` as "tabTips.dashboard"));
+  const tip = (slug: string) => (kind === "backblaze" && slug !== "dashboard" ? undefined : t(`tabTips.${slug}` as "tabTips.dashboard"));
 
   const plan = planStrip(fit, {
     tabs: tabs.map((x) => x.slug), openTab: open.tab,

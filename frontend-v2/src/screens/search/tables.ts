@@ -2,7 +2,7 @@ import { filesText } from "@/format/amounts";
 import { ArrowClockwise, ArrowSquareOut } from "@phosphor-icons/react";
 import { type Action, actionFor } from "@/actions/action";
 import { exclude, excludeDelete, prune, remove, restore } from "@/actions/changes";
-import { copyPath, copySource, details, download, inSearch, inSnapshots, inTree, itsFiles, mount, openDetails } from "@/actions/files";
+import { details, download, inSearch, inSnapshots, inTree, itemCopies, itsFiles, mount, openDetails } from "@/actions/files";
 import type { Item } from "@/actions/holders";
 import { openThing } from "@/address/panel";
 import { openTab } from "@/address/view";
@@ -82,7 +82,8 @@ export function filesTable(everyRepo: boolean, mode: FolderMode): TableSpec<Sear
     select: everyRepo ? "one" : "many",
     empty: "search:none",
     open: ({ item, elsewhere: away }) => (away ? openElsewhere(item) : void openDetails(item)),
-    actions: [elsewhere, here(details), here(itsFiles), again<SearchRow>((r) => r.frees === FAILED), here(inTree), here(inSnapshots), null, here(everywhere(restore)), here(download), here(mount), here(everywhere(exclude)), here(everywhere(prune)), null, here(everywhere(remove)), here(everywhere(excludeDelete)), null, actionFor(copyPath, itemOf), here(copySource)],
+    actions: [elsewhere, here(details), here(itsFiles), again<SearchRow>((r) => r.frees === FAILED), here(inTree), here(inSnapshots), null, here(everywhere(restore)), here(download), here(mount), here(everywhere(exclude)), here(everywhere(prune)), null, here(everywhere(remove)), here(everywhere(excludeDelete))],
+    copy: itemCopies(itemOf),
     columns,
   };
 }
@@ -95,7 +96,8 @@ export const foldersTable = (mode: FolderMode): TableSpec<FolderRow> => ({
   select: "many",
   empty: "search:noFolders",
   open: ({ item }) => void openDetails(item),
-  actions: [actionFor(details, itemOf), actionFor(itsFiles, itemOf), again<FolderRow>((r) => r.reclaimable === FAILED), ...[null, everywhere(restore), everywhere(exclude), everywhere(prune), null, everywhere(remove), everywhere(excludeDelete), null, copyPath].map((a) => a && actionFor<FolderRow, Item>(a, itemOf))],
+  actions: [actionFor(details, itemOf), actionFor(itsFiles, itemOf), again<FolderRow>((r) => r.reclaimable === FAILED), ...[null, everywhere(restore), everywhere(exclude), everywhere(prune), null, everywhere(remove), everywhere(excludeDelete)].map((a) => a && actionFor<FolderRow, Item>(a, itemOf))],
+  copy: itemCopies(itemOf),
   columns: [
     { id: "repo", title: "search:columns.repo", optional: true, sort: false, cell: { kind: "text", value: (r) => r.repoName } },
     { id: "folder", title: "search:columns.folder", card: "title", grows: true, min: 18, max: 70, cell: { kind: "name", value: (r) => r.item.path, folder: () => true, pill: ownFiles(mode) } },
@@ -128,7 +130,8 @@ export const oldVersionsTable: TableSpec<OldRow> = {
   select: "one",
   empty: "search:old.none",
   open: ({ item }) => void openDetails(item),
-  actions: [details, inSearch, null, pruneOld, null, copyPath].map((a) => a && actionFor(a, itemOf)),
+  actions: [details, inSearch, null, pruneOld].map((a) => a && actionFor(a, itemOf)),
+  copy: { path: (r) => r.full_path, source: (r) => r.source },
   columns: [
     { id: "full_path", title: "search:columns.file", card: "title", grows: true, min: 16, max: 70, cell: { kind: "name", value: (r) => r.full_path, folder: () => false } },
     { id: "source", title: "search:columns.source", max: 22, sort: { by: "value", key: (r) => folderKey(r.source) }, cell: { kind: "text", value: (r) => r.sourceName } },

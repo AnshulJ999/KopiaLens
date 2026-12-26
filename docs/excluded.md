@@ -47,10 +47,10 @@ A folder counts as backed up when only a small share of it is excluded. The shar
 Right-click a row:
 
 - **Open** a folder, or see its **Details**.
-- **Back this up…** lists the kopia command that makes a first snapshot of the folder, one for each repository. Copy the one you want and run it. To back it up from KopiaLens instead, use **New snapshot…** on the Dashboard ([New snapshot](new-snapshot.md)).
+- **Back this up…** lists the kopia command that makes a first snapshot of the folder, one for each repository. Copy the one you want and run it. To back it up from KopiaLens instead, use **New backup…** on the Dashboard ([New backup](new-snapshot.md)).
 - **Exclude…** writes an exclusion rule for something you never want backed up ([Exclude](exclude.md)).
 - **Policy…** opens the policy that rules this folder in the open repository, in a popup ([Policies](policies.md#edit-a-policy-from-other-screens)).
-- **Copy path**.
+- **Copy**: the name, the path, or the whole row ([Tables](tables.md#copy-from-a-table)).
 
 ## Limits
 

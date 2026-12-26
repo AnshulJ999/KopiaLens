@@ -1,36 +1,42 @@
-# New snapshot
+# New backup
 
-**New snapshot…** backs up any folder or file now: one you already back up, or a new one. It shows which policy will apply and estimates the size before you start. Open it from the Dashboard.
+**New backup…** starts backing up folders of this computer. You pick the folders, see what can stay out, and choose when they run and how long backups are kept. Open it from the Dashboard or from **Sources**.
 
-![Screenshot: the New snapshot panel with an estimate](images/new-snapshot.png)
+Making a backup needs the **Non-destructive** permission or higher ([Permissions](settings.md#permissions)).
 
-Taking a snapshot needs the **Non-destructive** permission or higher ([Permissions](settings.md#permissions)).
+## 1. What to back up
 
-## Take a snapshot
+Select a suggestion, such as **My files** or **My whole user folder**, or add any folder: type its path, or select **Browse…**. The path is on the computer running KopiaLens. In Docker, it's the path inside the container.
 
-1. In **Folder or file to back up**, type the path or select **Browse…**. The path is on the computer running KopiaLens. In Docker, it's the path inside the container.
-2. Check what KopiaLens found:
-   - **Source**: the source this path becomes, as `user@computer:path`.
-   - **Snapshots so far**: how many it has, or **None, this is the first**.
-   - **Policy**: which policy applies (its own, inherited from a parent folder, or the Global policy), its **Schedule**, what it **Keeps**, and how many **Exclusion rules** apply.
-3. Optional: select **Estimate size**. Kopia walks the folder and reports how much it includes and excludes, and how long the upload might take. **Stop** ends the estimate.
-4. Optional: enter a **Description**, for example `before the upgrade`.
-5. Select **Snapshot now**.
+You can pick several folders. Kopia keeps a separate backup of each. A suggestion replaces the one you picked before and keeps the folders you added yourself.
 
-The snapshot runs as a job in the [job panel](job-panel.md). Later backups of this folder follow its policy's schedule.
+## 2. What to leave out
 
-## Change the policy first
+KopiaLens looks through the folders and lists what most people leave out, with its size: temporary files, caches, developer packages, log files, and virtual machine disks. What comes back by itself is ticked. The rest is up to you.
 
-Before the first snapshot, you may want different rules for this folder: other exclusions, retention or a schedule.
+- To see what a list matches, select the arrow at its end.
+- To leave out something else, type a rule, such as `*.iso` or `/Movies/Old/`, or paste the full path of a file or folder inside the folders you picked.
+- If KopiaLens can't look into a folder, it still offers the lists, without sizes. **Try again** looks once more.
 
-- **Give it its own policy…** opens the policy editor in a popup with a new policy for this folder.
-- **Edit its policy…** opens the policy it already has.
+The rules go into the policy these folders already follow, usually the Global policy. If other backups follow the same policy, the summary says how many, and KopiaLens asks before it changes them. A folder with an exclusion list of its own would stop following the shared one, so KopiaLens doesn't make one.
 
-New snapshot stays open underneath. After you save, it shows the new policy.
+## 3. When, and how long to keep it
+
+In a repository with a schedule, new folders follow it. Pick another schedule, and only these folders get it. **How long to keep backups** works the same way.
+
+**More settings** has a description for the first backup, an exact estimate by kopia, and the policy editor.
+
+## Start it
+
+The summary shows the size, where the backup goes, and warnings: the repository is on the drive you're backing up, or there may be too little room.
+
+- **Back up now** saves your choices and starts the backup. The first one copies everything and can take hours. Later ones only copy what changed.
+- **Save only** saves without starting a backup yourself. The app that runs the backups may start a new folder at once, because kopia treats a folder without a backup as a missed one. KopiaLens says so before you confirm.
+- **Start over** clears what you chose. The arrow at the top goes back and keeps it.
 
 ## Who runs later backups
 
-Later snapshots of the folder follow its policy's schedule. They're taken by the app that runs this repository's backups: KopiaLens, or another app such as KopiaUI ([Who runs backups](backups.md#who-runs-backups)). A policy with **Manual only** in its schedule is never backed up on a schedule.
+Later backups are taken by the app that runs this repository's backups: KopiaLens, or another app such as KopiaUI ([Who runs backups](backups.md#who-runs-backups)). A folder set to **Only when I start it** is never backed up on a schedule.
 
 ## Related
 

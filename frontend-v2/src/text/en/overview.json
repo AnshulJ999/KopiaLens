@@ -1,9 +1,9 @@
 {
+  "help": "Every backup in one place, whichever repository is open. What needs you stands at the top, with a way to fix it.",
   "looking": "Checking your backups…",
   "good": "All backups are up to date",
   "first": "No backups yet",
   "firstNote": "Your backups show here once the first one has run.",
-  "firstRuns": "Your first backup is running",
   "firstRunsNote": "It can take a while. You can keep working meanwhile. Your files show here once it's done.",
   "summary": "{{folders}} in {{places}}",
   "folders_one": "{{count}} folder",
@@ -15,13 +15,14 @@
   "last": "Last backup {{when}}",
   "next": "Next {{when}}",
   "never": "No backups yet",
-  "toUpload_one": "{{count}} file to upload ({{size}})",
-  "toUpload_other": "{{count}} files to upload ({{size}})",
   "by": "by {{app}}",
   "cards": {
+    "folders": "All folders",
     "places": "Where your backups go",
     "today": "Today",
     "recent": "Lately",
+    "growth": "Growth in 7 days",
+    "health": "Maintenance and index",
     "space": "Disk space"
   },
   "state": {
@@ -32,7 +33,11 @@
     "paused": "Paused",
     "stopped": "Stopped",
     "unknown": "Can't check",
-    "uploading": "Uploading"
+    "away": "Can't be reached",
+    "behind": "No recent backup",
+    "sample": "Sample data",
+    "waiting_one": "{{count}} file waiting",
+    "waiting_other": "{{count}} files waiting"
   },
   "days": {
     "label": "Backups on {{count}} of the last {{days}} days",
@@ -69,7 +74,9 @@
     "none": "Only repositories on a drive or share of this computer show here.",
     "backups": "Backups {{size}}",
     "other": "Other files {{size}}",
-    "free": "Free {{size}}"
+    "free": "Free {{size}}",
+    "used": "Used {{size}}",
+    "reading": "Reading the sizes…"
   },
   "trouble": {
     "title_one": "{{count}} thing needs you",
@@ -86,7 +93,16 @@
     "until": "Until {{when}}.",
     "backUpNow": "Back up now",
     "show": "Show",
-    "details": "Details"
+    "details": "Details",
+    "away": "{{repo}} can't be reached. Is {{drive}} connected?",
+    "awayElsewhere": "{{repo}} can't be reached",
+    "awayNote": "Its backups wait until it is back.",
+    "behind_one": "Backblaze hasn't finished a backup for {{count}} day",
+    "behind_other": "Backblaze hasn't finished a backup for {{count}} days",
+    "behindSince": "The last one was finished {{when}}.",
+    "behindNever": "Backblaze hasn't finished a backup yet",
+    "behindNeverNote": "The first one can take weeks. Until it's done, some files have no copy.",
+    "hide": "Hide details"
   },
   "dismissed": {
     "title": "No new problems",
@@ -104,5 +120,86 @@
     "half": "Half width",
     "full": "Full width",
     "hide": "Hide this card"
+  },
+  "neverFinished": "No finished backup yet",
+  "toUpload": "{{size}} still to upload",
+  "firstBackup": {
+    "runs": "First backup running",
+    "percent": "First backup running · {{percent}}%",
+    "folders_one": "First backup running · {{done}} of {{count}} folder",
+    "folders_other": "First backup running · {{done}} of {{count}} folders"
+  },
+  "start": {
+    "title": "Getting started",
+    "hide": "Hide this",
+    "place": "Made a place for your backups",
+    "backup": "First backup",
+    "backedUp": "Made your first backup",
+    "make": "Make your first backup",
+    "makeAbout": "Pick what to back up, and when",
+    "setUp": "Set it up…",
+    "running": "Running now",
+    "percent": "{{percent}}% done",
+    "folders_one": "{{done}} of {{count}} folder done",
+    "folders_other": "{{done}} of {{count}} folders done",
+    "planned": "It starts by itself {{when}}",
+    "restore": "Try getting a file back",
+    "restoreAbout": "Two minutes, and you know it works",
+    "showMe": "Show me",
+    "second": "Keep a second copy somewhere else",
+    "secondAbout": "Another drive or the cloud, in case this one is lost",
+    "add": "Add a place…",
+    "look": "Look around",
+    "lookAbout": "Where everything is, in a minute",
+    "tour": "Take the tour"
+  },
+  "sample": "This is sample data",
+  "sampleNote": "An invented repository to look around in. Your own backups show here once you add them.",
+  "folderList": {
+    "which": "Which folders to show",
+    "all": "All {{count}}",
+    "late": "Late {{count}}",
+    "only": "In one repository only {{count}}",
+    "onlyTip": "No other repository has these folders, not even as part of a bigger one",
+    "folder": "Folder",
+    "next": "Next backup",
+    "nextIs": "next",
+    "never": "never",
+    "at": "Last backup to {{repo}}: {{when}}",
+    "missed": "The one due {{when}} didn't run",
+    "showAll": "Show all {{count}}",
+    "fewer": "Show fewer",
+    "reading": "Reading your folders…",
+    "none": "Your folders show here once the first backup is indexed."
+  },
+  "growth": {
+    "none": "Shows how much your repositories grow.",
+    "notYet": "Known after a week: KopiaLens has only just begun to note exact sizes.",
+    "unknown": "not known yet",
+    "full": "{{drive}} is full {{when}} at this pace",
+    "fullDisk": "Its disk is full {{when}} at this pace",
+    "years": "{{drive}} has room for years at this pace",
+    "yearsDisk": "Its disk has room for years at this pace",
+    "days_one": "in about {{count}} day",
+    "days_other": "in about {{count}} days",
+    "weeks_one": "in about {{count}} week",
+    "weeks_other": "in about {{count}} weeks",
+    "months_one": "in about {{count}} month",
+    "months_other": "in about {{count}} months"
+  },
+  "health": {
+    "none": "Nothing to show yet.",
+    "quick": "Quick maintenance",
+    "quickTip": "Small clean-ups of the repository, usually every hour",
+    "full": "Full maintenance",
+    "fullTip": "Frees the space of what was deleted, usually once a day",
+    "index": "Index",
+    "indexTip": "When KopiaLens last read what is new",
+    "reading": "reading…",
+    "never": "never",
+    "off": "switched off",
+    "isOff": "switched off now",
+    "failed": "failed {{when}}",
+    "notYet": "not yet"
   }
 }

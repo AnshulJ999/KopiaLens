@@ -1,4 +1,4 @@
-import { Calculator, Copy, FolderOpen, Info, Prohibit, SlidersHorizontal, UploadSimple } from "@phosphor-icons/react";
+import { Calculator, FolderOpen, Info, Prohibit, SlidersHorizontal, UploadSimple } from "@phosphor-icons/react";
 import type { Action } from "@/actions/action";
 import { separatorOf, withoutEnd } from "@/format/paths";
 import * as format from "@/format/format";
@@ -7,7 +7,7 @@ import { showBackUp } from "@/panels/excluded/BackUp";
 import { showExcludedDetails } from "@/panels/excluded/Details";
 import { showPolicyFor } from "@/panels/policy/PolicyPanel";
 import { say, type Text } from "@/text/text";
-import { copyText } from "@/ui/copy";
+
 import { type Column, NOTHING, type Pill, type TableSpec, type Tone } from "@/ui/table/columns";
 import { type BackedUpAs, countSize, type Drive, type Entry, openLocation, type Shown } from "./data";
 
@@ -81,11 +81,11 @@ export function excludedTable({ repo, drives, scanning }: { repo: string; drives
     id: "exclude", icon: Prohibit, label: () => ({ key: "files:exclude" }), blocked: wholeDrive, run: one((row) => showExclude(repo, [{ path: row.backupPath, folder: row.folder, source: null }])),
   };
   const policy: Action<Row> = { id: "policy", icon: SlidersHorizontal, label: () => ({ key: "excluded:actions.policy" }), run: one((row) => showPolicyFor(repo, null, row.backupPath)) };
-  const copy: Action<Row> = { id: "copy-path", icon: Copy, label: () => ({ key: "files:copyPath" }), run: one((row) => copyText(row.path)) };
+
   return {
     // Drives keep their order by name whatever the folders are sorted by.
     id: drives ? "excluded-locations" : "excluded", rowId: (r) => r.path, sort: drives ? { column: "name", descending: false } : { column: "excluded", descending: true }, select: "one", empty: "excluded:empty",
-    open: (row) => { if (row.folder) openLocation(repo, row.path); }, actions: [open, details, countIt, null, backUp, exclude, policy, null, copy],
+    open: (row) => { if (row.folder) openLocation(repo, row.path); }, actions: [open, details, countIt, null, backUp, exclude, policy], copy: { path: (r) => r.path },
     columns: [
       { id: "name", title: "excluded:columns.name", card: "title", grows: true, min: 15, max: 70, cell: { kind: "name", value: (r) => r.name, folder: (r) => r.folder, note: (r) => r.as && asText(r.as) } },
       { id: "status", title: "excluded:columns.status", card: "note", cell: { kind: "pills", value: (r) => [statusPill(r.status)] }, sort: { by: "value", key: (r) => r.status } },

@@ -1,7 +1,7 @@
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { changeView, useView } from "@/address/view";
+import { useView } from "@/address/view";
 import { appQuery } from "@/data/app";
 import { mountsQuery } from "@/data/mounts";
 import { usePermissions } from "@/data/permissions";
@@ -31,8 +31,7 @@ const STATUSES = ["all", "running", "failed"] as const;
 const AGAIN = 5000;
 
 interface Row extends Task, ReturnType<typeof figuresOf> {
-  /** The repository whose tab this is; a task can be of another one. */
-  tab: string;
+  open: () => void;
   what: string;
   repoName: string;
   seconds: number | null;
@@ -43,7 +42,7 @@ const orNothing = (value: number) => value || NOTHING;
 
 const tasksTable: TableSpec<Row> = {
   id: "tasks", rowId: (r) => r.id, sort: { column: "start", descending: true }, select: "one", empty: "tasks:none", actions: [],
-  open: (r) => changeView(r.tab, "tasks", TASKS, { task: r.id }),
+  open: (r) => r.open(),
   columns: [
     { id: "start", title: "tasks:columns.started", card: "note", cell: { kind: "time", value: (r) => r.start } },
     { id: "status", title: "tasks:columns.status", card: "value", min: 7, sort: { by: "value", key: (r) => r.status },
@@ -60,13 +59,20 @@ const tasksTable: TableSpec<Row> = {
   ],
 };
 
-/** Backups, maintenance and KopiaLens's own jobs, of every repository. */
+type View = typeof TASKS;
+
+/** The tab. What it shows is kept in the address. */
 export function Tasks({ repo }: { repo: string }) {
+  const [view, change] = useView(repo, "tasks", TASKS);
+  return <TaskList repo={repo} view={view} change={change} />;
+}
+
+/** Backups, maintenance and KopiaLens's own jobs, of every repository. `named`: its window says already what it is. */
+export function TaskList({ repo, view, change, named }: { repo: string; view: View; change: (part: Partial<View>) => void; named?: boolean }) {
   const { t } = useTranslation(["tasks", "shell"]);
   const phone = useIsPhone();
   const may = usePermissions(repo);
   const label = useRepoLabel();
-  const [view, change] = useView(repo, "tasks", TASKS);
 
   const now = useNow(AGAIN);
   const hideRoutine = usePref("task_hide_routine") !== false;
@@ -84,7 +90,7 @@ export function Tasks({ repo }: { repo: string }) {
   const fits = (task: Task) => (!view.of || task.repo === view.of) && (!view.kind || task.kind === view.kind)
     && (status === "all" || (status === "failed" ? ["failed", "warning", "interrupted"].includes(task.status) : task.status === "running"))
     && (!hideRoutine || !task.routine || task.id === view.task) && (!text || `${task.description} ${task.error}`.toLowerCase().includes(text));
-  const rows = data.tasks.filter(fits).map((task): Row => ({ ...task, ...figuresOf(task), tab: repo, what: whatOf(task), repoName: label(task.repo), seconds: secondsOf(task, now), percent: progressOf(task, now).percent }));
+  const rows = data.tasks.filter(fits).map((task): Row => ({ ...task, ...figuresOf(task), open: () => change({ task: task.id }), what: whatOf(task), repoName: label(task.repo), seconds: secondsOf(task, now), percent: progressOf(task, now).percent }));
   const kinds = [...new Set(data.tasks.map((task) => task.kind).filter(Boolean))].toSorted();
   const refresh = async () => {
     setAsked(true);
@@ -93,7 +99,7 @@ export function Tasks({ repo }: { repo: string }) {
   };
   const kept = data.history_days ? t("tasks:kept", { count: data.history_days }) : "";
   const items: ToolItem[] = [
-    ...(phone ? [] : [{ id: "title", node: <h1 className="shrink-0 text-sm font-medium">{t("shell:tabs.tasks")}</h1> }]),
+    ...(phone || named ? [] : [{ id: "title", node: <h1 className="shrink-0 text-sm font-medium">{t("shell:tabs.tasks")}</h1> }]),
     { id: "status", choice: t("tasks:columns.status"), beside: true, testId: "tasks-status", value: status, choices: STATUSES.map((id) => ({ id, label: t(`tasks:show.${id}`) })), onChoose: (id) => change({ status: id }) },
     { id: "kind", choice: t("tasks:columns.kind"), testId: "tasks-kind", leaves: 4, value: view.kind, choices: [{ id: "", label: t("tasks:everyKind") }, ...kinds.map((id) => ({ id, label: id }))], onChoose: (kind) => change({ kind }) },
     { id: "of", choice: t("tasks:columns.repository"), testId: "tasks-repo", leaves: 3, value: view.of, choices: [{ id: "", label: t("tasks:everyRepo") }, ...repos.map((r) => ({ id: r.id, label: r.name }))], onChoose: (of) => change({ of }) },

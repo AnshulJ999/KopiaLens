@@ -91,7 +91,7 @@ function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
     <div className="py-2 first:pt-0 last:pb-0" data-field={`repo-${f.repo}`}>
       <p className="font-medium" translate="no">{f.name}</p>
       <p className="mt-0.5 text-xs text-muted">
-        {f.last_index && !f.running ? t("status.indexed", { when: format.ago(f.last_index) }) : age(f)}
+        {f.last_index && !f.running ? t("status.indexed", { when: format.ago(f.last_index) }) : f.last_index || f.running || f.via_server || f.waiting_for_scan ? age(f) : t("index.never")}
         {f.pending && ` · ${t("status.queued")}`}
       </p>
       {f.kind !== "backblaze" && <BackupsLine repo={f.repo} />}

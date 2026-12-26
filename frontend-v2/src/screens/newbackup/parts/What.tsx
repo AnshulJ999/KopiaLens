@@ -11,7 +11,8 @@ import { Button, IconButton } from "@/ui/Button";
 import { ItemIcon } from "@/ui/icons/fileIcon";
 import { Callout, Input, Note } from "@/ui/parts";
 import { pickFolder } from "@/ui/pickFolder";
-import { addFolder, choose, dropFolder, isInside, isSame, isSet, type SetId } from "../choices";
+import { Whole } from "@/ui/Whole";
+import { addFolder, choose, dropFolder, isInside, isSame, isTaken, type SetId, takeSet } from "../choices";
 import { type FolderFacts, type Places, placesQuery, useSystem } from "../facts";
 import { ruleFor } from "../plan";
 import type { Plan } from "../usePlan";
@@ -43,7 +44,7 @@ function Folder({ folder, places }: { folder: FolderFacts; places: Places | unde
     <li data-testid="backup-folder" className="flex items-center gap-2.5 border-b border-bd-soft px-3 py-1.5 text-sm last:border-b-0">
       <ItemIcon path={path} folder />
       <span className="min-w-0 flex-1">
-        {name && <span className="mr-2 font-medium">{name}</span>}<span translate="no" className={name ? "text-xs break-all text-muted phone:block" : "font-medium break-all"}>{path}</span>
+        {name && <span className="mr-2 font-medium">{name}</span>}<span translate="no"><Whole className={name ? "text-xs text-muted phone:block" : "font-medium"}>{path}</Whole></span>
         {problem ? <span role="alert" className="block text-xs text-danger">{problem}</span>
           : snapshots > 0 ? <span className="block text-xs text-muted">{t("newbackup:what.here", { count: snapshots })}</span>
             : within !== null && <span className="block text-xs text-muted">{t("newbackup:what.within", { folder: within })}</span>}
@@ -77,7 +78,7 @@ export function What({ repo, folders, choices }: Plan) {
     <div className="space-y-2.5">
       <div className="flex flex-wrap gap-1.5">
         {setsOf(places).map((s) => (
-          <Pick key={s.id + s.name} on={isSet(choices.folders, s.folders)} data-testid={`set-${s.id}`} title={t(`newbackup:what.about.${s.id}`, { path: s.name })} onClick={() => { setProblem(""); choose({ folders: s.folders }); }}>
+          <Pick key={s.id + s.name} on={isTaken(choices, s.folders)} data-testid={`set-${s.id}`} title={t(`newbackup:what.about.${s.id}`, { path: s.name })} onClick={() => { const outer = takeSet(s.folders); setProblem(outer ? t("newbackup:what.covered", { folder: outer }) : ""); }}>
             {t(`newbackup:what.set.${s.id}`, { path: s.name })}
           </Pick>
         ))}

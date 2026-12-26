@@ -7,6 +7,7 @@ import "./index.css";
 import "./text/i18n";
 import { router } from "./address/router";
 import { queryClient } from "./data/client";
+import { followAddons } from "./look/addons";
 import { askedDocs } from "./panels/help/openDocs";
 import { startDesktop } from "./shell/desktop";
 import { Starting } from "./shell/Starting";
@@ -24,6 +25,7 @@ window.addEventListener("vite:preloadError", (event) => {
 });
 
 startDesktop();
+followAddons();
 const docs = askedDocs();
 
 createRoot(document.getElementById("root")!).render(

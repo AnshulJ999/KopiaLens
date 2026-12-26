@@ -12,10 +12,12 @@ import { placesQuery } from "@/screens/newbackup/facts";
 import { startBackups } from "@/screens/newbackup/finish";
 import { Leave } from "@/screens/newbackup/parts/Leave";
 import { setsOf, What } from "@/screens/newbackup/parts/What";
-import { When } from "@/screens/newbackup/parts/When";
+import { Warnings } from "@/screens/newbackup/parts/Warnings";
+import { useRuns, When } from "@/screens/newbackup/parts/When";
 import { usePlan } from "@/screens/newbackup/usePlan";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
+import { Note } from "@/ui/parts";
 import { Summary, useEngines } from "./Finish";
 import { Page, Space } from "./parts";
 import { goOn, goTo, useSetup } from "./state";
@@ -54,6 +56,7 @@ export function FirstBackup({ repo }: { repo: Repo }) {
         <Button look="primary" data-testid="setup-next" disabled={!hasFolders || (isLast && !plan.isReady)} onClick={() => { if (!isLast) return setAt(at + 1); set({ firstLater: false }); goOn("start"); }}>{t("setup:continue")}</Button>
       </>}>
       {shown.map(([id, Body]) => <section key={id} className="@container space-y-2" data-testid={`part-${id}`}><h2 className="font-medium">{t(`newbackup:part.${id}`)}</h2><Body {...plan} /></section>)}
+      {hasFolders && <div className="space-y-2"><Warnings plan={plan} />{isLast && <Note>{t("setup:first.note")}</Note>}</div>}
     </Page>
   );
 }
@@ -65,11 +68,12 @@ export function FirstSummary({ repo }: { repo: Repo }) {
   const { data: byServer = false } = useQuery({ ...engineQuery, select: (s) => runsHere(s.repos.find((r) => r.repo === repo.id)) });
   const { left, out } = plan.figures;
   const { when, keep, choices, folders, isReady } = plan;
+  const runsWhen = useRuns();
   const size = left === null ? "" : ` (${format.size(left)})`;
-  const runs = when === "follow" ? t("setup:first.follows") : when === "day" || when === "week" ? t(`newbackup:runs.${when}`, { time: choices.time }) : t(`newbackup:runs.${when}`);
+  const runs = when === "follow" ? t("setup:first.follows") : runsWhen(when, choices);
   return (
     <Summary first={{
-      isReady, start: () => startBackups(plan, byServer),
+      isReady, start: () => startBackups(plan, byServer), warnings: <Warnings plan={plan} />,
       rows: [
         [t("setup:first.backsUp"), folders.map((f) => nameOf(f.path) || f.path).join(", ") + size],
         ...(out > 0 ? [[t("setup:first.leavesOut"), format.size(out)] as const] : []),

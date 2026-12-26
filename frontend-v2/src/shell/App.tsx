@@ -78,7 +78,7 @@ export function App() {
             </div>
           )}
           <main className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 phone:px-3">
-            <Banners open={repo} />
+            <Banners open={repo} hasAlerts={tab === "dashboard"} />
             <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, rowHeight, icons])} open={{ repo: repo.id, tab }} tabs={tabs} />}</div>
           </main>
           {phone && <BottomBar tabs={tabs} open={repo} />}

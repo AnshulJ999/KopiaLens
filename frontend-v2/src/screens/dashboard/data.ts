@@ -42,6 +42,8 @@ const SOON = 2000;
 const TRIES = 10;
 /** After this long without a try, waiting for new figures starts over. */
 const OVER = 60_000;
+/** How soon a repository that couldn't be read is tried again. */
+const AGAIN = 60_000;
 const waits = new Map<string, { from: number; last: number }>();
 
 /** Asks again soon while new figures are being worked out, a few times for each such wait. */
@@ -62,8 +64,8 @@ function untilNew(repo: string, { data, dataUpdateCount }: Loads): number | fals
 export const dashboardQuery = (repo: string, every = 0) => queryOptions({
   queryKey: repoKey("dashboard", repo),
   queryFn: ({ signal }) => ask(repo, false, signal),
-  // Older figures show at once, and the new ones as soon as they are ready.
-  refetchInterval: ({ state }) => untilNew(repo, state) || (every > 0 && every * 1000),
+  // Older figures show at once, and the new ones as soon as they are ready. A repository whose drive was away comes back by itself.
+  refetchInterval: ({ state }) => (state.status === "error" ? AGAIN : untilNew(repo, state) || (every > 0 && every * 1000)),
 });
 
 /** Reads kopia's snapshot list again and works the figures out anew. */

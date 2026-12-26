@@ -52,7 +52,7 @@ Click a row to select it. Hold Ctrl or Shift to select several. Right-click open
 | Pin or unpin | Select one or more, right-click and select **Pin…** or **Unpin**. The default pin name is `do-not-delete`. **Rename pin…** renames it on every selected snapshot |
 | Delete | Select one or more and select **Delete snapshot…** at the top right ([Deleting snapshots and sources](delete-snapshots.md)) |
 | Try a retention policy | Select **Simulate retention…** ([Simulate](simulate.md)) |
-| Copy IDs | Right-click and select **Copy snapshot ID** |
+| Copy IDs | Right-click and select **Copy → Snapshot ID** |
 | Look inside a snapshot behind a kopia server | Double-click it, or right-click it and select **Browse files** |
 
 Kopia saves a pinned or re-described snapshot under a new ID. KopiaLens reloads the list afterwards.

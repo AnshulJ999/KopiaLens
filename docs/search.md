@@ -89,9 +89,9 @@ In **Folders** view, these filters apply:
 
 ## What you can do
 
-Right-click a file for **Details** ([File panel](file-panel.md)), **Show in Tree**, **Show source in Snapshots**, **Restore…**, **Download**, **Mount** (latest), **Exclude…**, **Prune versions…**, **Delete from backups…**, **Exclude & delete…**, **Copy path** and **Copy source**.
+Right-click a file for **Details** ([File panel](file-panel.md)), **Show in Tree**, **Show source in Snapshots**, **Restore…**, **Download**, **Mount** (latest), **Exclude…**, **Prune versions…**, **Delete from backups…**, **Exclude & delete…**, and **Copy**.
 
-Right-click a folder for **Details** ([Folder panel](folder-panel.md)), **Show its files**, **Work out reclaimable space again**, **Restore…**, **Exclude…**, **Prune snapshots…**, **Delete folder from backups…** and **Copy path**.
+Right-click a folder for **Details** ([Folder panel](folder-panel.md)), **Show its files**, **Work out reclaimable space again**, **Restore…**, **Exclude…**, **Prune snapshots…**, **Delete folder from backups…**, and **Copy**.
 
 To act on several rows, select them with Ctrl or Shift and right-click.
 

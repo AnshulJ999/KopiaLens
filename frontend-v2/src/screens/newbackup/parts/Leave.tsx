@@ -11,9 +11,9 @@ import { cn } from "@/ui/cn";
 import { Fold } from "@/ui/Fold";
 import { Input, Note } from "@/ui/parts";
 import { choose, useChoices } from "../choices";
-import { useSystem } from "../facts";
+import { lookAgain, useSystem } from "../facts";
 import { isReady, READY, ruleOf, rulesOf } from "../lists";
-import type { ListFigure } from "../plan";
+import { type ListFigure, ruleFrom } from "../plan";
 import type { Plan } from "../usePlan";
 
 const LINK = "tap underline underline-offset-2 hover:text-fg";
@@ -65,13 +65,16 @@ export function Leave({ repo, folders, figures, choices, isFirst }: Plan) {
   const { t } = useTranslation("newbackup");
   const policyName = usePolicyName(repo);
   const tiles = useDesign<"rows" | "tiles">("nblists", "rows") === "tiles";
+  const system = useSystem();
   const [typed, setTyped] = useState("");
-  const { lists, already, isMeasuring, isSized } = figures;
+  const [isWrong, setIsWrong] = useState(false);
+  const { lists, already, isMeasuring, isSized, canLook, unseen } = figures;
   const from = [...new Set(folders.map((f) => f.rulesFrom))];
   const [only] = from;
-  const canLook = folders.some((f) => f.measure?.available);
   const add = () => {
-    const rule = typed.trim();
+    const text = typed.trim();
+    const rule = text && ruleFrom(text, choices.folders, system);
+    if (rule === null) return setIsWrong(true);
     if (rule && !choices.rules.includes(rule)) choose({ rules: [...choices.rules, rule] });
     setTyped("");
   };
@@ -89,13 +92,15 @@ export function Leave({ repo, folders, figures, choices, isFirst }: Plan) {
         ? <ul className={cn(tiles ? "grid gap-2 @xl:grid-cols-2" : "rounded-md border border-bd", isMeasuring && "kl-waiting")}>
           {lists.map((l) => <ListLine key={l.id} list={l} tile={tiles} onDrop={ruleOf(l.id) === null ? undefined : () => choose({ rules: choices.rules.filter((r) => r !== ruleOf(l.id)) })} />)}
         </ul>
-        : !isMeasuring && <Note>{t("leave.nothing")}</Note>}
+        : !isMeasuring && canLook && folders.some((f) => f.measure) && <Note>{t("leave.nothing")}</Note>}
       {isMeasuring && <Note className="flex items-center gap-2" data-testid="measuring"><CircleNotch size={14} className="animate-spin" />{t("leave.looking")}</Note>}
-      {!isMeasuring && !isSized && <Note>{t("leave.noSizes")} <button type="button" className={LINK} onClick={() => openSettings("diskscan")}>{t("leave.turnOn")}</button></Note>}
+      {!isMeasuring && unseen.length > 0 && <Note role="alert" data-testid="unseen" className="text-warn">{t("leave.unseen", { folders: unseen.join(", ") })} <button type="button" className={LINK} onClick={() => void lookAgain()}>{t("leave.again")}</button></Note>}
+      {!isMeasuring && !isSized && !unseen.length && <Note>{t("leave.noSizes")} <button type="button" className={LINK} onClick={() => openSettings("diskscan")}>{t("leave.turnOn")}</button></Note>}
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <Input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={t("leave.ownLabel")} placeholder={t("leave.ownHint")} data-testid="own-rule" spellCheck={false} className="h-8 max-w-sm font-mono" />
+        <Input value={typed} onChange={(e) => { setTyped(e.target.value); setIsWrong(false); }} aria-invalid={isWrong || undefined} aria-label={t("leave.ownLabel")} placeholder={t("leave.ownHint")} data-testid="own-rule" spellCheck={false} className="h-8 max-w-sm font-mono" />
         <Button type="submit" disabled={!typed.trim()} className="h-8 phone:h-10">{t("leave.add")}</Button>
       </form>
+      {isWrong && <Note role="alert" className="text-danger">{t("leave.wrong")}</Note>}
     </div>
   );
 }

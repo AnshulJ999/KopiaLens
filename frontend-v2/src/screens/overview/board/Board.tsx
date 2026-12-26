@@ -31,10 +31,10 @@ export function Board({ name, cards, arranging, onDone }: { name: string; cards:
   const [layout, keep] = useKeptLayout<BoardLayout>(name);
   const [drag, setDrag] = useState<{ id: string; over: string } | null>(null);
   const placed = arranged(cards, layout);
-  const change = (part: Partial<BoardLayout>) => glide(() => keep({ ...layout, version: 1, ...part }));
-  const show = (id: string, shown: boolean) => change({ shown: { ...layout?.shown, [id]: shown } });
+  const change = (part: (now: BoardLayout | null) => Partial<BoardLayout>) => glide(() => keep((now) => ({ ...now, version: 1, ...part(now) })));
+  const show = (id: string, shown: boolean) => change((now) => ({ shown: { ...now?.shown, [id]: shown } }));
   const drop = () => {
-    if (drag && drag.id !== drag.over) change({ order: moved(placed.map((c) => c.id), drag.id, drag.over) });
+    if (drag && drag.id !== drag.over) change((now) => ({ order: moved(arranged(cards, now).map((c) => c.id), drag.id, drag.over) }));
     setDrag(null);
   };
   const seen = placed.filter((c) => c.shown);
@@ -48,7 +48,7 @@ export function Board({ name, cards, arranging, onDone }: { name: string; cards:
           <span className="text-xs text-muted touch:hidden">{t("overview:arrange.hint")}</span>
           {left.map(({ id }) => <Button key={id} icon={Plus} title={t("overview:arrange.add")} onClick={() => show(id, true)}>{titleOf(id)}</Button>)}
           <span className="flex-1" />
-          <Button look="quiet" disabled={!layout} onClick={() => glide(() => keep(null))}>{t("overview:arrange.reset")}</Button>
+          <Button look="quiet" disabled={!layout} onClick={() => glide(() => keep(() => null))}>{t("overview:arrange.reset")}</Button>
           <Button look="primary" data-testid="arrange-done" onClick={onDone}>{t("common:done")}</Button>
         </div>
       )}
@@ -69,9 +69,9 @@ export function Board({ name, cards, arranging, onDone }: { name: string; cards:
                 {card.note && <span className="min-w-0 truncate text-xs text-muted">{card.note}</span>}
                 {arranging && (
                   <span className="ml-auto flex">
-                    <IconButton icon={ArrowUp} label={t("overview:arrange.earlier")} disabled={i === 0} onClick={() => change({ order: stepped(placed, id, -1) })} />
-                    <IconButton icon={ArrowDown} label={t("overview:arrange.later")} disabled={i === seen.length - 1} onClick={() => change({ order: stepped(placed, id, 1) })} />
-                    <IconButton icon={wide ? ArrowsInLineHorizontal : ArrowsOutLineHorizontal} label={t(wide ? "overview:arrange.half" : "overview:arrange.full")} className="hidden @3xl:inline-flex" onClick={() => change({ wide: { ...layout?.wide, [id]: !wide } })} />
+                    <IconButton icon={ArrowUp} label={t("overview:arrange.earlier")} disabled={i === 0} onClick={() => change((now) => ({ order: stepped(arranged(cards, now), id, -1) }))} />
+                    <IconButton icon={ArrowDown} label={t("overview:arrange.later")} disabled={i === seen.length - 1} onClick={() => change((now) => ({ order: stepped(arranged(cards, now), id, 1) }))} />
+                    <IconButton icon={wide ? ArrowsInLineHorizontal : ArrowsOutLineHorizontal} label={t(wide ? "overview:arrange.half" : "overview:arrange.full")} className="hidden @3xl:inline-flex" onClick={() => change((now) => ({ wide: { ...now?.wide, [id]: !wide } }))} />
                     <IconButton icon={X} label={t("overview:arrange.hide")} onClick={() => show(id, false)} />
                   </span>
                 )}

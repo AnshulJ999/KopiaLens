@@ -56,12 +56,18 @@ Click a row, or move into the table with Tab. Then:
 | Ctrl+A | Selects every row, where you can select several |
 | Esc | Clears the selection |
 
+## Copy from a table
+
+Right-click a row and choose **Copy**: its **Name**, **Path**, **Source**, or the whole **Row**. A copied row has the columns you see and pastes into a spreadsheet as columns. With several rows selected, it copies all of them.
+
+**Ctrl+C** copies the paths of the selected rows, or the whole rows in a table without paths. Text you highlighted by dragging is copied instead.
+
 ## Rows per page
 
-The Dashboard shows every source by default. For a repository with many sources, choose **Rows per page** in the Dashboard's **…** menu: **All**, **25**, **50** or **100**.
+**Sources** shows every source by default. For a repository with many sources, choose **Rows per page** in its **…** menu: **All**, **25**, **50** or **100**.
 
 ## Related
 
 - [Settings](settings.md#appearance): **Table alignment**, **Density** and the other display choices.
 - [KopiaLens on a phone or tablet](phone.md): lists as cards on a small screen.
-- [Dashboard](dashboard.md)
+- [Sources](sources.md)

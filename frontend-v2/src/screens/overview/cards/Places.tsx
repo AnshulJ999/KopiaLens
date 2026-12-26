@@ -1,27 +1,40 @@
 import { CheckCircle, CircleNotch, Cloud, Database, Pause, Warning } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { tableOf } from "@/address/places";
 import { TabLink } from "@/address/TabLink";
 import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { cn } from "@/ui/cn";
-import type { BackupPlace } from "../facts/places";
+import type { BackupPlace, FirstBackup } from "../facts/places";
+import { isBehind } from "../facts/troubles";
 import { DAYS, dayStart, type Run } from "../facts/runs";
 import type { CardProps } from "./cards";
 
 const PILL = "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-(length:--fs-xs) whitespace-nowrap";
 
-/** How a place is doing, in a word or two. */
-function State({ place }: { place: BackupPlace }) {
+/** How far a first backup is: a share of the only folder, or how many of them are done. */
+export function useFirstWords(): (first: FirstBackup) => string {
   const { t } = useTranslation("overview");
-  const { engine, late, failed, uploading, last } = place;
+  return ({ done, total, percent }) => (total > 1 ? t("firstBackup.folders", { done, count: total }) : percent === null ? t("firstBackup.runs") : t("firstBackup.percent", { percent }));
+}
+
+/** How a place is doing, in a word or two. */
+function State({ place, now }: { place: BackupPlace; now: number }) {
+  const { t } = useTranslation("overview");
+  const firstWords = useFirstWords();
+  const { engine, late, failed, away, uploading, last, first, demo, isLoading } = place;
   const mine = engine?.choice === "kopialens";
+  if (demo) return <span className={cn(PILL, "border-bd text-muted")}>{t("state.sample")}</span>;
+  if (away !== null) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.away")}</span>;
   if (mine && !engine.until_restart && (engine.state === "blocked" || engine.state === "failed")) return <span className={cn(PILL, "border-danger-bd bg-danger-bg text-danger")}><Warning size={12} />{t("state.stopped")}</span>;
   if (failed) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.unknown")}</span>;
+  if (first) return <span className={cn(PILL, "border-bd text-muted")}><CircleNotch size={12} className="animate-spin" />{firstWords(first)}</span>;
   if (engine?.state === "paused") return <span className={cn(PILL, "border-warn-bd text-warn")}><Pause size={12} weight="bold" />{t("state.paused")}</span>;
   if (engine?.state === "maintenance") return <span className={cn(PILL, "border-bd text-muted")}><Pause size={12} />{t("state.maintenance")}</span>;
   if (late.length) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.late", { count: late.length })}</span>;
-  if (uploading) return <span className={cn(PILL, "border-bd text-muted")}><CircleNotch size={12} />{t("state.uploading")}</span>;
+  if (!isLoading && isBehind(place, now)) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.behind")}</span>;
+  if (uploading) return <span className={cn(PILL, "border-bd text-muted")}>{t("state.waiting", { count: uploading.files })}</span>;
   return last && <span className={cn(PILL, "border-ok-bd bg-ok-bg text-ok")}><CheckCircle size={12} />{t("state.fine")}</span>;
 }
 
@@ -48,12 +61,14 @@ const APPS = ["kopiaui", "blinkdisk", "kopia", "kopialens"] as const;
 /** What the card and the row say alike. */
 function useWords(place: BackupPlace, now: number) {
   const { t } = useTranslation(["overview", "backups"]);
-  const { last, next, uploading, sources, drives, kind } = place;
+  const { last, next, uploading, sources, drives, kind, isLoading, first } = place;
+  // An empty list says that nothing was backed up; one that couldn't be read says nothing.
+  const isEmpty = !isLoading && place.failed === null && place.away === null;
   const app = APPS.find((a) => a === by(place));
   return {
     what: kind === "backblaze" ? drives !== null && t("overview:drives", { count: drives }) : sources && t("overview:folders", { count: sources.length }),
-    last: last ? t("overview:last", { when: format.ago(last / 1000, now) }) : !place.isLoading && t("overview:never"),
-    next: uploading ? t("overview:toUpload", { count: uploading.files, size: format.size(uploading.bytes) }) : next ? t("overview:next", { when: format.ago(next / 1000, now) }) : null,
+    last: first ? null : last ? t("overview:last", { when: format.ago(last / 1000, now) }) : isEmpty && t(kind === "backblaze" ? "overview:neverFinished" : "overview:never"),
+    next: uploading ? t("overview:toUpload", { size: format.size(uploading.bytes) }) : next ? t("overview:next", { when: format.ago(next / 1000, now) }) : null,
     by: app && t("overview:by", { app: t(`backups:app.${app}`) }),
   };
 }
@@ -79,10 +94,10 @@ function PlaceCard({ place, runs, now }: { place: BackupPlace; runs: readonly Ru
   const { t } = useTranslation("overview");
   const words = useWords(place, now);
   return (
-    <TabLink repo={place.id} tab="dashboard" data-testid={`place-${place.id}`}
+    <TabLink repo={place.id} tab={tableOf(place.kind)} data-testid={`place-${place.id}`}
       className={cn("tap flex min-w-0 flex-col gap-1.5 rounded-md border border-bd-soft bg-canvas p-3 text-left hover:border-bd hover:bg-hover", place.isLoading && "opacity-60")}>
       <span className="flex items-center gap-2"><KindIcon place={place} /><b className="min-w-0 flex-1 truncate font-semibold" title={place.name} translate="no">{place.name}</b></span>
-      <span className="flex min-h-5 items-center gap-2 text-xs text-muted"><State place={place} /><span className="min-w-0 truncate" title={place.where ?? undefined}><Dotted parts={[words.what, place.where && <span translate="no">{place.where}</span>]} /></span></span>
+      <span className="flex min-h-5 items-center gap-2 text-xs text-muted"><State place={place} now={now} /><span className="min-w-0 truncate phone:[overflow-wrap:anywhere] phone:whitespace-normal" title={place.where ?? undefined}><Dotted parts={[words.what, place.where && <span translate="no">{place.where}</span>]} /></span></span>
       <span className="mt-0.5 flex items-end justify-between gap-2">
         {place.kind === "kopia" ? <Days runs={runs} now={now} /> : <span />}
         {place.held !== null && <b className="text-lg leading-none font-semibold tabular-nums">{format.size(place.held)}</b>}
@@ -97,18 +112,18 @@ function PlaceCard({ place, runs, now }: { place: BackupPlace; runs: readonly Ru
 function PlaceRow({ place, runs, now }: { place: BackupPlace; runs: readonly Run[] | undefined; now: number }) {
   const words = useWords(place, now);
   return (
-    <TabLink repo={place.id} tab="dashboard" data-testid={`place-${place.id}`} className="tap flex items-center gap-3 border-b border-bd-soft px-1 py-2 last:border-b-0 hover:bg-hover">
+    <TabLink repo={place.id} tab={tableOf(place.kind)} data-testid={`place-${place.id}`} className="tap flex items-center gap-3 border-b border-bd-soft px-1 py-2 last:border-b-0 hover:bg-hover">
       <KindIcon place={place} />
       <span className="min-w-0 flex-1"><b className="block truncate font-medium" translate="no">{place.name}</b><span className="block truncate text-xs text-muted"><Dotted parts={[words.last, words.next]} /></span></span>
       {place.kind === "kopia" && <span className="phone:hidden"><Days runs={runs} now={now} /></span>}
       <span className="w-20 shrink-0 text-right text-sm tabular-nums">{place.held !== null && format.size(place.held)}</span>
-      <span className="flex w-24 shrink-0 justify-end"><State place={place} /></span>
+      <span className="flex min-w-24 shrink-0 justify-end"><State place={place} now={now} /></span>
     </TabLink>
   );
 }
 
 /** Every place backups go to, each leading to what is backed up there. */
-export function Places({ places, runs, now }: CardProps) {
+export function Places({ all: places, runs, now }: CardProps) {
   const as = useDesign<"cards" | "rows">("dashplaces", "cards");
   const all = places.map((place) => ({ place, runs: runs.get(place.id), now }));
   if (as === "rows") return <div>{all.map((p) => <PlaceRow key={p.place.id} {...p} />)}</div>;

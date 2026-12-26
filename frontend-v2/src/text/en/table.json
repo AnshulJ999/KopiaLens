@@ -60,5 +60,21 @@
     "widthNote": "Fit to contents makes each column as wide as its longest value, so wide tables scroll sideways.",
     "reset": "Reset this table",
     "resetTip": "Widths, order, hidden columns, sort, alignment and pinned columns go back to the defaults"
+  },
+  "copy": {
+    "name_one": "Name",
+    "name_other": "{{count}} names",
+    "path_one": "Path",
+    "path_other": "{{count}} paths",
+    "source_one": "Source",
+    "source_other": "{{count}} sources",
+    "id_one": "Snapshot ID",
+    "id_other": "{{count}} snapshot IDs",
+    "row_one": "Row",
+    "row_other": "{{count}} rows",
+    "donePath_one": "Path copied",
+    "donePath_other": "{{count}} paths copied",
+    "doneRow_one": "Row copied",
+    "doneRow_other": "{{count}} rows copied"
   }
 }

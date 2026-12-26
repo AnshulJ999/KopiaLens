@@ -1,4 +1,4 @@
-import { ClockCounterClockwise, Copy, Flask, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Flask, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
 import { openTab } from "@/address/view";
 import type { Action } from "@/actions/action";
 import { pauseChoices, pauseOne, resumeOne, snapshotNow, stopBackup } from "@/actions/backups";
@@ -10,7 +10,7 @@ import { showPolicy } from "@/panels/policy/PolicyPanel";
 import { DeleteSource } from "@/panels/source/DeleteSource";
 import { simulateSource } from "@/screens/snapshots/place";
 import { say, type Text } from "@/text/text";
-import { copyText } from "@/ui/copy";
+
 import { notifyFailure } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import type { Pill, TableSpec } from "@/ui/table/columns";
@@ -101,9 +101,7 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
     applies: ([row]) => !!row && !!paused(row), run: one((row) => resumeOne(repo, row.source)),
   };
   const openPolicy: Action<SourceRow> = { id: "open-policy", icon: SlidersHorizontal, label: () => ({ key: "dashboard:actions.openPolicy" }), run: one((row) => showPolicy(repo, row.source)) };
-  const copySource: Action<SourceRow> = {
-    id: "copy-source", icon: Copy, label: () => ({ key: "dashboard:actions.copySource" }), run: (rows) => copyText(rows.map((r) => r.source).join("\n")),
-  };
+
   const deleteSource: Action<SourceRow> = {
     id: "delete-source", icon: Trash, label: () => ({ key: "dashboard:actions.delete" }),
     run: one((row) => showPanel((close) => <DeleteSource repo={repo} source={row.source} reclaimable={row.freeable} onClose={close} />)),
@@ -128,7 +126,8 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
     open: (row) => openTab(repo, "snapshots", { source: row.source }),
     empty: "dashboard:empty",
     ...(pageSize && { pageSize }),
-    actions: [showSnapshots, showInTree, simulate, null, now, pause, resume, openPolicy, null, copySource, null, deleteSource],
+    actions: [showSnapshots, showInTree, simulate, null, now, pause, resume, openPolicy, null, deleteSource],
+    copy: { path: (r) => folderOf(r.source), source: (r) => r.source },
     columns: [
       { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
         cell: { kind: "path", value: (r) => folderOf(r.source) }, sort: { by: "value", key: (r) => folderKey(r.source) } },

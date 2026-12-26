@@ -83,7 +83,7 @@ It's reached through a kopia server, which doesn't allow the reads an index need
 
 Check these in order:
 
-1. The **Backups:** button on the Dashboard names the app that runs them. If it's another app, that app must be running.
+1. The **Backups:** button in **Sources** names the app that runs them. If it's another app, that app must be running.
 2. If it's KopiaLens, KopiaLens must be open. The desktop app runs in the tray.
 3. The folder's policy needs a schedule. A new repository has none until you set one ([Policy editor](policy-editor.md#schedule)).
 4. Backups may be paused. The top bar shows **Backups paused** with a **Resume** button.

@@ -61,7 +61,8 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 
 ## Screens
 
-- [Dashboard](dashboard.md): every source, what it holds and what it costs.
+- [Dashboard](dashboard.md): whether everything is backed up, across all repositories.
+- [Sources](sources.md): every folder of a repository, what it holds and what it costs.
 - [Snapshots](snapshots.md): pin, compare, restore and delete snapshots.
 - [Simulate](simulate.md): what a retention policy would keep and free.
 - [Tree](tree.md): folders and files by size, in any snapshot.
@@ -90,7 +91,7 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 - [Restore, download and mount](restore.md): get files back from a snapshot.
 - [Policy editor](policy-editor.md): every policy setting.
 - [Maintenance](maintenance.md): run kopia's maintenance by hand.
-- [New snapshot](new-snapshot.md): back up any folder now.
+- [New backup](new-snapshot.md): start backing up folders.
 - [Job panel](job-panel.md): a running action's progress and result.
 
 ## Thanks to Kopia

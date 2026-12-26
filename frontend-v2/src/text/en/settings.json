@@ -92,7 +92,7 @@
   "intro": {
     "desktop": "For the KopiaLens desktop app and its tray icon.",
     "indexing": "The index is KopiaLens's own list of every file in your snapshots, with its sizes and versions. It makes search and space figures quick, and is kept on this computer. Your backups don't depend on it.",
-    "diskscan": "How KopiaLens reads what is on disk: the Excluded tab, rule previews and folder sizes in New snapshot.",
+    "diskscan": "How KopiaLens reads what is on disk: the Excluded tab, rule previews and folder sizes in New backup.",
     "advanced": "Sensible defaults; change them when you have a reason.",
     "experimental": "Features that are still being built. They may change or go away.",
     "updates": "KopiaLens checks for a newer version once a day. Usage stats tell us how many people use it and which features matter. With both off, nothing is sent unless you click Check now."
@@ -128,7 +128,7 @@
   },
   "labels": {
     "number_style": "Numbers", "byte_units": "Sizes", "date_style": "Dates", "clock": "Times", "time_format": "Times", "header_search_only": "Search boxes", "search_dedupe_by": "Dedupe in Search merges",
-    "ask_snapshot_now": "Snapshot now", "snapshot_progress": "Snapshot now's progress", "page_address": "Address follows the page", "folder_picker": "Folder picker", "mount_dir": "Snapshot mount folder", "mount_host_path": "Mount folder on the host",
+    "ask_snapshot_now": "Snapshot now", "snapshot_progress": "Snapshot now's progress", "start_page": "Open KopiaLens on", "page_address": "Address follows the page", "folder_picker": "Folder picker", "mount_dir": "Snapshot mount folder", "mount_host_path": "Mount folder on the host",
     "theme": "Theme", "density": "Density", "density_pct": "Density: text", "density_space": "Density: spacing", "font": "Font", "file_icons": "File and folder icons", "sort_arrows": "Sort arrows in table headers", "tab_order": "Tab order",
     "table_align": "Table alignment", "table_layouts": "Table layouts", "panel_layout": "Detail panel layout", "hide_overdue": "Hide overdue badges", "docs_view": "Documentation opens as", "policy_layout": "Policy editor layout", "policy_leave": "Leaving a policy with unsaved changes",
     "repo_labels": "Repo labels", "repo_status": "Repository status", "repo_chip_click": "Clicking a repository's status", "logo": "Logo", "retention_chips": "Retention chips", "retention_chip_color": "Chip colour", "show_pro_badge": "Pro badge",
@@ -150,6 +150,7 @@
     "header_search_only": "Header only: the Search tab uses the box at the top and drops its own.",
     "search_dedupe_by": "Same path: one row per file, even when nested sources back it up. Identical content: one row for files with the same bytes, wherever they are.",
     "ask_snapshot_now": "What a click on Snapshot now does. Without the question it starts straight away, as in KopiaUI.",
+    "start_page": "A bookmark or link to a page still opens that page.",
     "page_address": "The browser's address names the open repository and tab, so Back and bookmarks work. A refresh keeps your place either way.",
     "folder_picker": "What Browse… opens in a browser. Automatic shows the folder list. The Windows dialog only opens for a browser on this PC. The desktop app always uses the Windows dialog.",
     "mount_dir": "Mounted snapshots appear in folders inside this one.",
@@ -223,6 +224,7 @@
     "policy_leave": { "ask": "Ask first", "keep": "Keep the changes as a draft" },
     "repo_labels": { "short": "Short - Repo 1, Repo 2, BZ", "full": "Full - the repository's name" },
     "repo_status": { "auto": "Automatic", "one": "Always one chip", "top": "In the top bar" },
+    "start_page": { "dashboard": "Dashboard", "sources": "Sources (Backblaze: Drives)", "search": "Search", "tree": "Tree", "last": "Where I left off" },
     "repo_chip_click": { "card": "Shows its details", "switch": "Switches to it" },
     "logo": { "k3g": "Disc", "k6s": "K", "k3a": "Ring", "tile": "Tile", "none": "None" },
     "retention_chips": { "uniform": "One colour", "kopiaui": "By type, like KopiaUI", "custom": "Custom colour" },

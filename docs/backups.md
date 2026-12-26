@@ -6,7 +6,7 @@ KopiaLens can run your backups on their schedules, the way KopiaUI does, or leav
 
 Only one app may run a repository's backups at a time. Two schedulers on one repository take every backup twice and can run maintenance at the same time.
 
-The **Backups** button on the Dashboard shows who runs them now, for example "Backups: KopiaUI" or "Backups: KopiaLens · next 18:00". **Who runs backups…** shows what KopiaLens found on this computer and lets you choose:
+The **Backups** button in **Sources** shows who runs them now, for example "Backups: KopiaUI" or "Backups: KopiaLens · next 18:00". **Who runs backups…** shows what KopiaLens found on this computer and lets you choose:
 
 - **Another app** (the default for a repository you already back up): KopiaUI, BlinkDisk, a kopia server or your own scheduled commands keep running backups. KopiaLens still analyses the repository and runs anything you start by hand.
 - **KopiaLens**: KopiaLens runs a kopia server for this repository in the background. It takes backups on each policy's schedule, retries failed ones, and runs maintenance when this computer is the maintenance owner.
@@ -19,14 +19,14 @@ KopiaLens runs backups only while it's open. The desktop app starts at logon and
 
 ## Back up now
 
-- **New snapshot…** on the Dashboard backs up any folder: pick it, check which policy applies (or give it its own), see a size estimate, then **Snapshot now**.
-- **Snapshot now** on a Dashboard row backs up a folder that's already backed up. When KopiaLens runs the backups, the row shows live progress with a **Cancel** button.
+- **New backup…** on the Dashboard backs up any folder: pick it, see what can stay out, choose when it runs, then **Back up now** ([New backup](new-snapshot.md)).
+- **Snapshot now** on a row in **Sources** backs up a folder that's already backed up. When KopiaLens runs the backups, the row shows live progress with a **Cancel** button.
 - In the Snapshots tab, **Edit description…** changes a snapshot's description.
 
 ## Pausing
 
 - **Pause backups** in the Backups button (or the tray) pauses every repository, or one, for 1 hour up to 1 week, or until you resume. **Custom…** picks an end time.
-- Right-click a Dashboard row and choose **Pause backups** to pause one folder without changing its policy. The row then says "Paused" with a **Resume** button. Pausing stops a backup that's running. You can still back up a paused folder by hand. Its schedule stays paused.
+- Right-click a row in **Sources** and choose **Pause backups** to pause one folder without changing its policy. The row then says "Paused" with a **Resume** button. Pausing stops a backup that's running. You can still back up a paused folder by hand. Its schedule stays paused.
 - Pauses are saved, so they survive a restart. A folder paused for more than a week shows a warning.
 
 Pausing works where KopiaLens runs the backups. Elsewhere the menu item is greyed out. Pause in the app that runs them, or set the policy's schedule to manual.
@@ -41,7 +41,7 @@ A policy can run your own commands before and after a backup, for example to sto
 
 ## Several computers in one repository
 
-When more than one computer backs up into a repository, the filter on the Dashboard and in the Snapshots tab shows all computers, this computer, or one other computer. KopiaLens only schedules backups for this computer's folders.
+When more than one computer backs up into a repository, the filter in **Sources** and in the Snapshots tab shows all computers, this computer, or one other computer. KopiaLens only schedules backups for this computer's folders.
 
 ## Checking backups
 

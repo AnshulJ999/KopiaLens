@@ -1,15 +1,16 @@
 import { Dialog } from "@base-ui/react/dialog";
 import {
   Archive, ChartLineUp, ClockCounterClockwise, Database, EyeSlash, FolderOpen, Gauge, Heartbeat, type Icon, List, ListChecks, MagnifyingGlass,
-  Prohibit, Queue, Scroll, Shield, TreeStructure, X,
+  NotePencil, Prohibit, Queue, Scroll, Shield, TreeStructure, X,
 } from "@phosphor-icons/react";
 import { TabLink } from "@/address/TabLink";
 import { useTabName } from "@/address/tabNames";
 import { openRepo } from "@/address/view";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Tab } from "@/address/places";
+import { type Tab, tableOf } from "@/address/places";
 import { type Repo, repoKind } from "@/data/app";
+import { useAddonButtons } from "@/look/addons";
 import { cn } from "@/ui/cn";
 import { testId } from "@/ui/testids";
 import { BackblazeIndexButton, BackblazeRefreshButton } from "./BackblazeHeader";
@@ -17,10 +18,13 @@ import { IndexButton, RefreshButton, SettingsButton, ThemeButton, TimesButton } 
 import { HelpMenu } from "./HelpMenu";
 
 const ICONS: Record<string, Icon> = {
-  overview: Gauge, dashboard: FolderOpen, snapshots: ClockCounterClockwise, tree: TreeStructure, search: MagnifyingGlass, churn: ChartLineUp, excluded: EyeSlash,
+  dashboard: Gauge, sources: FolderOpen, drives: FolderOpen, snapshots: ClockCounterClockwise, tree: TreeStructure, search: MagnifyingGlass, churn: ChartLineUp, excluded: EyeSlash,
   repository: Database, policies: Shield, tasks: ListChecks, logs: Scroll, exclusions: Prohibit, queue: Queue, sessions: Archive, health: Heartbeat,
 };
 
+
+/** Until the side bar has slid away, so that what a button starts finds the page itself. */
+const AWAY = 300;
 
 interface Props {
   tabs: readonly Tab[];
@@ -35,6 +39,7 @@ export function Sidebar({ tabs, repos, open }: Props) {
   const name = useTabName(kind);
   const [shown, setShown] = useState(false);
   const close = () => setShown(false);
+  const addons = useAddonButtons((s) => s.buttons);
   const row = "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm data-[status=active]:bg-tab-on data-[status=active]:text-tab-on-fg";
   return (
     <Dialog.Root open={shown} onOpenChange={setShown}>
@@ -55,6 +60,10 @@ export function Sidebar({ tabs, repos, open }: Props) {
             const TabIcon = ICONS[slug] ?? Gauge;
             return <TabLink key={slug} repo={open.id} tab={slug} onClick={close} data-testid={`sidebar-${slug}`} className={row}><TabIcon size={18} />{name(slug)}</TabLink>;
           })}
+          {addons.length > 0 && <hr className="my-1 border-bd-soft" />}
+          {addons.map(({ id, label, icon: AddonIcon = NotePencil, run }) => (
+            <button key={id} type="button" data-testid={`addon-${id}`} className={cn(row, "text-left")} onClick={() => { close(); setTimeout(run, AWAY); }}><AddonIcon size={18} />{label}</button>
+          ))}
           <div className="mt-auto flex flex-col gap-3 border-t border-bd-soft px-2 py-3 *:data-[testid=index-button]:h-10 *:data-[testid=index-button]:justify-center">
             {kind === "backblaze" ? <BackblazeIndexButton repo={open.id} /> : !open.demo && <IndexButton repo={open.id} />}
             <div className="flex items-center justify-between">
@@ -77,7 +86,7 @@ const FIRST = ["snapshots", "tree", "search", "tasks"];
 export function BottomBar({ tabs, open }: { tabs: readonly Tab[]; open: Repo }) {
   const name = useTabName(repoKind(open));
   const { t } = useTranslation("shell");
-  const start = tabs.some((x) => x.slug === "overview") ? "overview" : "dashboard";
+  const start = tabs.some((x) => x.slug === "dashboard") ? "dashboard" : tableOf(repoKind(open));
   const chosen = [start, ...FIRST].flatMap((slug) => tabs.find((x) => x.slug === slug) ?? []);
   const shown = [...chosen, ...tabs.filter((x) => !chosen.includes(x))].slice(0, 5);
   return (

@@ -15,7 +15,7 @@ You can keep KopiaUI for backups and use KopiaLens to look and clean up. Or you 
 
 The one rule: only one app may run a repository's backups. If both run them, every backup is taken twice, and both may run maintenance at the same time.
 
-KopiaLens checks for this. The **Backups:** button on the Dashboard names the app that runs them, and **Who runs backups…** lets you choose ([Who runs backups](backups.md#who-runs-backups)). If KopiaUI starts running a repository that KopiaLens runs, KopiaLens stops its own schedule there and tells you.
+KopiaLens checks for this. The **Backups:** button in **Sources** names the app that runs them, and **Who runs backups…** lets you choose ([Who runs backups](backups.md#who-runs-backups)). If KopiaUI starts running a repository that KopiaLens runs, KopiaLens stops its own schedule there and tells you.
 
 To move the backups to KopiaLens, see [Move backups from KopiaUI to KopiaLens](guide-move-from-kopiaui.md).
 

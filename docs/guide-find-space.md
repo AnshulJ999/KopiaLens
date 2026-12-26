@@ -4,7 +4,7 @@ Your repository is bigger than you expected, and you want to know why. This guid
 
 ## 1. Find the biggest sources
 
-1. Open the **Dashboard**.
+1. Open **Sources**.
 2. Sort by **Physical (all)**: select the column header. The sources at the top take the most space.
 3. Compare **Physical (all)** with **Physical**. When Physical (all) is much bigger, old versions cost more than the latest snapshot. **Accum** shows the ratio.
 

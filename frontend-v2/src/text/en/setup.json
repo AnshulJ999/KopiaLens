@@ -13,6 +13,7 @@
     "label": "Setup steps",
     "welcome": "Welcome",
     "connect": "Connect",
+    "place": "Place",
     "protect": "Protect",
     "start": "Index",
     "first": "First backup",
@@ -32,9 +33,9 @@
   },
   "welcome": {
     "title": "Welcome to KopiaLens",
-    "lead": "Browse, search and clean up your kopia backups, and run them on a schedule.",
+    "lead": "Back up your files on a schedule, and see what's inside your backups.",
     "beside": "Works alongside however you use kopia today: KopiaUI, BlinkDisk or the command line.",
-    "nothing": "Nothing in your backups changes unless you choose to.",
+    "nothing": "Setup takes a few minutes. Nothing is backed up or changed before you say so.",
     "used": "Have you used kopia before?",
     "yes": "Yes, I already have kopia backups",
     "yesNote": "Connect the repositories you use.",
@@ -80,9 +81,67 @@
     "more": "Want backups of your own as well, on a drive you choose? You can add them any time with New backup.",
     "kopiaToo": "I have kopia backups too"
   },
+  "place": {
+    "title": "Where should your backups live?",
+    "lead": "Choose a place away from the files you back up. KopiaLens makes one encrypted folder there, called a repository.",
+    "repository": "Kopia's word for the place that holds all your backups. Everything in it is encrypted.",
+    "label": "Where the backups go",
+    "remote": "In the cloud, or on a server",
+    "name": "My backups",
+    "spots": {
+      "drive": {
+        "name": "Another drive in this computer",
+        "about": "Fast, and safe when the first drive fails"
+      },
+      "usb": {
+        "name": "USB drive",
+        "about": "Plug it in for backups, keep it somewhere else"
+      },
+      "nas": {
+        "name": "NAS or network folder",
+        "about": "A box at home, or a shared folder"
+      },
+      "attached": {
+        "name": "A folder attached to this container",
+        "about": "Such as a NAS or another drive"
+      }
+    },
+    "about": {
+      "b2": "Cloud storage",
+      "s3": "AWS, Wasabi, MinIO, Cloudflare R2…",
+      "rclone": "Dropbox, OneDrive, and many more"
+    },
+    "folder": "Folder",
+    "free": "{{drive}} has {{size}} free.",
+    "made": "KopiaLens makes the folder if it isn't there yet.",
+    "password": "<b>This password opens your backups, and nobody can reset it.</b> Save it in a password manager or on paper, away from this computer.",
+    "go": "Create it",
+    "without": "Continue without a repository",
+    "already": "Already on this computer",
+    "ticked": "What is ticked here is added too.",
+    "have": "Have a kopia repository already?",
+    "haveOther": "Have one somewhere else?",
+    "connect": "Connect to it"
+  },
+  "keep": {
+    "one": "One password to keep: the <b>repository password</b> opens your backups.",
+    "two": "Two passwords to keep: the <b>repository password</b> opens your backups, the <b>KopiaLens password</b> opens this app.",
+    "three": "Three passwords to keep: the <b>repository password</b> opens your backups, the <b>KopiaLens password</b> opens this app, and the <b>encryption password</b> unlocks its index.",
+    "save": "Save a reminder…",
+    "saveTip": "A text file that says where your backups are and what each password is for. The passwords aren't in it.",
+    "file": {
+      "top": "Reminder for my KopiaLens backups, {{day}}\n\nThe backups are here:\n{{where}}",
+      "repository": "Repository password\nOpens the backups, also on another computer. Nobody can reset it.\nWhere I keep it: ______________________________",
+      "app": "KopiaLens password (username: {{user}})\nOpens the KopiaLens app. It doesn't open the backups.\nWhere I keep it: ______________________________",
+      "index": "Encryption password\nUnlocks KopiaLens's list of files. It doesn't open the backups.\nWhere I keep it: ______________________________",
+      "back": "To get files back on another computer: install KopiaLens there, connect to the repository at the place above, and enter the repository password.",
+      "end": "No passwords are in this file. Keep it away from this computer too."
+    }
+  },
   "first": {
     "lead": "Filled in with what suits most people. Change anything you like, now or later. Nothing starts before the summary.",
-    "skip": "Skip the first backup",
+    "note": "The first backup copies everything and can take a while. Later ones only copy what changed.",
+    "skip": "I'll do this later",
     "start": "Start the first backup",
     "failed": "The backup couldn't be started.",
     "goTo": "Backups go to",
@@ -106,6 +165,8 @@
     "title": "Protect KopiaLens",
     "about": "Sign-in and encryption",
     "lead": "Who can open KopiaLens, and how its index is stored.",
+    "second": "A second password, for opening this app. Your backups keep their own.",
+    "encryptionTip": "KopiaLens keeps a list of your files so it can search them. This decides whether that list is encrypted on this computer.",
     "password": "KopiaLens password",
     "same": "Use my KopiaLens password for encryption too",
     "encryptionShort": "Use an encryption password of at least {{count}} characters.",
@@ -166,6 +227,8 @@
     "lead": "Check what you chose. Change anything before you start.",
     "repositories": "Repositories",
     "browseOnly": "{{name}} (browse-only, not indexed)",
+    "madeBy": "Made by",
+    "also": "Also shows",
     "updates": "Updates the index",
     "daily": "Every day at {{time}}",
     "interval": "At the interval set in Settings",

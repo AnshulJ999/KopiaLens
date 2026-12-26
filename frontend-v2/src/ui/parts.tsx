@@ -34,14 +34,18 @@ const INPUT = "h-[2.125rem] w-full rounded-md border border-bd bg-surface2 px-2 
 export const Input = ({ className, ...rest }: ComponentProps<"input">) => (
   rest.type === "password" ? <Secret {...rest} className={className} /> : <input autoComplete="off" {...rest} className={cn(INPUT, className)} />
 );
-/** A password, with a button that shows it. The button is for the mouse: in a label its name would join the field's. */
+/**
+ * A password, with a button that shows it. The button is for the mouse: in a label its name would join
+ * the field's. Browsers ignore "off" for passwords and fill in the one for signing in, with its name in
+ * the text box before it; a password that isn't for signing in is therefore called a new one.
+ */
 function Secret({ className, ...rest }: ComponentProps<"input">) {
   const { t } = useTranslation("common");
   const [shown, setShown] = useState(false);
   const Eye = shown ? EyeSlash : EyeIcon;
   return (
     <span className="relative flex w-full">
-      <input autoComplete="off" {...rest} type={shown ? "text" : "password"} spellCheck={false} className={cn(INPUT, "pr-8 font-normal", className)} />
+      <input autoComplete="new-password" {...rest} type={shown ? "text" : "password"} spellCheck={false} className={cn(INPUT, "pr-8 font-normal", className)} />
       <button type="button" tabIndex={-1} aria-hidden title={t(shown ? "hidePassword" : "showPassword")} disabled={!!rest.disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => setShown(!shown)}
         className="absolute inset-y-0 right-1 grid w-7 place-items-center rounded text-muted hover:text-fg touch:w-10"><Eye size={15} /></button>
     </span>

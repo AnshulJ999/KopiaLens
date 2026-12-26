@@ -2,7 +2,7 @@ import { filesText } from "@/format/amounts";
 import { FolderOpen } from "@phosphor-icons/react";
 import { type Action, actionFor } from "@/actions/action";
 import { deleteItems, exclude, excludeDelete, prune, remove, restore } from "@/actions/changes";
-import { copyPath, details, download, inSearch, mount, openDetails } from "@/actions/files";
+import { details, download, inSearch, itemCopies, mount, openDetails } from "@/actions/files";
 import type { Item } from "@/actions/holders";
 import { viewNow } from "@/address/views";
 import { extensionOf } from "@/format/paths";
@@ -31,7 +31,8 @@ export const treeTable: TableSpec<TreeRow> = {
   plain: (row) => row.plain,
   open: ({ item }) => { if (item.folder) openFolder(item.repo, item.path); else void openDetails(item); },
   empty: "tree:empty",
-  actions: [open, seen, inSearch, null, restore, download, mount, exclude, prune, null, removeSeen, excludeDelete, null, copyPath].map((a) => a && actionFor(a, itemOf)),
+  actions: [open, seen, inSearch, null, restore, download, mount, exclude, prune, null, removeSeen, excludeDelete].map((a) => a && actionFor(a, itemOf)),
+  copy: itemCopies(itemOf),
   columns: [
     { id: "name", title: "tree:columns.name", card: "title", grows: true, min: 16, max: 60,
       cell: { kind: "name", value: (r) => r.name, folder: (r) => r.item.folder, level: (r) => r.level, branch: (r) => r.branch, toggle: (r) => toggleFolder(r.tree, r.item.path) } },

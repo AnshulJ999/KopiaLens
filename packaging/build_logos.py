@@ -8,6 +8,8 @@ Writes:
   frontend/logos/tray/<id>.png     previews of the tray icon choices (Settings > Desktop app)
   shell/src-tauri/icons/tray/<id>.rgba   the tray icons themselves, 64x64 raw RGBA, read by tray.rs
                                          (<id>-light.rgba for a light taskbar)
+  frontend-v2/public/assets/app-icon-*   the icon on a phone's home screen. Browsers keep these files, so a
+                                         new drawing needs a new number at the end of their names
 
 Rendering needs Playwright's Chromium and Pillow.
 
@@ -108,6 +110,18 @@ def _render(page, inner: str, palette: dict, size: int):
     return Image.open(io.BytesIO(png)).convert("RGBA").resize((size, size))
 
 
+PHONE_ICONS = ROOT / "frontend-v2" / "public" / "assets"
+
+
+def _phone_icons(page) -> None:
+    """Phones cut an icon into their own shape, up to a circle, so those fill the square and keep the K in its middle."""
+    PHONE_ICONS.mkdir(parents=True, exist_ok=True)
+    full = f'<rect width="64" height="64" fill="{DEEP}"/>' + _scale(0.5, _k(WHITE, WHITE, AMBER))
+    for name, inner, size in (("192", TILE, 192), ("512", TILE, 512), ("maskable-512", full, 512), ("apple-180", full, 180)):
+        img = _render(page, inner, LIGHT, size)
+        (img.convert("RGB") if inner is full else img).save(PHONE_ICONS / f"app-icon-{name}-v1.png", optimize=True)
+
+
 # Tray icons fill the square like other tray icons do; the logo drawings keep their margin.
 TRAY_FILL = 60
 
@@ -143,6 +157,7 @@ def main() -> None:
                          sizes=[(s, s) for s in ICO_SIZES], append_images=imgs[1:])
         app_png = io.BytesIO()
         _render(page, DISC, LIGHT, APP_ICON_SIZE).save(app_png, format="PNG")
+        _phone_icons(page)
         browser.close()
     _app_icon_set(app_png.getvalue())
     print(f"{len(TRAY)} tray icons (dark and light taskbar), {len(LOGOS)} tab icons + shortcut icons, "

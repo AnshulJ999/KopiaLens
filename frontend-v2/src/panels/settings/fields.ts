@@ -48,6 +48,7 @@ export const FIELDS = {
   search_dedupe_by: { in: "general", kind: "pick", of: ["path", "content"] },
   ask_snapshot_now: { in: "general", kind: "switch" },
   snapshot_progress: { in: "general", kind: "pick", of: ["panel", "button"], otherwise: "panel" },
+  start_page: { in: "general", kind: "pick", of: ["dashboard", "sources", "search", "tree", "last"], otherwise: "dashboard" },
   page_address: { in: "general", kind: "switch", reload: true, otherwise: true },
   folder_picker: { in: "general", kind: "pick", of: ["auto", "native", "browser"] },
   mount_dir: { in: "general", kind: "text" },

@@ -1,6 +1,7 @@
 import { appQuery, repoKind } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { saveLastRepo } from "@/state/prefs";
+import { twinOf } from "./places";
 import { router } from "./router";
 import { keepView, useViews, type Value, type Values, viewKey, viewNow } from "./views";
 
@@ -11,19 +12,18 @@ export function openTab(repo: string, tab: string, view: Values = viewNow(repo, 
   void router.navigate({ to: "/$repo/$tab", params: { repo, tab }, search: view });
 }
 
-/** Goes to another repository and stays on the same tab where it has one. What was searched for goes along. */
+/** Goes to another repository and stays on the same tab, or on the one that shows the same there. What was searched for goes along. */
 export function openRepo(repo: string): void {
-  const { repos = [] } = queryClient.getQueryData(appQuery.queryKey) ?? {};
-  const isBackblaze = (id: string | undefined) => { const found = repos.find((r) => r.id === id); return !!found && repoKind(found) === "backblaze"; };
+  const to = queryClient.getQueryData(appQuery.queryKey)?.repos.find((r) => r.id === repo);
   const open = openPlace();
   void saveLastRepo(repo);
-  if (!open?.tab || !open.repo || isBackblaze(open.repo) !== isBackblaze(repo)) return void router.navigate({ to: "/$repo", params: { repo } });
+  if (!open?.tab || !open.repo || !to) return void router.navigate({ to: "/$repo", params: { repo } });
   if (open.tab === "search") {
     const { q: _before, ...view } = viewNow(repo, "search");
     const { q } = viewNow(open.repo, "search");
     keepView(repo, "search", { ...view, ...(q !== undefined && { q }) });
   }
-  openTab(repo, open.tab);
+  openTab(repo, twinOf(open.tab, repoKind(to)));
 }
 
 /**

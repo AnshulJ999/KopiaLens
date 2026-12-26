@@ -64,9 +64,7 @@
     "selectUnretained": "Select unretained snapshots",
     "selectDuplicates": "Select identical duplicates",
     "delete_one": "Delete…",
-    "delete_other": "Delete {{count}} snapshots…",
-    "copyId_one": "Copy snapshot ID",
-    "copyId_other": "Copy snapshot IDs"
+    "delete_other": "Delete {{count}} snapshots…"
   },
   "select": {
     "unretained_one": "{{count}} snapshot selected that no retention rule or pin keeps.",

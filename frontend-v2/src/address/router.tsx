@@ -7,6 +7,7 @@ import { hostQuery } from "@/data/host";
 import { startAppearance } from "@/look/appearance";
 import { App } from "@/shell/App";
 import { CantStart, Starting } from "@/shell/Starting";
+import { recall, remember } from "@/state/browser";
 import { layoutsQuery } from "@/ui/table/layouts";
 import { addressFollows, createHistory } from "./history";
 import { type Place, placeFor } from "./places";
@@ -29,7 +30,7 @@ const root = createRootRouteWithContext<{ client: QueryClient }>()({
 
 /** Opens the place an address asked for, or the nearest one that exists. */
 function settle(app: AppState | null, wanted: Partial<Place>): void {
-  const place = app && placeFor(app.repos, wanted, app.settings.last_repo);
+  const place = app && placeFor(app, wanted, recall("kl-last-tab", ""));
   if (place && (place.repo !== wanted.repo || place.tab !== wanted.tab)) {
     throw redirect({ to: "/$repo/$tab", params: place, replace: true });
   }
@@ -57,6 +58,7 @@ export const place = createRoute({
   beforeLoad: ({ context, params, search }) => {
     settle(context.app, params);
     keepView(params.repo, params.tab, withoutPanel(search));
+    remember("kl-last-tab", params.tab);
   },
 });
 

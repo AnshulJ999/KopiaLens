@@ -40,6 +40,7 @@ interface Appearance {
 
 const page = document.documentElement;
 const osDark = window.matchMedia("(prefers-color-scheme: dark)");
+const statusBar = document.querySelector("meta[name=theme-color]");
 
 const oneOf = <T extends string>(values: readonly T[], value: unknown, fallback: T): T =>
   values.includes(value as T) ? (value as T) : fallback;
@@ -67,6 +68,8 @@ function paint({ theme, lightTheme, darkTheme, density, densityPct, densitySpace
     else page.style.removeProperty(name);
   }
   page.dataset.font = font;
+  // A phone's status bar goes on in the colour of the header below it.
+  statusBar?.setAttribute("content", getComputedStyle(page).getPropertyValue("--chrome").trim());
 }
 
 let started = false;
