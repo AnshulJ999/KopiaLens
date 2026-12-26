@@ -34,7 +34,12 @@ const filesQuery = (repo: string, ids: readonly string[], precise: boolean) => q
   placeholderData: keepPreviousData,
 });
 
-function useDeletion(repo: string, rows: readonly PickedSnapshot[]) {
+interface Which {
+  /** Each has a newer copy beside it. The server keeps one whose newer copy is gone by the time it is to be deleted. */
+  haveNewer?: boolean;
+}
+
+function useDeletion(repo: string, rows: readonly PickedSnapshot[], { haveNewer }: Which) {
   const { t } = useTranslation(["remove", "snapshots"]);
   const ids = rows.map((r) => r.id);
   const count = rows.length;
@@ -52,7 +57,7 @@ function useDeletion(repo: string, rows: readonly PickedSnapshot[]) {
   const newestFirst = rows.toSorted((a, b) => b.start_time.localeCompare(a.start_time));
   const [newest, oldest] = [newestFirst[0], newestFirst.at(-1)];
   const span = newest && oldest ? t("remove:facts.span", { count, from: format.day(oldest.start_time), to: format.day(newest.start_time) }) : String(count);
-  const job: DeleteJob = { kind: "snapshot_delete", params: { snapshot_ids: ids } };
+  const job: DeleteJob = { kind: "snapshot_delete", params: { snapshot_ids: ids, ...(haveNewer && { beside_newer: true }) } };
   const deletion: Deletion = {
     job, dry: useDryRun(repo, ids.join(" ")), sources: sources.map(([source]) => source), command: commands?.commands ?? "", again: () => void refetch(), started: () => letGo(repo),
     label: t("remove:snapshots", { count }), name: t("remove:snapshots", { count }),
@@ -88,10 +93,10 @@ function BiggestFiles({ repo, ids }: { repo: string; ids: readonly string[] }) {
   );
 }
 
-function DeleteSnapshots({ repo, rows, onClose }: { repo: string; rows: readonly PickedSnapshot[]; onClose: () => void }) {
+function DeleteSnapshots({ repo, rows, which, onClose }: { repo: string; rows: readonly PickedSnapshot[]; which: Which; onClose: () => void }) {
   const { t } = useTranslation(["remove", "snapshots"]);
   const count = rows.length;
-  const { deletion: d, newestFirst, sources, pinned, retained, freed, isLow, isExact, isPending } = useDeletion(repo, rows);
+  const { deletion: d, newestFirst, sources, pinned, retained, freed, isLow, isExact, isPending } = useDeletion(repo, rows, which);
   const spaceNote = isPending ? "working" : isLow ? "low" : isExact === null ? "sum" : isExact ? null : "estimate";
   return (
     <Panel id="delete-snapshots" size="large" title={t("remove:deleteSnapshots", { count })} help={t("snapshots:delete.help")} docs="delete-snapshots" subtitle={<span translate="no">{sources.map(([, name]) => name).join(" · ")}</span>} onClose={onClose}
@@ -117,8 +122,11 @@ function DeleteSnapshots({ repo, rows, onClose }: { repo: string; rows: readonly
   );
 }
 
-/** Deletes whole snapshots, after showing what that takes and what it gives back. */
-export function showDeleteSnapshots(rows: readonly PickedSnapshot[]): void {
+function show(rows: readonly PickedSnapshot[], which: Which): void {
   const [first] = rows;
-  if (first) showPanel((close) => <DeleteSnapshots repo={first.repo} rows={rows} onClose={close} />);
+  if (first) showPanel((close) => <DeleteSnapshots repo={first.repo} rows={rows} which={which} onClose={close} />);
 }
+/** Deletes whole snapshots, after showing what that takes and what it gives back. */
+export const showDeleteSnapshots = (rows: readonly PickedSnapshot[]): void => show(rows, {});
+/** The same for old copies that came back beside their newer ones. */
+export const showDeleteOldCopies = (rows: readonly PickedSnapshot[]): void => show(rows, { haveNewer: true });

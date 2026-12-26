@@ -6,7 +6,7 @@ import { appQuery, type Repo, repoKind } from "@/data/app";
 import { engineQuery } from "@/data/engine";
 import { queryClient } from "@/data/client";
 import { indexStatusQuery, startIndex } from "@/data/indexStatus";
-import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, reloadIndexNotices, type SnapshotsBack, useTrouble } from "@/data/notices";
+import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, type SnapshotsBack, useTrouble } from "@/data/notices";
 import { EVERY_SOURCE, useSourceName } from "@/data/owners";
 import { useRepoLabel } from "@/data/repoNames";
 import { snapshotListQuery } from "@/data/snapshots";
@@ -16,7 +16,7 @@ import { showIndexing } from "@/panels/indexing/Indexing";
 import { showAddRepository } from "@/panels/repository/open";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { openSettings } from "@/panels/settings/openSettings";
-import { showDeleteSnapshots } from "@/panels/snapshots/DeleteSnapshots";
+import { showDeleteOldCopies, showDeleteSnapshots } from "@/panels/snapshots/DeleteSnapshots";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { notifyFailure } from "@/ui/notice";
@@ -49,16 +49,18 @@ function BackupsStopped({ repo }: { repo: string }) {
 }
 
 /** Deleted snapshots that kopia lists again. They go through the same preview and question as any other delete. */
-function CameBack({ notice: { repo, kind, snapshots: ids }, children }: { notice: SnapshotsBack; children: ReactNode }) {
+function CameBack({ notice: { id, repo, kind, snapshots: ids }, children }: { notice: SnapshotsBack; children: ReactNode }) {
   const { t } = useTranslation("banners");
   const label = useRepoLabel();
   const sourceName = useSourceName(repo);
   const what = kind === "files-back" ? "files" : "snapshots";
   const remove = async () => {
     const { snapshots } = await queryClient.fetchQuery({ ...snapshotListQuery(repo, EVERY_SOURCE), staleTime: 0 });
-    const rows = snapshots.filter((s) => ids.includes(s.id)).map((s) => ({ ...s, repo, sourceName: sourceName(s.source) }));
-    if (rows.length) showDeleteSnapshots(rows);
-    else await reloadIndexNotices();
+    // Retention can have taken some of them, or their newer copies, since this was drawn
+    const now = (await queryClient.fetchQuery({ ...indexNoticesQuery, staleTime: 0 })).find((n) => n.id === id);
+    const still = now && now.kind !== "recovered" ? now.snapshots : [];
+    const rows = snapshots.filter((s) => still.includes(s.id)).map((s) => ({ ...s, repo, sourceName: sourceName(s.source) }));
+    if (rows.length) (kind === "files-back" ? showDeleteOldCopies : showDeleteSnapshots)(rows);
   };
   return (
     <Banner data-testid="came-back" title={t(`back.${what}.title`, { count: ids.length, repo: label(repo) })} note={t(`back.${what}.note`)}>

@@ -32,11 +32,15 @@ export interface Job {
   removed_nothing?: boolean;
   /** Snapshots it named that weren't there any more. */
   already_gone?: number;
+  /** Snapshots it left alone, since no newer copy of them was there any more. */
+  kept_last?: number;
   /** Files a restore kept as they are, though they differ from the backup. */
   kept_existing?: number;
   created?: number;
   /** Null while it waits for indexing or for another change of the same repository. */
   started?: number | null;
+  /** Its place among the jobs of its repository that wait, only while it does. Its state is "running" then too. */
+  in_line?: number;
   finished?: number | null;
 }
 

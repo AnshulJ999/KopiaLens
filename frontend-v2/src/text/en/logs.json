@@ -124,6 +124,8 @@
     "removedNothing": "Nothing was removed: it was gone already",
     "alreadyGone_one": "{{count}} was already gone",
     "alreadyGone_other": "{{count}} were already gone",
+    "keptLast_one": "{{count}} kept: no newer copy left",
+    "keptLast_other": "{{count}} kept: no newer copies left",
     "keptExisting_one": "{{count}} existing file kept",
     "keptExisting_other": "{{count}} existing files kept",
     "canceled": "{{what}}. Stopped before it began",

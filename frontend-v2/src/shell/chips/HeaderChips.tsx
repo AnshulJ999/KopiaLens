@@ -16,6 +16,7 @@ import { useNow } from "@/look/now";
 import { openTab } from "@/address/view";
 import { showUpdate } from "@/panels/help/Update";
 import { openJob } from "@/panels/job/job";
+import { waitingText } from "@/panels/job/waiting";
 import { MountList } from "@/panels/mounts/MountList";
 import { cn } from "@/ui/cn";
 import { notifyFailure, notifyWarning } from "@/ui/notice";
@@ -59,17 +60,27 @@ type Tone = keyof typeof TONE;
 const CHIP = "tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2.5 text-xs whitespace-nowrap";
 
 const Chip = ({ tone, className, ...rest }: ComponentProps<"button"> & { tone: Tone }) => <button type="button" {...rest} className={cn(CHIP, TONE[tone], className)} />;
-const Pulse = ({ on }: { on: boolean }) => <span className={cn("size-1.5 shrink-0 rounded-full", on ? "animate-pulse bg-warn" : "bg-danger")} />;
+/** How one job is going, and several: the first of these that is true of any. */
+const LOOKS = ["wrong", "runs", "waits"] as const;
+type Look = (typeof LOOKS)[number];
+const lookOf = (job: Job): Look => (job.state !== "running" ? "wrong" : job.in_line ? "waits" : "runs");
+const lookOfAll = (jobs: readonly Job[]): Look => LOOKS.find((look) => jobs.some((j) => lookOf(j) === look)) ?? "runs";
+const DOT: Record<Look, string> = { wrong: "bg-danger", runs: "animate-pulse bg-warn", waits: "border border-current" };
+const TONE_OF: Record<Look, Tone> = { wrong: "danger", runs: "warn", waits: "plain" };
+const Dot = ({ look }: { look: Look }) => <span className={cn("size-1.5 shrink-0 rounded-full", DOT[look])} />;
 
-const share = (job: Job): string => { const percent = percentOf(job); return percent === null ? "" : `${percent}%`; };
+const share = (job: Job): string => { const percent = percentOf(job); return job.in_line ? waitingText(job.in_line) : percent === null ? "" : `${percent}%`; };
 
 function useNewsWords({ jobs, open }: HeaderNews) {
   const { t } = useTranslation("shell");
   const label = useRepoLabel();
-  const how = (j: Job) => t(j.state === "running" ? "jobs.running" : j.state === "failed" ? "jobs.failed" : "jobs.errors", { what: j.kind_label });
+  const how = (j: Job) => t(j.in_line ? "jobs.waiting" : j.state === "running" ? "jobs.running" : j.state === "failed" ? "jobs.failed" : "jobs.errors", { what: j.kind_label });
   const countOf = (state: Job["state"]) => jobs.filter((j) => j.state === state).length;
+  const waiting = jobs.filter((j) => j.in_line).length;
+  const running = countOf("running") - waiting;
   const summary = [
-    ...(countOf("running") ? [t("jobs.countRunning", { count: countOf("running") })] : []),
+    ...(running ? [t("jobs.countRunning", { count: running })] : []),
+    ...(waiting ? [t("jobs.countWaiting", { count: waiting })] : []),
     ...(countOf("failed") ? [t("jobs.countFailed", { count: countOf("failed") })] : []),
     ...(countOf("done") ? [t("jobs.countErrors", { count: countOf("done") })] : []),
   ].join(" · ");
@@ -110,7 +121,7 @@ function Sections({ news, ids }: { news: HeaderNews; ids: readonly string[] }) {
           <Heading>{t("jobs.title")}</Heading>
           {news.jobs.map((j) => (
             <Popover.Close key={j.job_id} title={words.how(j)} onClick={() => openJob(j.job_id)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-hover touch:py-3">
-              <Pulse on={j.state === "running"} /><span className="min-w-0 flex-1 truncate">{j.label}</span>
+              <Dot look={lookOf(j)} /><span className="min-w-0 flex-1 truncate">{j.label}</span>
               <span className="pl-3 text-muted tabular-nums">{j.state === "running" ? share(j) : t(j.state === "failed" ? "jobs.shortFailed" : "jobs.shortErrors")}</span>
             </Popover.Close>
           ))}
@@ -176,16 +187,15 @@ export function NewsChip({ id, news }: { id: string; news: HeaderNews }) {
     return <Opens news={news} ids={[id]} chip={<Chip tone="warn" data-testid="pending-chip">{t("pending.several", { count: news.pending.length })}<CaretDown size={12} /></Chip>} />;
   }
   const [only, ...others] = news.jobs;
+  const look = lookOfAll(news.jobs);
   if (only && !others.length) {
-    const running = only.state === "running";
     return (
-      <Chip tone={running ? "warn" : "danger"} title={`${words.how(only)} ${t("jobs.open")}`} data-testid="job-chip" onClick={() => openJob(only.job_id)}>
-        <Pulse on={running} /><span className="max-w-44 truncate">{only.label}</span><span className="tabular-nums">{share(only)}</span>
+      <Chip tone={TONE_OF[look]} title={`${words.how(only)} ${t("jobs.open")}`} data-testid="job-chip" onClick={() => openJob(only.job_id)}>
+        <Dot look={look} /><span className="max-w-44 truncate">{only.label}</span><span className="tabular-nums">{share(only)}</span>
       </Chip>
     );
   }
-  const failed = news.jobs.some((j) => j.state !== "running");
-  return <Opens news={news} ids={[id]} chip={<Chip tone={failed ? "danger" : "warn"} data-testid="jobs-chip"><Pulse on={!failed} />{words.summary}<CaretDown size={12} /></Chip>} />;
+  return <Opens news={news} ids={[id]} chip={<Chip tone={TONE_OF[look]} data-testid="jobs-chip"><Dot look={look} />{words.summary}<CaretDown size={12} /></Chip>} />;
 }
 
 export const RestChip = ({ news, ids }: { news: HeaderNews; ids: readonly string[] }) => (
@@ -196,8 +206,8 @@ export const RestChip = ({ news, ids }: { news: HeaderNews; ids: readonly string
 export function NewsDot({ news }: { news: HeaderNews }) {
   const { t } = useTranslation("shell");
   if (!news.ids.length) return null;
-  const failed = news.jobs.some((j) => j.state !== "running");
+  const look = news.pending.length && lookOfAll(news.jobs) === "waits" ? "runs" : lookOfAll(news.jobs);
   const count = news.jobs.length + news.pending.length + news.ids.filter((id) => id === "updated" || id === "newer" || id === "mounts").length;
   const calm = !news.jobs.length && !news.pending.length;
-  return <Opens news={news} ids={news.ids} chip={<Chip tone={failed ? "danger" : calm ? "plain" : "warn"} aria-label={t("header.news", { count })} data-testid="news" className="h-7 px-2"><Pulse on={!failed} />{count}</Chip>} />;
+  return <Opens news={news} ids={news.ids} chip={<Chip tone={calm ? "plain" : TONE_OF[look]} aria-label={t("header.news", { count })} data-testid="news" className="h-7 px-2"><Dot look={look} />{count}</Chip>} />;
 }

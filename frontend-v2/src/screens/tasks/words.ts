@@ -1,15 +1,17 @@
 import { folderOf } from "@/data/owners";
 import { progressOf, secondsOf, type Task } from "@/data/tasks";
 import * as format from "@/format/format";
+import { placeText, waitingText } from "@/panels/job/waiting";
 import { say } from "@/text/text";
 import type { Tone } from "@/ui/table/columns";
 
 const TONE: Record<string, Tone> = { running: "warn", success: "ok", warning: "warn", failed: "danger", canceled: "neutral", canceling: "warn", interrupted: "warn" };
 const KNOWN = ["running", "success", "warning", "failed", "canceled", "canceling", "interrupted"] as const;
 
-export const toneOf = ({ status }: Pick<Task, "status">): Tone => TONE[status] ?? "neutral";
+export const toneOf = ({ status, in_line }: Pick<Task, "status" | "in_line">): Tone => (in_line ? "neutral" : TONE[status] ?? "neutral");
 /** kopia may have states of its own, which show as it names them. */
-export const statusText = ({ status }: Pick<Task, "status">): string => {
+export const statusText = ({ status, in_line }: Pick<Task, "status" | "in_line">): string => {
+  if (in_line) return waitingText(in_line);
   const known = KNOWN.find((k) => k === status);
   return known ? say({ key: `tasks:status.${known}` }) : status;
 };
@@ -26,7 +28,8 @@ export function removedOf({ count, taken }: NonNullable<Task["removed"]>): strin
 }
 
 /** The first line of an open task: how it ended, or how it is going. */
-export function summaryOf(task: Pick<Task, "status" | "start" | "end" | "counters" | "done" | "total" | "error" | "progress">, now: number): string {
+export function summaryOf(task: Pick<Task, "status" | "start" | "end" | "counters" | "done" | "total" | "error" | "progress" | "in_line">, now: number): string {
+  if (task.in_line) return [task.progress, placeText(task.in_line)].filter(Boolean).join(" · ");
   const took = format.duration(secondsOf(task, now) ?? 0);
   switch (task.status) {
     case "running": {

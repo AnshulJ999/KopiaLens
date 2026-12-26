@@ -56,13 +56,13 @@ A plan holds at most 200000 files. A bigger match is planned for its biggest fil
 
 The delete runs as a job in the [job panel](job-panel.md). KopiaLens deletes exactly the files the preview listed. If the index changed since the preview, the job says so. If the preview is too old, the panel previews again before it runs.
 
-One change at a time runs on a repository. A second delete, a pin, or a new description waits until the delete is done.
+Deletes in one repository run one after another. A second one waits until the first is done, and starts by itself ([While a job runs](job-panel.md#while-a-job-runs)).
 
 ## When deleted files come back
 
 If a backup runs while a delete does, kopia can list the old snapshots again beside the new ones. This is rare. KopiaLens notices it the next time it reads the list of snapshots, shows a message at the top of the page, and sends a notification.
 
-Select **Remove the old ones…** to delete them. The snapshots without the deleted files stay.
+Select **Remove the old ones…** to delete them. The snapshots without the deleted files stay. If such a newer copy is gone by then, KopiaLens keeps the old one, so you never lose the last copy of a snapshot this way.
 
 ## When the space comes back
 

@@ -1,4 +1,4 @@
-import { CheckCircle, CircleNotch, type Icon, Warning, Wrench } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, HourglassMedium, type Icon, Warning, Wrench } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import { openTab } from "@/address/view";
 import { type Job, jobsQuery, percentOf } from "@/data/jobs";
@@ -7,6 +7,7 @@ import { useRepoLabel } from "@/data/repoNames";
 import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { openJob } from "@/panels/job/job";
+import { waitingText } from "@/panels/job/waiting";
 import { cn } from "@/ui/cn";
 import { Note } from "@/ui/parts";
 import type { Run } from "../facts/runs";
@@ -32,6 +33,7 @@ function roundsOf(runs: readonly Run[]): Run[][] {
 }
 
 const OF_JOB = (job: Job): Pick<Item, "icon" | "tone"> => {
+  if (job.in_line) return { icon: HourglassMedium, tone: "text-muted" };
   if (job.state === "running") return { icon: CircleNotch, tone: "text-muted animate-spin" };
   return job.state === "failed" || job.errors > 0 ? { icon: Warning, tone: "text-danger" } : { icon: Wrench, tone: "text-muted" };
 };
@@ -56,7 +58,7 @@ export function Recent({ places, runs, now }: CardProps) {
     const percent = percentOf(job);
     return {
       id: job.job_id, at: (job.finished || job.created || 0) * 1000, ...OF_JOB(job), text: job.label ? `${job.kind_label}: ${job.label}` : job.kind_label,
-      detail: job.state === "running" ? percent === null ? t("recent.running") : `${percent}%` : job.repo ? label(job.repo) : null, open: () => openJob(job.job_id),
+      detail: job.in_line ? waitingText(job.in_line) : job.state === "running" ? percent === null ? t("recent.running") : `${percent}%` : job.repo ? label(job.repo) : null, open: () => openJob(job.job_id),
     };
   });
   const items = [...backups, ...done].toSorted((a, b) => b.at - a.at).slice(0, SHOWN);

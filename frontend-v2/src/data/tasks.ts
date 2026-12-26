@@ -45,7 +45,8 @@ export const figuresOf = (task: Task) => ({
   files: counter(task, "Hashed Files") + counter(task, "Cached Files"), hashed: counter(task, "Hashed Bytes"), cached: counter(task, "Cached Bytes"), uploaded: counter(task, "Uploaded Bytes"), errors: counter(task, "Errors"),
 });
 
-export const secondsOf = ({ start, end }: Pick<Task, "start" | "end">, now: number): number | null => (start ? Math.max(0, (end || now / 1000) - start) : null);
+/** How long it ran, or has run so far; null while it waits for its turn. */
+export const secondsOf = ({ start, end, in_line }: Pick<Task, "start" | "end" | "in_line">, now: number): number | null => (start && !in_line ? Math.max(0, (end || now / 1000) - start) : null);
 
 /** Too early to say how long the rest takes. */
 const SETTLING = 10;

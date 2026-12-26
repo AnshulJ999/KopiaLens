@@ -65,7 +65,7 @@ function Body({ side, of: { shown: task, lines, cut, log, setLog, error, refetch
     <div className="flex h-full min-h-0 flex-col phone:h-auto">
       <div className={cn("flex shrink-0 flex-wrap gap-x-6 gap-y-1 border-b border-bd py-2 text-xs tabular-nums", side)} data-testid="task-times">
         <span className={cn("font-medium break-words", COLOUR[toneOf(task)])}>{summaryOf(task, now)}</span>
-        {task.start !== null && <Fact name={t("facts.started")} value={format.time(task.start, true).shown} />}
+        {task.start !== null && !task.in_line && <Fact name={t("facts.started")} value={format.time(task.start, true).shown} />}
         {task.end !== null && <Fact name={t("facts.finished")} value={format.time(task.end, true).shown} />}
         {took !== null && <Fact name={t("facts.duration")} value={format.duration(took)} />}
         {!!task.total && <Fact name={t("facts.steps")} value={t("facts.of", { done: task.done ?? 0, total: task.total })} />}
@@ -91,7 +91,7 @@ function Body({ side, of: { shown: task, lines, cut, log, setLog, error, refetch
   );
 }
 
-const Title = ({ of: { shown } }: { of: OpenedTask }) => <>{shown?.kind}{shown?.status === "running" && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>;
+const Title = ({ of: { shown } }: { of: OpenedTask }) => <>{shown?.kind}{shown?.status === "running" && !shown.in_line && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>;
 
 /** Stop, the way to the job panel, and the other way of showing it. */
 function Tools({ of: { shown: task, stop }, docked, onLeave }: { of: OpenedTask; docked: boolean; onLeave: () => void }) {

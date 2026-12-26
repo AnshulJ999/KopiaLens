@@ -16,7 +16,7 @@ Open it with **Run maintenance…** in the Repository tab, or from the job panel
    - **None**: deletes unused data now.
 3. Select **Run full maintenance…** or **Run quick maintenance…** and confirm.
 
-Maintenance runs as a job in the [job panel](job-panel.md). A full run after a large delete can take hours. It keeps running in the background.
+Maintenance runs as a job in the [job panel](job-panel.md). A full run after a large delete can take hours. It keeps running in the background, and you can go on using the repository meanwhile. With **Safety: None**, deletes, pins, and the scheduled indexing of this repository wait until it's done.
 
 **Warning:** with **Safety: None**, kopia deletes unused data at once, without its usual wait. If a snapshot is running on this repository at the same time, from this computer or another, that snapshot can lose data. Use **None** only on a repository that only you use, when no snapshot is running.
 
