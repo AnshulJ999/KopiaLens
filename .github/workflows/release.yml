@@ -278,6 +278,7 @@ jobs:
             "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI_VERSION/cargo-tauri-$file"
           python -c 'import hashlib, shutil, sys; name, want, folder = sys.argv[1:]; got = hashlib.sha256(open(name, "rb").read()).hexdigest(); sys.exit(f"{name}: checksum is {got}") if got != want else shutil.unpack_archive(name, folder)' \
             "cargo-tauri-$file" "$sum" tauri-cli
+          mkdir -p "$HOME/.cargo/bin"
           mv tauri-cli/cargo-tauri* "$HOME/.cargo/bin/"
           chmod +x "$HOME"/.cargo/bin/cargo-tauri*
           cargo tauri --version

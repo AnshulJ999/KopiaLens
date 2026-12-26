@@ -496,7 +496,9 @@ fn unreadable(path: &str) -> usize {
         if begun.elapsed() > Duration::from_secs(2) {
             break;
         }
-        fs::read_dir(folder).into_iter().flatten().flatten().for_each(|e| drop(look(&e.path())));
+        fs::read_dir(folder).into_iter().flatten().flatten().for_each(|e| {
+            look(&e.path());
+        });
     }
     blocked
 }

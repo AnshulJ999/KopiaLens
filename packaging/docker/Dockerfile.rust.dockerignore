@@ -15,6 +15,7 @@ frontend-v2/dist
 !packaging/build_ui.py
 !packaging/notes_bundle.py
 !packaging/notices.py
+!packaging/which_server.py
 !packaging/docker/entrypoint.sh
 !packaging/docker/devnotes/
 **/__pycache__
