@@ -1,8 +1,9 @@
 //! Where this computer's user keeps their own files: Documents, Pictures, and the like, which can have been moved to
 //! another drive or into a cloud folder.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use kopialens_state::variable;
 use serde_json::{Value, json};
 
 use crate::host;
@@ -63,11 +64,31 @@ fn named_by_the_desktop(home: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The user's own folders that exist. In a container there are none, since its home isn't anyone's.
+/// The usual folders of a user whose home was named, who isn't the one that runs this server.
+fn places_of(home: &Path) -> Vec<(&'static str, String)> {
+    let apps = if cfg!(windows) { r"AppData\Roaming" } else { ".config" };
+    [
+        ("documents", "Documents"),
+        ("pictures", "Pictures"),
+        ("desktop", "Desktop"),
+        ("music", "Music"),
+        ("videos", "Videos"),
+        ("saves", "Saved Games"),
+        ("downloads", "Downloads"),
+        ("apps", apps),
+    ]
+    .map(|(id, below)| (id, home.join(below).display().to_string()))
+    .into()
+}
+
+/// The user's own folders that exist: those of who runs this server, or, for a service, of the home folder in
+/// `KOPIALENS_USER_FOLDER`. In a container there are none, since its home isn't anyone's.
 pub fn found() -> Value {
-    let Some(home) = std::env::home_dir().filter(|h| !host::in_container() && h.is_dir()) else { return json!({"home": "", "folders": []}) };
+    let named = variable("KOPIALENS_USER_FOLDER").map(PathBuf::from);
+    let is_named = named.is_some();
+    let Some(home) = named.or_else(std::env::home_dir).filter(|h| !host::in_container() && h.is_dir()) else { return json!({"home": "", "folders": []}) };
     let shown = home.display().to_string();
-    let folders: Vec<Value> = places(&home)
+    let folders: Vec<Value> = if is_named { places_of(&home) } else { places(&home) }
         .into_iter()
         .map(|(id, path)| (id, path.trim_end_matches(['\\', '/']).to_owned()))
         .filter(|(_, path)| *path != shown && Path::new(path).is_dir())

@@ -66,15 +66,15 @@ export function beginSetup(about: About): void {
   void api.post("/api/onboarding/begin").catch(() => { /* a reload then starts setup over, which loses nothing */ });
 }
 
-const way = () => designNow<"first" | "steps" | "page" | "today">("suway", "first");
+export type Way = "first" | "steps" | "page" | "today";
+const way = () => designNow<Way>("suway", "first");
 /**
  * The repository someone new to kopia has just made, which is empty: its first backup takes the place
  * of an index. For everyone else setup is as it was.
  */
 export function firstRepo({ about, usedKopia, added }: Pick<State, "about" | "usedKopia" | "added">): Repo | null {
   if (usedKopia !== "no" || !about || about.rerun || way() === "today") return null;
-  const mine = kopiaOnes(added);
-  return mine.every((r) => (r as { source?: string }).source === "created") ? mine[0] ?? null : null;
+  return kopiaOnes(added).find(isMade) ?? null;
 }
 /** Setup ends with the New backup page instead of a step of its own. */
 export const endsWithPage = (state: Pick<State, "about" | "usedKopia" | "added">): boolean => way() === "page" && firstRepo(state) !== null;
@@ -93,6 +93,12 @@ export function goOn(from: Step): void {
   set({ returns: false, ...(next && { step: next }) });
 }
 export function change(step: Step): void { set({ step, returns: true }); }
+
+/** What was added in this setup, kept so that going back and forth shows it. */
+export const keepRepo = (repo: Repo): void => set((s) => ({ added: [...s.added.filter((r) => r.id !== repo.id), repo] }));
+export const dropRepo = (repo: Repo): void => set((s) => ({ added: s.added.filter((r) => r.id !== repo.id) }));
+/** Made in this setup, so there is nothing in it yet. */
+export const isMade = (repo: Repo): boolean => (repo as { source?: string }).source === "created";
 
 /** Repositories that kopia's schedule and the nightly index are about. */
 export const kopiaOnes = (added: readonly Repo[]): Repo[] => added.filter((r) => repoKind(r) === "kopia" && !r.sample);

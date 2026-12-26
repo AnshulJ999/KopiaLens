@@ -6,7 +6,7 @@ import { appQuery, repoKind } from "@/data/app";
 import { runsHere } from "@/data/backups";
 import { engineQuery } from "@/data/engine";
 import { useWhyOff } from "@/data/permissions";
-import { statsQuery } from "@/data/stats";
+
 import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { usePolicyName } from "@/panels/exclude/names";
@@ -19,7 +19,8 @@ import { notify, notifyFailure } from "@/ui/notice";
 import { Callout, Note } from "@/ui/parts";
 import { backUp, leave, NotSaved, savePolicies, withKnown } from "../finish";
 import type { Plan } from "../usePlan";
-import { useFollowed, useSoon } from "./When";
+import { useRoom, Warnings } from "./Warnings";
+import { useFollowed, useRuns, useSoon } from "./When";
 
 /** More than this takes a while the first time, on any computer. */
 const LONG = 50_000_000_000;
@@ -37,15 +38,12 @@ export function Summary({ plan }: { plan: Plan }) {
   const { data: repos = [] } = useTabQuery({ ...appQuery, select: (s) => s.repos.filter((r) => repoKind(r) === "kopia" && (!r.demo || r.id === repo)) });
   // A description can only be given to a backup that KopiaLens starts itself.
   const { data: byServer = false } = useTabQuery({ ...engineQuery, select: (s) => runsHere(s.repos.find((r) => r.repo === repo)) && !choices.description });
-  const { data: free } = useTabQuery({ ...statsQuery(repo), select: (s) => s.parsed?.available ?? null });
+  const free = useRoom(repo);
+  const runsWhen = useRuns();
   const [busy, setBusy] = useState<"saving" | "starting" | null>(null);
   const [problem, setProblem] = useState("");
   const here = repos.find((r) => r.id === repo);
-  // What is backed up here already only adds what changed since, however big it is.
   const isKnown = folders.length > 0 && folders.every((f) => f.snapshots > 0);
-  const isTight = !isKnown && left !== null && free !== null && free !== undefined && left > free;
-  const disk = here?.storage?.config?.path?.slice(0, 2).toLowerCase() ?? "";
-  const onOneDrive = /^[a-z]:$/.test(disk) && folders.some((f) => f.path.slice(0, 2).toLowerCase() === disk);
   const others = reach.sources.length;
   const elsewhere = reach.bytes;
   const toSave = withKnown(writes, folders);
@@ -87,7 +85,7 @@ export function Summary({ plan }: { plan: Plan }) {
   };
 
   const keptFor = keep === "follow" ? followed.keeps : t(`newbackup:keep.${keep}.short`);
-  const runs = when === "follow" ? followed.schedule : when === "day" || when === "week" ? t(`newbackup:runs.${when}`, { time: choices.time }) : t(`newbackup:runs.${when}`);
+  const runs = when === "follow" ? followed.schedule : runsWhen(when, choices);
   const rows = [
     [t("newbackup:sum.to"), repos.length > 1
       ? <Select key="to" value={repo} aria-label={t("newbackup:sum.to")} data-testid="backup-to" onChange={(e) => openTab(e.target.value, "new-backup")} className="h-7 w-full text-xs">{repos.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>
@@ -112,8 +110,7 @@ export function Summary({ plan }: { plan: Plan }) {
         )}
       </div>
       <dl className="space-y-1.5 text-xs">{rows.map(([name, value]) => <div key={name} className="flex items-baseline gap-3"><dt className="w-20 shrink-0 text-muted">{name}</dt><dd className="min-w-0 flex-1 break-words">{value}</dd></div>)}</dl>
-      {isTight && <Callout>{t("newbackup:sum.tight")}</Callout>}
-      {onOneDrive && <Callout>{t("newbackup:sum.oneDrive", { drive: disk.toUpperCase() })}</Callout>}
+      <Warnings plan={plan} />
       {(others > 0 || reach.isLooking || reach.isUnknown) && isReady && <Note data-testid="reach">{reach.isUnknown ? t("newbackup:sum.reachUnknown") : others > 0 && t(elsewhere > 0 ? "newbackup:sum.reachSize" : "newbackup:sum.reach", { count: others, size: format.size(elsewhere) })}{reach.isLooking && ` ${t("newbackup:sum.reachLooking")}`}</Note>}
       {problem && <Callout danger role="alert">{problem}</Callout>}
       {off && <Note className="text-warn">{off}</Note>}

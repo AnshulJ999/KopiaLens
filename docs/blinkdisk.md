@@ -14,7 +14,7 @@ BlinkDisk adds an empty "draft" source for each folder you set up. KopiaLens lab
 
 BlinkDisk runs the vault's schedules and its maintenance while it's open. Leave it that way unless you want KopiaLens to take over:
 
-- KopiaLens shows **Backups: BlinkDisk** on the Dashboard. Open it to see what's running.
+- KopiaLens shows **Backups: BlinkDisk** in **Sources**. Open it to see what's running.
 - To let KopiaLens run the backups instead, choose **KopiaLens** in **Who runs backups…**, then quit BlinkDisk. Two apps must never run backups for the same vault at once.
 - Maintenance belongs to BlinkDisk's connection. KopiaLens never moves it, so BlinkDisk keeps cleaning up the vault.
 

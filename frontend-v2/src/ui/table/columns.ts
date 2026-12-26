@@ -124,6 +124,15 @@ export interface Sort {
   descending: boolean;
 }
 
+/** What a row stands for, for copying it. A part that is left out, or empty for a row, isn't offered. */
+export interface CopiedParts<Row> {
+  /** Left out where there is a path: its last part is the name then. */
+  name?: (row: Row) => string | null | undefined;
+  path?: (row: Row) => string | null | undefined;
+  source?: (row: Row) => string | null | undefined;
+  id?: (row: Row) => string | null | undefined;
+}
+
 export interface TableSpec<Row> {
   /** The name its layout is saved under. */
   id: string;
@@ -134,6 +143,8 @@ export interface TableSpec<Row> {
   select: "one" | "many";
   /** The row's menu, in order; null is a dividing line. */
   actions: readonly (Action<Row> | null)[];
+  /** What "Copy" offers besides the row itself. Every table has that entry, also one without actions. */
+  copy?: CopiedParts<Row>;
   /** Double-click, Enter, or a tap on a phone's card. */
   open?: (row: Row) => void;
   /** The rows come in their order already, and a click on a title only asks for another one. */

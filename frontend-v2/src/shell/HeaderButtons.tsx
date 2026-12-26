@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { indexStatusQuery, percentDone, startIndex } from "@/data/indexStatus";
+import { useStartsByItself } from "@/data/firstIndex";
 import { refreshRepo } from "@/data/refresh";
 import { type Styles, useStyles } from "@/format/styles";
 import { setTheme, switchSide, type Theme, THEMES, useAppearance } from "@/look/appearance";
@@ -69,7 +70,9 @@ const TIME_ICON: Record<Styles["times"], Icon> = { auto: CalendarDots, relative:
 function OwnTimes() {
   const { t } = useTranslation(["shell", "table"]);
   const own = useOwnTimes();
-  const tabOf = (table: string) => { const slug = table.replace(/^bz-/, "").split("-")[0] ?? ""; return t(`shell:tabs.${slug}` as "shell:tabs.tree", { defaultValue: "" }); };
+  // The two tables that kept the name of the page they once were.
+  const slugOf = (table: string) => (table === "dashboard" ? "sources" : table === "bz-dashboard" ? "drives" : table.replace(/^bz-/, "").split("-")[0] ?? "");
+  const tabOf = (table: string) => { const slug = slugOf(table); return t(`shell:tabs.${slug}` as "shell:tabs.tree", { defaultValue: "" }); };
   return (
     <>
       <Menu.Separator className="my-1 h-px bg-bd-soft" />
@@ -127,6 +130,8 @@ export function SettingsButton({ onOpen }: { onOpen?: () => void }) {
 export function IndexLine({ repo }: { repo: string }) {
   const { t } = useTranslation("shell");
   const { data } = useQuery(indexStatusQuery(repo));
+  // A new repository has nothing to index yet, and its first index comes by itself.
+  if (useStartsByItself(repo)) return null;
   // kopia can be slow to answer, for example while it cleans up. The window it opens says more.
   if (!data) return <button type="button" title={t("index.details")} data-testid="index-line" onClick={() => showIndexing(repo)} className="kl-late tap inline-flex h-8 shrink-0 items-center rounded border border-bd bg-surface2 px-2 text-xs whitespace-nowrap hover:bg-hover">{t("index.unknown")}</button>;
   const { building, never_indexed, via_server, indexed_snapshots: done = 0, snapshots } = data;
@@ -147,7 +152,8 @@ export function IndexButton({ repo }: { repo: string }) {
   const { t } = useTranslation("shell");
   const { data } = useQuery(indexStatusQuery(repo));
   const start = useMutation({ mutationFn: () => startIndex(repo), onError: notifyFailure });
-  if (data?.via_server) return null;
+  const isNew = useStartsByItself(repo);
+  if (data?.via_server || isNew) return null;
   return (
     <button type="button" disabled={!!data?.building || start.isPending} onClick={() => start.mutate()} data-testid="index-button"
       title={data?.never_indexed ? t("index.firstTip") : t("index.updateTip")}

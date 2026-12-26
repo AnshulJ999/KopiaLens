@@ -54,6 +54,7 @@ export function General() {
       </Row>
       <Row name="search_dedupe_by"><Setting name="search_dedupe_by" className="w-56" /></Row>
       <Row name="ask_snapshot_now" also={["snapshot_progress"]}><SnapshotNow /></Row>
+      <Row name="start_page"><Setting name="start_page" className="w-56" /></Row>
       <Row name="page_address" />
       {host?.native_picker_possible && <Row name="folder_picker" />}
       {host && host.os !== "windows" && !host.docker && <Row name="mount_dir"><Setting name="mount_dir" placeholder={host.mount?.dir || undefined} className="font-mono" /></Row>}

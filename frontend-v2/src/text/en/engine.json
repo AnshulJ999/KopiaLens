@@ -92,5 +92,6 @@
     "policies": "Policies set under {{name}} stay under that name.",
     "dryFirst": "Run the dry run first to see every snapshot that moves.",
     "merge": "Merge histories"
-  }
+  },
+  "how": "How KopiaLens takes over"
 }

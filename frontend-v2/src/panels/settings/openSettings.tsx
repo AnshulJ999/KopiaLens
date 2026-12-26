@@ -12,5 +12,5 @@ export const useSettingsAt = create<{ at: SectionId | null; isOpen: boolean }>()
 export function openSettings(at?: SectionId): void {
   const { isOpen } = useSettingsAt.getState();
   useSettingsAt.setState({ isOpen: true, ...(at && { at }) });
-  if (!isOpen) showPanel((close) => <Settings onClose={() => { useSettingsAt.setState({ isOpen: false }); close(); }} />);
+  if (!isOpen) showPanel((close) => <Settings onClose={close} />, () => useSettingsAt.setState({ isOpen: false }));
 }

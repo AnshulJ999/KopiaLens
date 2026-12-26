@@ -64,6 +64,8 @@ export interface FolderFacts {
   rules: readonly string[];
   draft: Draft | undefined;
   measure: Measure | undefined;
+  /** Why nothing could be measured. The folder can be backed up all the same. */
+  unseen: string | null;
   isMeasuring: boolean;
 }
 
@@ -89,17 +91,17 @@ export function useFolderFacts(repo: string, paths: readonly string[], ownRules:
   const statuses = useQueries({ queries: paths.map((path, i) => fit(rulesQuery(repo, around[i] ?? "", path, true))) });
   return paths.map((path, i): FolderFacts => {
     const { data: check, error } = checks[i] ?? {};
-    const { data: draft } = drafts[i] ?? {};
+    const { data: draft, error: undrafted } = drafts[i] ?? {};
     const source = sourceAt(i);
-
-    const { data: measure, isPending = true, isPlaceholderData = false } = measures[i] ?? {};
+    const problem = error?.message ?? (check && !check.ok ? check.error : null) ?? undrafted?.message ?? null;
+    const { data: measure, error: unseen, isPending = true, isPlaceholderData = false } = measures[i] ?? {};
     return {
-      path, source, problem: error?.message ?? (check && !check.ok ? check.error : null),
+      path, source, problem,
       snapshots: check?.ok ? check.snapshots : 0, policy: check?.ok ? check.policy : undefined,
       within: around[i] && statuses[i]?.data?.excluded === false ? folderOf(around[i]) : null,
       size: measure?.size ?? sizes[i]?.data?.size ?? null, files: measure?.files ?? sizes[i]?.data?.files ?? null,
       rulesFrom: targetOf(draft?.definition["files.ignore"] ?? "(global)"), rules: inEffect(draft).files?.ignore ?? [],
-      draft, measure, isMeasuring: !error && (isPending || isPlaceholderData),
+      draft, measure, unseen: measure ? null : unseen?.message ?? null, isMeasuring: !problem && (isPending || isPlaceholderData),
     };
   });
 }

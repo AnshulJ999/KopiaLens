@@ -1,21 +1,26 @@
 import { ArrowRight } from "@phosphor-icons/react";
 import { useMutation, useQueries } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import type { Repo } from "@/data/app";
-import { contentsQuery, sizeRange, timeRange } from "@/data/repoAdmin";
+import { contentsQuery, sizeRange, timeRange, whereOf } from "@/data/repoAdmin";
+import { designNow } from "@/look/design";
 import { showDocs } from "@/panels/help/openDocs";
 import { showWhoRuns, whoRunsQuery } from "@/panels/repository/WhoRuns";
 import { DayTime } from "@/panels/settings/controls";
+import { START_LIST, type StartList } from "@/screens/overview/startList";
 import { queryClient } from "@/data/client";
 import { Button } from "@/ui/Button";
 import { ask } from "@/ui/confirm/confirm";
 import { HelpButton } from "@/ui/Help";
 import { Check, Facts, Note } from "@/ui/parts";
+import { keepLayout } from "@/ui/table/layouts";
+import { Whole } from "@/ui/Whole";
 import { leaveAfterSetup } from "./after";
 import { Hint, Page, Problem, Space } from "./parts";
-import { change, endsWithPage, firstRepo, goOn, goTo, isOnly, kopiaOnes, type Step, stepsOf, useSetup } from "./state";
+import { PasswordsToKeep } from "./Passwords";
+import { change, endsWithPage, firstRepo, goOn, goTo, isMade, isOnly, kopiaOnes, type Step, stepsOf, useSetup } from "./state";
 
 const set = useSetup.setState;
 
@@ -40,7 +45,7 @@ export function useEngines(repos: readonly Repo[]): (repo: Repo) => string {
   useEffect(() => {
     repos.forEach((repo, i) => {
       const { view, status } = states[i]?.data ?? {};
-      if ((repo as { source?: string }).source !== "created" || taken.has(repo.id) || !view || !status) return;
+      if (!isMade(repo) || taken.has(repo.id) || !view || !status) return;
       taken.add(repo.id);
       if (status.choice === "kopialens" || view.engine !== "none" || view.conflict) return;
       void api.post("/api/engine/choice", { repo: repo.id, choice: "kopialens", how: "share", password: "" }).catch(() => { /* the line below still says that nothing runs them */ })
@@ -105,7 +110,7 @@ export function Start() {
 }
 
 /** Everything that was chosen, before anything starts. `first`: the first backup, for someone new. */
-export function Summary({ first }: { first?: { rows: readonly (readonly [name: string, value: string])[]; isReady: boolean; start: () => Promise<void> } }) {
+export function Summary({ first }: { first?: { rows: readonly (readonly [name: string, value: string])[]; isReady: boolean; start: () => Promise<void>; warnings: ReactNode } }) {
   const { t } = useTranslation(["setup", "account", "common"]);
   const { about, added, protection, recoveryKey, form, remembered, auto, time, usedKopia } = useSetup();
   const kopia = kopiaOnes(added);
@@ -113,8 +118,10 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
   const estimate = useEstimate();
   const sample = isOnly(added, "sample");
   const { mode, byTime } = updatesOf(about?.index_mode);
-  // A repository made just now holds nothing to index yet.
-  const isEmpty = firstRepo({ about, usedKopia, added }) !== null;
+  // A repository made just now holds nothing to index yet; what else was added does.
+  const fresh = firstRepo({ about, usedKopia, added });
+  const isEmpty = fresh !== null;
+  const wanted = added.filter((r) => !r.sample && !(isEmpty && isMade(r))).map((r) => r.id);
   const toPage = endsWithPage({ about, usedKopia, added });
   const finish = useMutation({
     mutationFn: async (index: boolean) => {
@@ -122,11 +129,12 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
       if (first) await first.start();
       // The nightly update was only asked about where kopia has something to index.
       const settings = kopia.length ? { index_mode: auto ? mode : "off", ...(auto && byTime && { index_time: time }) } : {};
-      await api.post("/api/settings", { kopialens: settings, last_repo: added[0]?.id ?? "" });
+      await api.post("/api/settings", { kopialens: settings, last_repo: (fresh ?? added[0])?.id ?? "" });
+      if (fresh) await keepLayout<StartList>(START_LIST, { version: 1, repo: fresh.id });
       await api.post("/api/onboarding/finish");
-      const wanted = added.filter((r) => !r.sample).map((r) => r.id);
-      if (index && !isEmpty && wanted.length) await api.post("/api/onboarding/start-indexing", { repos: wanted });
-      if (!about?.rerun) leaveAfterSetup(toPage ? "new-backup" : "tour");
+      if (index && wanted.length) await api.post("/api/onboarding/start-indexing", { repos: wanted });
+      const isTourOff = isEmpty && designNow<"both" | "list" | "tour">("suend", "both") === "list";
+      if (!about?.rerun && (toPage || !isTourOff)) leaveAfterSetup(toPage ? "new-backup" : "tour");
       location.reload();
     },
   });
@@ -148,13 +156,14 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
   // An account that exists changes in Settings, where the password is asked for.
   const protect = protection === "account" ? null : "protect" as const;
   const rows: [name: string, value: string, step: Step | "above" | null][] = [
-    [t(first ? "setup:first.goTo" : "setup:summary.repositories"), added.map((r) => (r.via_server ? t("setup:summary.browseOnly", { name: r.name }) : r.name)).join(", ") || t("account:none"), "connect"],
+    [t(first ? "setup:first.goTo" : "setup:summary.repositories"), (first && fresh ? `${fresh.name} (${whereOf(fresh.storage?.type ?? "", fresh.storage?.config)})` : added.map((r) => (r.via_server ? t("setup:summary.browseOnly", { name: r.name }) : r.name)).join(", ")) || t("account:none"), "connect"],
+    ...(first && added.length > 1 ? [[t("setup:summary.also"), added.filter((r) => r !== fresh).map((r) => r.name).join(", "), "connect"] as [string, string, Step]] : []),
     // They are all on one page, so one button leads there.
     ...(first ? first.rows.map(([name, value], i) => [name, value, i ? "above" : "start"] as [string, string, Step | "above"]) : []),
     [t("account:signIn"), protection === "account" ? t("setup:on") : protection === "skipped" ? t("setup:off") : unchanged, protect], [t("account:encryption"), encryption, protect],
 
     ...(kopia.length ? [
-      [t("setup:backups.title"), kopia.map((r) => `${r.name}: ${engineOf(r)}`).join(", "), isEmpty ? null : "start"] as [string, string, Step | null],
+      [t(isEmpty ? "setup:summary.madeBy" : "setup:backups.title"), kopia.map((r) => (isEmpty && kopia.length === 1 ? engineOf(r) : `${r.name}: ${engineOf(r)}`)).join(", "), isEmpty ? null : "start"] as [string, string, Step | null],
       [t("setup:summary.updates"), auto ? t(`setup:summary.${mode}`, { time }) : t("setup:off"), isEmpty ? null : "start"] as [string, string, Step | null],
     ] : []),
   ];
@@ -170,11 +179,13 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
         <Button look="primary" disabled={busy || first?.isReady === false} data-testid="setup-finish" onClick={() => finish.mutate(!sample)}>{t(first ? busy ? "setup:starting" : "setup:first.start" : toPage ? "setup:next.first" : sample || isEmpty ? busy ? "setup:opening" : "setup:open" : busy ? "setup:starting" : "setup:startIndexing")}</Button></>}>
       <Facts rows={[
         ...rows.map(([name, value, step]) => [name, (
-          <span key={name} className="flex min-w-0 items-center gap-2"><span className="truncate" title={value}>{value}</span>
+          <span key={name} className="flex min-w-0 items-center gap-2"><Whole>{value}</Whole>
             {step === "above" ? null : step ? <Button className="h-5.5" disabled={busy} data-testid={`setup-change-${step}`} onClick={() => change(step)}>{t("setup:change")}</Button> : <Note className="shrink-0">{t("setup:inSettings")}</Note>}</span>
         )] as const),
         ...(estimate ? [[t("setup:summary.time"), <span key="time" className="inline-block first-letter:uppercase">{estimate.time}</span>] as const] : []),
       ]} />
+      {first?.warnings}
+      {fresh && <PasswordsToKeep repo={fresh} />}
       <div>
         <h2 className="mb-1 font-medium">{t("setup:next.title")}</h2>
         <ul className="space-y-1">{starts.map(([page, name]) => <li key={page} className="flex items-center gap-2"><ArrowRight size={14} className="shrink-0 text-muted" /><button type="button" className="tap text-left underline underline-offset-2" onClick={() => showDocs(page)}>{name}</button></li>)}</ul>

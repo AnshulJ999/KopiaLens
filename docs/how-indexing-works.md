@@ -30,7 +30,7 @@ The first index reads everything once, so it takes the longest ([First index](in
 
 ## Before the first index finishes
 
-The **Snapshots** tab, browsing a snapshot's files, restoring from it and the **Policies** tab work straight away, because they read kopia directly. The **Dashboard**, **Tree**, **Search**, **Churn** and **Repository** tabs need the index. Until the first index finishes, they show a notice with **Start indexing**.
+The **Snapshots** tab, browsing a snapshot's files, restoring from it and the **Policies** tab work straight away, because they read kopia directly. The **Sources**, **Tree**, **Search**, **Churn**, and **Repository** tabs need the index. Until the first index finishes, they show a notice with **Start indexing**.
 
 ## Where the index lives
 

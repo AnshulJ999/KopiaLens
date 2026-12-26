@@ -45,12 +45,14 @@ export function Recent({ places, runs, now }: CardProps) {
   const { data: jobs = [] } = useTabQuery(jobsQuery);
   const backups = [...runs].flatMap(([repo, all]) => roundsOf(all).map((round): Item => {
     const [first] = round;
+    // The same folder can be backed up twice within one round.
+    const folders = new Set(round.map((r) => r.source)).size;
     const added = round.every((r) => r.added !== null) ? round.reduce((sum, r) => sum + (r.added ?? 0), 0) : null;
-    const what = round.length === 1 && first ? folderOf(first.source) : t("folders", { count: round.length });
+    const what = folders === 1 && first ? folderOf(first.source) : t("folders", { count: folders });
     return {
       id: `${repo}${first?.at}`, at: first?.at ?? 0, icon: CheckCircle, tone: "text-ok", text: t("recent.backedUp", { what, repo: label(repo) }),
       detail: added === null ? null : added ? t("recent.added", { size: format.size(added) }) : t("recent.nothingNew"),
-      open: () => openTab(repo, "snapshots", round.length === 1 && first ? { source: first.source } : {}),
+      open: () => openTab(repo, "snapshots", folders === 1 && first ? { source: first.source } : {}),
     };
   }));
   // A backup shows once it is a snapshot, so its job isn't told as well.

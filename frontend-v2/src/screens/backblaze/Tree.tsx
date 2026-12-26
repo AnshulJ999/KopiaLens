@@ -42,12 +42,13 @@ const fromDrive = (d: DriveTotals): Omit<Row, "share"> => ({
 });
 
 function treeTable(repo: string, v: Volumes, drives: boolean): TableSpec<Row> {
-  const { ruleFolder, ruleName, ruleFile, inSearch, copyPath } = thingActions(repo, v);
+  const { ruleFolder, ruleName, ruleFile, inSearch } = thingActions(repo, v);
   const same = (row: Row): Thing => row;
   const into = (row: Row) => { if (row.folder) openInTree(repo, row.path); };
   return {
     id: "bz-tree", rowId: (r) => r.path, sort: drives ? { column: "name", descending: false } : { column: "total", descending: true }, select: "one", empty: "backblaze:empty", open: into,
-    actions: [openAction<Row>(into, (r) => r.folder), ...[ruleFolder, ruleName, ruleFile, inSearch, copyPath].map((a) => actionFor(a, same))],
+    actions: [openAction<Row>(into, (r) => r.folder), ...[ruleFolder, ruleName, ruleFile, inSearch].map((a) => actionFor(a, same))],
+    copy: { path: (r) => r.path },
     columns: [
       { id: "name", title: "backblaze:columns.name", card: "title", grows: true, min: 16, max: 200, cell: { kind: "name", value: (r) => r.name, folder: (r) => r.folder } },
       { id: "status", title: "backblaze:columns.status", card: "note", cell: { kind: "pills", value: (r) => [statePill(r.state)] }, sort: { by: "value", key: (r) => r.state } },

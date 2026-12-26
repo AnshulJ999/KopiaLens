@@ -10,6 +10,7 @@ import html
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -81,6 +82,8 @@ def page(version: str, steps: list[dict], ui: str) -> str:
     render = "webui.render(None)" if ui == "new" else "main._compose_html()"
     text = child(f"import sys; from app import main, webui; sys.stdout.write({render})", scratch)
     text = text.replace('"/static/', '"static/').replace('"/assets/', '"assets/')
+    # A demo is nothing to put on a phone's home screen
+    text = re.sub(r'\s*<link rel="(?:manifest|apple-touch-icon)"[^>]*>', "", text)
     if "/static/" in text or '"/assets/' in text:
         sys.exit("page still holds an absolute path")
     cfg = {"version": version, "pyodide": PYODIDE, "packages": PACKAGES, "base": "webdemo/",

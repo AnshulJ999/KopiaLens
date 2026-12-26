@@ -15,12 +15,13 @@ import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { Fold } from "@/ui/Fold";
 import { Help } from "@/ui/Help";
+import { Options } from "@/ui/Options";
 import { Callout, Field, Input, Note, Segments } from "@/ui/parts";
-import { choose, type Keep, type When as WhenId } from "../choices";
+import { choose, type Choices, type Keep, type When as WhenId } from "../choices";
 import { inEffect } from "../facts";
 import { KEEPS } from "../plan";
 import type { Plan } from "../usePlan";
-import { Options } from "./Options";
+
 
 const DAYS = [1, 2, 3, 4, 5, 6, 0] as const;
 /** A Sunday, to take the names of the days from. */
@@ -58,6 +59,18 @@ export function useFollowed({ repo, folders, now }: Plan): { name: string; sched
   };
 }
 
+function useDayName(): (day: number) => string {
+  const { i18n } = useTranslation();
+  return (day) => new Intl.DateTimeFormat(i18n.language, { weekday: "long", timeZone: "UTC" }).format(SUNDAY + day * 86_400_000);
+}
+
+/** When it runs, in words that go on in a sentence: "every Sunday at 22:00". */
+export function useRuns(): (when: Exclude<WhenId, "follow">, at: Pick<Choices, "time" | "day">) => string {
+  const { t } = useTranslation("newbackup");
+  const dayName = useDayName();
+  return (when, { time, day }) => (when === "week" ? t("runs.week", { day: dayName(day), time }) : when === "day" ? t("runs.day", { time }) : t(`runs.${when}`));
+}
+
 /** A time that is near by the name of its day. */
 export function useSoon(): (time: string) => string {
   const { t } = useTranslation("newbackup");
@@ -69,7 +82,7 @@ export function useSoon(): (time: string) => string {
 }
 
 export function When(plan: Plan) {
-  const { t, i18n } = useTranslation(["newbackup", "sources"]);
+  const { t } = useTranslation(["newbackup", "sources"]);
   const { repo, choices, folders, isFirst, when, keep, leftover } = plan;
   const words = usePolicyWords();
   const followed = useFollowed(plan);
@@ -77,7 +90,7 @@ export function When(plan: Plan) {
   const dots = useDesign("nbkeep", "dots") === "dots";
   const [more, setMore] = useState(false);
   const [only] = folders;
-  const dayName = (day: number) => new Intl.DateTimeFormat(i18n.language, { weekday: "long", timeZone: "UTC" }).format(SUNDAY + day * 86_400_000);
+  const dayName = useDayName();
   const whens: WhenId[] = [...(isFirst ? [] : ["follow" as const]), "hour", "day", "week", "hand"];
   const nameOf = (id: WhenId) => (id === "follow" ? followed.name : t(`newbackup:when.${id}`));
   const keeps: Keep[] = [...(isFirst ? [] : ["follow" as const]), "month", "year", "years"];
@@ -89,14 +102,14 @@ export function When(plan: Plan) {
             ? <Select value={when} aria-label={t("newbackup:when.label")} data-testid="backup-when" onChange={(e) => choose({ when: e.target.value as WhenId })} className="w-full">{whens.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}</Select>
             : <Segments tall="form" label={t("newbackup:when.label")} value={when} data-testid="backup-when" onChoose={(id) => choose({ when: id })} choices={whens.map((id) => ({ id, label: nameOf(id) }))} />}
           {when === "week" && <Select value={choices.day} aria-label={t("newbackup:when.dayLabel")} onChange={(e) => choose({ day: Number(e.target.value) })}>{DAYS.map((d) => <option key={d} value={d}>{dayName(d)}</option>)}</Select>}
-          {(when === "day" || when === "week") && <SavedInput type="time" value={choices.time} aria-label={t("newbackup:when.timeLabel")} data-testid="backup-time" onSave={(time) => { if (time) choose({ time }); }} className="w-28" />}
+          {(when === "day" || when === "week") && <SavedInput type="time" value={choices.time} aria-label={t("newbackup:when.timeLabel")} data-testid="backup-time" onSave={(time) => { if (time) choose({ time }); }} className="w-28 phone:w-36" />}
         </div>
         <Note className="first-letter:uppercase">{when === "follow" ? followed.schedule : t(`newbackup:when.about.${when}`)}{(when === "day" || when === "week") && ` ${t("newbackup:when.missed")}`}</Note>
         {leftover !== null && <Callout>{t("newbackup:when.leftover", { every: words.every(leftover) })}</Callout>}
       </div>
       <div className="space-y-1.5">
         <h3 className="flex items-center gap-1 text-sm font-medium">{t("newbackup:keep.title")}<Help>{t("newbackup:keep.help")}</Help></h3>
-        <Options label={t("newbackup:keep.title")} value={keep} onChoose={(id) => choose({ keep: id })} choices={keeps.map((id) => ({
+        <Options label={t("newbackup:keep.title")} columns={keeps.length === 3 ? "three" : "two"} value={keep} onChoose={(id) => choose({ keep: id })} choices={keeps.map((id) => ({
           id, name: id === "follow" ? followed.keepName : t(`newbackup:keep.${id}.name`),
           about: id === "follow" ? followed.keeps : `${t(`newbackup:keep.${id}.about`)}${when === "hour" ? ` ${t("newbackup:keep.hourly")}` : ""}`,
           more: dots && id !== "follow" ? <Dots of={id} /> : null,

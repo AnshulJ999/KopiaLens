@@ -7,14 +7,20 @@ import type { BackupPlace } from "./places";
 
 /** Something the user should know about or do. How it is worded is the page's business. */
 export type Trouble =
+  | { kind: "away"; place: BackupPlace; error: string }
   | { kind: "engine"; place: BackupPlace }
   | { kind: "late"; place: BackupPlace; rows: readonly DashboardRow[] }
   | { kind: "job"; job: Job }
   | { kind: "index"; place: BackupPlace; error: string }
   | { kind: "backblaze"; place: BackupPlace; error: string }
+  /** Backblaze hasn't finished a backup for a while, or never has. */
+  | { kind: "behind"; place: BackupPlace; last: number | null }
   | { kind: "paused"; until: number | null };
 
 const STOPPED: ReadonlySet<string> = new Set(["blocked", "failed"]);
+/** Backblaze backs up all the time, so a week without a finished backup is not normal. */
+const BEHIND = 7 * 86_400_000;
+export const isBehind = ({ kind, last }: BackupPlace, now: number): boolean => kind === "backblaze" && (last === null || now - last > BEHIND);
 
 /** What is wrong, the worst first. `now` in milliseconds. */
 export function useTroubles(places: readonly BackupPlace[], now: number): Trouble[] {
@@ -22,16 +28,22 @@ export function useTroubles(places: readonly BackupPlace[], now: number): Troubl
   const { data: fresh = [] } = useTabQuery({ ...freshnessQuery, select: (s): readonly Freshness[] => s.repos });
   const { data: jobs = [] } = useTabQuery(jobsQuery);
   const seen = useSeenJobs();
-  const stopped = places.filter((p) => p.engine?.choice === "kopialens" && STOPPED.has(p.engine.state) && !p.engine.until_restart);
+  // Where a repository can't be reached, everything else about it follows from that.
+  const here = places.filter((p) => p.away === null);
+  const stopped = here.filter((p) => p.engine?.choice === "kopialens" && STOPPED.has(p.engine.state) && !p.engine.until_restart);
   const indexError = (p: BackupPlace) => fresh.find((f) => f.repo === p.id)?.error;
   return [
+    ...places.flatMap((place): Trouble[] => (place.away === null ? [] : [{ kind: "away", place, error: place.away }])),
     ...stopped.map((place): Trouble => ({ kind: "engine", place })),
     // A folder is late because its backups are stopped or paused, which is said already.
-    ...places.filter((p) => p.late.length && !stopped.includes(p) && !pause?.on && p.engine?.state !== "paused" && p.engine?.state !== "maintenance").map((place): Trouble => ({ kind: "late", place, rows: place.late })),
+    ...here.filter((p) => p.late.length && !stopped.includes(p) && !pause?.on && p.engine?.state !== "paused" && p.engine?.state !== "maintenance").map((place): Trouble => ({ kind: "late", place, rows: place.late })),
     ...worthShowing(jobs, seen, now).filter((j) => j.state !== "running").map((job): Trouble => ({ kind: "job", job })),
-    ...places.flatMap((place): Trouble[] => {
-      const error = place.kind === "backblaze" ? place.failed : indexError(place);
-      return error ? [{ kind: place.kind === "backblaze" ? "backblaze" : "index", place, error }] : [];
+    ...here.flatMap((place): Trouble[] => {
+      if (place.isLoading) return [];
+      const isBackblaze = place.kind === "backblaze";
+      const error = isBackblaze ? place.failed : indexError(place) ?? place.failed;
+      if (error) return [{ kind: isBackblaze ? "backblaze" : "index", place, error }];
+      return isBehind(place, now) ? [{ kind: "behind", place, last: place.last }] : [];
     }),
     ...(pause?.on ? [{ kind: "paused", until: pause.until ?? null } as const] : []),
   ];

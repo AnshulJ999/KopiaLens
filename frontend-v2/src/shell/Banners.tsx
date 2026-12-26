@@ -5,6 +5,7 @@ import { isWebDemo } from "@/boot";
 import { appQuery, type Repo, repoKind } from "@/data/app";
 import { engineQuery } from "@/data/engine";
 import { queryClient } from "@/data/client";
+import { useStartsByItself } from "@/data/firstIndex";
 import { indexStatusQuery, startIndex } from "@/data/indexStatus";
 import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, type SnapshotsBack, useTrouble } from "@/data/notices";
 import { EVERY_SOURCE, useSourceName } from "@/data/owners";
@@ -29,7 +30,8 @@ function NeverIndexed({ repo }: { repo: string }) {
   const { t } = useTranslation("banners");
   const { data } = useQuery(indexStatusQuery(repo));
   const { data: kl } = useQuery({ ...appQuery, select: (s) => s.settings.kopialens });
-  if (!data?.never_indexed) return null;
+  const isNew = useStartsByItself(repo);
+  if (!data?.never_indexed || isNew) return null;
   if (data.building) return <Banner title={t("indexing.title")} note={t("indexing.note")}><Button data-testid="show-index-progress" onClick={() => showIndexing(repo)}>{t("indexing.show")}</Button></Banner>;
   const mode = kl?.index_mode ?? "daily";
   const note = mode === "off" ? t("notIndexed.off") : mode === "interval" ? t("notIndexed.interval") : t("notIndexed.daily", { time: String(kl?.index_time ?? "23:00") });
@@ -70,8 +72,8 @@ function CameBack({ notice: { id, repo, kind, snapshots: ids }, children }: { no
   );
 }
 
-/** What concerns the whole page, above the open tab. */
-export function Banners({ open }: { open: Repo }) {
+/** What concerns the whole page, above the open tab. `hasAlerts`: the page says itself which backups are in trouble. */
+export function Banners({ open, hasAlerts }: { open: Repo; hasAlerts: boolean }) {
   const { t } = useTranslation(["banners", "common"]);
   const { data: files = [] } = useQuery(fileNoticesQuery);
   const { data: indexes = [] } = useQuery(indexNoticesQuery);
@@ -92,7 +94,7 @@ export function Banners({ open }: { open: Repo }) {
         </Banner>
       ))}
       <ApprovalBanner onShowAll={() => openSettings("tokens")} />
-      {unlisted.map((n) => <Banner key={n.repo} data-testid="listing-failed-notice" title={t("unlisted", { name: n.name })} note={n.reason}><Button onClick={() => openSettings("repositories")}>{t("banners:repoSettings")}</Button>{dismiss(() => dismissUnlisted(n.repo))}</Banner>)}
+      {!hasAlerts && unlisted.map((n) => <Banner key={n.repo} data-testid="listing-failed-notice" title={t("unlisted", { name: n.name })} note={n.reason}><Button onClick={() => openSettings("repositories")}>{t("banners:repoSettings")}</Button>{dismiss(() => dismissUnlisted(n.repo))}</Banner>)}
       {indexes.map((n) => (n.kind !== "recovered" ? <CameBack key={n.id} notice={n}>{dismiss(() => dismissIndexNotice(n.id))}</CameBack> :
         <Banner key={n.id} data-testid="index-recovered-notice" note={t("index.note")}
           title={n.version_at ? t("index.from", { repo: label(n.repo), when: format.moment(n.version_at) }) : t("index.last", { repo: label(n.repo) })}>
@@ -100,7 +102,7 @@ export function Banners({ open }: { open: Repo }) {
         </Banner>
       ))}
       {kind === "kopia" && !open.demo && <NeverIndexed repo={open.id} />}
-      {kind !== "backblaze" && <BackupsStopped repo={open.id} />}
+      {kind !== "backblaze" && !hasAlerts && <BackupsStopped repo={open.id} />}
       {kind === "server" && <Banner tone="plain" title={t("server.title")} note={t("server.note")} />}
     </div>
   );

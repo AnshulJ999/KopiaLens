@@ -1,4 +1,4 @@
-import { ArrowsLeftRight, CheckSquare, ClockCounterClockwise, Copy, CopySimple, FolderOpen, PencilSimple, PushPin, PushPinSlash, Tag, Trash, TreeStructure } from "@phosphor-icons/react";
+import { ArrowsLeftRight, CheckSquare, ClockCounterClockwise, CopySimple, FolderOpen, PencilSimple, PushPin, PushPinSlash, Tag, Trash, TreeStructure } from "@phosphor-icons/react";
 import { type Action, actionFor } from "@/actions/action";
 import { restoreItems } from "@/actions/changes";
 import { mount } from "@/actions/files";
@@ -16,7 +16,7 @@ import { showBrowse } from "@/panels/snapshots/Browse";
 import { showCompare } from "@/panels/snapshots/Compare";
 import { showDeleteSnapshots } from "@/panels/snapshots/DeleteSnapshots";
 import { say } from "@/text/text";
-import { copyText } from "@/ui/copy";
+
 import { type Column, NOTHING, type TableSpec } from "@/ui/table/columns";
 import { pickDuplicates, pickUnretained } from "./pick";
 
@@ -78,9 +78,7 @@ export function snapshotsTable({ repo, source: of, owner, server, demo, phone, c
   const remove: Action<Row> = {
     id: "delete-snapshots", icon: Trash, danger: true, label: (rows) => ({ key: "snapshots:actions.delete", values: { count: rows.length } }), applies: () => !server, run: showDeleteSnapshots,
   };
-  const copyId: Action<Row> = {
-    id: "copy-id", icon: Copy, label: (rows) => ({ key: "snapshots:actions.copyId", values: { count: rows.length } }), run: (rows) => copyText(rows.map((r) => r.id).join("\n")),
-  };
+
 
   const source: Column<Row> = {
     id: "source", title: "snapshots:columns.source", card: "title", grows: true, min: 12, max: 44, raw: (r) => r.source, cell: { kind: "path", value: (r) => r.sourceName }, sort: { by: "value", key: (r) => folderKey(r.source) },
@@ -100,7 +98,8 @@ export function snapshotsTable({ repo, source: of, owner, server, demo, phone, c
     select: "many",
     open: (row) => openSnapshot(row, !server),
     empty: "snapshots:empty",
-    actions: [open, restore, actionFor(mount, itemOf), describe, null, compare, pin, unpin, rename, null, unretained, duplicates, null, remove, null, copyId],
+    actions: [open, restore, actionFor(mount, itemOf), describe, null, compare, pin, unpin, rename, null, unretained, duplicates, null, remove],
+    copy: { id: (r) => r.id, path: (r) => folderOf(r.source), source: (r) => r.source },
     columns: [
       ...(every ? [source] : []),
       { id: "start_time", title: "snapshots:columns.time", card: every ? "note" : "title", cell: { kind: "time", value: (r) => r.start_time } },

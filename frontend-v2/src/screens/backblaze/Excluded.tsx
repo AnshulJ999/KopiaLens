@@ -40,7 +40,7 @@ const shows = (show: Shown, { state }: Row): boolean =>
 const REPO_TONE: Record<string, Tone> = { 1: "accent", bz: "danger" };
 
 function coverageTable(repo: string, v: Volumes, drives: boolean): TableSpec<Row> {
-  const { ruleFolder, ruleName, ruleFile, copyPath } = thingActions(repo, v);
+  const { ruleFolder, ruleName, ruleFile } = thingActions(repo, v);
   const same = (row: Row): Thing => row;
   const into = (row: Row) => { if (row.folder) openInExcluded(repo, row.path); };
   const kopia: Column<Row> = {
@@ -49,7 +49,8 @@ function coverageTable(repo: string, v: Volumes, drives: boolean): TableSpec<Row
   };
   return {
     id: "bz-excluded", rowId: (r) => r.path, sort: drives ? { column: "name", descending: false } : { column: "excluded", descending: true }, select: "one", empty: "backblaze:empty", open: into,
-    actions: [openAction<Row>(into, (r) => r.folder), ...[ruleFolder, ruleName, ruleFile, copyPath].map((a) => actionFor(a, same))],
+    actions: [openAction<Row>(into, (r) => r.folder), ...[ruleFolder, ruleName, ruleFile].map((a) => actionFor(a, same))],
+    copy: { path: (r) => r.path },
     columns: [
       { id: "name", title: "backblaze:columns.name", card: "title", grows: true, min: 15, max: 200, cell: { kind: "name", value: (r) => r.name, folder: (r) => r.folder } },
       { id: "status", title: "backblaze:columns.status", card: "note", cell: { kind: "pills", value: (r) => [statePill(r.state)] }, sort: { by: "value", key: (r) => r.state } },

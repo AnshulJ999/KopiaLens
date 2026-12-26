@@ -36,7 +36,7 @@
     "notRunning": "KopiaLens's backups aren't running right now"
   },
   "empty": "Nothing to show",
-  "noBackups": "No backups here yet. Click New snapshot… to make the first one.",
+  "noBackups": "No backups here yet. Click {{button}} to make the first one.",
   "failed": "Couldn't load the Dashboard",
   "columns": {
     "source": "Source",
@@ -86,7 +86,6 @@
     "resumeShort": "Resume",
     "openPolicy": "Open policy",
     "policy": "Policy",
-    "delete": "Delete this source…",
-    "copySource": "Copy source"
+    "delete": "Delete this source…"
   }
 }

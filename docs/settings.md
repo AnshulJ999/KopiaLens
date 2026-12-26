@@ -29,10 +29,11 @@ The other sections are described below.
 |---|---|
 | **Numbers** | How numbers are written, for example `1,234,567.8` or `1.234.567,8`. **System** follows your computer |
 | **Sizes** | **Decimal** (1 GB = 1000 MB, as kopia shows them) or **Binary** (1 GiB = 1024 MiB) |
-| **Dates**, **Times** | How dates and clock times are written. **Automatic** (the default) shows how long ago for recent activity (Dashboard, Tasks, backups) and dates for history (Snapshots, Search, Tree, versions). **Relative** always shows how long ago. **Exact** always shows the time. The clock button in the header switches between them. Right-click a time column's header to give it its own choice, including date and how long ago together |
+| **Dates**, **Times** | How dates and clock times are written. **Automatic** (the default) shows how long ago for recent activity (Dashboard, Sources, Tasks, backups) and dates for history (Snapshots, Search, Tree, versions). **Relative** always shows how long ago. **Exact** always shows the time. The clock button in the header switches between them. Right-click a time column's header to give it its own choice, including date and how long ago together |
 | **Search boxes** | **Header and Search tab**, or **Header only**: the Search tab then uses the box at the top of the window |
 | **Dedupe in Search merges** | What **Dedupe** in Search merges: **Same path** or **Identical content** ([Search](search.md#filters)) |
 | **Snapshot now** | What a click on **Snapshot now** does: **Ask first** (the default), **Start, and show its progress window**, or **Start, and show progress in the row**, as in KopiaUI |
+| **Open KopiaLens on** | The page KopiaLens opens on: **Dashboard** (the default), **Sources** (**Drives** in Backblaze), **Search**, **Tree**, or **Where I left off**. A bookmark or link to a page still opens that page |
 | **Address follows the page** | On by default. The browser's address names the open repository and tab, so Back and bookmarks work |
 | **Folder picker** | What **Browse…** opens in a browser: the KopiaLens folder list, or the Windows dialog (only for a browser on the computer running KopiaLens). The desktop app always uses the Windows dialog |
 | **Snapshot mount folder** | On Linux and macOS, mounted snapshots appear in folders inside this one |
@@ -53,7 +54,7 @@ The other sections are described below.
 | **Detail panel layout** | **Classic** shows every section of the file and folder panels in one scroll. **Tabbed** keeps the summary on screen and groups the rest |
 | **Documentation opens as** | **A popup** or **A side panel** |
 | **Policy editor layout** | **Tabs** (one section at a time) or **Scroll** (every section stacked) |
-| **Hide overdue badges** | Off by default. On: the Dashboard no longer marks backups that didn't start on time |
+| **Hide overdue badges** | Off by default. On: **Sources** no longer marks backups that didn't start on time. The Dashboard still says so |
 | **Leaving a policy with unsaved changes** | **Ask first**, or **Keep the changes as a draft**. Drafts stay in this browser until you save or discard them |
 | **Repo labels** | **Short** (Repo 1, Repo 2, BZ) or **Full** (the repository's name) in chips, headers and log columns |
 | **Repository status** | Where each repository's index state shows: **Automatic** (a chip each beside the tabs, joined into one when there is no room), **Always one chip**, or **In the top bar** |

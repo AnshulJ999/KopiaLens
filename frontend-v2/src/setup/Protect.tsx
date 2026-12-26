@@ -3,16 +3,16 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { type EncryptionLevel, LEVELS } from "@/panels/account/AccountForm";
-import { showDocs } from "@/panels/help/openDocs";
+
 import { Button } from "@/ui/Button";
 import { ask } from "@/ui/confirm/confirm";
 import { copyText } from "@/ui/copy";
 import { download } from "@/ui/download";
-import { HelpButton } from "@/ui/Help";
+import { Help } from "@/ui/Help";
 import { Pill } from "@/ui/panel/parts";
 import { Callout, Check, Facts, Field, Input, Note } from "@/ui/parts";
 import { Answer, Hint, Page, Problem, Space } from "./parts";
-import { goOn, goTo, saveHosts, setForm, useSetup } from "./state";
+import { goOn, goTo, kopiaOnes, saveHosts, setForm, useSetup } from "./state";
 
 const SHORTEST = 8;
 const set = useSetup.setState;
@@ -20,7 +20,7 @@ const set = useSetup.setState;
 /** Who can open KopiaLens, and how its index is stored. */
 function Form() {
   const { t } = useTranslation(["setup", "account", "connect", "common"]);
-  const { about, form, hasAccount } = useSetup();
+  const { about, form, hasAccount, usedKopia, added } = useSetup();
   // Encryption failed after the account was made: the way on is without encryption, not without the account.
   const leave = (how: () => void) => { if (hasAccount) set({ protection: "account" }); how(); };
   const missing = (): string => {
@@ -70,9 +70,11 @@ function Form() {
     <Field label={label}><Input type="password" value={form[value]} autoComplete="new-password" data-testid={`setup-${value}`} onChange={(e) => setForm({ [value]: e.target.value })} /></Field>
   );
   const legend = "mb-1 flex items-center gap-2 font-medium";
+  // Someone new has just made up a password, and is asked for another one.
+  const isSecond = usedKopia === "no" && !about.rerun && kopiaOnes(added).length > 0;
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!busy) go.mutate(); }}>
-      <Page title={t("setup:protect.title")} docs={["getting-started", "2-protect-kopialens", t("setup:protect.about")]} lead={t("setup:protect.lead")} gap="space-y-5" data-testid="setup-protect"
+      <Page title={t("setup:protect.title")} docs={["getting-started", "2-protect-kopialens", t("setup:protect.about")]} lead={t(isSecond ? "setup:protect.second" : "setup:protect.lead")} gap="space-y-5" data-testid="setup-protect"
         footer={<><Button disabled={busy} onClick={() => leave(() => goTo("connect"))}>{t("common:back")}</Button><Space /><Button look="quiet" disabled={busy} data-testid="setup-skip-protect" onClick={() => (hasAccount ? leave(() => goOn("protect")) : skip.mutate())}>{t("setup:protect.skip")}</Button>
           <Button type="submit" look="primary" disabled={busy} data-testid="setup-next">{t(go.isPending ? "setup:protect.busy" : "setup:continue")}</Button></>}>
         <fieldset disabled={busy} className="space-y-2">
@@ -81,7 +83,7 @@ function Form() {
           <div className="grid gap-2 sm:grid-cols-2">{secret(t("setup:protect.password"), "password")}{secret(t("connect:confirmPassword"), "again")}</div>
         </fieldset>
         <fieldset disabled={busy} className="space-y-2">
-          <legend className={legend}>{t("account:encryption")}<HelpButton label={t("setup:docs", { about: t("account:encryption") })} onClick={() => showDocs("encryption", "levels")} /></legend>
+          <legend className={legend}>{t("account:encryption")}<Help docs="encryption#levels">{t("setup:protect.encryptionTip")}</Help></legend>
           {LEVELS.map((l) => (
             <Answer key={l} name="encryption" on={form.level === l} title={t(`account:levels.${l}.name`)} mark={l === "index" && <span className="ml-1.5"><Pill tone="ok">{t("connect:recommended")}</Pill></span>}
               note={t(`account:levels.${l}.note`)} tip={t(`setup:levelTips.${l}`)} onChoose={() => setForm({ level: l })} />

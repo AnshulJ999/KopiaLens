@@ -14,6 +14,7 @@ import type { SavedLayout, Sort, TableSpec } from "./columns";
 import type { TableEngine } from "./engine/engine";
 import { createTabulator } from "./engine/tabulator";
 import { ColumnMenu } from "./ColumnMenu";
+import { copyEntries, copyRows } from "./copyRows";
 import { resetLayout, useAppAlign, useLayout } from "./layouts";
 
 export interface TableProps<Row> {
@@ -87,6 +88,7 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, pick, cleared = 0, o
       onVisible: (seen) => onVisible?.(seen),
       onMenu: (chosen, at) => setMenu({ rows: chosen, at }),
       onHeaderMenu: (column, at) => setColumnMenu({ column, at }),
+      onCopy: (chosen) => copyRows(spec, chosen),
       onAction: (id, row, column) => {
         const cell = spec.columns.find((c) => c.id === column)?.cell;
         if (id === "branch" && cell?.kind === "name") return cell.toggle?.(row);
@@ -154,7 +156,7 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, pick, cleared = 0, o
         onReset={() => resetLayout(spec.id)}
         onClose={() => setColumnMenu(null)}
       />
-      <ActionMenu at={menu?.at ?? null} things={menu?.rows ?? []} actions={spec.actions} may={may}
+      <ActionMenu at={menu?.at ?? null} things={menu?.rows ?? []} actions={spec.actions} may={may} copies={menu ? copyEntries(spec, menu.rows) : []}
         after={(menu?.rows.length ?? 0) > 1 ? [{ id: "clear-selection", label: t("clearSelection"), run: () => engine.current?.select([]) }] : []}
         onClose={() => { setMenu(null); engine.current?.menuClosed(); }} />
     </div>

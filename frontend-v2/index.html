@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>KopiaLens</title>
     <link rel="icon" href="../frontend/favicon.svg" type="image/svg+xml" />
+    <!-- On a phone's home screen, KopiaLens opens like an app. Asked for with the session, since everything needs signing in. -->
+    <link rel="manifest" href="./pwa/app.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/assets/app-icon-apple-180-v1.png" />
+    <meta name="apple-mobile-web-app-title" content="KopiaLens" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#0f766e" />
     <!--kl-boot-->
     <script>
       // The server stamps data-theme; this settles its dark side before the first paint.

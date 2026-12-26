@@ -29,6 +29,8 @@ export interface EngineEvents<Row> {
   /** Right-click, the menu key, or a row's "…". The rows are the selection the menu acts on. */
   onMenu: (rows: Row[], at: { x: number; y: number }) => void;
   onHeaderMenu: (column: string, at: { x: number; y: number }) => void;
+  /** Ctrl+C on picked rows: what goes to the clipboard. */
+  onCopy: (rows: Row[]) => string;
   /** A button inside a row, and the column it is in. */
   onAction: (action: string, row: Row, column: string) => void;
   /** The rows on screen now, some time after they came into view. */

@@ -16,6 +16,9 @@ Tabulator.registerModule([
   FormatModule, FrozenColumnsModule, FrozenRowsModule, InteractionModule, MoveColumnsModule, PageModule, ResizeColumnsModule, SelectRowModule, SortModule,
 ]);
 
+// On a double-click the library marks the text of the whole cell. Here that opens the row, and text is marked by dragging.
+Object.assign(InteractionModule.prototype, { cellContentsSelectionFixer: () => { /* nothing to mark */ } });
+
 /** Rows count as seen once the table has rested this long, so a fast scroll asks for nothing on the way. */
 const REST = 120;
 
@@ -305,7 +308,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
   };
   /** A menu acts on what is highlighted, so a row outside the selection becomes the selection. */
   const openMenu = (row: RowComponent, at: { x: number; y: number }) => {
-    if (plainOf(row) || !spec.actions.length) return;
+    if (plainOf(row)) return;
     if (!row.isSelected()) {
       lent ??= table.getSelectedRows().map((r) => itemOf(r).id);
       table.deselectRow();
@@ -335,7 +338,9 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     if (button?.dataset.action) events.onAction(button.dataset.action, itemOf(row).row, button.closest<HTMLElement>("[data-column]")?.dataset.column ?? "");
   };
   const onMouseDown = (e: MouseEvent) => {
-    if (e.shiftKey && rowAt(e.target)) e.preventDefault(); // picks rows, not the text between them
+    // Shift picks rows, not the text between them, and a double-click opens the row without marking a word.
+    // Text is still marked by dragging over it.
+    if ((e.shiftKey || e.detail > 1) && rowAt(e.target)) e.preventDefault();
   };
   const move = (by: number, extend: boolean) => {
     const all = table.getRows("active").filter((r) => !plainOf(r));
@@ -364,22 +369,37 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     else return;
     e.preventDefault();
   };
+  /** Something outside the table was pressed, and nothing else has the keyboard: it was meant for the table of the open tab. */
+  const isMeantHere = ({ target }: Event): boolean =>
+    target instanceof Element && !host.closest("[inert], [role=dialog]") && !target.closest(TYPES) && !document.querySelector(ON_TOP);
   /** Picking everything and letting go of it work on the open tab without a click in its table first. */
   const onPageKey = (e: KeyboardEvent) => {
     const isAll = e.key === "a" && (e.ctrlKey || e.metaKey) && spec.select === "many";
     if ((!isAll && e.key !== "Escape") || e.defaultPrevented || !(e.target instanceof Element) || host.contains(e.target)) return;
-    if (host.closest("[inert], [role=dialog]") || e.target.closest(TYPES) || document.querySelector(ON_TOP)) return;
-    onKeyDown(e);
+    if (isMeantHere(e)) onKeyDown(e);
   };
-  /** A path is drawn in two parts, and the browser would copy a line break between them. */
-  const onCopy = (e: ClipboardEvent) => {
-    const chosen = document.getSelection()?.toString() ?? "";
-    const whole = chosen.replace(/\n(?=[\\/])/g, "");
-    if (whole === chosen) return;
+  /** Marked text goes as it is, but for a path: it is drawn in two parts, and the browser would copy a line break between them. */
+  const copyMarked = (e: ClipboardEvent, marked: string) => {
+    const whole = marked.replace(/\n(?=[\\/])/g, "");
+    if (whole === marked) return;
     e.clipboardData?.setData("text/plain", whole);
     e.preventDefault();
   };
-  host.addEventListener("copy", onCopy);
+  /** Without marked text, the picked rows are copied. */
+  const onCopy = (e: ClipboardEvent) => {
+    const isInside = e.target instanceof Node && host.contains(e.target);
+    const marked = document.getSelection()?.toString() ?? "";
+    if (e.defaultPrevented) return;
+    if (marked) {
+      if (isInside) copyMarked(e, marked);
+      return;
+    }
+    const chosen = picked();
+    if (!chosen.length || !(isInside || isMeantHere(e))) return;
+    e.clipboardData?.setData("text/plain", events.onCopy(chosen));
+    e.preventDefault();
+  };
+  document.addEventListener("copy", onCopy);
   host.addEventListener("contextmenu", onContextMenu);
   // Before the engine's own, which picks the row and may draw it again under the click.
   host.addEventListener("click", onClick, true);
@@ -498,7 +518,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
       clearTimeout(looking);
       document.fonts.removeEventListener("loadingdone", onFonts);
       resized.disconnect();
-      host.removeEventListener("copy", onCopy);
+      document.removeEventListener("copy", onCopy);
       host.removeEventListener("contextmenu", onContextMenu);
       host.removeEventListener("click", onClick, true);
       host.removeEventListener("mousedown", onMouseDown);

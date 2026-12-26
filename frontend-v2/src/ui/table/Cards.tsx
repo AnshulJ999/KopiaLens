@@ -1,5 +1,5 @@
 import { ArrowUp, DotsThree } from "@phosphor-icons/react";
-import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { nameOf, parentOf } from "@/format/paths";
 import { say } from "@/text/text";
@@ -8,8 +8,10 @@ import { ItemIcon } from "@/ui/icons/fileIcon";
 import { Loading } from "@/ui/Loading";
 import { ActionMenu } from "@/ui/menu/ActionMenu";
 import { testId } from "@/ui/testids";
+import { Whole } from "@/ui/Whole";
 import { cellText, inOrder, withChoices } from "./cells";
 import type { Column, Pill, Tone } from "./columns";
+import { copyEntries } from "./copyRows";
 import { useLayout } from "./layouts";
 import type { TableProps } from "./Table";
 
@@ -36,7 +38,7 @@ function folderIn<Row>(columns: readonly Column<Row>[], row: Row): string {
 function Title<Row>({ column: { cell }, row }: { column: Column<Row>; row: Row }): ReactNode {
   const text = cellText(cell, row);
   if (isThing(cell)) return <>{cell.kind === "name" && !cell.bare?.(row) && <ItemIcon path={text} folder={cell.folder(row)} />}<span className="truncate">{parentOf(text) ? nameOf(text) : text}</span></>;
-  return <span className="min-w-0 [overflow-wrap:anywhere]">{text.split(/(?<=[\\/])/).map((part, i) => <Fragment key={i}>{part}<wbr /></Fragment>)}</span>;
+  return <Whole>{text}</Whole>;
 }
 
 /** Says which rows are on screen, once scrolling rests. */
@@ -110,7 +112,7 @@ export function Cards<Row>({ spec, rows, may, onVisible, sort: given, empty, wai
           );
         })}
       </ul>
-      <ActionMenu at={menu?.at ?? null} things={menu ? [menu.row] : []} actions={spec.actions} may={may} onClose={() => setMenu(null)} />
+      <ActionMenu at={menu?.at ?? null} things={menu ? [menu.row] : []} actions={spec.actions} may={may} copies={menu ? copyEntries(spec, [menu.row]) : []} onClose={() => setMenu(null)} />
     </div>
   );
 }

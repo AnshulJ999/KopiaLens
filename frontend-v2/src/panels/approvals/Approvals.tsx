@@ -60,7 +60,7 @@ function Review({ approval: a, onClose }: { approval: Approval; onClose: () => v
           <summary className="cursor-pointer text-muted">{t("request")}</summary>
           <pre translate="no" className="mt-1.5 max-h-48 overflow-auto rounded-md border border-bd bg-surface2 px-2.5 py-2 font-mono text-(length:--fs-xs) break-all whitespace-pre-wrap">{a.request}</pre>
         </details>
-        {asks && <Field label={t("password")}><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
+        {asks && <Field label={t("password")}><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
         {go.error && <p role="alert" className="text-xs text-danger">{go.error.message}</p>}
       </form>
     </Panel>

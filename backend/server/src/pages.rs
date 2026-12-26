@@ -244,6 +244,7 @@ pub async fn asset(axum::extract::Path(name): axum::extract::Path<String>) -> Re
         "woff" => "font/woff",
         "png" => "image/png",
         "json" | "map" => "application/json",
+        "webmanifest" => "application/manifest+json",
         "wasm" => "application/wasm",
         _ => "application/octet-stream",
     };

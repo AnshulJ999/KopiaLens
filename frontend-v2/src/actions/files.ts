@@ -1,4 +1,4 @@
-import { ClockCounterClockwise, Copy, DownloadSimple, HardDrive, Info, MagnifyingGlass, TreeStructure } from "@phosphor-icons/react";
+import { ClockCounterClockwise, DownloadSimple, HardDrive, Info, MagnifyingGlass, TreeStructure } from "@phosphor-icons/react";
 import { openThing } from "@/address/panel";
 import { openTab } from "@/address/view";
 import { viewNow } from "@/address/views";
@@ -6,8 +6,8 @@ import { folderOf } from "@/data/owners";
 import { nameOf, parentOf } from "@/format/paths";
 import { savePrefs } from "@/state/prefs";
 import { showSelection } from "@/panels/selection/Selection";
-import { copyText } from "@/ui/copy";
 import { notifyFailure } from "@/ui/notice";
+import type { CopiedParts } from "@/ui/table/columns";
 import type { Action } from "./action";
 import { downloadItem, mountItem, mountLabel } from "./fetchFile";
 import { type Item, sourceOf } from "./holders";
@@ -44,10 +44,5 @@ export const inSnapshots: Action<Item> = {
 };
 export const download: Action<Item> = { id: "download", icon: DownloadSimple, label: () => ({ key: "files:download.name" }), applies: single, run: one((item) => downloadItem(item)) };
 export const mount: Action<Item> = { id: "mount", icon: HardDrive, label: ([item]) => ({ key: item?.snapshot || item?.folder ? "files:mount.as" : "files:mount.latest", values: { label: mountLabel() } }), applies: single, run: one(mountItem) };
-export const copyPath: Action<Item> = {
-  id: "copy-path", icon: Copy, label: (items) => (items.length < 2 ? { key: "files:copyPath" } : { key: "files:copyPaths", values: { count: items.length } }),
-  run: (items) => copyText(items.map((i) => i.path).join("\n")),
-};
-export const copySource: Action<Item> = {
-  id: "copy-source", icon: Copy, label: () => ({ key: "files:copySource" }), applies: (items) => single(items) && !!items[0]?.source, run: one(({ source }) => copyText(source ?? "")),
-};
+/** What a row about a file or folder can copy. */
+export const itemCopies = <Row,>(itemOf: (row: Row) => Item): CopiedParts<Row> => ({ path: (row) => itemOf(row).path, source: (row) => itemOf(row).source });

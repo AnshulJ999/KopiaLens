@@ -147,7 +147,11 @@ export const jobsQuery = queryOptions({
       const event = job.dry ? null : changedBy(job);
       if (event && markStale(queryClient, event, isHeld())) newDataWaits();
       void queryClient.invalidateQueries({ queryKey: pendingQuery.queryKey });
-      if (event?.type === "snapshots-changed") void reloadIndexNotices();
+      if (event?.type === "snapshots-changed") {
+        void reloadIndexNotices();
+        // The first backup of a repository is indexed at once.
+        void queryClient.invalidateQueries({ queryKey: appKey("freshness") });
+      }
     }
     return jobs;
   },

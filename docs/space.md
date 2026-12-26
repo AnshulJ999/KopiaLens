@@ -57,7 +57,7 @@ Reclaimable always answers "what does this delete give back", so it depends on w
 
 | Where you see it | What deleting means |
 |---|---|
-| Dashboard row | Every snapshot of that source |
+| A row in Sources | Every snapshot of that source |
 | Snapshots tab | That snapshot alone |
 | File panel | Removing that file, or every version of it, from the snapshots that hold it |
 | Folder panel and delete plans | The files and snapshots the plan lists |

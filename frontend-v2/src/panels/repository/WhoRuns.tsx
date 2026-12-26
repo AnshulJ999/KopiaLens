@@ -2,7 +2,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { pauseChoices, pauseRepo } from "@/actions/backups";
-import { openTab } from "@/address/view";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { appQuery } from "@/data/app";
@@ -20,7 +19,8 @@ import { ask } from "@/ui/confirm/confirm";
 import { HelpButton } from "@/ui/Help";
 import { DropMenu } from "@/ui/menu/DropMenu";
 import { notify, notifyFailure } from "@/ui/notice";
-import { closePanels, showPanel } from "@/ui/panel/open";
+import { showTasks } from "@/panels/tasks/TasksWindow";
+import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Facts, Field, Input, Note } from "@/ui/parts";
 
@@ -125,7 +125,7 @@ function WhoRuns({ repo, inSetup, onClose }: { repo: string; inSetup: boolean; o
   const problem = save.error?.message ?? error?.message;
   return (
     <Panel id="who-runs" size="medium" title={t("engine:title", { name })} beside={<HelpButton label={t("engine:help")} onClick={() => showDocs("backups", "who-runs-backups")} />} onClose={onClose}
-      footer={{ start: status?.state === "failed" && <Note className="min-w-0 truncate text-danger">{status.error}</Note>, end: <Buttons showTasks={!inSetup && (() => { closePanels(); openTab(repo, "tasks"); })} ready={ready && !off} why={off} busy={save.isPending} onSave={() => save.mutate()} /> }}>
+      footer={{ start: status?.state === "failed" && <Note className="min-w-0 truncate text-danger">{status.error}</Note>, end: <Buttons onShowTasks={!inSetup && (() => showTasks(repo))} ready={ready && !off} why={off} busy={save.isPending} onSave={() => save.mutate()} /> }}>
       <div className="space-y-3 p-4">
         {!state && !error && <Note aria-live="polite">{t("engine:looking")}</Note>}
         {state && view && status && (
@@ -139,18 +139,19 @@ function WhoRuns({ repo, inSetup, onClose }: { repo: string; inSetup: boolean; o
               <Option name="who" on={choice === "kopialens"} title="KopiaLens" note={t("engine:kopialensNote")} onChoose={() => setChosen("kopialens")} />
             </div>
             {takesOver && (
-              <div className="space-y-2 pl-1">
+              // Under the choice they belong to: what is asked only because of it.
+              <form data-testid="engine-how" className="ml-4 space-y-2 border-l-2 border-bd pl-3" onSubmit={(e) => { e.preventDefault(); if (ready && !off) save.mutate(); }}>
                 {view.kopiaui_shares_file && (
-                  <>
+                  <div role="radiogroup" aria-label={t("engine:how")} className="space-y-2">
                     <Option name="how" on={how === "move"} title={t("engine:move.title")} note={<>{t("engine:move.note")}{isDefaultFile(view.config) && <span className="block text-warn">{t("engine:move.default")}</span>}</>} onChoose={() => setWay("move")} />
                     <Option name="how" on={how === "share"} title={t("engine:share.title")} note={t("engine:share.note")} onChoose={() => setWay("share")} />
-                  </>
+                  </div>
                 )}
                 {how === "move" && <Field label={t("connect:password")}><Input type="password" value={password} data-testid="engine-password" onChange={(e) => setPassword(e.target.value)} /></Field>}
                 {how === "move" && view.kopiaui_running && <Note>{t("engine:move.open")}</Note>}
                 {view.conflict && how !== "move" && <Callout className="flex items-center gap-2"><span className="flex-1">{t("engine:quitFirst", { what: String(view.conflict) })}</span><Button className="h-6" disabled={isFetching} onClick={reload}>{t("engine:checkAgain")}</Button></Callout>}
                 {view.blinkdisk && <Note>{t("engine:blinkdisk")}</Note>}
-              </div>
+              </form>
             )}
             {status.choice === "kopialens" && (
               <div className="flex flex-wrap items-center gap-2 text-xs"><span className="text-muted">{t("engine:pause")}</span>
@@ -166,11 +167,11 @@ function WhoRuns({ repo, inSetup, onClose }: { repo: string; inSetup: boolean; o
   );
 }
 
-function Buttons({ showTasks, ready, why, busy, onSave }: { showTasks: false | (() => void); ready: boolean; why: string | null; busy: boolean; onSave: () => void }) {
+function Buttons({ onShowTasks, ready, why, busy, onSave }: { onShowTasks: false | (() => void); ready: boolean; why: string | null; busy: boolean; onSave: () => void }) {
   const { t } = useTranslation(["engine", "common"]);
   return (
     <>
-      {showTasks && <Button look="quiet" onClick={showTasks}>{t("engine:showTasks")}</Button>}
+      {onShowTasks && <Button look="quiet" onClick={onShowTasks}>{t("engine:showTasks")}</Button>}
       <Button onClick={useClosePanel()}>{t("common:close")}</Button>
       <Button look="primary" data-testid="engine-save" disabled={!ready || busy} title={why ?? undefined} onClick={onSave}>{t(busy ? "engine:saving" : "engine:save")}</Button>
     </>

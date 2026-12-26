@@ -55,3 +55,12 @@ Add `?lang=stretched` in development to see every text a third longer, the way a
 - **A page that is no tab** is a slug in `PAGES` (`address/places.ts`) and a line in `shell/Screen.tsx`.
 - **What a user dismissed** on the page about all backups is kept by a name for the event, not for the kind of alert (`overview/facts/dismissed.ts`), so the same thing happening again is said again.
 - **The page about all backups has three layers** (`screens/overview`): `facts/` ask and work things out, `cards/` draw them, and `board/` keeps which cards stand where. A new card is its component, a line in `cards/cards.ts` and a title in `overview.json`; it gets its facts and asks for nothing itself. A layout holds only what the user changed, so a new default reaches everyone else.
+- **That page never says that all is well when it can't know.** What couldn't be read is a trouble of its own (`facts/troubles.ts`), and nothing is judged before every place has answered. A new source of facts says how it looks when it fails.
+- **A repository that is still new** is asked about in one place (`data/firstIndex.ts`): empty, its first backup runs, or its first index is about to start. Tabs that live on the index are drawn inside `OnceBackedUp` (`shell/NothingYet.tsx`), which says that instead of showing an empty table.
+- **What is kept for every window** (table layouts, cards, dismissed alerts) goes through `useKeptLayout(name)`: a change is a function from what is saved to what it becomes, so two windows don't undo each other.
+- **Connecting a repository** is made of parts (`panels/repository/ConnectForm.tsx`): `useConnection` holds what is filled in and sends it, and the fields are components. Setup's step for a new place, the connect window and "Edit" put them together differently; what a kind of storage needs is written once.
+- **Choices shown as cards** are `Options` (`ui/Options.tsx`).
+- **Copying from a table:** its description names the columns that hold a name, a path and a source (`copy` in `TableSpec`). The "Copy" submenu and Ctrl+C come from that.
+- **A new setting the page saves** is a line in `panels/settings/fields.ts`, its texts, and its default in `backend/state/src/defaults.json`.
+- **On a home screen:** the files in `pwa/` use relative addresses, since KopiaLens can stand behind a prefix. There is no service worker: it would keep an old page in front of a new server.
+- **Add-ons for developers** put their buttons into the phone's side bar with the event in `look/addons.ts`.

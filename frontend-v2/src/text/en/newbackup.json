@@ -10,6 +10,9 @@
   },
   "firstNote": "Everything here can be changed later.",
   "back": "Back to the Dashboard",
+  "startOver": "Start over",
+  "cleared": "Cleared what you had chosen",
+  "undo": "Undo",
   "continue": "Continue",
   "toBackUp": "{{size}} to back up",
   "part": {
@@ -114,6 +117,9 @@
     "more_other": "and {{count}} more",
     "noSizes": "KopiaLens can't look into folders here, so there are no sizes.",
     "turnOn": "Turn on disk scanning",
+    "unseen": "KopiaLens couldn't look into {{folders}}, so there are no sizes.",
+    "again": "Try again",
+    "wrong": "Enter a name, such as *.iso or Cache/, or a path inside a folder you picked, such as /Movies/Old/.",
     "ownLabel": "Your own rule",
     "ownHint": "*.iso or /Folder/",
     "add": "Add a rule"
@@ -142,7 +148,7 @@
   "runs": {
     "hour": "every hour",
     "day": "every day at {{time}}",
-    "week": "every week at {{time}}",
+    "week": "every {{day}} at {{time}}",
     "hand": "when you start it"
   },
   "keep": {
@@ -191,8 +197,7 @@
     "firstLong": "copies everything and can take hours, later ones only copy what changed",
     "space": "Space",
     "spaceOf": "up to {{need}} of {{free}} free",
-    "tight": "There may not be enough room for this backup.",
-    "oneDrive": "The backups go to the same drive ({{drive}}). If it fails, both are gone.",
+
     "reach_one": "The rules you ticked are shared: {{count}} other backup here follows them too.",
     "reach_other": "The rules you ticked are shared: {{count}} other backups here follow them too.",
     "reachSize_one": "The rules you ticked are shared: {{count}} other backup here follows them too, and leaves out up to {{size}} more from now on.",
@@ -201,9 +206,15 @@
     "reachUnknown": "The rules you ticked are shared: other backups here that follow the same policy leave these things out too.",
     "later": "You can add more folders at any time."
   },
+  "warn": {
+    "sameDrive": "<b>{{drive}} is the drive you're backing up.</b> If it fails, the backups are lost with it.",
+    "sameDisk": "<b>The backups go to the disk you're backing up.</b> If it fails, they are lost with it.",
+    "another": "Choose another drive if you can.",
+    "tight": "There may not be enough room: up to {{need}} to back up, {{free}} free."
+  },
   "now": "Back up now",
   "save": "Save for later",
-  "saveOnly": "Save without starting it here",
+  "saveOnly": "Save only",
   "saveChanges": "Save without a backup now",
   "nothingToSave": "Nothing to save: these folders are backed up already, and you changed nothing.",
   "savePlanned": "Save, start {{when}}",

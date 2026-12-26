@@ -18,7 +18,7 @@ use crate::help::apart;
 use crate::passes::{self, Trigger};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, policies, sent, stats};
+use crate::{Answer, App, Shared, backblaze, policies, sent, stats};
 
 const TICK: Duration = Duration::from_secs(60);
 /// How often something that waits for its turn is looked at.
@@ -455,13 +455,17 @@ pub async fn index_new(app: Shared, asked: Asked) -> Answer {
     // One reached through a server has no index, and sample data comes with one
     let is_showcase = app.is_showcase();
     let wanted: Vec<String> = known.iter().filter(|r| !app.kopia.connection(r).is_through_server && (is_showcase || !r.demo)).map(|r| r.id.clone()).collect();
-    let Some(first) = wanted.first().cloned() else { return sent(json!({"ok": true, "queued": [], "started": false})) };
+    // Backblaze's data is read by a reader of its own, beside kopia's
+    let (for_backblaze, wanted): (Vec<String>, Vec<String>) = wanted.into_iter().partition(|id| !is_showcase && id == backblaze::ID);
+    let reads_backblaze = !for_backblaze.is_empty() && backblaze::start(&app, false);
+    let Some(first) = wanted.first().cloned() else { return sent(json!({"ok": true, "queued": for_backblaze, "started": reads_backblaze})) };
     let actor = asked.caller().actor;
     let work = move || {
         wanted.iter().for_each(|id| request(&app, id, Some(0.0), "first"));
         let begun = try_start(&app, &first, Some(&actor));
         // The schedule sees the wish at the same moment and may be quicker
-        json!({"ok": true, "queued": wanted, "started": begun["started"] == true || app.passes.is_running(&first)})
+        let queued: Vec<String> = for_backblaze.into_iter().chain(wanted).collect();
+        json!({"ok": true, "queued": queued, "started": begun["started"] == true || app.passes.is_running(&first)})
     };
     sent(apart(work).await?)
 }

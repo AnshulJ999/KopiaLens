@@ -21,7 +21,7 @@ On a Mac, macOS can stop KopiaLens from reading Backblaze's data folder. Setup t
 
 | Tab | What it shows |
 |---|---|
-| **Dashboard** | How many files and how much data Backblaze has selected, what is left to upload, coverage per drive, recently added folders and a breakdown by file type |
+| **Drives** | How many files and how much data Backblaze has selected, what is left to upload, coverage per drive, recently added folders and a breakdown by file type |
 | **Search** | Every path Backblaze knows, backed up or excluded. Filter by drive, status and extension. Use `*` as a wildcard, for example `report*2024`. **By folder** groups the results |
 | **Tree** | Backblaze's backup by folder, with each folder's status: backed up, excluded or mixed |
 | **Excluded** | What on disk Backblaze doesn't back up, worked out from Backblaze's own scan and its exclusion rules. **Also in Kopia** shows folders that a kopia repository backs up too |

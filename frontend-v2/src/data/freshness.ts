@@ -44,7 +44,8 @@ export const freshnessQuery = queryOptions({
     return now;
   },
   staleTime: 0,
-  refetchInterval: ({ state }) => (state.data?.repos.some((r) => r.running || r.pending) ? BUSY : QUIET),
+  // A first index can come any moment, and the page waits for it.
+  refetchInterval: ({ state }) => (state.data?.repos.some((r) => r.running || r.pending || (r.kind === "kopia" && !r.via_server && !r.last_index)) ? BUSY : QUIET),
 });
 
 /** Older than a day and a half: a run was missed. An old Backblaze index is normal until there is newer data. */

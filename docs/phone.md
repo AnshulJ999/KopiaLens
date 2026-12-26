@@ -8,6 +8,15 @@ You can open KopiaLens from a phone or tablet on your network, to check your bac
 2. Turn on sign-in, because anyone who reaches that address can otherwise open KopiaLens ([Sign-in and your account](sign-in.md)).
 3. On the phone, open the address of the computer running KopiaLens with its port, for example `http://192.168.1.10:7123`.
 
+## Put it on the home screen
+
+KopiaLens can have its own icon and open full screen, like an app. The phone needs to reach it over HTTPS with a certificate it trusts, for example through a [reverse proxy](guide-reverse-proxy.md).
+
+- **Android (Chrome):** open the browser's menu and tap **Add to Home screen**, then **Install**.
+- **iPhone and iPad (Safari):** tap **Share**, then **Add to Home Screen**.
+
+Over plain HTTP you can still add the icon, but it may open in a normal browser tab.
+
 ## On a phone
 
 - **Tabs:** the bar at the bottom has **Dashboard**, **Snapshots**, **Tree**, **Search** and **Tasks**. The menu button at the top left opens a side bar with every tab, your repositories, Settings and Help.

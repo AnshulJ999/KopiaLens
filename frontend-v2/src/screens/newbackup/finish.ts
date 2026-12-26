@@ -65,7 +65,10 @@ export async function startBackups({ repo, folders, writes, choices }: Pick<Plan
   if (!await backUp(repo, folders, choices.description, byServer, true)) throw new Error(i18next.t("setup:first.failed"));
 }
 
+/** Back to where most people came from. What was chosen stays for the next time. */
+export const goBack = (repo: string): void => openTab(repo, designNow("newdash", "on") === "on" ? "dashboard" : "sources");
+/** The backup is made or saved, so nothing of it is left to choose. */
 export function leave(repo: string): void {
   startOver();
-  openTab(repo, designNow("newdash", "on") === "on" ? "overview" : "dashboard");
+  goBack(repo);
 }

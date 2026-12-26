@@ -52,6 +52,12 @@ export const withChoices = <Row>(columns: readonly Column<Row>[], { align, align
     };
   });
 
+/** The columns with something to say that the user has on screen, in their order. */
+export function shownIn<Row>(columns: readonly Column<Row>[], { order, hidden, shown }: SavedLayout): Column<Row>[] {
+  const at = (c: Column<Row>) => { const i = order?.indexOf(c.id) ?? -1; return i < 0 ? columns.indexOf(c) : i; };
+  return columns.filter((c) => c.cell.kind !== "actions" && (c.optional ? shown?.includes(c.id) : !hidden?.includes(c.id))).toSorted((a, b) => at(a) - at(b));
+}
+
 /** What a column is ordered by. Rows without a value come first going up, last going down. */
 export function sortKey<Row>(column: Column<Row>, row: Row): string | number {
   if (column.sort && column.sort.by === "value" && column.sort.key) return column.sort.key(row);

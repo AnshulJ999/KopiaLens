@@ -21,6 +21,9 @@ function namesOf(trouble: Trouble, now: number): string[] {
     case "late": return trouble.rows.map((r) => `late|${trouble.place.id}|${r.source}|${r.last_time ?? ""}`);
     case "job": return [`job|${trouble.job.job_id}`];
     case "index": case "backblaze": return [`${trouble.kind}|${trouble.place.id}|${trouble.error}`];
+    // Kopia words the same problem a little differently each time. Once it was reached again, it is news.
+    case "away": return [`away|${trouble.place.id}|${trouble.place.last ?? ""}`];
+    case "behind": return [`behind|${trouble.place.id}|${trouble.last ?? ""}`];
     case "paused": return [`paused|${trouble.until ?? new Date(now).toDateString()}`];
   }
 }
@@ -56,14 +59,14 @@ export function useAlerts(troubles: readonly Trouble[], now: number): Alerts {
   return {
     isLoading, open, dismissed,
     dismiss: (trouble) => {
-      const next = { ...at, ...Object.fromEntries(namesOf(trouble, now).map((name) => [name, Date.now()])) };
-      keep({ version: 1, at: Object.fromEntries(Object.entries(next).toSorted(([, a], [, b]) => b - a).slice(0, KEPT)) });
+      const gone = Object.fromEntries(namesOf(trouble, now).map((name) => [name, Date.now()]));
+      keep((saved) => ({ version: 1, at: Object.fromEntries(Object.entries({ ...saved?.at, ...gone }).toSorted(([, a], [, b]) => b - a).slice(0, KEPT)) }));
       // The header shows it as well, until someone has looked.
       if (trouble.kind === "job") markSeen(trouble.job.job_id);
     },
     bringBack: (trouble) => {
       const names = new Set(namesOf(trouble, now));
-      keep({ version: 1, at: Object.fromEntries(Object.entries(at).filter(([name]) => !names.has(name))) });
+      keep((saved) => ({ version: 1, at: Object.fromEntries(Object.entries(saved?.at ?? {}).filter(([name]) => !names.has(name))) }));
     },
   };
 }

@@ -1,10 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api } from "@/api/client";
 import { appQuery, type Repo } from "@/data/app";
-import { queryClient } from "@/data/client";
-import { addBackblaze, attach, attachedQuery, connectionsQuery, contentsQuery, foundBackblazeQuery, type FoundConnection, forgetRepo, reloadRepos, savePassword, saveRepo, sizeRange, storageName, timeRange, whereOf } from "@/data/repoAdmin";
+import { contentsQuery, foundBackblazeQuery, forgetRepo, reloadRepos, savePassword, saveRepo, sizeRange, storageName, timeRange, whereOf } from "@/data/repoAdmin";
 import * as format from "@/format/format";
 import { showDocs } from "@/panels/help/openDocs";
 import { i18next } from "@/text/i18n";
@@ -14,7 +12,8 @@ import { ask } from "@/ui/confirm/confirm";
 import { notifyFailure } from "@/ui/notice";
 import { Pill, Section } from "@/ui/panel/parts";
 import { Field, Input, Note } from "@/ui/parts";
-import { ConnectForm, type Mode, type Start, useNewName } from "./ConnectForm";
+import { ConnectForm, type Mode, type Start } from "./ConnectForm";
+import { BackblazeMissing, type ForSetup, FoundList, useFound } from "./Found";
 
 /** Takes a repository that was just added out again; true once it is. */
 export async function removeAdded(repo: Repo): Promise<boolean> {
@@ -24,7 +23,7 @@ export async function removeAdded(repo: Repo): Promise<boolean> {
 }
 
 /** What a repository that was just added turned out to hold, and what it is called. */
-function Added({ repo, onRemoved }: { repo: Repo; onRemoved: () => void }) {
+export function Added({ repo, onRemoved }: { repo: Repo; onRemoved: () => void }) {
   const { t } = useTranslation(["connect", "common"]);
   const isBackblaze = repo.kind === "backblaze";
   const { data: backblaze } = useQuery({ ...foundBackblazeQuery, enabled: isBackblaze });
@@ -78,117 +77,42 @@ function Added({ repo, onRemoved }: { repo: Repo; onRemoved: () => void }) {
   );
 }
 
-function BackblazeElsewhere() {
-  const { t } = useTranslation("connect");
-  const [open, setOpen] = useState(false);
-  const [path, setPath] = useState("");
-  const use = useMutation({ mutationFn: () => api.post("/api/setup/backblaze/folder", { path: path.trim() }), onSuccess: (found) => queryClient.setQueryData(foundBackblazeQuery.queryKey, found) });
-  if (!open) return <button type="button" className="tap text-xs text-link hover:underline" onClick={() => setOpen(true)}>{t("backblaze.elsewhere")}</button>;
-  return (
-    <Section title={t("backblaze.elsewhereTitle")}>
-      <Note>{t("backblaze.elsewhereNote")}</Note>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (path.trim()) use.mutate(); }}>
-        <Field label={t("backblaze.folder")} className="min-w-64 flex-1"><Input value={path} spellCheck={false} placeholder={t("backblaze.folderHint", { example: "\\\\OTHER-PC\\bzdata" })} onChange={(e) => setPath(e.target.value)} /></Field>
-        <Button type="submit" className="h-[2.125rem]" disabled={!path.trim() || use.isPending}>{t(use.isPending ? "checking" : "backblaze.use")}</Button>
-      </form>
-      {use.error && <p className="text-xs break-words text-warn">{use.error.message}</p>}
-    </Section>
-  );
-}
-
 const Guide = ({ children }: { children?: ReactNode }) => <button type="button" className="text-link underline" onClick={() => showDocs("docker", "folders")}>{children}</button>;
+/** A container sees only the folders that were attached to it. */
+export function NoFolderAttached() {
+  const { t } = useTranslation("connect");
+  return <Note data-testid="connect-no-folder"><Trans t={t} i18nKey="docker" components={{ code: <code translate="no" />, guide: <Guide /> }} /></Note>;
+}
 
 const Tile = ({ title, note, mark, ...rest }: React.ComponentProps<"button"> & { title: string; note: string; mark?: ReactNode }) => (
   <button type="button" {...rest} className={cn("rounded-md border border-bd p-3 text-left hover:bg-hover", rest.className)}><span className="flex items-center gap-1.5 font-medium">{title}{mark}</span><span className="block text-xs text-muted">{note}</span></button>
 );
 
-export interface ConnectProps {
+interface ConnectProps {
   added: readonly Repo[];
   onAdded: (repo: Repo) => void;
   onRemoved: (repo: Repo) => void;
-  /** In setup: Backblaze waits with its index, and someone new to kopia is led to a new repository. */
-  setup?: { newcomer: boolean; kopiaMissing: boolean; /** Nothing here is about kopia. */ onlyBackblaze?: boolean };
+  setup?: ForSetup;
 }
 
 /** Everything about adding repositories: what is on this computer, connecting to one, making one. */
 export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
   const { t } = useTranslation("connect");
-  const found = useQuery(connectionsQuery);
-  const { data: backblaze, refetch: lookAgain, isFetching: isLooking } = useQuery(foundBackblazeQuery);
   const [mode, setMode] = useState<Mode | null>(null);
   const [start, setStart] = useState<Start>();
-  const [picked, setPicked] = useState<readonly string[]>([]);
-  const [skipBackblaze, setSkipBackblaze] = useState(false);
-  const newName = useNewName();
-  const works = !setup?.kopiaMissing && !setup?.onlyBackblaze;
-  const connections = works ? (found.data?.configs ?? []).filter((c) => !c.in_store) : [];
-  const container = found.data?.container;
-  const { data: attached, isLoading: isSearching } = useQuery({ ...attachedQuery, enabled: !!container?.attached.length });
-  const folders = works ? (attached ?? container)?.folders.filter((f) => !f.in_store) ?? [] : [];
-  const offered = !!backblaze?.found && !backblaze.added;
-  const wantsBackblaze = offered && !skipBackblaze;
-  const count = picked.length + (wantsBackblaze ? 1 : 0);
   const open = (next: Mode, from?: Start) => { setStart(from); setMode(next); };
-  const fromVault = (c: FoundConnection) => open("existing", { provider: c.type, fields: c.config, name: "BlinkDisk" });
-
-  const use = useMutation({
-    mutationFn: async () => {
-      const failed: string[] = [];
-      const chosen = connections.filter((c) => picked.includes(c.config_file));
-      const vault = chosen.find((c) => c.folder === "blinkdisk");
-      if (wantsBackblaze) await addBackblaze(!setup).then(onAdded, (e: Error) => failed.push(`Backblaze: ${e.message}`));
-      for (const c of chosen.filter((x) => x !== vault)) {
-        try {
-          const repo = await attach({ config_file: c.config_file, name: newName(c.type, c.config, c.filename.replace(/\.config$/, ""), c.description) } as Parameters<typeof attach>[0]);
-          if (repo) onAdded(repo);
-        } catch (e) { failed.push(`${c.filename}: ${(e as Error).message}`); }
-      }
-      setPicked([]);
-      // A vault's password lives in BlinkDisk's own store, so it is asked for.
-      if (vault) fromVault(vault);
-      if (failed.length) throw new Error(failed.join("\n"));
-    },
-  });
-  const toggle = (file: string) => setPicked((all) => (all.includes(file) ? all.filter((f) => f !== file) : [...all, file]));
-  const pickRow = "flex cursor-pointer items-start gap-3 p-3 hover:bg-hover";
+  const found = useFound({ onAdded, onAsk: (from) => open("existing", from), setup });
+  const use = useMutation({ mutationFn: found.addTicked });
+  const { connections, folders, backblaze, offered, isSearching, container, works, count } = found;
   const others = added.some((r) => r.kind !== "backblaze");
   if (found.isPending) return <Note aria-live="polite">{t("looking")}</Note>;
   return (
     <div className="space-y-4 text-sm">
       {added.map((repo) => <Added key={repo.id} repo={repo} onRemoved={() => onRemoved(repo)} />)}
-      {(connections.length > 0 || offered || folders.length > 0) && (
+      {found.hasAny && (
         <Section title={t(backblaze?.this_computer === false && !connections.length && !folders.length ? "backblaze.elsewhereTitle" : "found.title")}>
-          <div className="divide-y divide-bd rounded-md border border-bd">
-            {offered && (
-              <label aria-label="Backblaze Personal Backup" className={pickRow} data-testid="connect-backblaze">
-                <input type="checkbox" className="mt-0.5" checked={!skipBackblaze} onChange={(e) => setSkipBackblaze(!e.target.checked)} />
-                <span className="min-w-0 flex-1"><span className="block font-medium">Backblaze Personal Backup</span>
-                  <span className="block text-xs text-muted">{[...(backblaze.this_computer === false ? [t("backblaze.from", { computer: backblaze.computer })] : []), t("added.drives", { count: backblaze.drives }), t("backblaze.what")].join(" · ")}</span></span>
-              </label>
-            )}
-            {folders.map(({ path }) => (
-              <div key={path} className="flex items-start gap-3 p-3" data-testid="connect-folder">
-                <span className="min-w-0 flex-1"><span className="block truncate font-medium" title={path}>{path}</span><span className="block text-xs text-muted">{storageName("filesystem")} · {t("found.needsPassword")}</span></span>
-                <Button onClick={() => open("existing", { provider: "filesystem", fields: { path } })}>{t("found.connect")}</Button>
-              </div>
-            ))}
-            {connections.map((c) => {
-              const where = whereOf(c.type, c.config);
-              const vault = c.folder === "blinkdisk";
-              return (
-                <label key={c.config_file} aria-label={where || c.filename} className={pickRow}>
-                  <input type="checkbox" className="mt-0.5" checked={picked.includes(c.config_file)} onChange={() => toggle(c.config_file)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{vault ? t("found.vault") : c.description.trim() || where || c.filename}</span>
-                    <span className="block truncate text-xs text-muted" title={where}>{[storageName(c.type), where, ...(c.kopiaui ? [t("found.kopiaui")] : []), ...(vault ? [t("found.vaultPassword")] : [])].filter(Boolean).join(" · ")}</span>
-                    {!vault && <span className="block truncate text-(length:--fs-xs) text-faint">{c.filename}</span>}
-                    {c.type === "server" && <span className="mt-1 block text-xs text-warn">{t("found.server")}</span>}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          {(connections.length > 0 || offered) && <div><Button look="primary" data-testid="connect-use" disabled={!count || use.isPending} onClick={() => use.mutate()}>{use.isPending ? t("existing.busy") : setup?.onlyBackblaze ? t("backblaze.use") : t("found.use", { count: Math.max(1, count) })}</Button></div>}
+          <FoundList found={found} />
+          {(connections.length > 0 || offered) && <div><Button look="primary" data-testid="connect-use" disabled={!count || use.isPending} onClick={() => use.mutate()}>{use.isPending ? t("existing.busy") : setup?.onlyBackblaze ? t("backblaze.add") : t("found.use", { count: Math.max(1, count) })}</Button></div>}
           {use.error && <p role="alert" className="text-xs break-words whitespace-pre-line text-danger">{use.error.message}</p>}
         </Section>
       )}
@@ -199,19 +123,12 @@ export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
             <Tile title={t("existing.tile")} note={t("existing.note")} data-testid="connect-existing" onClick={() => open("existing")} />
             <Tile title={t("create.title")} note={t("create.note")} data-testid="connect-create" className={cn(setup?.newcomer && "order-first")} mark={setup?.newcomer && <Pill tone="ok">{t("recommended")}</Pill>} onClick={() => open("create")} />
           </div>
-          {container?.docker && !container.attached.length && !connections.length && !others && (
-            <Note data-testid="connect-no-folder"><Trans t={t} i18nKey="docker" components={{ code: <code translate="no" />, guide: <Guide /> }} /></Note>
-          )}
+          {container?.docker && !container.attached.length && !connections.length && !others && <NoFolderAttached />}
         </Section>
       )}
-      {!mode && backblaze?.blocked && !backblaze.added && (
-        <Section title="Backblaze Personal Backup">
-          <p className="text-xs">{backblaze.host_mac ? t("backblaze.blockedMac") : t("backblaze.blocked", { path: backblaze.blocked_path })}</p>
-          <div><Button disabled={isLooking} onClick={() => void lookAgain()}>{t(isLooking ? "checking" : "backblaze.again")}</Button></div>
-        </Section>
-      )}
-      {!mode && backblaze && !backblaze.found && !backblaze.added && !backblaze.blocked && <BackblazeElsewhere />}
+      {!mode && <BackblazeMissing />}
       {mode && <ConnectForm mode={mode} start={start} onCancel={() => setMode(null)} onAdded={(repo) => { setMode(null); onAdded(repo); }} />}
     </div>
   );
 }
+

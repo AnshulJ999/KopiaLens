@@ -113,6 +113,13 @@
     "firstTip": "Build the first index for this repo",
     "refused": "Indexing didn't start: {{reason}}."
   },
+  "nothingYet": {
+    "empty": "No backups here yet",
+    "backup": "The first backup is running",
+    "index": "The first index is about to start",
+    "note": "Your files show here once the first backup is done and indexed.",
+    "indexNote": "Your files show here once it's done."
+  },
   "storage": {
     "filesystem": "Folder",
     "sftp": "SFTP",
@@ -131,7 +138,7 @@
     "browseOnly": "browse-only",
     "indexing": "indexing now",
     "waiting": "waiting for first scan",
-    "never": "never",
+    "never": "new",
     "minutes": "{{n}}m ago",
     "hours": "{{n}}h ago",
     "days": "{{n}}d ago"
@@ -188,8 +195,8 @@
     "done": "Tab order reset"
   },
   "tabTips": {
-    "overview": "All your backups at a glance",
-    "dashboard": "Every backup source in this repo",
+    "dashboard": "All your backups at a glance",
+    "sources": "Every backup source in this repo",
     "snapshots": "Every snapshot of a source",
     "tree": "Browse backed-up snapshots",
     "search": "Find files across your backups",

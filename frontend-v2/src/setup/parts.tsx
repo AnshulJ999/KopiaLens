@@ -21,7 +21,7 @@ export function Page({ title, docs, lead, children, footer, gap = "space-y-4", .
         </div>
         {children}
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-b-lg border-t border-bd bg-surface2 px-5 py-3 phone:px-4">{footer}</div>
+      <div className="flex flex-wrap items-center gap-2 rounded-b-lg border-t border-bd bg-surface2 px-5 py-3 phone:px-4 *:last:ml-auto">{footer}</div>
     </div>
   );
 }

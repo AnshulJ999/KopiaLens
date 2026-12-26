@@ -35,7 +35,7 @@ export function churnTable(repo: string, v: Volumes): TableSpec<ChurnRow> {
     id: "show-in-search", icon: MagnifyingGlass, label: () => ({ key: "backblaze:actions.showInSearch" }), run: ([row]) => { if (row) showInSearch(repo, row.folder); },
   };
   return {
-    id: "bz-churn", rowId: (r) => r.folder, sort: { column: "count", descending: true }, select: "one", empty: "backblaze:empty", actions: [exclude, search],
+    id: "bz-churn", rowId: (r) => r.folder, sort: { column: "count", descending: true }, select: "one", empty: "backblaze:empty", actions: [exclude, search], copy: { path: (r) => r.folder },
     columns: [
       { id: "folder", title: "backblaze:columns.recentFolder", card: "title", grows: true, min: 17, max: 200, cell: { kind: "name", value: (r) => r.folder, folder: () => true } },
       { id: "status", title: "backblaze:columns.status", card: "note", cell: { kind: "pills", value: (r) => [{ label: say({ key: `backblaze:churn.status.${r.status}` }), tone: STATUS[r.status] }] },

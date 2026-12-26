@@ -7,6 +7,7 @@ import { usePermissions } from "@/data/permissions";
 import { useRefresh } from "@/data/refresh";
 import { useTabQuery } from "@/data/tabQuery";
 import { useDesign } from "@/look/design";
+import { useNewBackupName } from "@/screens/newbackup/open";
 import { usePref } from "@/state/prefs";
 import { Loading } from "@/ui/Loading";
 import { ViewError } from "@/ui/ViewError";
@@ -21,7 +22,8 @@ import { DashboardToolbar } from "./toolbar";
 const USUALLY = 1800;
 
 export function Dashboard({ repo }: { repo: string }) {
-  const { t } = useTranslation("dashboard");
+  const { t } = useTranslation(["dashboard", "newbackup"]);
+  const newBackup = useNewBackupName();
   const client = useQueryClient();
   const query = dashboardQuery(repo, Number(usePref("dashboard_refresh") ?? USUALLY));
   const { data, error, refetch } = useTabQuery(query);
@@ -43,7 +45,7 @@ export function Dashboard({ repo }: { repo: string }) {
   return (
     <section className="flex h-full flex-col gap-2">
       <DashboardToolbar repo={repo} spec={spec} rows={rows} total={data.union_total} owners={owners} pageSize={pageSize} refreshing={refresh.isPending} onRefresh={() => refresh.mutate()} />
-      <Table spec={spec} rows={rows} may={may} {...(!data.rows.length && { empty: t("noBackups") })} />
+      <Table spec={spec} rows={rows} may={may} {...(!data.rows.length && { empty: t("dashboard:noBackups", { button: t(newBackup) }) })} />
     </section>
   );
 }

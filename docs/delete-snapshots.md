@@ -23,7 +23,7 @@ Snapshots newer than the index aren't counted yet, and the panel says so. Update
 
 ## Delete a source
 
-Deleting a source deletes every snapshot of that folder. Right-click a source on the [Dashboard](dashboard.md) and select **Delete this source…**.
+Deleting a source deletes every snapshot of that folder. Right-click a source in [Sources](sources.md) and select **Delete this source…**.
 
 1. Check the source, how many snapshots it has, and how many are pinned. Pinned snapshots are deleted too.
 2. Tick **Also delete this source's policy** to remove the policy as well. Otherwise it stays, and a new snapshot of the folder uses it again.

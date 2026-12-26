@@ -16,7 +16,7 @@ If KopiaLens doesn't list the repository yet, add it. First-time setup and **Add
 
 ## 2. Hand the backups to KopiaLens
 
-1. Open the **Dashboard** and select the **Backups:** button. It says **Backups: KopiaUI** while KopiaUI runs them.
+1. Open **Sources** and select the **Backups:** button. It says **Backups: KopiaUI** while KopiaUI runs them.
 2. Under **Who runs backups**, choose **KopiaLens**.
 3. Choose how to share the repository with KopiaUI:
    - **Move this repository out of KopiaUI** (the usual choice): KopiaUI keeps its other repositories and stops loading this one after it restarts. Enter the repository password when asked.
@@ -28,7 +28,7 @@ If KopiaUI is open, KopiaLens takes over when KopiaUI restarts. Quit KopiaUI to 
 ## 3. Check it worked
 
 1. The **Backups:** button now says **Backups: KopiaLens**, with the next backup time.
-2. Each source's **Next snapshot** on the Dashboard shows when it runs.
+2. Each source's **Next snapshot** in **Sources** shows when it runs.
 3. After the next scheduled time, the **Tasks** tab lists the backup.
 
 Your policies, schedules and retention stay as they were. KopiaLens follows the same policies KopiaUI did. Maintenance runs as before when this computer is the [maintenance owner](glossary.md#maintenance-owner).

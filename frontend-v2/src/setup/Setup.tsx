@@ -1,18 +1,19 @@
 import { Check as Tick, X } from "@phosphor-icons/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { onApiEvent } from "@/api/events";
-import { type Repo, setupQuery } from "@/data/app";
+import { setupQuery } from "@/data/app";
 import { freshnessQuery } from "@/data/freshness";
 import { queryClient } from "@/data/client";
+import { useDesign } from "@/look/design";
 import { showDocs } from "@/panels/help/openDocs";
 import { showReport } from "@/panels/help/Report";
-import { foundBackblazeQuery } from "@/data/repoAdmin";
+import { foundBackblazeQuery, providersQuery } from "@/data/repoAdmin";
 import { Connect, removeAdded } from "@/panels/repository/Connect";
-import { useSample } from "@/panels/repository/useSample";
 import { useChoices } from "@/screens/newbackup/choices";
+import { placesQuery } from "@/screens/newbackup/facts";
 import { Logo } from "@/shell/Logo";
 import { Button, IconButton } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -20,12 +21,14 @@ import { ask } from "@/ui/confirm/confirm";
 import { ConfirmHost } from "@/ui/confirm/ConfirmHost";
 import { notifyFailure } from "@/ui/notice";
 import { PanelHost } from "@/ui/panel/open";
-import { Bar, Callout, Field, Input, Note } from "@/ui/parts";
+import { Callout, Field, Input, Note } from "@/ui/parts";
+import { FindKopia, SampleButton } from "./ConnectParts";
 import { Start, Summary } from "./Finish";
 import { FirstBackup, FirstSummary } from "./FirstBackup";
 import { Answer, Page, Problem, Space } from "./parts";
+import { Place } from "./Place";
 import { Protect, SaveKey } from "./Protect";
-import { type About, beginSetup, closeSetup, firstRepo, goOn, goTo, kopiaOnes, numberOf, saveHosts, type Step, type STEPS, stepsOf, useSetup } from "./state";
+import { type About, beginSetup, closeSetup, dropRepo, firstRepo, goOn, goTo, keepRepo, kopiaOnes, numberOf, saveHosts, type Step, type STEPS, stepsOf, useSetup, type Way } from "./state";
 
 const set = useSetup.setState;
 
@@ -50,6 +53,9 @@ function Welcome({ onSkip }: { onSkip: () => void }) {
   const { t } = useTranslation("setup");
   const used = useSetup((s) => s.usedKopia);
   const { data: backblaze } = useQuery(foundBackblazeQuery);
+  // What the next step suggests, so that it doesn't have to wait for it.
+  usePrefetchQuery(providersQuery);
+  usePrefetchQuery(placesQuery(""));
   const go = useMutation({ mutationFn: () => api.post("/api/onboarding/answer", { kopia_user: used === "yes" ? "yes" : "no" }), onSuccess: () => goOn("welcome") });
   return (
     <Page title={t("welcome.title")} lead={t("welcome.lead")} data-testid="setup-welcome"
@@ -69,48 +75,29 @@ function Welcome({ onSkip }: { onSkip: () => void }) {
   );
 }
 
-/** kopia itself wasn't found on this computer. */
-function FindKopia({ about }: { about: About }) {
-  const { t } = useTranslation(["setup", "repos"]);
-  const [path, setPath] = useState("");
-  const use = useMutation({ mutationFn: () => api.post("/api/setup/kopia", { path: path.trim() }), onSuccess: (kopia) => set({ about: { ...about, kopia } }) });
-  return (
-    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (path.trim()) use.mutate(); }}>
-      <Callout>{t("setup:kopia.missing")}</Callout>
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label={t("repos:kopia.path")} className="min-w-56 flex-1"><Input value={path} spellCheck={false} onChange={(e) => setPath(e.target.value)} /></Field>
-        <Button type="submit" className="h-[2.125rem]" disabled={!path.trim() || use.isPending}>{t("setup:kopia.use")}</Button>
-      </div>
-      <Problem of={use.error} />
-    </form>
-  );
-}
-
 function ConnectStep({ about }: { about: About }) {
   const { t } = useTranslation(["setup", "common"]);
   const { added, usedKopia } = useSetup();
+  const isToday = useDesign<Way>("suway", "first") === "today";
   const newcomer = usedKopia === "no" && !about.rerun;
   const onlyBackblaze = usedKopia === "backblaze" && !about.rerun;
   const kopiaMissing = !about.kopia.available && !onlyBackblaze;
   const sample = added.find((r) => r.sample);
-  const add = (repo: Repo) => set((s) => ({ added: [...s.added.filter((r) => r.id !== repo.id), repo] }));
-  const drop = (repo: Repo) => set((s) => ({ added: s.added.filter((r) => r.id !== repo.id) }));
-  const { add: make, step } = useSample(add);
+  // Once there is a repository, this page is about it, for everyone.
+  if (newcomer && !isToday && !kopiaOnes(added).length) return <Place about={about} />;
   const ready = added.length > 0 && (!kopiaMissing || added.every((r) => r.sample || r.kind === "backblaze"));
   return (
     <Page title={t(onlyBackblaze ? "setup:connect.backblazeTitle" : newcomer ? "setup:connect.newcomerTitle" : "setup:connect.title")} docs={["getting-started", "1-connect-your-repositories", t("setup:connect.about")]}
       lead={t(onlyBackblaze ? "setup:connect.backblaze" : newcomer ? "setup:connect.newcomer" : "setup:connect.lead")} data-testid="setup-connect"
       footer={<>
-        <Button look="quiet" title={t("setup:sample.tip")} disabled={make.isPending || !!sample} data-testid="setup-sample" onClick={() => make.mutate()}>{t(make.isPending ? "setup:sample.busy" : sample ? "setup:sample.done" : "setup:sample.try")}</Button>
-        {make.isPending && <span className="flex items-center gap-2 text-xs text-muted"><span className="w-24"><Bar value={null} label={step} /></span>{step}</span>}
-        <Space />{!about.rerun && <Button onClick={() => goTo("welcome")}>{t("common:back")}</Button>}
+        <SampleButton /><Space />{!about.rerun && <Button className="phone:order-first" onClick={() => goTo("welcome")}>{t("common:back")}</Button>}
         <Button look="primary" disabled={!ready} data-testid="setup-next" onClick={() => goOn("connect")}>{t("setup:continue")}</Button>
       </>}>
       {kopiaMissing && <FindKopia about={about} />}
       {sample && added.length > 1 && (
-        <Callout className="flex flex-wrap items-center gap-2" data-testid="setup-sample-offer"><span className="min-w-0 flex-1">{t("setup:sample.still")}</span><Button onClick={() => void removeAdded(sample).then((gone) => { if (gone) drop(sample); })}>{t("setup:sample.remove")}</Button></Callout>
+        <Callout className="flex flex-wrap items-center gap-2" data-testid="setup-sample-offer"><span className="min-w-0 flex-1">{t("setup:sample.still")}</span><Button onClick={() => void removeAdded(sample).then((gone) => { if (gone) dropRepo(sample); })}>{t("setup:sample.remove")}</Button></Callout>
       )}
-      <Connect added={added} onAdded={add} onRemoved={drop} setup={{ newcomer, kopiaMissing, onlyBackblaze }} />
+      <Connect added={added} onAdded={keepRepo} onRemoved={dropRepo} setup={{ newcomer, kopiaMissing, onlyBackblaze }} />
       {onlyBackblaze && <Note>{t("setup:connect.more")} <button type="button" className="tap text-fg underline underline-offset-2" data-testid="setup-kopia-too" onClick={() => set({ usedKopia: "yes" })}>{t("setup:connect.kopiaToo")}</button></Note>}
     </Page>
   );
@@ -121,7 +108,9 @@ function Steps({ about, step }: { about: About; step: Step }) {
   const { t } = useTranslation("setup");
   const now = numberOf(about, step);
   const first = useSetup((s) => firstRepo(s) !== null || s.usedKopia === "no");
-  const nameOf = (s: (typeof STEPS)[number]) => t(s === "start" && first && !about.rerun ? "steps.first" : `steps.${s}`);
+  const isToday = useDesign<Way>("suway", "first") === "today";
+  const newcomer = useSetup((s) => s.usedKopia === "no") && !about.rerun;
+  const nameOf = (s: (typeof STEPS)[number]) => t(s === "start" && first && !about.rerun ? "steps.first" : s === "connect" && newcomer && !isToday ? "steps.place" : `steps.${s}`);
   return (
     <ol aria-label={t("steps.label")} className="flex flex-wrap items-center gap-1 text-xs">
       {stepsOf(about).map((s, i) => {
@@ -180,7 +169,7 @@ export default function Setup() {
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-12 phone:py-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <Logo />
-          {about && !needsCode && <div className="flex items-center gap-2"><Steps about={about} step={step} />{about.rerun && <IconButton icon={X} label={t("setup:close")} look="normal" data-testid="setup-close" onClick={() => void closeSetup().catch(notifyFailure)} />}</div>}
+          {about && !needsCode && <div className="flex items-center gap-2 phone:basis-full"><Steps about={about} step={step} />{about.rerun && <IconButton icon={X} label={t("setup:close")} look="normal" data-testid="setup-close" onClick={() => void closeSetup().catch(notifyFailure)} />}</div>}
         </header>
         <main className="rounded-lg border border-bd bg-surface shadow-sm">
           {needsCode ? <EnterCode /> : about && (
