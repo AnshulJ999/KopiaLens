@@ -12,7 +12,7 @@ arrow-array = "60"
 jiff = "1"
 kopialens-index = { path = "../index" }
 rayon.workspace = true
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
