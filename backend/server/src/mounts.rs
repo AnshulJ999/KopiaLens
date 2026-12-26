@@ -14,13 +14,13 @@ use axum::http::StatusCode;
 use kopialens_index::source::Source;
 use kopialens_state::audit::Entry;
 use serde_json::{Value, json};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
 
 use crate::asked::Asked;
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::run::{self, Running};
+use crate::run::{self, Running, whole_programs};
 use crate::{Answer, App, Shared, folders, host, kopia, restoring, sent};
 
 /// How long a mount may take to appear before the answer goes out without waiting any more.
@@ -61,7 +61,7 @@ fn save(app: &App, kept: &Kept) {
 /// Whether a process is still one of ours: numbers are used again, so its command has to fit.
 fn is_mount(id: u32) -> bool {
     let (id, mut system) = (Pid::from_u32(id), System::new());
-    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always));
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, whole_programs().with_cmd(UpdateKind::Always));
     system.process(id).is_some_and(|p| {
         let command = p.cmd().iter().map(|a| a.to_string_lossy().to_lowercase()).collect::<Vec<_>>();
         command.iter().any(|a| a.contains("kopia")) && command.iter().any(|a| a == "mount")

@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 use kopialens_index::grow::Grown;
 use kopialens_state::now;
 use serde_json::{Value, json};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessesToUpdate, System};
 
 use crate::estimates;
 use crate::listing::Listing;
+use crate::run::whole_programs;
 
 const EVERY: Duration = Duration::from_secs(2);
 /// Runs a repository's record keeps.
@@ -99,7 +100,7 @@ impl Reporter {
         let thread = std::thread::spawn(move || {
             let (mut system, id) = (System::new(), Pid::from_u32(std::process::id()));
             while !teller.is_over.load(Ordering::Acquire) {
-                system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), false, ProcessRefreshKind::nothing().with_memory());
+                system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), false, whole_programs().with_memory());
                 let taken = system.process(id).map_or(0, sysinfo::Process::memory);
                 {
                     let mut live = teller.live();

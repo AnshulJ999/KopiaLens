@@ -9,9 +9,10 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use kopialens_state::now;
 use serde_json::{Map, Value, json};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
 
 use crate::jobs::{self, Job, kopia_logs};
+use crate::run::whole_programs;
 use crate::{App, Shared, starting};
 
 const LOOK: Duration = Duration::from_secs(2);
@@ -28,7 +29,7 @@ static ME: LazyLock<Value> = LazyLock::new(|| {
 /// When a process began, which tells it from a later one with the same number.
 fn started(id: u32) -> Option<u64> {
     let (mut system, id) = (System::new(), Pid::from_u32(id));
-    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, ProcessRefreshKind::nothing());
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, whole_programs());
     system.process(id).map(sysinfo::Process::start_time)
 }
 
@@ -121,9 +122,9 @@ fn put_on_record(app: &Shared, entry: &Value) {
 /// The kopia a job started: the name of its log, which holds the job's id, stands in its command line.
 fn kopia_of(job: &str) -> Option<(System, Pid)> {
     let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, whole_programs());
     let could: Vec<Pid> = system.processes().iter().filter(|(_, p)| p.name().to_string_lossy().to_lowercase().contains("kopia")).map(|(id, _)| *id).collect();
-    system.refresh_processes_specifics(ProcessesToUpdate::Some(&could), false, ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always));
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&could), false, whole_programs().with_cmd(UpdateKind::Always));
     let is_its = |id: &&Pid| system.process(**id).is_some_and(|p| p.cmd().iter().any(|word| word.to_string_lossy().contains(job)));
     let found = could.iter().find(is_its).copied()?;
     Some((system, found))
