@@ -27,6 +27,15 @@ fn without_impossible(commands: Vec<Vec<String>>) -> (Vec<Vec<String>>, usize) {
         let (mut kept, mut items, mut dropped) = (vec![], 0, 0);
         let mut words = command.into_iter();
         while let Some(word) = words.next() {
+            if word.starts_with("--filename=") {
+                if batch_word(&word).is_some() {
+                    kept.push(word);
+                    items += 1;
+                } else {
+                    dropped += 1;
+                }
+                continue;
+            }
             if word != "--filename" && word != "--object-id" {
                 kept.push(word);
                 continue;

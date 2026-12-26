@@ -59,7 +59,8 @@
     "running": "Running",
     "done": "Done",
     "failed": "Failed",
-    "stopped": "Stopped"
+    "stopped": "Stopped",
+    "interrupted": "Interrupted"
   },
   "activity": {
     "empty": "No jobs yet. Deletes, restores and dry runs show up here.",
@@ -69,6 +70,14 @@
     "empty": "No index runs yet",
     "ok": "OK",
     "failed": "Failed",
+    "by": {
+      "nightly": "Schedule",
+      "new": "New backups",
+      "delete": "After a delete",
+      "first": "First index",
+      "manual": "By hand"
+    },
+    "byName": "{{what}}, {{name}}",
     "skipped": "skipped: {{stages}}",
     "sources_one": "{{count}} source couldn't be analyzed",
     "sources_other": "{{count}} sources couldn't be analyzed",
@@ -107,8 +116,20 @@
       "dry-run": "Dry run",
       "mount": "Mounted",
       "unmount": "Unmounted",
-      "config": "Settings"
+      "config": "Settings",
+      "interrupted": "Interrupted",
+      "canceled": "Canceled"
     },
+    "interrupted": "{{what}}. KopiaLens ended before this finished",
+    "removedNothing": "Nothing was removed: it was gone already",
+    "alreadyGone_one": "{{count}} was already gone",
+    "alreadyGone_other": "{{count}} were already gone",
+    "keptExisting_one": "{{count}} existing file kept",
+    "keptExisting_other": "{{count}} existing files kept",
+    "canceled": "{{what}}. Stopped before it began",
+    "setting": "{{name}}: {{from}} → {{to}}",
+    "bothPasswords": "For signing in and for encryption",
+    "withRecoveryKey": "With the recovery key",
     "action": {
       "remove-files": "Remove files",
       "remove-files-chunked": "Remove folder",
@@ -163,7 +184,20 @@
       "repo-set-client": "Edit repository",
       "export": "Export settings",
       "import": "Import settings",
-      "index_recovered": "Recover index"
+      "index_recovered": "Recover index",
+      "settings": "Change settings",
+      "account-create": "Create account",
+      "account-password": "Change password",
+      "account-rename": "Change username",
+      "account-split": "Separate passwords",
+      "account-join": "One password for both",
+      "password-reset": "Reset password",
+      "sign-in": "Require sign-in",
+      "sign-out-all": "Sign out everywhere",
+      "index-pause": "Pause indexing",
+      "index-resume": "Resume indexing",
+      "index-start": "Start indexing",
+      "index-stop": "Stop indexing"
     },
     "itemsIn": "{{items}} in {{sources}}",
     "scriptFor": "{{file}}, for {{what}}",

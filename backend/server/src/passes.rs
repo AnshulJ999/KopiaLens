@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kopialens_index::store::tidy;
+use kopialens_state::audit::Entry;
 use kopialens_state::now;
 use kopialens_state::schedule::number;
 use kopialens_state::settings::truth;
@@ -94,17 +95,26 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What starts a run.
 #[derive(Clone, Copy)]
-pub enum Trigger {
+pub enum Trigger<'a> {
     /// The schedule, for this slot.
     Nightly(f64),
-    Somebody,
+    /// New backups that were found at this time, while somebody uses KopiaLens.
+    New(f64),
+    Deletes,
+    /// The first run of a new repository.
+    First,
+    /// A person or a token, by name.
+    Somebody(&'a str),
 }
 
-impl Trigger {
+impl Trigger<'_> {
     fn name(self) -> &'static str {
         match self {
             Trigger::Nightly(_) => "nightly",
-            Trigger::Somebody => "manual",
+            Trigger::New(_) => "new",
+            Trigger::Deletes => "delete",
+            Trigger::First => "first",
+            Trigger::Somebody(_) => "manual",
         }
     }
 }
@@ -246,9 +256,11 @@ pub fn start(app: &Shared, repo: &str, is_full: bool, trigger: Trigger) -> Value
     if let Err(why) = app.passes.reserve(repo, started, is_full) {
         return refused(why);
     }
-    if let Trigger::Nightly(slot) = trigger {
+    if let Trigger::Nightly(slot) | Trigger::New(slot) = trigger {
         note_attempt(app, repo, slot);
     }
+    let actor = if let Trigger::Somebody(name) = trigger { name.to_owned() } else { String::new() };
+    let trigger = trigger.name();
     let app = app.clone();
     std::thread::spawn(move || {
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -260,12 +272,15 @@ pub fn start(app: &Shared, repo: &str, is_full: bool, trigger: Trigger) -> Value
             let seen = crate::scheduler::names_to_follow(&app, &record);
             (launch(&app, &record, is_full, trigger), seen)
         }));
-        let (summary, seen) = run.unwrap_or_else(|_| (json!({"ok": false, "reason": "a fault in KopiaLens broke this off"}), None));
+        let (mut summary, seen) = run.unwrap_or_else(|_| (json!({"ok": false, "reason": "a fault in KopiaLens broke this off"}), None));
+        if !actor.is_empty() {
+            summary["actor"] = json!(actor);
+        }
         // After one that failed the same backups stay due. One that somebody stopped waits for new ones.
         if let Some(names) = seen.filter(|_| summary["ok"] == true || summary["stopped"] == true) {
             change(&app, |all| all["followed"][&record.id] = json!(names));
         }
-        complete(&app, &record, summary, trigger.name(), is_full, started);
+        complete(&app, &record, summary, trigger, is_full, started);
     });
     json!({"started": true, "repo": repo, "full": is_full})
 }
@@ -276,7 +291,7 @@ fn time_limit(app: &App, repo: &str) -> f64 {
     number(&app.own.settings.get(name)).unwrap_or(usual)
 }
 
-fn launch(app: &Shared, repo: &Repo, is_full: bool, trigger: Trigger) -> Value {
+fn launch(app: &Shared, repo: &Repo, is_full: bool, trigger: &str) -> Value {
     let failed = |why: String| json!({"ok": false, "reason": why});
     let vault = &app.own.vault;
     if !vault.is_open() && crate::encrypting::needs_key(app, &repo.id) {
@@ -294,7 +309,7 @@ fn launch(app: &Shared, repo: &Repo, is_full: bool, trigger: Trigger) -> Value {
         args.push("--full".into());
     }
     let mut command = run::command_behind(&program, &args);
-    command.env("KOPIALENS_DATA_DIR", &app.own.data).env("KOPIALENS_CONFIG_DIR", &app.own.config).env("KOPIALENS_INDEX_TRIGGER", trigger.name());
+    command.env("KOPIALENS_DATA_DIR", &app.own.data).env("KOPIALENS_CONFIG_DIR", &app.own.config).env("KOPIALENS_INDEX_TRIGGER", trigger);
     command.env_remove("KOPIALENS_STAND_IN").stdout(Stdio::piped()).stderr(Stdio::null());
     // The key goes in where no other program can see it
     let key = vault.as_text();
@@ -490,7 +505,7 @@ fn record(app: &App, repo: &Repo, summary: &Value, trigger: &str, is_full: bool,
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S").to_string(), "ts_epoch": at, "repo": repo.id, "trigger": trigger, "full": is_full, "ok": summary["ok"] == true, "reason": summary["reason"],
         "elapsed": (elapsed * 10.0).round() / 10.0,
     });
-    for name in ["stages", "errors", "skipped", "unreadable_dirs", "warnings", "by"] {
+    for name in ["stages", "errors", "skipped", "unreadable_dirs", "warnings", "by", "actor"] {
         if !summary[name].is_null() {
             one[name] = summary[name].clone();
         }
@@ -720,7 +735,21 @@ pub async fn build(app: Shared, asked: Asked) -> Answer {
     let (repo, is_full) = (q.needed("repo"), q.yes("full"));
     q.checked()?;
     needs_kopia(&app, &repo)?;
-    sent(apart(move || start(&app, &repo, is_full, Trigger::Somebody)).await?)
+    let actor = asked.caller().actor;
+    let work = move || {
+        let begun = start(&app, &repo, is_full, Trigger::Somebody(&actor));
+        note_token(&app, &actor, "index-start", &repo, begun["started"] == true);
+        begun
+    };
+    sent(apart(work).await?)
+}
+
+/// What a token does to an index run goes into the audit log, like everything else it does. A person's runs stand in the
+/// history of the runs.
+pub fn note_token(app: &App, actor: &str, action: &str, repo: &str, has_worked: bool) {
+    if has_worked && actor.starts_with("token:") {
+        app.own.audit.write(actor, Entry { event: "executed", action, repo: Some(repo), ..Entry::default() });
+    }
 }
 
 /// Asks a run to save what it has and to end, and keeps the schedule from starting it again.
@@ -729,6 +758,7 @@ pub async fn stop(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let repo = q.needed("repo");
     q.checked()?;
+    let actor = asked.caller().actor;
     let work = move || {
         if !app.passes.is_running(&repo) {
             return json!({"stopped": false, "reason": "nothing is indexing this repo"});
@@ -743,6 +773,7 @@ pub async fn stop(app: Shared, asked: Asked) -> Answer {
         }
         tracing::info!("repository {repo}: the index run (process {process}) was asked to stop");
         note_stop(&app, &repo);
+        note_token(&app, &actor, "index-stop", &repo, true);
         std::thread::spawn(move || {
             let asked = Instant::now();
             while is_a_run(process) {

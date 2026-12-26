@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { inDesktopApp } from "@/boot";
-import { notifyFailure, notifyWarning } from "@/ui/notice";
+import { notifyFailure, notifyInfo, notifyWarning } from "@/ui/notice";
 import { appKey } from "./areas";
 import { queryClient } from "./client";
 import { isHeld, newDataWaits } from "./held";
@@ -48,7 +48,8 @@ async function showAlerts(after: number): Promise<void> {
   for (const { title, body, level } of alerts) {
     if (level === "info") continue;
     const message = body ? `${title}. ${body}` : title;
-    if (level === "error") notifyFailure(message);
+    if (level === "notice") notifyInfo(message);
+    else if (level === "error") notifyFailure(message);
     else notifyWarning(message);
   }
 }

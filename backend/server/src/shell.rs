@@ -151,6 +151,8 @@ pub async fn set_preferences(app: Shared, asked: Asked) -> Answer {
     if !wrong.is_empty() {
         return Err(Refusal::bad(format!("Not a tray preference value: {}", wrong.join(", "))));
     }
+    let before = app.own.settings.all();
     app.own.settings.set_or_default(new)?;
+    crate::keeping::note_changes(&app, &asked.caller().actor, &before);
     sent(preferences(&app))
 }

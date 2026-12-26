@@ -466,6 +466,22 @@ fn numbers(ids: &mut IdTexts, count: usize, wanted: &[String]) -> Result<HashMap
     ids.numbers(count, &wanted)?.into_iter().map(|n| Ok((ids.get(n)?, n))).collect()
 }
 
+/// kopia's ids of the folder at one path below several roots, as kopia lists them now. `None`: it isn't there.
+pub fn folders_at(app: &App, repo: &str, roots: &[String], names: &[&str], any_case: bool) -> Result<Vec<Option<String>>, Refusal> {
+    let mut at: Vec<Option<String>> = roots.iter().cloned().map(Some).collect();
+    for name in names {
+        let ids: Vec<String> = at.iter().flatten().cloned().collect();
+        let mut lists = read(app, repo, &ids, &AtomicBool::new(false))?.into_iter();
+        let folded = lower(name);
+        for place in at.iter_mut().filter(|p| p.is_some()) {
+            let list = lists.next().unwrap_or_else(|| Err(Error::NotHeld.to_string())).map_err(Refusal::failed)?;
+            let folders = || list.iter().filter(|r| r.kind == "d");
+            *place = folders().find(|r| r.name == *name).or_else(|| folders().find(|r| any_case && lower(&r.name) == folded)).map(|r| r.obj.clone());
+        }
+    }
+    Ok(at)
+}
+
 /// A snapshot's own folder as an entry. Only kopia's list of snapshots says how much is in it.
 pub fn own_folder(at: Folder, snapshot: &Snapshot) -> Entry {
     Entry { name: String::new(), size: snapshot.root_size, time: None, thing: Thing::Folder { at, files: snapshot.files }, id: snapshot.root.clone() }

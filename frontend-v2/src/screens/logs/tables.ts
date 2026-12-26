@@ -25,7 +25,7 @@ export const auditTable: TableSpec<AuditRow> = {
   ...common, id: "logs-audit", rowId: (r) => r.id, sort: { column: "ts", descending: true }, empty: "logs:audit.empty", open: (r) => showEntry(auditTable, r, rawOf(r)),
   columns: [
     { id: "ts", title: "logs:columns.when", card: "note", cell: { kind: "time", fresh: true, value: (r) => r.ts } },
-    { id: "event", title: "logs:columns.event", card: "value", cell: { kind: "text", value: eventOf, tone: (r) => (hasFailed(r) ? "danger" : undefined), tip: (r) => (r.rc ? say({ key: "logs:audit.exit", values: { code: r.rc } }) : null) } },
+    { id: "event", title: "logs:columns.event", card: "value", cell: { kind: "text", value: eventOf, tone: (r) => (hasFailed(r) ? "danger" : r.event === "interrupted" ? "warn" : undefined), tip: (r) => (r.rc ? say({ key: "logs:audit.exit", values: { code: r.rc } }) : null) } },
     { id: "action", title: "logs:columns.action", card: "title", cell: { kind: "text", value: actionOf, tip: (r) => r.action } },
     { id: "repo", title: "logs:columns.repo", card: "note", cell: { kind: "text", value: (r) => r.repoName || NOTHING } },
     { id: "summary", title: "logs:columns.summary", card: "note", grows: true, min: 16, max: 200, cell: { kind: "text", value: (r) => lineOf(r) || NOTHING, tip: (r) => [lineOf(r), rawOf(r)].filter(Boolean).join("\n\n") } },
@@ -33,7 +33,7 @@ export const auditTable: TableSpec<AuditRow> = {
   ],
 };
 
-const stateTone = ({ state, errors }: PastJob): Tone => (state === "running" || state === "stopped" ? "warn" : state === "failed" || errors > 0 ? "danger" : "ok");
+const stateTone = ({ state, errors }: PastJob): Tone => (state === "running" || state === "stopped" || state === "interrupted" ? "warn" : state === "failed" || errors > 0 ? "danger" : "ok");
 export type JobRow = PastJob & { repoName: string };
 export const jobsTable: TableSpec<JobRow> = {
   ...common, id: "logs-activity", rowId: (r) => r.job_id, sort: { column: "started", descending: true }, empty: "logs:activity.empty", open: (r) => openJob(r.job_id),
@@ -47,6 +47,14 @@ export const jobsTable: TableSpec<JobRow> = {
     { id: "took", title: "logs:columns.took", card: "note", cell: { kind: "duration", value: (r) => r.elapsed } },
   ],
 };
+
+const TRIGGERS = ["nightly", "new", "delete", "first", "manual"] as const;
+/** What started an index run, with the name of whoever did it by hand. */
+function triggerOf({ trigger = "", actor }: IndexRun): string {
+  const known = TRIGGERS.find((id) => id === trigger);
+  const what = known ? say({ key: `logs:indexing.by.${known}` }) : trigger;
+  return actor ? say({ key: "logs:indexing.byName", values: { what, name: actorOf({ actor }) } }) : what;
+}
 
 /** Written by the server in seconds per stage, under the stage's own name. */
 function stagesOf({ stages = {}, skipped }: IndexRun): string {
@@ -69,7 +77,7 @@ export const runsTable: TableSpec<RunRow> = {
   columns: [
     { id: "finished", title: "logs:columns.finished", card: "note", cell: { kind: "time", fresh: true, value: (r) => r.ts_epoch ?? r.ts } },
     { id: "repo", title: "logs:columns.repo", card: "title", cell: { kind: "text", value: (r) => r.repoName || NOTHING } },
-    { id: "trigger", title: "logs:columns.trigger", card: "note", cell: { kind: "text", value: (r) => r.trigger || NOTHING } },
+    { id: "trigger", title: "logs:columns.trigger", card: "note", cell: { kind: "text", value: (r) => triggerOf(r) || NOTHING } },
     { id: "result", title: "logs:columns.result", card: "value", sort: { by: "value", key: (r) => Number(r.ok) }, cell: { kind: "text", strong: true, tone: (r) => (r.ok ? "ok" : "danger"), value: (r) => say({ key: r.ok ? "logs:indexing.ok" : "logs:indexing.failed" }) } },
     { id: "took", title: "logs:columns.took", card: "note", cell: { kind: "duration", value: (r) => r.elapsed ?? NOTHING } },
     { id: "stages", title: "logs:columns.stages", grows: true, min: 14, max: 200, cell: { kind: "text", value: (r) => stagesOf(r) || NOTHING, tip: stagesOf } },

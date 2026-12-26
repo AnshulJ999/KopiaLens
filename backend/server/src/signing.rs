@@ -3,6 +3,7 @@
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use kopialens_state::accounts::{Account, Accounts, SESSION_CHOICES, SHORTEST_PASSWORD, hash_password, name_problem, password_fits};
+use kopialens_state::audit::Entry;
 use kopialens_state::reach::own_path;
 use kopialens_state::vault::KeyError;
 use serde_json::{Value, json};
@@ -48,6 +49,11 @@ fn signed_out(app: &App, response: Response, caller: &Caller) -> Response {
     app.own.cookies("session", caller.is_secure).iter().fold(response, |r, name| with_cookie(r, kept(name, "", Some(0), false, caller)))
 }
 
+/// Writes a change of the account into the audit log. Never a password.
+fn note(app: &App, actor: &str, action: &str, summary: Value) {
+    app.own.audit.write(actor, Entry { event: "executed", action, summary, ..Entry::default() });
+}
+
 /// Unlocks the encryption when the account's password is the same.
 fn unlock(app: &Shared, account: &Account, password: &str) {
     let vault = &app.own.vault;
@@ -88,6 +94,7 @@ pub async fn sign_in(app: Shared, asked: Asked) -> Answer {
         return Ok(again(StatusCode::UNAUTHORIZED, "Wrong username or password."));
     };
     app.own.accounts.succeeded(&caller.address);
+    tracing::info!("{} signed in from {}", account.username, caller.address);
     let response = Redirect::to(&format!("{}{back}", caller.base)).into_response();
     Ok(signed_in(&app, response, &account, stay, &caller))
 }
@@ -134,6 +141,7 @@ pub async fn recover(app: Shared, asked: Asked) -> Answer {
         Ok(account)
     })
     .await??;
+    note(&app, &account.username, "password-reset", json!({}));
     Ok(signed_in(&app, Redirect::to(&format!("{}/", caller.base)).into_response(), &account, true, &caller))
 }
 
@@ -239,6 +247,7 @@ pub async fn create(app: Shared, asked: Asked) -> Answer {
         Ok(account)
     })
     .await??;
+    note(&app, &account.username, "account-create", json!({"name": account.username}));
     Ok(signed_in(&app, changed(&app)?, &account, true, &asked.caller()))
 }
 
@@ -274,6 +283,7 @@ pub async fn password(app: Shared, asked: Asked) -> Answer {
         })
     })
     .await??;
+    note(&app, &asked.caller().actor, "account-password", json!({"both": shared}));
     let response = sent(json!({"ok": true, "both": shared, "state": state(&app)}))?;
     Ok(signed_in(&app, response, &account, true, &asked.caller()))
 }
@@ -286,15 +296,18 @@ pub async fn rename(app: Shared, asked: Asked) -> Answer {
     if let Some(problem) = name_problem(&name) {
         return Err(Refusal::bad(problem));
     }
-    let account = app.own.accounts.rename(&account.username, &name).map_err(as_conflict)?;
+    let before = account.username.clone();
+    let account = app.own.accounts.rename(&before, &name).map_err(as_conflict)?;
     // The cookie holds the name, so this browser gets a new one that lasts as long
     let caller = asked.caller();
+    note(&app, &caller.actor, "account-rename", json!({"from": before, "to": account.username}));
     let stay = own_cookies(&asked.parts.headers, &app, "session", caller.is_secure).first().is_none_or(|c| Accounts::stays(c));
     Ok(signed_in(&app, changed(&app)?, &account, stay, &caller))
 }
 
 pub async fn sign_out_everywhere(app: Shared, asked: Asked) -> Answer {
     app.own.accounts.sign_out_everywhere(&the_account(&app)?.username)?;
+    note(&app, &asked.caller().actor, "sign-out-all", json!({}));
     Ok(signed_out(&app, changed(&app)?, &asked.caller()))
 }
 
@@ -309,6 +322,7 @@ pub async fn switch(app: Shared, asked: Asked) -> Answer {
     if on {
         let account = the_account(&app)?;
         app.own.accounts.switch(true)?;
+        note(&app, &asked.caller().actor, "sign-in", json!({"on": true}));
         return Ok(signed_in(&app, changed(&app)?, &account, true, &asked.caller()));
     }
     if !app.own.accounts.decided() {
@@ -320,6 +334,7 @@ pub async fn switch(app: Shared, asked: Asked) -> Answer {
         }
     }
     app.own.accounts.switch(false)?;
+    note(&app, &asked.caller().actor, "sign-in", json!({"on": false}));
     changed(&app)
 }
 
@@ -346,6 +361,7 @@ pub async fn split(app: Shared, asked: Asked) -> Answer {
         Ok(())
     })
     .await??;
+    note(&app, &asked.caller().actor, "account-split", json!({}));
     changed(&app)
 }
 
@@ -376,6 +392,7 @@ pub async fn join(app: Shared, asked: Asked) -> Answer {
         Ok(())
     })
     .await??;
+    note(&app, &asked.caller().actor, "account-join", json!({}));
     changed(&app)
 }
 

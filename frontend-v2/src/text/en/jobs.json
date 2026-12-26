@@ -15,6 +15,10 @@
   "finished": "Finished",
   "finishedWithout_one": "Finished, {{shown}} item couldn't be restored",
   "finishedWithout_other": "Finished, {{shown}} items couldn't be restored",
+  "finishedKept_one": "Finished, {{shown}} existing file kept",
+  "finishedKept_other": "Finished, {{shown}} existing files kept",
+  "finishedGone_one": "Finished, {{shown}} snapshot was already gone",
+  "finishedGone_other": "Finished, {{shown}} snapshots were already gone",
   "notRestored": {
     "title": "Not restored",
     "first": "first {{shown}} listed",
@@ -28,6 +32,9 @@
     }
   },
   "stopped": "Stopped",
+  "interrupted": "Interrupted: KopiaLens ended before this finished",
+  "nothingRemoved": "Nothing was removed",
+  "nothingRemovedWhy": "The backups changed since the preview. Preview it again to see what's there now.",
   "failed": "Failed",
   "elapsed": "elapsed {{time}}",
   "freed": "Freed {{size}} · repository now {{now}}",

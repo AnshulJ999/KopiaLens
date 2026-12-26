@@ -36,6 +36,8 @@ const GRACE: Duration = Duration::from_secs(15);
 const LOG_SIZE: u64 = 5_000_000;
 /// Alerts kept for the screens.
 const ALERTS: usize = 200;
+/// Snapshots retention removed that are named with their task, the newest of them.
+const REMOVED: usize = 50;
 /// Seconds after its time at which a backup counts as overdue.
 const OVERDUE: f64 = 900.0;
 const DAY: f64 = 86400.0;
@@ -69,6 +71,10 @@ pub struct Server {
     paused: Mutex<HashSet<String>>,
     /// kopia's log of each task as it was read last.
     seen: Mutex<HashMap<String, Vec<Value>>>,
+    /// Tasks whose log is whole. Reading it again would add everything a second time.
+    written: Mutex<HashSet<String>>,
+    /// When the snapshots were taken that retention removed during a task.
+    removed: Mutex<HashMap<String, Vec<f64>>>,
     log: LogFile,
     last_words: Mutex<String>,
 }
@@ -125,6 +131,9 @@ impl Server {
     fn collect(&self, app: &App, task: &str) -> PathBuf {
         let file = self.task_file(app, task);
         let mut seen = held(&self.seen);
+        if held(&self.written).contains(task) {
+            return file;
+        }
         let Ok(answer) = self.screens.get(&format!("/api/v1/tasks/{task}/logs")) else { return file };
         let lines = answer["logs"].as_array().cloned().unwrap_or_default();
         let (new, has_gap) = new_lines(seen.get(task).map_or(&[], Vec::as_slice), &lines);
@@ -134,6 +143,10 @@ impl Server {
         new.iter().for_each(|l| {
             app.own.vault.append(&file, &log_line(l));
         });
+        let gone: Vec<f64> = new.iter().filter_map(removed_snapshot).collect();
+        if !gone.is_empty() {
+            held(&self.removed).entry(task.to_owned()).or_default().extend(gone);
+        }
         seen.insert(task.to_owned(), lines);
         file
     }
@@ -164,6 +177,12 @@ pub fn new_lines<'a>(seen: &[Value], now: &'a [Value]) -> (&'a [Value], bool) {
         }
     }
     (now, true)
+}
+
+/// The time of a snapshot that retention removes, when a line of kopia's log is about that. It names nothing else.
+fn removed_snapshot(line: &Value) -> Option<f64> {
+    let nanoseconds: i64 = line["msg"].as_str()?.trim().strip_prefix("deleting ")?.parse().ok()?;
+    Some(nanoseconds as f64 / 1e9)
 }
 
 /// One of kopia's log lines as text: time, how bad it is, what it says, and after a tab the rest.
@@ -206,6 +225,8 @@ pub struct Engine {
     failures: Mutex<HashMap<String, Failure>>,
     /// The state each repository was found in last, to notice changes.
     states: Mutex<HashMap<String, &'static str>>,
+    /// Repositories another app holds back, and whether KopiaLens ran their backups before it came.
+    waited: Mutex<HashMap<String, bool>>,
     /// Goes up with each finished backup, so that screens know when to load again.
     finished: Mutex<HashMap<String, u64>>,
     alerts: Mutex<VecDeque<Value>>,
@@ -411,7 +432,8 @@ fn apply_pauses(app: &App, server: &Server) {
 
 // ---- alerts
 
-/// Tells the desktop app, the screens, and the webhook, if there is one.
+/// Tells the desktop app, the screens, and the webhook, if there is one. An `info` shows only to those who want
+/// everything; a `notice` is good news for everybody.
 pub fn alert(app: &App, repo: Option<&str>, level: &'static str, title: &str, body: &str) {
     {
         let mut alerts = held(&app.engine.alerts);
@@ -422,7 +444,7 @@ pub fn alert(app: &App, repo: Option<&str>, level: &'static str, title: &str, bo
         }
     }
     let line = format!("alert repo={} {level}: {title} {body}", repo.unwrap_or("-"));
-    if level == "info" {
+    if matches!(level, "info" | "notice") {
         tracing::info!("{line}")
     } else {
         tracing::warn!("{line}")
@@ -480,6 +502,8 @@ fn start(app: &Shared, repo: &Repo) -> Result<Arc<Server>, String> {
         recorded: Mutex::default(),
         paused: Mutex::default(),
         seen: Mutex::default(),
+        written: Mutex::default(),
+        removed: Mutex::default(),
         log: LogFile::new(logs(app).join(format!("engine_repo{}.log", repo.id)), app.own.vault.clone(), LOG_SIZE, 1),
         last_words: Mutex::default(),
     });
@@ -573,7 +597,13 @@ fn reconcile(app: &Shared) {
         let (is_wanted, state) = wanted(app, &repo);
         let server = held(&app.engine.servers).get(&repo.id).cloned();
         let before = held(&app.engine.states).get(&repo.id).copied();
-        if state == "blocked" && matches!(before, Some("running" | "starting")) {
+        let was_ours = matches!(before, Some("running" | "starting"));
+        match state {
+            "blocked" => *held(&app.engine.waited).entry(repo.id.clone()).or_default() |= was_ours,
+            "off" | "paused" | "write_mode" => drop(held(&app.engine.waited).remove(&repo.id)),
+            _ => {}
+        }
+        if state == "blocked" && was_ours {
             let waits = app.own.settings.text("engine_takeback") == "wait";
             if waits {
                 change(app, |s| s["repos"][&repo.id] = json!({"on": true, "until": null, "since": now(), "reason": "other-app"}));
@@ -690,6 +720,10 @@ fn poll(app: &Shared, server: &Arc<Server>) -> bool {
     }
     let open_for = held(&server.connected).get_or_insert_with(Instant::now).elapsed();
     held(&app.engine.states).insert(server.repo.id.clone(), "running");
+    let waited = held(&app.engine.waited).remove(&server.repo.id);
+    if let Some(ran_before) = waited {
+        alert(app, Some(&server.repo.id), "notice", &format!("KopiaLens is running backups for {} {}", called(&server.repo), if ran_before { "again" } else { "now" }), "");
+    }
     if open_for > Duration::from_secs(600) {
         app.engine.forgive(&server.repo.id);
     }
@@ -740,23 +774,28 @@ pub fn as_task(server: &Server, task: &Value) -> Value {
     let word = |name: &str| task[name].as_str().unwrap_or_default().to_owned();
     let description = word("description");
     let source = if task["kind"] == "Snapshot" { description.rsplit_once(" at ").map_or(description.as_str(), |(s, _)| s).to_owned() } else { String::new() };
-    json!({
+    let mut out = json!({
         "id": format!("engine:{}:{}.{}", server.repo.id, server.tag, word("id")), "repo": server.repo.id, "origin": "engine", "kind": word("kind"), "description": description, "source": source,
         "status": word("status").to_lowercase(), "start": seconds(&task["startTime"]), "end": seconds(&task["endTime"]), "error": word("errorMessage"), "progress": word("progressInfo"),
         "counters": if task["counters"].is_object() { task["counters"].clone() } else { json!({}) },
-    })
+    });
+    if let Some(gone) = held(&server.removed).get(task["id"].as_str().unwrap_or_default()) {
+        out["removed"] = json!({"count": gone.len(), "taken": gone.iter().rev().take(REMOVED).collect::<Vec<_>>()});
+    }
+    out
 }
 
 fn record(app: &App, server: &Server, task: &Value) {
     if is_noise(task) {
         return;
     }
-    let mut out = as_task(server, task);
-    if held(&app.engine.hidden).contains(out["id"].as_str().unwrap_or_default()) {
+    if held(&app.engine.hidden).contains(as_task(server, task)["id"].as_str().unwrap_or_default()) {
         return;
     }
     let id = task["id"].as_str().unwrap_or_default();
     let log = server.collect(app, id);
+    let mut out = as_task(server, task);
+    held(&server.written).insert(id.to_owned());
     held(&server.seen).remove(id);
     out["log_path"] = json!(if log.is_file() { log.display().to_string() } else { String::new() });
     app.own.vault.append(&history_file(app), &out.to_string());
@@ -794,7 +833,8 @@ pub fn live_task(app: &App, repo: &str, tag: &str, id: &str) -> Option<(Value, V
     Some((as_task(&server, &task), lines))
 }
 
-/// Lets go of old tasks and their logs once a day; those that found nothing to do sooner.
+/// Lets go of old tasks and their logs once a day; those that found nothing to do sooner. Where retention removed a
+/// snapshot, only the log goes sooner: nothing else tells afterwards which one it was.
 pub fn prune_history(app: &App) {
     {
         let mut last = held(&app.engine.pruned);
@@ -807,16 +847,26 @@ pub fn prune_history(app: &App) {
     let days = number("task_history_days", 90.0);
     let (cut, routine_cut, routine) = (if days > 0.0 { now() - days * DAY } else { 0.0 }, now() - number("task_routine_hours", 48.0) * 3600.0, number("task_routine_seconds", 1.0));
     let lines = app.own.vault.all_lines(&history_file(app));
-    let is_old = |task: &Value| {
+    let (mut stay, mut logs_to_go) = (vec![], vec![]);
+    for (line, mut task) in lines.into_iter().filter_map(|l| Some((l.clone(), serde_json::from_str::<Value>(&l).ok()?))) {
         let at = task["end"].as_f64().or(task["start"].as_f64()).unwrap_or(0.0);
-        at < cut || at < routine_cut && crate::starting::is_routine(task, routine)
-    };
-    let (gone, stay): (Vec<(String, Value)>, Vec<_>) = lines.into_iter().filter_map(|l| Some((l.clone(), serde_json::from_str(&l).ok()?))).partition(|(_, t)| is_old(t));
-    if gone.is_empty() || !app.own.vault.write_lines(&history_file(app), &stay.into_iter().map(|(l, _)| l).collect::<Vec<_>>()) {
+        let is_done_with = at < routine_cut && crate::starting::is_routine(&task, routine);
+        let log = task["log_path"].as_str().filter(|p| !p.is_empty()).map(PathBuf::from);
+        if at >= cut && !is_done_with {
+            stay.push(line);
+        } else if at >= cut && truth(&task["removed"]) {
+            task["log_path"] = json!("");
+            stay.push(if log.is_some() { task.to_string() } else { line });
+            logs_to_go.extend(log);
+        } else {
+            logs_to_go.push(log.unwrap_or_default());
+        }
+    }
+    if logs_to_go.is_empty() || !app.own.vault.write_lines(&history_file(app), &stay) {
         return;
     }
     let folder = logs(app);
-    for path in gone.iter().filter_map(|(_, t)| t["log_path"].as_str()).map(Path::new).filter(|p| p.starts_with(&folder)) {
+    for path in logs_to_go.iter().filter(|p| p.starts_with(&folder)) {
         let _ = fs::remove_file(path);
     }
 }

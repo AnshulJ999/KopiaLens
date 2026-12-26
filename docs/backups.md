@@ -13,7 +13,7 @@ The **Backups** button on the Dashboard shows who runs them now, for example "Ba
 
 When KopiaUI uses the same repository, you can either keep sharing its connection (then KopiaUI must not run) or move the repository out of KopiaUI. Moving asks for the repository password once. Never use **Disconnect** in KopiaUI for this: it deletes the connection file, and KopiaLens loses the repository too. You can hand backups back the same way, from the same dialog.
 
-If another app starts running a repository that KopiaLens runs, KopiaLens stops its own schedule there and tells you. When the other app stops, KopiaLens takes over again on its own. To wait for you instead, change **Settings → Advanced → When another app stops running backups**.
+If another app starts running a repository that KopiaLens runs, KopiaLens stops its own schedule there and tells you. When the other app stops, KopiaLens takes over again on its own and tells you that too. To wait for you instead, change **Settings → Advanced → When another app stops running backups**.
 
 KopiaLens runs backups only while it's open. The desktop app starts at logon and stays in the tray. A Docker or server install is always on.
 

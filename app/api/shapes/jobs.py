@@ -7,7 +7,8 @@ from .common import Counter
 type JobKind = Literal["remove_files", "prune_versions", "snapshot_delete", "maintenance", "restore", "policy_write",
                        "snapshot_create", "snapshot_pin", "snapshot_estimate", "source_delete", "move_history",
                        "snapshot_verify", "encryption_level", "blob_stats"]
-type JobState = Literal["running", "done", "failed", "stopped"]
+type JobState = Literal["running", "done", "failed", "stopped", "interrupted"]
+"""``interrupted``: KopiaLens ended before the job did, so its outcome isn't known."""
 
 
 class FreedSpace(TypedDict):
@@ -70,6 +71,7 @@ class Job(TypedDict):
     error: str | None
     created: float
     started: float | None
+    """None while it waits for indexing or for another change of the repository; ``progress_text`` says which."""
     finished: float | None
     elapsed: float
     total: int
@@ -95,6 +97,12 @@ class Job(TypedDict):
     note: NotRequired[str]
     freed: NotRequired[FreedSpace | None]
     not_restored: NotRequired[NotRestored]
+    removed_nothing: NotRequired[bool]
+    """It was to remove something, and nothing of it was there any more."""
+    already_gone: NotRequired[int]
+    """Snapshots it named that weren't there any more."""
+    kept_existing: NotRequired[int]
+    """Files a restore kept as they are, though they differ from the backup."""
     level: NotRequired[dict[str, Any]]
     server_task: NotRequired[str]
     snapshot_id: NotRequired[str | None]

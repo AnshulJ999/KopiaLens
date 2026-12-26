@@ -8,6 +8,13 @@ from .jobs import EngineSource, RepoBackups
 # ---- Tasks ---------------------------------------------------------------------------------
 
 
+class RemovedSnapshots(TypedDict):
+    """Snapshots that retention removed after a backup."""
+    count: int
+    taken: list[float]
+    """When they were taken, the newest first; at most 50."""
+
+
 class Task(TypedDict):
     """A KopiaLens job or a task of KopiaLens's kopia server."""
     id: str
@@ -18,7 +25,7 @@ class Task(TypedDict):
     description: str
     source: str
     status: str
-    """"running", "success", "warning", "failed", "canceled"; kopia may add others."""
+    """"running", "success", "warning", "failed", "canceled", "interrupted"; kopia may add others."""
     start: float | None
     end: float | None
     error: str
@@ -28,6 +35,7 @@ class Task(TypedDict):
     """Jobs only, as is ``total``: finished commands out of all."""
     total: NotRequired[int | None]
     log_path: NotRequired[str]
+    removed: NotRequired[RemovedSnapshots]
 
 
 class ListedTask(Task):
@@ -148,6 +156,9 @@ class IndexRun(TypedDict):
     reason: str | None
     ts_epoch: NotRequired[float]
     trigger: NotRequired[str]
+    """"nightly" (the schedule), "new" (new backups), "delete", "first", or "manual"."""
+    actor: NotRequired[str]
+    """Who started it by hand."""
     full: NotRequired[bool]
     elapsed: NotRequired[float]
     log: NotRequired[Any]

@@ -1304,13 +1304,16 @@ pub async fn choose_program(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let path = b.text_or_empty("path").trim().to_owned();
     b.checked()?;
+    let actor = asked.caller().actor;
     let work = move || -> Done<Value> {
         let mut path = path;
         if !path.is_empty() {
             crate::programs::check(Path::new(&path))?;
             path = std::path::absolute(&path).map(|p| p.display().to_string()).unwrap_or(path);
         }
+        let before = app.own.settings.all();
         app.own.settings.set([("kopia_path".to_owned(), json!(path))]).map_err(|e| Failed::Said(e.to_string()))?;
+        crate::keeping::note_changes(&app, &actor, &before);
         app.programs.forget();
         app.programs.ask_version(&app.own.settings);
         let out = app.programs.shown(&app.own.settings, app.is_demo);

@@ -57,7 +57,7 @@
     "write_sparse_files": "Sparse files",
     "ignore_permission_errors": "Ignore permission errors",
     "overwrite_files": "Overwrite files",
-    "overwrite_directories": "Overwrite folders",
+    "overwrite_directories": "Restore into existing folders",
     "overwrite_symlinks": "Overwrite symlinks",
     "delete_extra": "Delete extra files",
     "zip_uncompressed": "Uncompressed .zip",

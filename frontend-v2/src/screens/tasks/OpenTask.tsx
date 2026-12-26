@@ -20,7 +20,7 @@ import { notify, notifyFailure } from "@/ui/notice";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Bar, Segments } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
-import { summaryOf, toneOf, whatOf } from "./words";
+import { removedOf, summaryOf, toneOf, whatOf } from "./words";
 
 const COLOUR = { neutral: "text-muted", ok: "text-ok", warn: "text-warn", danger: "text-danger", accent: "text-accent" } as const;
 const TELLING = /file|byte|size|error/i;
@@ -70,6 +70,7 @@ function Body({ side, of: { shown: task, lines, cut, log, setLog, error, refetch
         {took !== null && <Fact name={t("facts.duration")} value={format.duration(took)} />}
         {!!task.total && <Fact name={t("facts.steps")} value={t("facts.of", { done: task.done ?? 0, total: task.total })} />}
       </div>
+      {task.removed && <p className={cn("shrink-0 border-b border-bd py-2 text-xs", side)} data-testid="task-removed">{removedOf(task.removed)}</p>}
       {percent !== null && <div className={cn("shrink-0 border-b border-bd py-2", side)}><Bar value={percent} label={t("status.running")} /></div>}
       <dl className={cn("grid shrink-0 grid-cols-2 gap-2 border-b border-bd py-2 @lg:grid-cols-5", side)} data-testid="task-summary">
         {boxes.map(({ name, value, className }) => <div key={name} className="min-w-0 rounded border border-bd-soft px-2 py-1"><dt className="text-[0.625rem] text-muted">{name}</dt><dd title={value} className={cn("truncate text-xs font-medium", className)}>{value}</dd></div>)}

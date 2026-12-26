@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
+use kopialens_state::audit::Entry;
 use kopialens_state::logs::end_of;
 use kopialens_state::settings::truth;
 use serde_json::{Map, Value, json};
@@ -55,11 +56,14 @@ pub async fn pause(app: Shared, _: Asked) -> Answer {
     sent(pause_state(&app))
 }
 
-fn set_pause(app: &App, since: Option<f64>, until: Option<f64>) -> Answer {
+fn set_pause(app: &App, actor: &str, since: Option<f64>, until: Option<f64>) -> Answer {
     // Whoever runs the indexing keeps the pause in mind
     if app.stand_in.is_some() {
         return Err(Refusal::NotOurs);
     }
+    let hours = since.zip(until).map_or(0.0, |(from, to)| (to - from) / 3600.0);
+    let (action, summary) = if since.is_some() { ("index-pause", json!({"hours": hours})) } else { ("index-resume", json!({})) };
+    app.own.audit.write(actor, Entry { event: "executed", action, summary, ..Entry::default() });
     app.own.vault.write_json(&app.own.data.join("index_pause.json"), &json!({"since": since, "until": until}));
     sent(pause_state(app))
 }
@@ -73,12 +77,12 @@ pub async fn begin_pause(app: Shared, asked: Asked) -> Answer {
     }
     let now = app.now();
     tracing::info!("indexing paused {}", if hours > 0.0 { format!("for {hours} h") } else { "until resumed".into() });
-    set_pause(&app, Some(now), (hours > 0.0).then_some(now + hours * 3600.0))
+    set_pause(&app, &asked.caller().actor, Some(now), (hours > 0.0).then_some(now + hours * 3600.0))
 }
 
-pub async fn end_pause(app: Shared, _: Asked) -> Answer {
+pub async fn end_pause(app: Shared, asked: Asked) -> Answer {
     tracing::info!("indexing resumed");
-    set_pause(&app, None, None)
+    set_pause(&app, &asked.caller().actor, None, None)
 }
 
 // ---- notices about a damaged index

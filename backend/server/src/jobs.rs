@@ -2,25 +2,28 @@
 //! runs of them. Each job runs on a thread of its own, keeps its newest lines in memory and all of them in a file,
 //! can be followed from any browser, and can be stopped.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use jiff::tz::TimeZone;
 use kopialens_state::audit::Entry;
+use kopialens_state::permissions::needed;
 use kopialens_state::random;
 use kopialens_state::vault::{Level, Lines};
 use regex_lite::Regex;
 use serde_json::{Map, Value, json};
 
+use crate::listing::{Moment, Snapshot};
 use crate::not_restored::{End, IN_HISTORY, NotRestored, Restore};
 use crate::policies::Write;
+use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::run::{self, From, Running};
-use crate::{App, Shared, kopia, playback};
+use crate::{App, Shared, cut_off, fresh, kopia, playback};
 
 /// How long kopia gets to save what it has when the server ends. A container gives everything ten seconds.
 const FAREWELL: Duration = Duration::from_secs(8);
@@ -36,6 +39,8 @@ const NOTICES: Duration = Duration::from_secs(15);
 const OWN_START: Duration = Duration::from_secs(2);
 /// Seconds before kopia's own log of a job is encrypted, for whoever is still reading it.
 const SETTLE: Duration = Duration::from_secs(15);
+/// How often a job that waits looks whether its turn has come.
+const TURN: Duration = Duration::from_millis(200);
 
 pub struct Kind {
     pub name: &'static str,
@@ -77,6 +82,20 @@ impl Kind {
     fn fails_as_a_whole(&self) -> bool {
         matches!(self.name, "restore" | "maintenance" | "policy_write" | "encryption_level")
     }
+
+    fn is_delete(&self) -> bool {
+        matches!(self.name, "remove_files" | "prune_versions" | "snapshot_delete" | "source_delete")
+    }
+
+    /// What another change of the same repository says it waits for.
+    fn waited_for(&self) -> &'static str {
+        match self.name {
+            "maintenance" => "maintenance",
+            "move_history" => "the merge",
+            "encryption_level" => "the encryption change",
+            _ => "the other delete",
+        }
+    }
 }
 
 /// One thing a job does.
@@ -88,6 +107,8 @@ pub enum Step {
     Encrypt(Level),
     /// Something KopiaLens's own kopia server does, with the command that does the same if the server can't.
     Server(OnServer, Vec<String>),
+    /// What a command named isn't there any more.
+    Gone,
 }
 
 pub enum OnServer {
@@ -116,6 +137,8 @@ pub enum State {
     Done,
     Failed,
     Stopped,
+    /// KopiaLens ended before it did, so nobody knows how it went.
+    Interrupted,
 }
 
 impl State {
@@ -125,6 +148,7 @@ impl State {
             State::Done => "done",
             State::Failed => "failed",
             State::Stopped => "stopped",
+            State::Interrupted => "interrupted",
         }
     }
 }
@@ -156,6 +180,56 @@ struct Now {
     not_restored: NotRestored,
     /// Why a restore was ended before it was through.
     broke_off: Option<End>,
+    /// What kopia said about the command that runs: that it changed nothing, or that it did.
+    says_unchanged: bool,
+    says_changed: bool,
+    /// It was to remove something, and nothing it named was there.
+    removed_nothing: bool,
+    /// Snapshots it named that weren't there any more.
+    already_gone: usize,
+}
+
+impl Default for Now {
+    fn default() -> Self {
+        Now {
+            state: State::Running,
+            code: None,
+            error: None,
+            started: None,
+            finished: None,
+            done: 0,
+            errors: 0,
+            lines: VecDeque::new(),
+            line_count: 0,
+            results: vec![],
+            held: false,
+            percent: None,
+            progress: String::new(),
+            counters: None,
+            summary: Map::new(),
+            snapshot: None,
+            freed: None,
+            folders: 0,
+            last_progress: None,
+            server_task: None,
+            not_restored: NotRestored::default(),
+            broke_off: None,
+            says_unchanged: false,
+            says_changed: false,
+            removed_nothing: false,
+            already_gone: 0,
+        }
+    }
+}
+
+impl Now {
+    /// What stands with a job only where it happened.
+    fn outcome(&self) -> impl Iterator<Item = (&'static str, Value)> {
+        let removed_nothing = self.removed_nothing.then(|| ("removed_nothing", json!(true)));
+        let already_gone = (self.already_gone > 0).then(|| ("already_gone", json!(self.already_gone)));
+        let kept = (self.not_restored.kept > 0).then(|| ("kept_existing", json!(self.not_restored.kept)));
+        [removed_nothing, already_gone, kept].into_iter().flatten()
+    }
 }
 
 pub struct Job {
@@ -168,12 +242,14 @@ pub struct Job {
     also_deletes: bool,
     detail: Value,
     created: f64,
-    steps: usize,
+    steps: AtomicUsize,
     log: PathBuf,
     commands: String,
     actor: String,
     now: Mutex<Now>,
     is_stopping: AtomicBool,
+    /// It stands in the history.
+    is_recorded: AtomicBool,
     program: Mutex<Option<Running>>,
 }
 
@@ -181,11 +257,63 @@ fn rounded(seconds: f64) -> f64 {
     (seconds.max(0.0) * 10.0).round() / 10.0
 }
 
-fn clock() -> String {
+pub fn clock() -> String {
     TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%H:%M:%S").to_string()
 }
 
 impl Job {
+    /// A job of an earlier server, from what was noted while it went on.
+    pub fn left(app: &App, entry: &Value) -> Option<Arc<Job>> {
+        let record = &entry["record"];
+        let word = |name: &str| record[name].as_str().unwrap_or_default().to_owned();
+        let log = PathBuf::from(word("log_path"));
+        let lines = app.own.vault.all_lines(&log);
+        let shown = lines[lines.len().saturating_sub(IN_MEMORY)..].iter().map(|l| if TIMED.is_match(l) { l.clone() } else { format!("--:--:-- {l}") }).collect();
+        Some(Arc::new(Job {
+            id: word("job_id"),
+            kind: Kind::named(&word("kind"))?,
+            repo: if word("kind") == "encryption_level" { Repo::everything() } else { app.repo(&word("repo")).ok()? },
+            label: word("label"),
+            dry: record["dry"] == true,
+            changes: record["mutating"] == true,
+            also_deletes: record["also_deletes"] == true,
+            detail: record["detail"].clone(),
+            created: record["created"].as_f64()?,
+            steps: AtomicUsize::new(record["total"].as_u64().unwrap_or(1) as usize),
+            log,
+            commands: String::new(),
+            actor: entry["actor"].as_str().unwrap_or_default().to_owned(),
+            now: Mutex::new(Now {
+                started: record["started"].as_f64(),
+                done: record["done"].as_u64().unwrap_or(0) as usize,
+                errors: record["errors"].as_u64().unwrap_or(0) as usize,
+                line_count: lines.len().min(IN_MEMORY),
+                lines: shown,
+                progress: "Kopia is still working on this".into(),
+                ..Now::default()
+            }),
+            is_stopping: AtomicBool::new(false),
+            is_recorded: AtomicBool::new(false),
+            program: Mutex::default(),
+        }))
+    }
+
+    /// Ends a job of an earlier server. One that still waited for its turn never began.
+    pub fn cut_off(&self, end: f64) {
+        let mut now = self.now();
+        now.progress.clear();
+        now.state = if now.started.is_some() { State::Interrupted } else { State::Stopped };
+        now.finished = Some(end.max(now.started.unwrap_or(self.created)));
+    }
+
+    pub fn actor(&self) -> &str {
+        &self.actor
+    }
+
+    fn steps(&self) -> usize {
+        self.steps.load(Ordering::Relaxed)
+    }
+
     fn now(&self) -> std::sync::MutexGuard<'_, Now> {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -222,7 +350,7 @@ impl Job {
         self.detail["then"].as_str().unwrap_or_default().to_owned()
     }
 
-    fn is_stopping(&self) -> bool {
+    pub fn is_stopping(&self) -> bool {
         self.is_stopping.load(Ordering::Acquire)
     }
 
@@ -250,7 +378,7 @@ impl Job {
             "job_id": self.id, "kind": self.kind.name, "repo": self.repo.id, "kind_label": self.label_of_kind(), "also_deletes": self.also_deletes, "label": self.label,
             "mutating": self.changes, "dry": self.dry, "results": now.results, "held": now.held,
             "target": if self.kind.name == "restore" { self.detail["target"].clone() } else { Value::Null }, "state": now.state.name(), "rc": now.code, "error": now.error,
-            "created": self.created, "started": now.started, "finished": now.finished, "total": self.steps, "done": now.done, "errors": now.errors, "line_count": now.line_count,
+            "created": self.created, "started": now.started, "finished": now.finished, "total": self.steps(), "done": now.done, "errors": now.errors, "line_count": now.line_count,
             "log_path": app.shown_path(&self.log), "commands_text": self.commands, "dry_summary": now.summary, "progress_pct": now.percent, "progress_text": now.progress,
             "stop_requested": self.is_stopping(), "actor": self.actor, "elapsed": rounded(now.finished.unwrap_or_else(kopialens_state::now) - now.started.unwrap_or(self.created)),
         });
@@ -264,6 +392,7 @@ impl Job {
         add("freed", now.freed.clone());
         add("server_task", now.server_task.clone().map(Value::from));
         add("not_restored", (now.not_restored.count > 0).then(|| now.not_restored.shown(None)));
+        now.outcome().for_each(|(name, value)| add(name, Some(value)));
         add("summary", (!now.summary.is_empty()).then(|| Value::Object(now.summary.clone())));
         add("note", self.detail["note"].as_str().filter(|n| !n.is_empty()).map(Value::from));
         out
@@ -289,7 +418,7 @@ impl Job {
     }
 
     /// The line of a finished job in the history.
-    fn record(&self) -> Value {
+    pub fn record(&self) -> Value {
         let now = self.now();
         let end = now.finished.unwrap_or(self.created);
         let mut detail = self.detail.clone();
@@ -299,9 +428,10 @@ impl Job {
         let mut out = json!({
             "job_id": self.id, "kind": self.kind.name, "kind_label": self.label_of_kind(), "also_deletes": self.also_deletes, "repo": self.repo.id, "label": self.label, "dry": self.dry,
             "mutating": self.changes, "state": now.state.name(), "rc": now.code, "error": now.error, "detail": detail, "created": self.created, "started": now.started,
-            "finished": now.finished, "elapsed": rounded(end - now.started.unwrap_or(self.created)), "total": self.steps, "done": now.done, "errors": now.errors,
+            "finished": now.finished, "elapsed": rounded(end - now.started.unwrap_or(self.created)), "total": self.steps(), "done": now.done, "errors": now.errors,
             "log_path": self.log.display().to_string(), "counters": now.counters.clone().unwrap_or(json!({})),
         });
+        now.outcome().for_each(|(name, value)| out[name] = value);
         if now.not_restored.count > 0 {
             out["not_restored"] = now.not_restored.shown(Some(IN_HISTORY));
         }
@@ -336,6 +466,10 @@ impl Jobs {
 
     pub fn get(&self, id: &str) -> Option<Arc<Job>> {
         self.all().iter().find(|j| j.id == id).cloned()
+    }
+
+    pub fn add(&self, job: Arc<Job>) {
+        self.all().push(job);
     }
 
     /// The newest first.
@@ -374,15 +508,13 @@ impl Jobs {
         all.retain(|j| !over[..gone].contains(&j.id));
     }
 
-    /// Starts a job, unless another one is already changing this repository.
+    /// Starts a job. One that changes a repository waits until its index run and every change before it are over.
     pub fn start(&self, app: &Shared, order: Order, afterwards: Afterwards) -> Result<Arc<Job>, Refused> {
         if order.steps.is_empty() {
             return Err("nothing to run for this job".into());
         }
         let changes = (order.kind.changes || order.also_deletes) && !order.dry;
-        if changes && app.passes.is_running(&order.repo.id) {
-            return Err(format!("Repo {} is being indexed right now - start after the index pass finishes.", order.repo.id));
-        }
+        let named = if changes { named_snapshots(app, &order) } else { HashMap::new() };
         let folder = app.own.data.join("logs").join("jobs");
         let id = random::hex(6);
         let time = TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y%m%d_%H%M%S").to_string();
@@ -391,7 +523,7 @@ impl Jobs {
             .iter()
             .filter_map(|s| match s {
                 Step::Kopia(c) | Step::Server(_, c) => Some([order.repo.start.as_slice(), c].concat()),
-                Step::SavePolicy(_) | Step::Encrypt(_) => None,
+                Step::SavePolicy(_) | Step::Encrypt(_) | Step::Gone => None,
             })
             .collect();
         let job = Arc::new(Job {
@@ -405,45 +537,26 @@ impl Jobs {
             also_deletes: order.also_deletes,
             detail: order.detail,
             created: kopialens_state::now(),
-            steps: order.steps.len(),
+            steps: AtomicUsize::new(order.steps.len()),
             commands: kopia::as_run(&commands),
             actor: order.actor,
-            now: Mutex::new(Now {
-                state: State::Running,
-                code: None,
-                error: None,
-                started: None,
-                finished: None,
-                done: 0,
-                errors: 0,
-                lines: VecDeque::new(),
-                line_count: 0,
-                results: vec![],
-                held: false,
-                percent: None,
-                progress: String::new(),
-                counters: None,
-                summary: Map::new(),
-                snapshot: None,
-                freed: None,
-                folders: 0,
-                last_progress: None,
-                server_task: None,
-                not_restored: NotRestored::default(),
-                broke_off: None,
-            }),
+            now: Mutex::default(),
             is_stopping: AtomicBool::new(false),
+            is_recorded: AtomicBool::new(false),
             program: Mutex::default(),
         });
         {
             // Looking for another one and adding this one are one step, or two quick starts could both pass
             let mut all = self.all();
-            if job.changes
+            if job.kind.name == "encryption_level"
                 && let Some(other) = all.iter().find(|j| j.changes && j.repo.id == job.repo.id && j.is_running())
             {
-                return Err(format!("{} is already running on repo {} - one write at a time per repo.", other.label_of_kind(), job.repo.id));
+                return Err(format!("{} is already running.", other.label_of_kind()));
             }
             all.push(job.clone());
+        }
+        if !job.dry {
+            cut_off::note(app, &job);
         }
         if job.changes && job.kind.name != "encryption_level" && !job.repo.demo {
             crate::scheduler::put_off(app, &job.repo.id);
@@ -452,7 +565,18 @@ impl Jobs {
         let (app, started, handle) = (app.clone(), job.clone(), tokio::runtime::Handle::current());
         let begun = std::thread::Builder::new().name("job".into()).spawn(move || {
             // A job that never ends would keep every later one off its repository
-            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_all(&app, &started, order.steps, &handle)));
+            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match in_turn(&app, &started, order.steps, &named, &handle) {
+                Ok(Some((steps, note))) => {
+                    started.steps.store(steps.len(), Ordering::Relaxed);
+                    run_all(&app, &started, steps, &note, &handle);
+                }
+                Ok(None) => started.now().state = State::Stopped,
+                Err(why) => {
+                    let mut now = started.now();
+                    now.errors += 1;
+                    (now.state, now.code, now.error) = (State::Failed, Some(1), Some(why));
+                }
+            }));
             if run.is_err() {
                 tracing::error!("job {} broke off because of a fault in KopiaLens", started.id);
                 let mut now = started.now();
@@ -504,14 +628,15 @@ impl Jobs {
         const WRITTEN_DOWN: Duration = Duration::from_secs(1);
         const PAUSE: Duration = Duration::from_millis(20);
         self.stop_all();
-        let with_program: Vec<(Arc<Job>, Running)> = self.all().iter().filter(|j| j.is_running()).filter_map(|j| Some((j.clone(), j.program()?))).collect();
+        let open: Vec<Arc<Job>> = self.all().iter().filter(|j| !j.is_recorded.load(Ordering::Acquire)).cloned().collect();
+        let programs: Vec<Running> = open.iter().filter_map(|j| j.program()).collect();
         let until = *self.closing.get_or_init(Instant::now) + FAREWELL;
-        while with_program.iter().any(|(_, p)| !p.is_over()) && Instant::now() < until {
+        while programs.iter().any(|p| !p.is_over()) && Instant::now() < until {
             std::thread::sleep(PAUSE);
         }
-        with_program.iter().filter(|(_, p)| !p.is_over()).for_each(|(_, p)| p.kill());
+        programs.iter().filter(|p| !p.is_over()).for_each(Running::kill);
         let until = Instant::now() + WRITTEN_DOWN;
-        while with_program.iter().any(|(j, _)| j.is_running()) && Instant::now() < until {
+        while open.iter().any(|j| !j.is_recorded.load(Ordering::Acquire)) && Instant::now() < until {
             std::thread::sleep(PAUSE);
         }
     }
@@ -570,7 +695,166 @@ pub fn kopia_logs(log: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, n)| log.with_file_name(n)).collect()
 }
 
-fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runtime::Handle) {
+// ---- waiting for its turn
+
+/// The snapshots a kopia command changes or deletes, by their ids.
+fn snapshot_ids(args: &[String]) -> Vec<&String> {
+    match args.iter().position(|a| a == "delete").filter(|at| *at > 0 && args[at - 1] == "snapshot") {
+        Some(at) => args[at + 1..].iter().filter(|a| a.bytes().all(|b| b.is_ascii_alphanumeric())).collect(),
+        None => args.windows(2).filter(|w| w[0] == "--manifest-id").map(|w| &w[1]).collect(),
+    }
+}
+
+fn all_snapshot_ids(steps: &[Step]) -> HashSet<String> {
+    steps.iter().filter_map(|s| if let Step::Kopia(args) = s { Some(snapshot_ids(args)) } else { None }).flatten().cloned().collect()
+}
+
+/// The snapshots a job names, as far as the lists read so far know them.
+fn named_snapshots(app: &App, order: &Order) -> HashMap<String, Moment> {
+    let ids = all_snapshot_ids(&order.steps);
+    if ids.is_empty() { HashMap::new() } else { app.listings.moments(&order.repo.id, &ids) }
+}
+
+/// The same for ids that only the index still knows.
+fn indexed_snapshots(app: &App, repo: &str, ids: HashSet<String>, handle: &tokio::runtime::Handle) -> HashMap<String, Moment> {
+    let find = move |index: &kopialens_index::index::Index, _: &AtomicBool| {
+        let all = index.sources.iter().enumerate().flat_map(|(i, s)| index.snapshots.of(i).map(move |at| (s, at)));
+        let its = all.filter(|(_, at)| ids.contains(&index.snapshots.id[*at]));
+        Ok(its.map(|(s, at)| (index.snapshots.id[at].clone(), Moment { source: s.key.clone(), started: index.snapshots.start[at], end: None })).collect())
+    };
+    handle.block_on(app.ask(repo, find)).unwrap_or_default()
+}
+
+/// What a job has to wait for, in words.
+fn obstacle(app: &App, job: &Job) -> Option<String> {
+    let before = app.jobs.all().iter().take_while(|j| j.id != job.id).find(|j| j.is_changing(&job.repo.id) && j.is_running()).map(|j| j.kind.waited_for());
+    before.or_else(|| app.passes.is_running(&job.repo.id).then_some("indexing")).map(|what| format!("Waiting for {what} to finish"))
+}
+
+/// Waits until a job may begin. Its steps, with a line about what changed since the preview; `None` when it was stopped
+/// first.
+fn in_turn(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, named: &HashMap<String, Moment>, handle: &tokio::runtime::Handle) -> Result<Option<(Vec<Step>, String)>, String> {
+    let mut has_waited = false;
+    if job.changes && job.kind.name != "encryption_level" {
+        while let Some(why) = obstacle(app, job) {
+            job.now().progress = why;
+            has_waited = true;
+            if job.is_stopping() {
+                break;
+            }
+            std::thread::sleep(TURN);
+        }
+        job.now().progress.clear();
+    }
+    if job.is_stopping() {
+        return Ok(None);
+    }
+    if has_waited {
+        // What was allowed when it was confirmed may not be any more
+        let need = needed("POST", "/api/jobs/start", &json!({"kind": job.kind.name, "params": {"then": job.also_deletes}}));
+        if app.repo(&job.repo.id).is_err() {
+            return Err("Nothing was changed: the repository was removed while this waited.".into());
+        }
+        let mode = app.mode(Some(&job.repo.id));
+        if need.is_some_and(|need| mode < need) {
+            return Err(format!("Nothing was changed: this repository's permissions are \"{}\" now.", mode.label()));
+        }
+    }
+    if job.changes && !job.repo.demo { with_new_ids(app, job, steps, named, handle).map(Some) } else { Ok(Some((steps, String::new()))) }
+}
+
+/// Whether kopia's id of an object is a folder's.
+fn is_folder(object: &str) -> bool {
+    object.trim_start_matches('I').starts_with('k')
+}
+
+/// The names on the way from a source's folder to a path in it, and whether they are compared in either case.
+fn names_below<'a>(source: &str, path: &'a str) -> Option<(Vec<&'a str>, bool)> {
+    let root = source.split_once(':')?.1;
+    let is_windows = !root.starts_with('/');
+    let start = path.get(..root.len())?;
+    let rest = &path[root.len()..];
+    let is_below = if is_windows { start.to_lowercase() == root.to_lowercase() } else { start == root };
+    is_below.then(|| (rest.split(if is_windows { '\\' } else { '/' }).filter(|n| !n.is_empty()).collect(), is_windows))
+}
+
+/// The same steps with the ids the snapshots have now. The ones that are gone are left out, and a command never runs
+/// without any: kopia would take the files out of every snapshot.
+fn with_new_ids(app: &App, job: &Job, steps: Vec<Step>, named: &HashMap<String, Moment>, handle: &tokio::runtime::Handle) -> Result<(Vec<Step>, String), String> {
+    let wanted = all_snapshot_ids(&steps);
+    if wanted.is_empty() {
+        return Ok((steps, String::new()));
+    }
+    let failed = |e: Refusal| format!("Nothing was changed: kopia couldn't read the snapshots again. {}", e.sentence());
+    let listing = app.listings.read(&app.kopia, &job.repo).map_err(failed)?;
+    let known: HashMap<&str, (&str, &Snapshot)> = listing.sources.iter().flat_map(|(source, all)| all.iter().map(move |s| (s.id.as_str(), (source.as_str(), s)))).collect();
+    let lost: HashSet<String> = wanted.iter().filter(|id| !known.contains_key(id.as_str()) && !named.contains_key(*id)).cloned().collect();
+    let indexed = if lost.is_empty() { HashMap::new() } else { indexed_snapshots(app, &job.repo.id, lost, handle) };
+    // `None`: it isn't there any more. One id kopia doesn't know would keep it from deleting any of the others.
+    let now: HashMap<&str, Option<&str>> = wanted
+        .iter()
+        .map(|id| {
+            let of_moment = |m: &Moment| {
+                let all = listing.get(&m.source).unwrap_or_default().iter().filter(|s| s.started == Some(m.started) && m.end.as_ref().is_none_or(|end| *end == s.end));
+                if let [one] = all.collect::<Vec<_>>()[..] { Some(one.id.as_str()) } else { None }
+            };
+            let is_here = known.contains_key(id.as_str());
+            (id.as_str(), if is_here { Some(id.as_str()) } else { named.get(id).or_else(|| indexed.get(id)).and_then(of_moment) })
+        })
+        .collect();
+    job.now().already_gone = now.values().filter(|n| n.is_none()).count();
+    let mut out = vec![];
+    for step in steps {
+        match step {
+            Step::Kopia(args) if !snapshot_ids(&args).is_empty() => out.extend(renewed(app, job, args, &now, &known).map_err(failed)?),
+            other => out.push(other),
+        }
+    }
+    let notes = [(now.iter().filter(|(id, new)| new.is_some_and(|n| n != **id)).count(), "got a new id since the preview"), (job.now().already_gone, "went since the preview")];
+    let notes = notes.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{} {what}.", crate::starting::counted(*n, "snapshot")));
+    Ok((out, notes.collect::<Vec<_>>().join(" ")))
+}
+
+/// One command with the ids of now. A folder has another content once a file in it is gone, so it is looked up again in
+/// the snapshots that changed, and then there can be several commands.
+fn renewed(app: &App, job: &Job, args: Vec<String>, now: &HashMap<&str, Option<&str>>, known: &HashMap<&str, (&str, &Snapshot)>) -> Result<Vec<Step>, Refusal> {
+    let ids: Vec<(String, String)> = snapshot_ids(&args).into_iter().filter_map(|id| Some((id.clone(), now.get(id.as_str()).copied().flatten()?.to_owned()))).collect();
+    if ids.is_empty() {
+        return Ok(vec![Step::Gone]);
+    }
+    let Some(at) = args.iter().position(|a| a == "--object-id") else {
+        let is_id: HashSet<&String> = snapshot_ids(&args).into_iter().collect();
+        let first = args.iter().position(|a| is_id.contains(a)).unwrap_or(args.len());
+        let rest = args.iter().skip(first).filter(|a| !is_id.contains(a)).cloned();
+        return Ok(vec![Step::Kopia(args[..first].iter().cloned().chain(ids.into_iter().map(|(_, new)| new)).chain(rest).collect())]);
+    };
+    let object = &args[at + 1];
+    let mut by_object: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let (moved, same): (Vec<_>, Vec<_>) = ids.into_iter().partition(|(old, new)| old != new && is_folder(object));
+    if !same.is_empty() {
+        by_object.insert(object.clone(), same.into_iter().map(|(_, new)| new).collect());
+    }
+    for (_, new) in moved {
+        let place = known.get(new.as_str()).and_then(|(source, s)| Some((names_below(source, job.detail["path"].as_str()?)?, s.root.clone()?)));
+        let Some(((names, any_case), root)) = place.filter(|((names, _), _)| !names.is_empty()) else {
+            return Err(Refusal::failed("The folder changed since the preview. Preview it again."));
+        };
+        if let Some(folder) = fresh::folders_at(app, &job.repo.id, &[root], &names, any_case)?.pop().flatten() {
+            by_object.entry(folder).or_default().push(new);
+        }
+    }
+    if by_object.is_empty() {
+        return Ok(vec![Step::Gone]);
+    }
+    let end: Vec<String> = args.iter().filter(|a| *a == "--commit").cloned().collect();
+    let command = |(object, ids): (String, Vec<String>)| {
+        let ids = ids.into_iter().flat_map(|id| ["--manifest-id".to_owned(), id]);
+        Step::Kopia(args[..=at].iter().cloned().chain([object]).chain(ids).chain(end.iter().cloned()).collect())
+    };
+    Ok(by_object.into_iter().map(command).collect())
+}
+
+fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &tokio::runtime::Handle) {
     job.now().started = Some(kopialens_state::now());
     let mut log = app.own.vault.lines(&job.log).inspect_err(|e| tracing::warn!("the log of job {} couldn't be made: {e}", job.id)).ok();
     let mut write = |text: String| {
@@ -579,10 +863,21 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
         }
     };
     write(format!("=== job {} {} repo={} {} {} command(s) ===", job.id, job.kind.name, job.repo.id, if job.dry { "dry-run" } else { "execute" }, steps.len()));
+    if !note.is_empty() {
+        job.say(&mut log, note);
+    }
     let count = steps.len();
+    let mut noted: Option<Instant> = None;
+    // Commands that were to remove something, those that found nothing of it, and those that failed
+    let (mut removals, mut in_vain, mut failed) = (0, 0, 0);
     for (i, step) in steps.into_iter().enumerate() {
         if job.is_stopping() || job.now().broke_off.is_some() {
             break;
+        }
+        // A restore can have thousands of steps
+        if !job.dry && noted.is_none_or(|at| at.elapsed() > Duration::from_secs(1)) {
+            cut_off::note(app, job);
+            noted = Some(Instant::now());
         }
         if !matches!(step, Step::SavePolicy(_)) && job.kind.name == "policy_write" && job.now().errors > 0 {
             // Somebody has to decide whether to delete without the rule
@@ -593,6 +888,8 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
         if let Some(log) = &mut log {
             log.line(&format!("--- command {}/{count} ---", i + 1));
         }
+        let is_removal = matches!(step, Step::Kopia(_) | Step::Gone) && job.changes;
+        (job.now().says_unchanged, job.now().says_changed) = (matches!(step, Step::Gone), false);
         let (code, complaint) = match step {
             Step::Kopia(args) => run_kopia(app, job, &args, i + 1, &mut log, handle),
             Step::SavePolicy(write) => save_policy(app, job, write, &mut log, handle),
@@ -603,6 +900,10 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
                     (1, why)
                 }
             },
+            Step::Gone => {
+                job.say(&mut log, "What this names is gone already.");
+                (0, String::new())
+            }
             Step::Server(what, otherwise) => match on_server(app, job, &what, &mut log) {
                 Some(done) => done,
                 None => run_kopia(app, job, &otherwise, i + 1, &mut log, handle),
@@ -610,7 +911,10 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
         };
         let mut now = job.now();
         now.done = i + 1;
+        removals += usize::from(is_removal);
+        in_vain += usize::from(is_removal && now.says_unchanged && !now.says_changed);
         if code != 0 {
+            failed += usize::from(is_removal);
             now.errors += 1;
             now.code = Some(code);
             now.error = Some(if complaint.is_empty() { format!("exit {code}") } else { format!("exit {code}: {}", complaint.chars().take(280).collect::<String>()) });
@@ -629,14 +933,20 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
     }
     if now.errors == 0 {
         now.code = Some(0);
+        now.removed_nothing = removals > 0 && in_vain == removals && !job.is_stopping();
     }
     drop(now);
     if job.kind.name == "maintenance" && !job.is_stopping() {
         note_freed(app, job, &mut log);
     }
     let mut now = job.now();
+    // kopia saves what a command did only when all of it went well
+    let has_deleted_nothing = job.kind.is_delete() && failed > 0 && failed == removals;
     now.state = if job.is_stopping() {
         State::Stopped
+    } else if has_deleted_nothing {
+        now.error = Some(format!("Nothing was removed. {}", now.error.take().unwrap_or_default()));
+        State::Failed
     } else if job.kind.fails_as_a_whole() && now.code != Some(0) {
         State::Failed
     } else {
@@ -647,36 +957,52 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, handle: &tokio::runti
     }
 }
 
-fn finish(app: &Shared, job: &Arc<Job>, afterwards: Afterwards) {
+/// Puts a job that is over on record, and lets everything else know.
+pub fn finish(app: &Shared, job: &Arc<Job>, afterwards: Afterwards) {
     *job.program.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    let (state, code, done, errors, seconds) = {
+    let (state, code, done, errors, started, end) = {
         let mut now = job.now();
-        let end = kopialens_state::now();
-        now.finished = Some(end);
-        (now.state, now.code, now.done, now.errors, end - now.started.unwrap_or(end))
+        let end = *now.finished.get_or_insert_with(kopialens_state::now);
+        (now.state, now.code, now.done, now.errors, now.started, end)
     };
     app.jobs.remember(app, job);
+    let is_unknown = state == State::Interrupted;
+    let never_began = state == State::Stopped && started.is_none();
     // Saving a policy writes a line of its own
-    if job.kind.name != "policy_write" || job.also_deletes {
+    if job.kind.name != "policy_write" || job.also_deletes || is_unknown {
         let mut summary = job.detail.clone();
-        for (name, value) in [("batches", json!(job.steps)), ("errors", json!(errors)), ("stopped", json!(job.is_stopping()))] {
+        for (name, value) in [("batches", json!(job.steps())), ("errors", json!(errors)), ("stopped", json!(job.is_stopping()))] {
             summary[name] = value;
         }
+        job.now().outcome().for_each(|(name, value)| summary[name] = value);
+        if is_unknown || never_began {
+            (summary["label"], summary["started"]) = (json!(job.label), json!(started.unwrap_or(job.created)));
+        }
+        let event = match () {
+            () if is_unknown => "interrupted",
+            () if never_began => "canceled",
+            () if job.dry => "generated",
+            () => "executed",
+        };
         app.own.audit.write(
             &job.actor,
             Entry {
-                event: if job.dry { "generated" } else { "executed" },
+                event,
                 action: job.kind.audit,
                 repo: Some(&job.repo.id),
                 summary,
-                code: Some(i64::from(code.unwrap_or(0))),
-                seconds: Some(seconds),
+                code: (!is_unknown && !never_began).then(|| i64::from(code.unwrap_or(0))),
+                seconds: Some(end - started.unwrap_or(end)),
                 log_file: job.log.to_str(),
             },
         );
     }
-    let line = format!("JOB {} {} repo={} done={done}/{} errors={errors}", state.name(), job.kind.name, job.repo.id, job.steps);
-    if errors > 0 || state == State::Failed {
+    if !job.dry {
+        cut_off::strike(app, &job.id);
+    }
+    job.is_recorded.store(true, Ordering::Release);
+    let line = format!("JOB {} {} repo={} done={done}/{} errors={errors}", state.name(), job.kind.name, job.repo.id, job.steps());
+    if errors > 0 || matches!(state, State::Failed | State::Interrupted) {
         tracing::warn!("{line}")
     } else {
         tracing::info!("{line}")
@@ -923,7 +1249,14 @@ fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: 
     let mut complaint = String::new();
     // `restore <from> <to>`
     let restore = args.get(1).zip(args.get(2)).filter(|_| job.kind.name == "restore");
-    let restore = restore.map(|(from, to)| Restore { from, to, is_archive: crate::restoring::is_archive(to) });
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let restore = restore.map(|(from, to)| Restore {
+        from,
+        to,
+        is_archive: crate::restoring::is_archive(to),
+        keeps: has("--skip-existing") && has("--no-overwrite-files"),
+        stops_at_errors: job.detail["stops_at_errors"] == true,
+    });
     let storage = || job.repo.record["storage"]["config"]["path"].as_str().filter(|_| job.repo.record["storage"]["type"] == "filesystem").map(PathBuf::from);
     let mut each = |from: From, line: &str| {
         if from == From::Errors && !line.trim().is_empty() {
@@ -1128,6 +1461,11 @@ fn take_line(app: &App, job: &Job, from: From, line: &str, log: &mut Option<Line
     job.say(log, &line);
     if job.dry {
         sum_up(job, &line);
+    } else if job.changes {
+        // kopia ends well also when nothing was there to remove
+        let mut now = job.now();
+        now.says_unchanged |= line.trim() == "No changes.";
+        now.says_changed |= line.contains("Fixed and committed ") && !line.contains("committed 0 ");
     }
 }
 

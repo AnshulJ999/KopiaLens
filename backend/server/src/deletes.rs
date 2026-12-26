@@ -132,14 +132,19 @@ struct Asks {
 /// Repository, files by source and path, the way of matching, and the ticked sources.
 type AskedFiles = (String, Vec<(String, String)>, Option<Match>, Option<Vec<String>>);
 
-fn asked_files(b: &mut Body) -> AskedFiles {
-    let repo = b.needed("repo");
-    let files = b.files("files").into_iter().filter(|(s, p)| !s.is_empty() && !p.is_empty()).collect();
-    let by = match b.text("by").as_deref() {
+/// How files are matched. `None`: a way there isn't.
+fn asked_match(b: &mut Body) -> Option<Match> {
+    match b.text("by").as_deref() {
         None | Some("object-id") => Some(Match::Content),
         Some("filename") => Some(Match::Name),
         _ => None,
-    };
+    }
+}
+
+fn asked_files(b: &mut Body) -> AskedFiles {
+    let repo = b.needed("repo");
+    let files = b.files("files").into_iter().filter(|(s, p)| !s.is_empty() && !p.is_empty()).collect();
+    let by = asked_match(b);
     // Only a missing list means every source: one that can't be read is refused, or it would reach further than asked
     let sources = if b.value["sources"].is_null() { None } else { Some(b.texts("sources")) };
     (repo, files, by, sources)
@@ -390,7 +395,7 @@ pub async fn picked_items(app: &Shared, params: Value) -> Result<Items, Refusal>
     if !everywhere && sources.as_ref().is_some_and(Vec::is_empty) {
         return Err(Refusal::bad(kopia::NO_SOURCE));
     }
-    let by = by.unwrap_or(Match::Content);
+    let Some(by) = by else { return Err(Refusal::bad("unknown method or match")) };
     app.ask(&repo, move |index, _| {
         let picked = Picked::new(index, files)?;
         let sources = (!everywhere).then(|| picked.scope(index, by, &sources));
@@ -596,11 +601,12 @@ fn plan_asks(b: &mut Body, most: usize) -> Result<PlanAsks, Refusal> {
     let parts = (!b.value["parts"].is_null()).then(|| distinct_parts(b.objects("parts", |p| (p.text("source"), p.text("prefix").unwrap_or_default()))));
     let prefix = b.text("prefix");
     let none = |n: usize| (n > 0).then_some(n);
+    let by = asked_match(b).ok_or_else(|| Refusal::bad("unknown method or match"))?;
     let asks = PlanAsks {
         filter,
         all_versions: b.yes("all_versions"),
         everywhere: b.yes("everywhere"),
-        by: if b.text("by").as_deref() == Some("filename") { Match::Name } else { Match::Content },
+        by,
         largest: none(b.count("cap", 0)),
         listed: none(b.count("extra_cap", 0)).unwrap_or(LISTED).min(ALL),
         most,

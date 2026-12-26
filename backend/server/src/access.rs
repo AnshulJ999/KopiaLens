@@ -136,7 +136,9 @@ pub async fn set_reach(app: Shared, asked: Asked) -> Answer {
         change.insert("allowed_hosts".into(), json!(hosts));
     }
     if !change.is_empty() {
+        let before = settings.all();
         settings.set(change)?;
+        crate::keeping::note_changes(&app, &asked.caller().actor, &before);
     }
     sent(remote(&app, &asked.caller().address))
 }

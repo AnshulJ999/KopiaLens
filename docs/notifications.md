@@ -1,6 +1,6 @@
 # Notifications
 
-KopiaLens can tell you when something needs attention: a backup failed, maintenance failed, or another app started running a repository's backups. Messages come from three places, and you set up all of them in **Settings → Notifications**.
+KopiaLens can tell you when something needs attention: a backup failed, maintenance failed, another app started running a repository's backups, or KopiaLens runs them again. Messages come from three places, and you set up all of them in **Settings → Notifications**.
 
 ## In the app and the tray
 
@@ -14,7 +14,7 @@ In the desktop app these appear as tray notifications. In a browser they appear 
 
 ## From KopiaLens: a webhook
 
-KopiaLens can send its own messages to a web address. It covers what kopia doesn't report itself: failed KopiaLens jobs, failed backups and maintenance that KopiaLens recorded, KopiaLens's backup server stopping, and another app taking over a repository's backups.
+KopiaLens can send its own messages to a web address. It covers what kopia doesn't report itself: failed KopiaLens jobs, failed backups and maintenance that KopiaLens recorded, KopiaLens's backup server stopping, and another app taking over a repository's backups or giving them back.
 
 1. Enter the **address**, for example an [ntfy](https://ntfy.sh) topic like `https://ntfy.sh/my-backups`.
 2. Pick the **format**. Plain text suits ntfy (the title goes in ntfy's Title header). JSON suits services that read structured data.
