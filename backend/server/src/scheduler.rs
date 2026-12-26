@@ -461,7 +461,8 @@ pub async fn index_new(app: Shared, asked: Asked) -> Answer {
     let work = move || {
         wanted.iter().for_each(|id| request(&app, id, Some(0.0), "first"));
         let begun = try_start(&app, &first, Some(&actor));
-        json!({"ok": true, "queued": wanted, "started": begun["started"] == true})
+        // The schedule sees the wish at the same moment and may be quicker
+        json!({"ok": true, "queued": wanted, "started": begun["started"] == true || app.passes.is_running(&first)})
     };
     sent(apart(work).await?)
 }
