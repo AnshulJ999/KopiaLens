@@ -142,7 +142,7 @@ pub fn backed_children(app: &App, folder: &str, computer: Option<&str>) -> Resul
         let found = app.wait(app.ask(&repo.id, move |index, stop| {
             let filter = held_by(index, &computer);
             let all = children(index, &Scope::path(index, &path), &Test::new(index, &filter), Per::Path, stop)?;
-            Ok(all.into_iter().map(|c| (c.name, c.is_folder, c.sum.files, c.sum.size, times::plain(index.rows.dates[c.sum.last_seen as usize]))).collect::<Vec<_>>())
+            Ok(all.into_iter().map(|c| (c.name, c.is_folder, c.sum.files, c.sum.size, times::iso(index.rows.dates[c.sum.last_seen as usize]))).collect::<Vec<_>>())
         }))?;
         for (name, is_folder, files, size, last) in found {
             let one = out.entry(if is_folded { name.to_lowercase() } else { name }).or_default();
@@ -171,13 +171,13 @@ pub fn backed_below(app: &App, path: &str, computer: Option<&str>) -> Result<(u6
     Ok((size, files))
 }
 
-/// When the newest snapshot was taken, over all repositories. A file changed since can't be in one yet.
+/// When the newest snapshot was taken, over all repositories, on this computer's clock like the times of its files. A file
+/// changed since can't be in one yet.
 fn newest(app: &App) -> Result<String, Refusal> {
     let mut out = String::new();
     for repo in counting(app) {
         let last = app.wait(app.ask(&repo.id, |index, _| Ok(index.snapshots.start.iter().max().copied())))?;
-        let last: String = last.map(times::plain).unwrap_or_default().chars().take(19).collect();
-        out = out.max(last);
+        out = out.max(last.map(times::here).unwrap_or_default());
     }
     Ok(out)
 }

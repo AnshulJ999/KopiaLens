@@ -25,7 +25,7 @@ use crate::listing::Listing;
 use crate::panels::batch_of;
 use crate::refusal::Refusal;
 use crate::snapshots::{holding, sources_with_file};
-use crate::{Answer, App, Shared, sent, times};
+use crate::{Answer, App, Shared, sent};
 
 /// The most rows any list returns, even when all are asked for.
 const ALL: usize = 1_000_000;
@@ -564,10 +564,7 @@ struct PlanAsks {
 fn plan_asks(b: &mut Body, most: usize) -> Result<PlanAsks, Refusal> {
     let number = |b: &mut Body, name: &str| if b.value[name].is_null() { 0.0 } else { b.number(name, 0.0) };
     let (min_gb, over_gb, max_gb) = (number(b, "min_gb"), number(b, "over_gb"), number(b, "max_gb"));
-    let date = |b: &mut Body, name: &str| -> Result<Option<i64>, Refusal> {
-        let Some(text) = b.text(name) else { return Ok(None) };
-        times::read(&text).map(Some).ok_or_else(|| Refusal::bad(format!("{name}: {text:?} isn't a date")))
-    };
+    let date = |b: &mut Body, name: &str| b.text(name).map(|text| crate::search::filter_date(name, &text)).transpose();
     let (seen_from, seen_to, first_from) = (date(b, "date_from")?, date(b, "date_to")?, date(b, "first_from")?);
     let source = b.text("source");
     let sources = source.as_ref().map(|list| list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect());

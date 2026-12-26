@@ -38,7 +38,7 @@ pub async fn on_disk(app: Shared, asked: Asked) -> Answer {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return sent(json!({"checked": true, "exists": false})),
         Err(e) => return sent(json!({"checked": true, "exists": null, "error": e.to_string()})),
     };
-    let changed = found.modified().ok().and_then(|t| Timestamp::try_from(t).ok()).map(|t| times::iso(t.as_microsecond()) + "+00:00");
+    let changed = found.modified().ok().and_then(|t| Timestamp::try_from(t).ok()).map(|t| times::iso(t.as_microsecond()));
     sent(json!({"checked": true, "exists": true, "is_dir": found.is_dir(), "size": found.len(), "mtime": changed}))
 }
 

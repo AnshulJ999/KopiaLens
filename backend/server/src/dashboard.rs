@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Instant;
 
-use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use kopialens_index::column::NONE;
@@ -154,7 +153,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
     let ended = |s: &Snapshot| if s.end.is_empty() { s.start.clone() } else { s.end.clone() };
     let plans = Plans::new(&app, &listing, &policies, now);
     let ratio = |a: u64, b: u64, ok: bool| if ok { json!(a as f64 / b as f64) } else { json!(0) };
-    let shown = |t: Option<DateTime>| t.and_then(|t| TimeZone::UTC.to_timestamp(t).ok()).map(|t: Timestamp| times::iso(t.as_microsecond()));
+    let shown = |t: Option<DateTime>| t.map(times::clock);
 
     let mut lines: Vec<(&String, &Vec<Snapshot>, Space)> =
         listing.sources.iter().map(|(key, snapshots)| (key, snapshots, by_source.get(key).copied().unwrap_or_default())).collect();

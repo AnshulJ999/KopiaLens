@@ -130,7 +130,7 @@ fn resolve(reader: &mut Reader, listing: &Listing, source: &Source, item: &Item)
             let same: Vec<_> = all.iter().filter(|v| v.1 == content).collect();
             let pick = same.iter().find(|v| Some(&v.0) == item.snapshot.as_ref()).or(same.first());
             let size = pick.map_or(0, |p| p.2);
-            let (mut snapshot, mut time) = pick.map_or_else(|| (item.snapshot.clone().unwrap_or_default(), String::new()), |p| (p.0.clone(), times::plain(p.3)));
+            let (mut snapshot, mut time) = pick.map_or_else(|| (item.snapshot.clone().unwrap_or_default(), String::new()), |p| (p.0.clone(), times::iso(p.3)));
             let mut is_live = snapshots.iter().any(|s| s.id == snapshot);
             if !is_live && let Some(h) = holding(reader, listing, source, &item.path)?.holders.into_iter().find(|h| h.object == content) {
                 (is_live, snapshot, time) = (true, h.snapshot.id, h.snapshot.start);
@@ -245,7 +245,7 @@ fn names_in_one_folder(found: &[Found]) -> Vec<String> {
 fn beside(path: &str, snapshot_time: &str, separator: char, today: &str) -> String {
     let (folder, name) = path.trim_end_matches(separator).rsplit_once(separator).unwrap_or_default();
     let (stem, extension) = split_name(name);
-    let day = snapshot_time.get(..10).unwrap_or(today);
+    let day = times::day_here(snapshot_time).unwrap_or_else(|| today.to_owned());
     let mut out = format!("{folder}{separator}{stem} ({day}){extension}");
     let mut n = 2;
     while Path::new(&out).exists() {
