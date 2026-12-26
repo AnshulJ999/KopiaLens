@@ -16,12 +16,12 @@
   "simulateTip": "Try a retention policy and see what it would keep and free",
   "old": {
     "label": "Numbers from the last run",
-    "tip": "Churn and reclaimable numbers are from the previous index run. Analyze updates them."
+    "tip": "Churn and reclaimable numbers are from the previous index run. The next index run updates them."
   },
   "deletePicked_one": "Delete snapshot…",
   "deletePicked_other": "Delete {{count}} snapshots…",
   "pickFirst": "Select snapshots first",
-  "help": "Churn is the new data a snapshot added. Reclaimable is the space deleting it gives back. With all sources, the list is sorted by reclaimable space: Analyze fills it in. Select rows, then right-click for more.",
+  "help": "Churn is the new data a snapshot added. Reclaimable is the space deleting it gives back. With all sources, the list is sorted by reclaimable space. Select rows, then right-click for more.",
   "helpServer": "Double-click a snapshot to browse its folders.",
   "empty": "No snapshots",
   "failed": "Couldn't load the snapshots",
@@ -130,7 +130,7 @@
     "atLeast": "At least {{size}}",
     "notKnown": "Not known yet",
     "low": "Snapshots newer than the index aren't counted yet. Update the index to see what they free.",
-    "sum": "No analysis yet, so this adds up each snapshot's own figure. Analyze on the Snapshots tab gives the exact one.",
+    "sum": "The exact figure isn't available, so this adds up each snapshot's own.",
     "estimate": "Content shared between these sources isn't fully subtracted, so this is an estimate."
   },
   "files": {

@@ -45,6 +45,7 @@ The other sections are described below.
 | **Theme** | A light and a dark theme. **System** follows your computer's light or dark setting. Saved on the server, so it follows you between browsers |
 | **Density** | Row height and text size. **Custom** shows two sliders: one for the text, one for the space around things |
 | **Table alignment** | How table columns line up unless a table or column has its own choice ([Tables](tables.md#table-layout)). **Auto**, the default, puts numbers on the right and text on the left |
+| **Table layouts** | **Reset all tables…** puts the columns, widths, and sorting of every table back to the defaults, after a backup of your settings |
 | **Tab order** | **Reset to default** puts the tabs back in their first order. To move a tab, drag it in the tab row |
 | **Font** | The font for the whole app |
 | **File and folder icons** | The icons before names in Tree, Search, Churn, Excluded and the panels: **Material** (the default, an icon per file type), **Filled**, **Outline**, **Fluent Emoji** or **System Emoji** (drawn by your device, so it looks different on other systems) |

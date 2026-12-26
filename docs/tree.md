@@ -12,7 +12,7 @@ The bar at the top sets what the Tree lists.
 2. **Show:**
    - **Full snapshot**: everything in one snapshot, as it was then. With **All sources**, the latest snapshot of each source.
    - **Changed in this snapshot**: only what changed since the snapshot before it.
-   - **Reclaimable if deleted**: the files whose space deleting this snapshot gives back, biggest first. With **All sources**, it lists only snapshots already worked out with **Analyze** in the [Snapshots](snapshots.md) tab.
+   - **Reclaimable if deleted**: the files whose space deleting this snapshot gives back, biggest first.
    - **All snapshots**: every file that any snapshot holds, including files since deleted from disk.
 3. **Snapshot:** with one source, pick the snapshot. With **All sources**, pick **Latest** or a week. A week lists what each source backed up that week. Files that didn't change that week aren't listed.
 

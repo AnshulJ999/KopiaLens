@@ -1,12 +1,16 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { api } from "@/api/client";
 import { setSizes, type Theme, THEMES, useAppearance } from "@/look/appearance";
 import { Mark } from "@/shell/Logo";
 import { cn } from "@/ui/cn";
+import { ask } from "@/ui/confirm/confirm";
 import { ItemIcon } from "@/ui/icons/fileIcon";
-import { notify, notifyFailure } from "@/ui/notice";
+import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
+import { resetLayouts, useArranged } from "@/ui/table/layouts";
 import { savePrefs, usePref } from "@/state/prefs";
 import { Pick, SetButton } from "../controls";
+import { reloadConfigCopies } from "../data";
 import { fieldOf, type Key } from "../fields";
 import { useNames } from "../names";
 import { Row, Setting } from "../Row";
@@ -106,6 +110,18 @@ function TabOrder() {
   return <SetButton disabled={!Array.isArray(order) || !order.length} data-testid="tab-order-reset" onClick={() => void reset()}>{t("tabOrder.reset")}</SetButton>;
 }
 
+function TableLayouts() {
+  const { t } = useTranslation("settings");
+  const tables = useArranged();
+  const reset = async () => {
+    if (!await ask({ title: t("tables.ask"), body: t("tables.what"), confirm: t("tables.confirm") })) return;
+    try { await api.post("/api/config-backups"); } catch (e) { return notifyWarning(t("reset.noCopy", { reason: (e as Error).message })); }
+    void reloadConfigCopies();
+    await resetLayouts(tables).then(() => notify(t("tables.done")), notifyFailure);
+  };
+  return <SetButton disabled={!tables.length} title={tables.length ? undefined : t("tables.none")} data-testid="tables-reset" onClick={() => void reset()}>{t("tables.button")}</SetButton>;
+}
+
 /** The colour is saved once it rests, not on every step while it is chosen. */
 function ChipColour() {
   const { t } = useTranslation("settings");
@@ -134,6 +150,7 @@ export function Appearance() {
       <Row name="sort_arrows" />
       <Row name="tab_order"><TabOrder /></Row>
       <Row name="table_align" />
+      <Row name="table_layouts"><TableLayouts /></Row>
       {plain.map((name) => <Row key={name} name={name} />)}
       <Row name="logo" stacked><Logos /></Row>
       <Row name="retention_chips" also={chips === "custom" ? ["retention_chip_color"] : []}>
