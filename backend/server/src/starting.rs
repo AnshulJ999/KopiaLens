@@ -220,7 +220,7 @@ fn create_snapshot(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refus
     }
     let command = built(kopia::create_snapshot(repo, path, &text(params, "description")))?;
     let mut made = Made::new(repo, vec![command], json!({"path": path, "dry": false}), path.to_owned());
-    if yes(params, "via_server") && app.engine.running(&repo.id).is_some() {
+    if yes(params, "via_server") && crate::engine::makes_backups(app, repo) {
         through_server(&mut made, || OnServer::Snapshot { source: source.clone(), is_first: yes(params, "first") });
     }
     Ok(made)

@@ -98,6 +98,8 @@ fn put_on_record(app: &Shared, entry: &Value) {
     };
     tracing::warn!("job {id} ({} on repository {}) was cut off when KopiaLens ended", job.kind.name, job.repo.id);
     app.jobs.add(job.clone());
+    // Maintenance that still goes on may have to keep the backups away
+    app.engine.wake();
     let mut was_on = false;
     while let Some((system, process)) = kopia_of(id) {
         if !std::mem::replace(&mut was_on, true) {
