@@ -15,7 +15,8 @@ use kopialens_index::grow::{Base, Stored, Taken, assemble};
 use kopialens_index::history::{FileLists, IdTexts, SubEntries, Summaries};
 use kopialens_index::index::Index;
 use kopialens_index::model::{LINK, MODES, NO_TIME};
-use kopialens_index::store::{Store, save};
+use kopialens_index::store::Store;
+use kopialens_index::writing::Writing;
 use rayon::prelude::*;
 
 const BLOCK: usize = 2000;
@@ -170,10 +171,9 @@ impl All {
             bytes / 1_000_000
         );
         let begun = Instant::now();
-        let (facts, ready, grown) = assemble(base, before, g, listing, stored, &HashMap::new())?;
-        let put = begun.elapsed().as_secs_f64();
-        save(to, &facts, &ready, None, serde_json::json!({"version": 2}))?;
-        println!("{put:.2} s to put it together, {:.2} s to save it: {grown:?}", begun.elapsed().as_secs_f64() - put);
+        let done = assemble(base, before, g, listing, stored, &HashMap::new(), Writing::begin(to, None)?)?;
+        println!("{:.2} s to put it together and write it: {:?}", begun.elapsed().as_secs_f64(), done.grown);
+        done.publish(serde_json::json!({"version": 2}))?;
         Ok(())
     }
 }

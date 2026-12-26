@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use kopialens_index::index::Index;
-use kopialens_index::store::{Store, save, tidy};
+use kopialens_index::store::{Store, tidy};
 use kopialens_index::table::Key;
+use kopialens_index::writing::save;
 use kopialens_index::{Error, v1, versions};
 use kopialens_state::vault::Vault;
 use serde_json::json;

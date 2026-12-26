@@ -20,7 +20,7 @@ fn main() -> kopialens_index::Result<()> {
     let (facts, ready) = kopialens_index::v1::read(Path::new(old), key.as_ref(), &HashMap::new())?;
     let read = start.elapsed();
     let manifest =
-        kopialens_index::store::save(Path::new(new), &facts, &ready, None, serde_json::json!({"version": 1, "generation": kopialens_index::v1::generation(Path::new(old))?}))?;
+        kopialens_index::writing::save(Path::new(new), &facts, &ready, None, serde_json::json!({"version": 1, "generation": kopialens_index::v1::generation(Path::new(old))?}))?;
     let size: u64 = manifest.tables.values().flatten().filter_map(|f| std::fs::metadata(Path::new(new).join(f)).ok()).map(|m| m.len()).sum();
     println!(
         "read in {:.1} s, saved in {:.1} s, {:.1} MB; {} folders, {} files, {} paths, {} places, {} rows, {} earlier dates",

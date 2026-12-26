@@ -8,7 +8,7 @@
 use ahash::AHashMap;
 use rayon::prelude::*;
 
-use crate::column::{Column, Marks, NONE, Sizes, starts};
+use crate::column::{Column, Marks, NONE, Sizes, make_room, starts};
 use crate::error::{Error, Result};
 use crate::source::Source;
 use crate::text::Names;
@@ -385,6 +385,28 @@ struct Block {
     several: Vec<(u32, u32, u32)>,
 }
 
+impl Block {
+    /// Adds the files of the next block.
+    fn append(&mut self, next: &Block) {
+        fn add<T: Copy>(all: &mut Vec<T>, next: &[T]) {
+            make_room(all, next.len());
+            all.extend_from_slice(next);
+        }
+        let before = self.name.len() as u32;
+        make_room(&mut self.several, next.several.len());
+        self.several.extend(next.several.iter().map(|s| (before + s.0, s.1, s.2)));
+        add(&mut self.files, &next.files);
+        add(&mut self.name, &next.name);
+        add(&mut self.source, &next.source);
+        add(&mut self.object, &next.object);
+        add(&mut self.latest, &next.latest);
+        add(&mut self.first_seen, &next.first_seen);
+        add(&mut self.last_seen, &next.last_seen);
+        add(&mut self.versions, &next.versions);
+        add(&mut self.there, &next.there);
+    }
+}
+
 /// Finds every file that was ever at a path.
 pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Place]) -> Rows {
     let mut at = vec![0u32; paths];
@@ -398,77 +420,69 @@ pub fn rows(folders: &Folders, snapshots: &Snapshots, paths: usize, places: &[Pl
     let snapshot_date: Vec<u32> = snapshots.start.iter().map(|&t| date(t)).collect();
 
     const STEP: usize = 2048;
-    let blocks: Vec<Block> = (0..paths.div_ceil(STEP))
-        .into_par_iter()
-        .map(|b| {
-            let mut out = Block::default();
-            let mut seen: Vec<Seen> = vec![];
-            let mut contents: Vec<(u32, u32)> = vec![];
-            for path in b * STEP..((b + 1) * STEP).min(paths) {
-                seen.clear();
-                for p in &places[first_place[path] as usize..first_place[path + 1] as usize] {
-                    for f in folders.files_of(p.folder) {
-                        if folders.file_kind[f] & LINK == 0 {
-                            seen.push((folders.file_name[f], p.source, p.newest, p.oldest, folders.file_object[f]));
-                        }
+    let block = |b: usize| {
+        let mut out = Block::default();
+        let mut seen: Vec<Seen> = vec![];
+        let mut contents: Vec<(u32, u32)> = vec![];
+        for path in b * STEP..((b + 1) * STEP).min(paths) {
+            seen.clear();
+            for p in &places[first_place[path] as usize..first_place[path + 1] as usize] {
+                for f in folders.files_of(p.folder) {
+                    if folders.file_kind[f] & LINK == 0 {
+                        seen.push((folders.file_name[f], p.source, p.newest, p.oldest, folders.file_object[f]));
                     }
                 }
-                seen.sort_unstable();
-                let before = out.name.len();
-                for versions in seen.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-                    let (name, source, newest, _, object) = versions[0];
-                    let oldest = versions.iter().map(|v| v.3).max().unwrap_or(newest);
-                    let snaps = snapshots.first[source as usize];
-                    // Each content once, with the oldest snapshot that holds it here
-                    contents.clear();
-                    contents.extend(versions.iter().map(|v| (v.4, v.3)));
-                    contents.sort_unstable_by_key(|c| (c.0, std::cmp::Reverse(c.1)));
-                    contents.dedup_by_key(|c| c.0);
-                    out.name.push(name);
-                    out.source.push(source);
-                    out.object.push(object);
-                    out.latest.push((newest == 0) as u8);
-                    out.last_seen.push(snapshot_date[(snaps + newest) as usize]);
-                    out.first_seen.push(snapshot_date[(snaps + oldest) as usize]);
-                    out.versions.push(versions.len() as u32);
-                    let there = |oldest: u32| snapshot_date[(snaps + oldest) as usize];
-                    if let [only] = contents.as_slice() {
-                        out.there.push(there(only.1));
-                    } else {
-                        let row = out.there.len() as u32;
-                        out.there.push(0);
-                        out.several.extend(contents.iter().map(|c| (row, c.0, there(c.1))));
-                    }
-                }
-                out.files.push((out.name.len() - before) as u32);
             }
-            out
-        })
-        .collect();
-
-    fn join<T: Copy>(blocks: &[Block], part: impl Fn(&Block) -> &Vec<T>) -> Vec<T> {
-        let mut out = Vec::with_capacity(blocks.iter().map(|b| part(b).len()).sum());
-        blocks.iter().for_each(|b| out.extend_from_slice(part(b)));
+            seen.sort_unstable();
+            let before = out.name.len();
+            for versions in seen.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+                let (name, source, newest, _, object) = versions[0];
+                let oldest = versions.iter().map(|v| v.3).max().unwrap_or(newest);
+                let snaps = snapshots.first[source as usize];
+                // Each content once, with the oldest snapshot that holds it here
+                contents.clear();
+                contents.extend(versions.iter().map(|v| (v.4, v.3)));
+                contents.sort_unstable_by_key(|c| (c.0, std::cmp::Reverse(c.1)));
+                contents.dedup_by_key(|c| c.0);
+                out.name.push(name);
+                out.source.push(source);
+                out.object.push(object);
+                out.latest.push((newest == 0) as u8);
+                out.last_seen.push(snapshot_date[(snaps + newest) as usize]);
+                out.first_seen.push(snapshot_date[(snaps + oldest) as usize]);
+                out.versions.push(versions.len() as u32);
+                let there = |oldest: u32| snapshot_date[(snaps + oldest) as usize];
+                if let [only] = contents.as_slice() {
+                    out.there.push(there(only.1));
+                } else {
+                    let row = out.there.len() as u32;
+                    out.there.push(0);
+                    out.several.extend(contents.iter().map(|c| (row, c.0, there(c.1))));
+                }
+            }
+            out.files.push((out.name.len() - before) as u32);
+        }
         out
+    };
+    // A few blocks for each thread at a time, or all of it would be held twice
+    let mut all = Block::default();
+    for some in (0..paths.div_ceil(STEP)).collect::<Vec<_>>().chunks(rayon::current_num_threads() * 4) {
+        let blocks: Vec<Block> = some.par_iter().map(|b| block(*b)).collect();
+        blocks.iter().for_each(|b| all.append(b));
     }
-    let name = join(&blocks, |b| &b.name);
-    let mut several: Vec<(u32, u32, u32)> = vec![];
-    let mut before = 0;
-    for b in &blocks {
-        several.extend(b.several.iter().map(|s| (before + s.0, s.1, s.2)));
-        before += b.name.len() as u32;
-    }
+
+    let part = |of: fn(&(u32, u32, u32)) -> u32| all.several.iter().map(of).collect::<Vec<u32>>();
     Rows {
-        first_of: starts(join(&blocks, |b| &b.files).into_iter()),
-        several: Several::new(name.len(), several.iter().map(|s| s.0).collect(), several.iter().map(|s| s.1).collect(), several.iter().map(|s| s.2).collect()),
-        name,
-        source: Column::new(join(&blocks, |b| &b.source)),
-        object: join(&blocks, |b| &b.object),
-        latest: join(&blocks, |b| &b.latest),
-        first_seen: Column::new(join(&blocks, |b| &b.first_seen)),
-        last_seen: Column::new(join(&blocks, |b| &b.last_seen)),
-        versions: Column::new(join(&blocks, |b| &b.versions)),
-        there: join(&blocks, |b| &b.there),
+        first_of: starts(all.files.into_iter()),
+        several: Several::new(all.name.len(), part(|s| s.0), part(|s| s.1), part(|s| s.2)),
+        name: all.name,
+        source: Column::new(all.source),
+        object: all.object,
+        latest: all.latest,
+        first_seen: Column::new(all.first_seen),
+        last_seen: Column::new(all.last_seen),
+        versions: Column::new(all.versions),
+        there: all.there,
         dates,
     }
 }
@@ -526,6 +540,20 @@ pub struct Ids {
 }
 
 impl Ids {
+    /// Room for `count` ids, to be [`put`](Ids::put) in place.
+    pub fn with_room(width: usize, count: usize) -> Self {
+        Ids { width, hash: vec![0; count * width], letters: vec![0; count] }
+    }
+
+    /// Puts an id in its place; [`NONE`] is no place.
+    pub fn put(&mut self, at: u32, (letters, hash): (u8, &[u8])) {
+        if at != NONE {
+            let at = at as usize;
+            self.letters[at] = letters;
+            self.hash[at * self.width..(at + 1) * self.width].copy_from_slice(hash);
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.letters.len()
     }

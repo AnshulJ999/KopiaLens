@@ -13,9 +13,9 @@ use crate::column::{Column, NONE, Sizes, starts};
 use crate::error::{Error, Result};
 use crate::model::{Contents, Facts, Folders, Ids, LINK, NO_TIME, ODD_MODE, Oddity, Paths, Rows, Snapshots, Splits, Summary, parse_id, places, rows};
 use crate::source::{PathRules, Source};
-use crate::store::Ready;
 use crate::table::{Key, Table, numbers, texts};
 use crate::text::Names;
+use crate::writing::Ready;
 
 const FOLDER: i8 = 1;
 const SYMLINK: i8 = 2;

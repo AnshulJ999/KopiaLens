@@ -30,5 +30,6 @@ pub mod table;
 pub mod text;
 pub mod v1;
 pub mod versions;
+pub mod writing;
 
 pub use error::{Error, Result};

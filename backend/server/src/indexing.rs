@@ -13,9 +13,10 @@ use kopialens_index::Error as IndexError;
 use kopialens_index::gather::{AllSizes, Gathered, Part, Sizes, pieces, time};
 use kopialens_index::grow::{Base, Grown, Stored, Taken, assemble};
 use kopialens_index::source::PathRules;
-use kopialens_index::store::{Store, save, tidy};
+use kopialens_index::store::{Store, tidy};
 use kopialens_index::table::Key;
 use kopialens_index::versions;
+use kopialens_index::writing::Writing;
 use kopialens_state::{now, variable};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -540,11 +541,12 @@ impl Run {
     /// Saves what was read as an index of its own, where everything that wasn't read yet is noted as missing.
     fn put_aside(&self, base: Option<Base>, g: Gathered, taken: &[Taken], is_from_scratch: bool) -> Done<()> {
         let stored = Stored { of_content: vec![], of_folder: vec![] };
-        let (facts, ready, grown) = assemble(base, None, g, taken.to_vec(), stored, &self.rules())?;
         let folder = self.folder.join(UNFINISHED);
-        save(&folder, &facts, &ready, self.writing_key(), json!({"version": 2, "is_from_scratch": is_from_scratch}))?;
+        let done = assemble(base, None, g, taken.to_vec(), stored, &self.rules(), Writing::begin(&folder, self.writing_key())?)?;
+        let folders = done.grown.folders;
+        done.publish(json!({"version": 2, "is_from_scratch": is_from_scratch}))?;
         tidy(&folder);
-        tracing::info!("saved what was read so far: {} folders", grown.folders);
+        tracing::info!("saved what was read so far: {folders} folders");
         Ok(())
     }
 
@@ -660,13 +662,15 @@ impl Run {
                 }
             };
             self.reporter.phase("rebuilding sources");
-            let (facts, ready, grown) = assemble(base.take(), before.take(), g, taken, stored, &self.rules())?;
             // From here on it takes seconds, so a stop comes too late
+            let writing = Writing::begin(&self.folder, self.writing_key())?;
+            let done = assemble(base.take(), before.take(), g, taken, stored, &self.rules(), writing)?;
             self.reporter.phase("writing");
             if keep > 0 {
                 versions::keep(&self.folder)?;
             }
-            let manifest = save(&self.folder, &facts, &ready, self.writing_key(), json!({"version": 2, "index_files": files}))?;
+            let grown = done.grown.clone();
+            let manifest = done.publish(json!({"version": 2, "index_files": files}))?;
             versions::trim(&self.folder, keep);
             self.forget_unfinished();
             tracing::info!(

@@ -10,6 +10,7 @@ use arrow_array::types::{ArrowPrimitiveType, Int64Type};
 use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int64Array, PrimitiveArray, RecordBatch, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array};
 use arrow_schema::DataType;
 use parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
+use parquet::arrow::arrow_writer::{ArrowColumnChunk, compute_leaves};
 use parquet::arrow::{ArrowWriter, ProjectionMask};
 use parquet::basic::{Compression, Encoding, ZstdLevel};
 use parquet::encryption::decrypt::FileDecryptionProperties;
@@ -98,6 +99,18 @@ impl Table {
             out.extend(p?);
         }
         Ok(out)
+    }
+
+    /// Hands some columns over block by block, in order, with the number of each block's first row. As many blocks as
+    /// there are threads are unpacked ahead.
+    pub fn each_block(&self, columns: &[&str], mut each: impl FnMut(usize, &RecordBatch) -> Result<()>) -> Result<()> {
+        let starts = self.block_starts();
+        let blocks: Vec<usize> = (0..starts.len() - 1).collect();
+        for some in blocks.chunks(rayon::current_num_threads()) {
+            let read = some.par_iter().map(|b| self.block(*b, columns)).collect::<Result<Vec<_>>>()?;
+            some.iter().zip(&read).try_for_each(|(b, block)| each(starts[*b], block))?;
+        }
+        Ok(())
     }
 
     /// One whole column, each block unpacked straight into its place.
@@ -307,8 +320,11 @@ pub fn copy_moved(from: &Table, path: &Path, key: Option<&Key>, moved: &[(&str, 
     write_blocks(path, from.groups().len().max(1), block, key)
 }
 
-fn write_blocks(path: &Path, groups: usize, block: impl Fn(usize) -> Result<RecordBatch>, key: Option<&Key>) -> Result<u64> {
-    let sample = [block(groups / 3)?, block(2 * groups / 3)?];
+/// How many blocks of a table are made and packed side by side.
+const AT_ONCE: usize = 4;
+
+fn write_blocks(path: &Path, groups: usize, block: impl Fn(usize) -> Result<RecordBatch> + Sync, key: Option<&Key>) -> Result<u64> {
+    let sample = if groups < 2 { vec![block(0)?] } else { vec![block(groups / 3)?, block(2 * groups / 3)?] };
     let schema = sample[0].schema();
     let picked: Vec<Result<(ColumnPath, Option<Encoding>)>> =
         (0..schema.fields().len()).into_par_iter().map(|c| Ok((ColumnPath::from(schema.field(c).name().as_str()), smallest(&sample, c)?))).collect();
@@ -321,9 +337,26 @@ fn write_blocks(path: &Path, groups: usize, block: impl Fn(usize) -> Result<Reco
         plan = plan.with_file_encryption_properties(FileEncryptionProperties::builder(key.0.to_vec()).build()?);
     }
     let file = File::create(path).map_err(|e| Error::file(path, e))?;
-    let mut writer = ArrowWriter::try_new(&file, schema, Some(plan.build()))?;
-    for g in 0..groups {
-        writer.write(&block(g)?)?;
+    let (mut writer, packing) = ArrowWriter::try_new(&file, schema.clone(), Some(plan.build()))?.into_serialized_writer()?;
+    let pack = |g: usize| -> Result<Vec<ArrowColumnChunk>> {
+        let made = if groups < 2 { sample[0].clone() } else { block(g)? };
+        if made.num_rows() == 0 {
+            return Ok(vec![]);
+        }
+        let columns = packing.create_column_writers(g)?.into_par_iter().zip(made.columns()).zip(&schema.fields()[..]);
+        columns
+            .map(|((mut column, values), field)| {
+                compute_leaves(field, values)?.iter().try_for_each(|leaf| column.write(leaf))?;
+                Ok(column.close()?)
+            })
+            .collect()
+    };
+    for some in (0..groups).collect::<Vec<_>>().chunks(AT_ONCE) {
+        for columns in some.par_iter().map(|g| pack(*g)).collect::<Result<Vec<_>>>()?.into_iter().filter(|c| !c.is_empty()) {
+            let mut group = writer.next_row_group()?;
+            columns.into_iter().try_for_each(|c| c.append_to_row_group(&mut group))?;
+            group.close()?;
+        }
     }
     writer.close()?;
     file.sync_all().map_err(|e| Error::file(path, e))?;
@@ -348,6 +381,9 @@ fn packed(plan: WriterPropertiesBuilder, column: ColumnPath, encoding: Option<En
     }
 }
 
+/// From this many bytes on, the ways to pack a sample are tried one after another.
+const LARGE_SAMPLE: usize = 8 << 20;
+
 /// `None` stands for a dictionary of the values.
 fn smallest(sample: &[RecordBatch], column: usize) -> Result<Option<Encoding>> {
     let field = sample[0].schema_ref().field(column).clone();
@@ -360,8 +396,11 @@ fn smallest(sample: &[RecordBatch], column: usize) -> Result<Option<Encoding>> {
     if choices.len() == 1 {
         return Ok(choices[0]);
     }
+    // Long texts are held several times over while they are packed
+    let is_large = sample.iter().map(|s| s.column(column).get_array_memory_size()).sum::<usize>() > LARGE_SAMPLE;
     let sizes: Vec<Result<usize>> = choices
         .par_iter()
+        .with_min_len(if is_large { choices.len() } else { 1 })
         .map(|choice| {
             let plan = packed(base(), ColumnPath::from(field.name().as_str()), *choice).build();
             let mut writer = ArrowWriter::try_new(Vec::new(), Arc::new(arrow_schema::Schema::new(vec![field.clone()])), Some(plan))?;
