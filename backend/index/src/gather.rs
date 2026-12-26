@@ -8,7 +8,7 @@ use hashbrown::HashTable;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::column::NONE;
+use crate::column::{NONE, make_room};
 use crate::error::{Error, Result};
 use crate::model::{Ids, LINK, MODES, NO_TIME, ODD_MODE, Oddity, Summary, id_text, parse_id};
 use crate::text::Texts;
@@ -70,6 +70,8 @@ impl Numbered {
             return n;
         }
         let n = self.ids.len() as u32;
+        make_room(&mut self.ids.hash, hash.len());
+        make_room(&mut self.ids.letters, 1);
         self.ids.hash.extend_from_slice(hash);
         self.ids.letters.push(letters);
         let ids = &self.ids;
@@ -413,6 +415,7 @@ pub struct Gathered {
     pub sub_folder: Vec<u32>,
     pub sub_mode: Vec<u8>,
     pub sub_time: Vec<i64>,
+    /// What kopia wrote about each folder object, by its number. Every entry that points at one says the same.
     pub summaries: Vec<Summary>,
     pub file_name: Vec<u32>,
     pub file_object: Vec<u32>,
@@ -465,6 +468,10 @@ impl Gathered {
         self.contents.ids.text(number as usize, &self.letters.0)
     }
 
+    pub fn summary(&self, folder: u32) -> Summary {
+        self.summaries.get(folder as usize).copied().unwrap_or_default()
+    }
+
     pub fn is_read(&self, folder: u32) -> bool {
         self.is_read.get(folder as usize).copied().unwrap_or(false)
     }
@@ -481,6 +488,15 @@ impl Gathered {
             debug_assert!(ids.len() >= (i + 1) * part.width);
             i * part.width..(i + 1) * part.width
         };
+        let (subs, files) = (part.subs.len(), part.files.len());
+        make_room(&mut self.sub_name, subs);
+        make_room(&mut self.sub_folder, subs);
+        make_room(&mut self.sub_mode, subs);
+        make_room(&mut self.sub_time, subs);
+        make_room(&mut self.file_name, files);
+        make_room(&mut self.file_object, files);
+        make_room(&mut self.file_kind, files);
+        make_room(&mut self.file_time, files);
         for (i, row) in part.subs.iter().enumerate() {
             let folder = self.folders.number(codes[row.letters as usize], &part.sub_ids[hash(&part.sub_ids, i)]);
             let name = self.names.number(part.sub_names.get(i));
@@ -488,11 +504,22 @@ impl Gathered {
             self.sub_folder.push(folder);
             self.sub_mode.push(row.kind);
             self.sub_time.push(row.time);
+            let at = folder as usize;
+            if self.summaries.len() <= at {
+                let more = at + 1 - self.summaries.len();
+                make_room(&mut self.summaries, more);
+                self.summaries.resize(at + 1, Summary::default());
+            }
+            if self.summaries[at] == Summary::default() {
+                self.summaries[at] = part.summaries[i];
+            }
             found(folder);
         }
         for (i, row) in part.files.iter().enumerate() {
             let object = self.contents.number(codes[row.letters as usize], &part.file_ids[hash(&part.file_ids, i)]);
             if self.size.len() <= object as usize {
+                let more = object as usize + 1 - self.size.len();
+                make_room(&mut self.size, more);
                 self.size.resize(object as usize + 1, 0);
             }
             self.size[object as usize] = row.size;
@@ -502,7 +529,6 @@ impl Gathered {
             self.file_kind.push(row.kind);
             self.file_time.push(row.time);
         }
-        self.summaries.extend_from_slice(&part.summaries);
         self.troubles.extend(part.troubles.iter().map(|(e, a, b)| (first_sub + e, a.clone(), b.clone())));
         self.oddities.extend(part.odd.iter().map(|o| Oddity { entry: o.entry + if o.is_folder { first_sub } else { first_file }, ..o.clone() }));
         for ((subs, files), folder) in part.folders.iter().zip(asked) {
@@ -562,6 +588,9 @@ impl AllSizes {
         // An id of another length can't belong to an object of this repository
         let Ok(code) = self.letters.code(letters) else { return };
         if hash.len() == self.ids.width {
+            make_room(&mut self.ids.hash, hash.len());
+            make_room(&mut self.ids.letters, 1);
+            make_room(&mut self.packed, 1);
             self.ids.hash.extend_from_slice(&hash);
             self.ids.letters.push(code);
             self.packed.push(u32::try_from(packed).unwrap_or(NONE - 1));

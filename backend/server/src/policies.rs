@@ -47,6 +47,8 @@ pub struct Policies {
     defined: Mutex<HashMap<String, (f64, Arc<Defined>)>>,
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     files: Mutex<HashMap<String, Found>>,
+    /// How often each repository's policies have changed. An answer of kopia's from before a change isn't kept after it.
+    changes: Mutex<HashMap<String, u64>>,
 }
 
 /// The ignore files of one index, for the names that were looked for.
@@ -64,6 +66,8 @@ impl Policies {
 
     /// The next question reads the policies from kopia again.
     pub fn forget(&self, app: &App, repo: &Repo) {
+        let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        *changes.entry(repo.id.clone()).or_default() += 1;
         app.saved.forget(&saved_name(repo));
         let repo = &repo.id;
         self.defined.lock().unwrap_or_else(PoisonError::into_inner).remove(repo);
@@ -91,16 +95,20 @@ impl Policies {
 
     /// Asks kopia. What it can't export now doesn't replace what is known.
     fn read(&self, app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+        let before = self.changes.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).copied();
         let reply = app.kopia.read(repo, &["policy", "export"])?;
         if reply.rc != 0 && !repo.demo {
             return Err(Refusal::failed(format!("kopia couldn't export the policies: {}", crate::web::last_words(&reply.err))));
         }
         let all: Defined = if reply.rc == 0 { serde_json::from_str(&reply.out).map_err(|e| Refusal::failed(e.to_string()))? } else { Defined::new() };
-        if !repo.demo {
-            app.saved.put(&saved_name(repo), &json!(all));
-        }
         let all = Arc::new(all);
-        self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (app.now(), all.clone()));
+        let changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        if changes.get(&repo.id).copied() == before {
+            if !repo.demo {
+                app.saved.put(&saved_name(repo), &json!(*all));
+            }
+            self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (app.now(), all.clone()));
+        }
         Ok(all)
     }
 }

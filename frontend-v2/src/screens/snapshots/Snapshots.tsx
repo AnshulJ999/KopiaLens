@@ -25,6 +25,9 @@ import { usePlace } from "./place";
 import { Simulate } from "./Simulate";
 import { snapshotsTable } from "./table";
 
+/** The server works churn and reclaimable space out with every answer, so there is nothing to start. Off instead of gone while that is new. */
+const SHOWS_ANALYZE: boolean = false;
+
 /** The snapshots tab: the list, or trying a retention policy on it. */
 export function Snapshots({ repo }: { repo: string }) {
   const place = usePlace(repo);
@@ -58,7 +61,7 @@ function List({ repo, place: { source, every, sources, owners, choose, show } }:
     ...ownerItem,
     { id: "source", choice: t("source"), tip: t("source"), testId: "snapshots-source", wide: true, value: source, choices, onChoose: choose },
     ...(server ? [] : [
-      { id: "analyze", button: t(analyzing ? "analyzing" : "analyze"), tip: t(every ? "analyzeAllTip" : "analyzeTip"), off: analyzing ? t("analyzingTip") : null, testId: "analyze", leaves: 4, run: () => void analyze(repo, source) },
+      ...(SHOWS_ANALYZE ? [{ id: "analyze", button: t(analyzing ? "analyzing" : "analyze"), tip: t(every ? "analyzeAllTip" : "analyzeTip"), off: analyzing ? t("analyzingTip") : null, testId: "analyze", leaves: 4, run: () => void analyze(repo, source) }] : []),
       { id: "simulate", button: t("simulate"), tip: t("simulateTip"), testId: "open-simulate", leaves: 2, run: () => show("simulate") },
       ...(isOld ? [{ id: "old", info: old, text: t("old.label"), tip: t("old.tip"), leaves: 1 }] : []),
       // Cards can't be picked several at a time; each has Delete in its own menu.
@@ -70,7 +73,7 @@ function List({ repo, place: { source, every, sources, owners, choose, show } }:
   const menu: MenuEntry[] = [
     exportCsv, layout,
     ...(server ? [] : [{ id: "command", label: t("sources:command.open"), run: () => void showCommand(repo, "snapshots", source) }]),
-    ...(server || every ? [] : [{ id: "analyze-all", label: t("analyzeAll"), off: analyzing ? t("analyzingTip") : null, run: () => void analyze(repo, EVERY_SOURCE) }]),
+    ...(server || every || !SHOWS_ANALYZE ? [] : [{ id: "analyze-all", label: t("analyzeAll"), off: analyzing ? t("analyzingTip") : null, run: () => void analyze(repo, EVERY_SOURCE) }]),
   ];
   return (
     <section className="flex h-full flex-col gap-2" style={style}>

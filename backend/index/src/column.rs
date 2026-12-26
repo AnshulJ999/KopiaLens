@@ -160,6 +160,13 @@ impl Marks {
     }
 }
 
+/// Makes room for more values. A list of hundreds of megabytes grows by a quarter here, where it would double by itself.
+pub fn make_room<T>(list: &mut Vec<T>, more: usize) {
+    if list.capacity() - list.len() < more {
+        list.reserve_exact(more.max(list.len() / 4));
+    }
+}
+
 /// Counts per item turned into where each item's part begins: one entry more than there are items.
 pub fn starts(counts: impl ExactSizeIterator<Item = u32>) -> Vec<u32> {
     let mut out = Vec::with_capacity(counts.len() + 1);

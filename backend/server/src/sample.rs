@@ -20,7 +20,8 @@ use crate::connecting::{give_back, reserve};
 use crate::refusal::Refusal;
 use crate::{Answer, App, Shared, sent, web};
 
-const ADDRESS: &str = "https://github.com/AnshulJ999/KopiaLens/releases/download/sample-data-1/kopialens-sample-data.zip";
+/// A new file gets the next number and leaves this one in place, for the versions that ask for it.
+const ADDRESS: &str = "https://kopialens.com/downloads/kopialens-sample-data-1.zip";
 /// The SHA-256 of that file. Nothing else is ever unpacked.
 const CHECKSUM: &str = "2c9ad069a04a4189566e18ccde73014c7ffefac5e66a4843cc187cc77eede80a";
 const LARGEST: u64 = 64 << 20;

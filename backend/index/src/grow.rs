@@ -9,13 +9,14 @@ use arrow_array::types::{Int64Type, UInt8Type, UInt32Type};
 use rayon::prelude::*;
 
 use crate::column::{Column, NONE, Sizes};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::gather::{Gathered, Numbered};
-use crate::index::Index;
 use crate::model::{Contents, Facts, Folders, Ids, LINK, NO_TIME, Oddity, Paths, Rows, SUMMARY, Snapshots, Splits, Summary, Unread, places, rows};
 use crate::source::{PathRules, Source};
-use crate::store::{Ready, Store};
+use crate::store::{Manifest, Store};
+use crate::table::numbers;
 use crate::text::Names;
+use crate::writing::{About, Ready, Writing, common_unit, of_contents, of_folders, of_ids, of_names, of_paths, of_snapshots};
 
 /// The current index as a run needs it: which objects are known. Everything else is read when its turn comes.
 pub struct Base {
@@ -42,8 +43,9 @@ impl Base {
         Ok(Base { folders: folders?, contents: contents?, unread, store })
     }
 
+    /// Bytes per id, or 0 when the index holds none: one made before the first backup doesn't know it yet.
     pub fn width(&self) -> usize {
-        self.store.manifest.id_width
+        if self.folders.is_empty() && self.contents.is_empty() { 0 } else { self.store.manifest.id_width }
     }
 
     /// Whether the index holds a folder object of the run.
@@ -140,22 +142,38 @@ pub struct Grown {
     pub earlier: usize,
 }
 
-/// Puts everything together. `sizes`: of what is new. `before`: the index first dates are taken from, when that isn't
-/// the base.
-pub fn assemble(
+/// An index that is whole on disk and only has to take the place of the current one.
+pub struct Assembled<'k> {
+    writing: Writing<'k>,
+    about: About,
+    pub grown: Grown,
+}
+
+impl Assembled<'_> {
+    pub fn publish(self, made_from: serde_json::Value) -> Result<Manifest> {
+        self.writing.publish(self.about, made_from)
+    }
+}
+
+/// Puts everything together and writes it. `sizes`: of what is new. `before`: the index first dates are taken from,
+/// when that isn't the base.
+///
+/// The current index and the new one are both large, so the order of the steps follows from what they need: a part goes
+/// as soon as nothing asks for it any more, and a table is written as soon as it is whole.
+pub fn assemble<'k>(
     base: Option<Base>,
     before: Option<Store>,
-    g: Gathered,
+    mut g: Gathered,
     mut listing: Vec<Taken>,
     sizes: Stored,
     rules: &HashMap<String, PathRules>,
-) -> Result<(Facts, Ready, Grown)> {
+    mut to: Writing<'k>,
+) -> Result<Assembled<'k>> {
     // Each source's snapshots from the newest to the oldest, equal times by id
     listing.sort_unstable_by(|a, b| (&a.source, std::cmp::Reverse(a.start), &a.id).cmp(&(&b.source, std::cmp::Reverse(b.start), &b.id)));
     let mut keys: Vec<String> = listing.iter().map(|t| t.source.clone()).collect();
     keys.dedup();
     let sources: Vec<Source> = keys.iter().map(|k| Source::new(k, rules)).collect();
-    let mut g = g;
     let root_parts: Vec<u32> = sources.iter().flat_map(Source::root_parts).map(|p| g.names.number(p)).collect();
 
     // ---- one numbering for both sides
@@ -180,14 +198,28 @@ pub fn assemble(
             })
         })
         .collect();
+    // From here on an id is only a number. Of the current index's ids the letters stay, and the rest is read again when
+    // the new ones are written.
+    let (store, known_ids, was_unread) = match base {
+        Some(b) => (Some(b.store), [b.folders.ids, b.contents.ids], b.unread),
+        None => (None, Default::default(), vec![]),
+    };
+    let [folder_letters, content_letters] = known_ids.map(|ids| ids.letters);
 
-    let mut old = match &base {
-        Some(b) => b.store.folders()?,
+    let mut old = match &store {
+        Some(s) => Folders {
+            subs: s.sub_starts()?,
+            files: s.file_starts()?,
+            sub_name: s.u32s("subfolders", "name")?,
+            sub_folder: s.table("subfolders")?.numbers::<UInt32Type>("folder", NONE)?,
+            file_name: s.u32s("files", "name")?,
+            ..Default::default()
+        },
         None => Folders { subs: vec![0], files: vec![0], ..Default::default() },
     };
     // Folder objects that weren't read before and are there now
     let (mut still_unread, mut read_since): (Vec<&Unread>, Vec<(u32, &Unread)>) = (vec![], vec![]);
-    for u in base.iter().flat_map(|b| &b.unread) {
+    for u in &was_unread {
         let now = crate::model::parse_id(&u.id).and_then(|(letters, hash)| {
             let code = g.letters.0.iter().position(|l| l == letters)? as u8;
             Some(folder[g.folders.find(code, &hash)? as usize]).filter(|f| *f != NONE)
@@ -200,6 +232,7 @@ pub fn assemble(
             _ => still_unread.push(u),
         }
     }
+    let (run_folders, run_contents) = (std::mem::take(&mut g.folders).ids, std::mem::take(&mut g.contents).ids);
     let both = Both { base: &old, g: &g, known, folder };
 
     // ---- what the snapshots reach
@@ -212,7 +245,8 @@ pub fn assemble(
         }
         snapshots.first.push(snapshots.id.len() as u32);
     }
-    let mut is_reached = vec![false; both.len()];
+    let count_of_folders = both.len();
+    let mut is_reached = vec![false; count_of_folders];
     let mut open: Vec<u32> = snapshots.root.iter().copied().filter(|r| *r != NONE).collect();
     while let Some(f) = open.pop() {
         if !std::mem::replace(&mut is_reached[f as usize], true) {
@@ -221,20 +255,28 @@ pub fn assemble(
     }
 
     // ---- names: those in use, in order
-    let old_names = base.as_ref().map(|b| b.store.names()).transpose()?.unwrap_or_default();
+    let old_names = store.as_ref().map(Store::names).transpose()?.unwrap_or_default();
     let (names, name_of_old, name_of_new) = names(&old_names, &both, &is_reached, &root_parts);
-    drop(old_names);
+    drop((old_names, is_reached));
+    let folder_of_new = both.folder;
+    g.names = Default::default();
 
     // ---- where everything stands
-    let sub_name: Vec<u32> = old.sub_name.par_iter().map(|n| name_of_old[*n as usize]).chain(g.sub_name.par_iter().map(|n| name_of_new[*n as usize])).collect();
-    let sub_folder: Vec<u32> = old.sub_folder.par_iter().copied().chain(g.sub_folder.par_iter().map(|f| both.folder[*f as usize])).collect();
-    let first = old.sub_name.len() as u32;
-    let subs: Vec<u32> = old.subs.iter().copied().chain(g.subs.iter().skip(1).map(|s| s + first)).collect();
-    let graph = Folders { subs, sub_name, sub_folder, ..Default::default() };
+    let (old_subs, old_files, new_subs, new_files) = (old.sub_name.len(), old.file_name.len(), g.sub_name.len(), g.file_name.len());
+    let graph = Folders {
+        subs: old.subs.iter().copied().chain(g.subs.iter().skip(1).map(|s| s + old_subs as u32)).collect(),
+        sub_name: old.sub_name.par_iter().map(|n| name_of_old[*n as usize]).chain(g.sub_name.par_iter().map(|n| name_of_new[*n as usize])).collect(),
+        sub_folder: old.sub_folder.par_iter().copied().chain(g.sub_folder.par_iter().map(|f| folder_of_new[*f as usize])).collect(),
+        ..Default::default()
+    };
+    (old.subs, old.sub_name, old.sub_folder, g.sub_name) = Default::default();
     let (paths, mut places) = places(&graph, &snapshots, &sources, &names)?;
+    let hashed = Hashed::of(&names);
+    to.add(vec![of_names(&names)])?;
+    drop(names);
 
     // ---- new numbers: folder objects by the first place they stand at, file objects by the first folder they are in
-    let mut new_folder = vec![NONE; both.len()];
+    let mut new_folder = vec![NONE; count_of_folders];
     let mut order: Vec<u32> = vec![];
     for p in &places {
         if new_folder[p.folder as usize] == NONE {
@@ -250,9 +292,8 @@ pub fn assemble(
     out.subs.push(0);
     out.files.push(0);
     // Where each entry comes from, in the common order: the old entries first, then the new
-    let (old_subs, old_files) = (old.sub_name.len(), old.file_name.len());
     let mut sub_from: Vec<u32> = Vec::with_capacity(graph.sub_name.len());
-    let mut file_from: Vec<u32> = Vec::with_capacity(old_files + g.file_name.len());
+    let mut file_from: Vec<u32> = Vec::with_capacity(old_files + new_files);
     for f in &order {
         let n = *f as usize;
         let from = sub_from.len();
@@ -277,12 +318,20 @@ pub fn assemble(
     }
     out.sub_name = sub_from.par_iter().map(|e| graph.sub_name[*e as usize]).collect();
     out.sub_folder = sub_from.par_iter().map(|e| Some(graph.sub_folder[*e as usize]).filter(|f| *f != NONE).map_or(NONE, |f| new_folder[f as usize])).collect();
+    drop(graph);
     out.file_name = pick(&file_from, old_files, |e| name_of_old[old.file_name[e] as usize], |e| name_of_new[g.file_name[e] as usize]);
-    out.file_kind = pick(&file_from, old_files, |e| old.file_kind[e], |e| g.file_kind[e]);
-
+    drop((old, name_of_old, name_of_new));
+    g.file_name = vec![];
+    let kind = store.as_ref().map(|s| s.table("files")?.numbers::<UInt8Type>("kind", 0)).transpose()?.unwrap_or_default();
+    out.file_kind = pick(&file_from, old_files, |e| kind[e], |e| g.file_kind[e]);
+    drop(kind);
+    g.file_kind = vec![];
+    let object = store.as_ref().map(|s| s.u32s("files", "object")).transpose()?.unwrap_or_default();
+    out.file_object = pick(&file_from, old_files, |e| object[e], |e| content[g.file_object[e] as usize]);
+    drop(object);
+    g.file_object = vec![];
     let mut number = vec![NONE; known_contents + new_contents.len()];
     let mut objects: Vec<u32> = vec![];
-    out.file_object = pick(&file_from, old_files, |e| old.file_object[e], |e| content[g.file_object[e] as usize]);
     for o in &mut out.file_object {
         let slot = &mut number[*o as usize];
         if *slot == NONE {
@@ -291,65 +340,49 @@ pub fn assemble(
         }
         *o = *slot;
     }
-    drop((name_of_old, name_of_new, graph));
+    // From here on it is asked the other way round: where an entry went
+    let file_to = way_back(&file_from, old_files + new_files);
+    drop(file_from);
+    let sub_to = way_back(&sub_from, old_subs + new_subs);
+    drop(sub_from);
 
-    // What of the old entries is no longer needed by itself goes before the times come
-    let mut unread: Vec<Unread> = vec![];
-    let mut new_entry_of = EntryMap::new(&sub_from, &file_from, old_subs, old_files);
-    for u in still_unread {
-        if let Some(entry) = new_entry_of.sub(u.entry) {
-            unread.push(Unread { entry, ..u.clone() });
-        }
-    }
-    for (e, f) in g.sub_folder.iter().enumerate() {
-        if both.folder[*f as usize] == NONE
-            && let Some(entry) = new_entry_of.sub((old_subs + e) as u32)
-        {
-            let trouble = g.troubles.binary_search_by_key(&(e as u32), |t| t.0).ok().map(|i| g.troubles[i].clone());
-            let (_, cut_short, errors) = trouble.unwrap_or_default();
-            unread.push(Unread { entry, id: g.folder_text(*f), summary: g.summaries[e], cut_short, errors });
-        }
-    }
-    unread.sort_unstable_by_key(|u| u.entry);
-    let folder_of_new = both.folder;
-    let old_splits = base.as_ref().map(|b| b.store.splits()).transpose()?.unwrap_or_default();
-    drop(old);
-
-    // ---- times and what else kopia wrote about entries and folders
-    let mut oddities: Vec<Oddity> = vec![];
-    if let Some(b) = &base {
-        for o in Oddity::load(&b.store)? {
-            if let Some(entry) = new_entry_of.any(o.is_folder, o.entry) {
-                oddities.push(Oddity { entry, ..o });
-            }
-        }
-    }
-    for o in &g.oddities {
-        if let Some(entry) = new_entry_of.any(o.is_folder, o.entry + if o.is_folder { old_subs } else { old_files } as u32) {
-            oddities.push(Oddity { entry, ..o.clone() });
-        }
-    }
-    oddities.sort_by_key(|o| (o.is_folder, o.entry));
-    drop(new_entry_of);
-    let store = base.as_ref().map(|b| &b.store);
-    out.sub_time = times(store, "subfolders", &sub_from, old_subs, &g.sub_time)?;
-    out.file_time = times(store, "files", &file_from, old_files, &g.file_time)?;
-    let old_modes = store.map(|s| s.table("subfolders")?.numbers::<UInt8Type>("mode", 0)).transpose()?.unwrap_or_default();
-    out.sub_mode = pick(&sub_from, old_subs, |e| old_modes[e], |e| g.sub_mode[e]);
-    drop((sub_from, file_from, old_modes));
-
-    let (summaries, troubles) = summaries(store, &g, &order, &new_folder, &folder_of_new, known, &read_since)?;
+    // ---- files at paths, and the first dates only the current index knows
+    let without = rows(&out, &snapshots, paths.parent.len(), &places);
+    let mut earlier = match before.as_ref().or(store.as_ref()) {
+        Some(old) => earlier(old, &sources, &hashed, &paths, &without)?,
+        None => vec![],
+    };
+    drop(before);
+    let rows = without.dated(&earlier);
+    let more = other_spellings(&sources, &hashed, &paths, &rows);
+    let rows = rows.dated(&more);
+    drop(hashed);
+    // Of two dates for one row the second is the older
+    earlier.extend(more);
+    earlier.sort_unstable();
+    earlier.dedup_by_key(|e| e.0);
+    let mut grown = Grown {
+        folders: order.len(),
+        entries: out.sub_name.len() + out.file_name.len(),
+        pieces: 0,
+        dropped: count_of_folders - order.len(),
+        rows: rows.name.len(),
+        earlier: earlier.len(),
+    };
+    let mut about = About { first_posix: paths.first_posix, letters: g.letters.0.clone(), ..Default::default() };
+    let ready = Ready { paths, places, rows };
+    to.add(of_paths(&ready, &earlier))?;
+    drop((ready, earlier));
 
     // ---- what is stored
-    let entries = out.sub_name.len() + out.file_name.len();
     let is_split = |c: u32| {
-        let code = if (c as usize) < known_contents {
-            base.as_ref().map(|b| b.contents.ids.letters[c as usize])
-        } else {
-            new_contents.get(c as usize - known_contents).map(|n| g.contents.ids.letters[*n as usize])
+        let code = match (c as usize).checked_sub(known_contents) {
+            None => content_letters.get(c as usize),
+            Some(n) => new_contents.get(n).map(|n| &run_contents.letters[*n as usize]),
         };
-        code.is_some_and(|code| g.letters.get(code).starts_with('I'))
+        code.is_some_and(|code| g.letters.get(*code).starts_with('I'))
     };
+    let old_splits = store.as_ref().map(Store::splits).transpose()?.unwrap_or_default();
     let mut lists: Vec<(bool, u32, Vec<u32>)> = vec![];
     for i in 0..old_splits.object.len() {
         let is_folder = i >= old_splits.first_folder as usize;
@@ -359,6 +392,7 @@ pub fn assemble(
             lists.push((is_folder, now, old_splits.pieces(i).to_vec()));
         }
     }
+    drop(old_splits);
     for (is_folder, object, pieces) in &g.pieces {
         let at = if *is_folder { folder_of_new[*object as usize] } else { content[*object as usize] };
         let now = if at == NONE {
@@ -374,8 +408,8 @@ pub fn assemble(
     }
     let is_split_folder = |f: u32| {
         let code = match (f as usize).checked_sub(known) {
-            Some(n) => g.folders.ids.letters[g.read[n] as usize],
-            None => base.as_ref().map_or(0, |b| b.folders.ids.letters[f as usize]),
+            None => folder_letters[f as usize],
+            Some(n) => run_folders.letters[g.read[n] as usize],
         };
         g.letters.get(code).starts_with('I')
     };
@@ -402,7 +436,7 @@ pub fn assemble(
     }
 
     let common: Vec<u32> = objects.iter().chain(&pieces).copied().collect();
-    let old_size = store.map(|s| s.u64s("objects", "size")).transpose()?.unwrap_or_default();
+    let old_size = store.as_ref().map(|s| s.u64s("objects", "size")).transpose()?.unwrap_or_default();
     let new_size = |c: u32| new_contents.get(c as usize - known_contents).and_then(|n| g.size.get(*n as usize)).copied().unwrap_or(0);
     // An object may have been known only as a piece before, and then its size comes with the entry that has it now
     let mut size_of_known: AHashMap<u32, u64> = AHashMap::new();
@@ -414,7 +448,8 @@ pub fn assemble(
         .map(|c| if (*c as usize) < known_contents { old_size.get(*c as usize).copied().unwrap_or_else(|| size_of_known.get(c).copied().unwrap_or(0)) } else { new_size(*c) })
         .collect();
     drop(old_size);
-    let old_packed = match store {
+    g.size = vec![];
+    let old_packed = match &store {
         Some(s) => [s.u32s("objects", "packed")?, s.u32s("pieces", "packed")?].concat(),
         None => vec![],
     };
@@ -432,8 +467,8 @@ pub fn assemble(
             Some(n) => new_contents.get(n).and_then(|n| sizes.of_content.get(*n as usize)).copied().filter(|p| *p != NONE).unwrap_or(0),
         })
         .collect();
-    drop(old_packed);
-    let old_folder_packed = store.map(|s| s.u32s("folders", "packed")).transpose()?.unwrap_or_default();
+    drop((old_packed, common, content, content_letters));
+    let old_folder_packed = store.as_ref().map(|s| s.u32s("folders", "packed")).transpose()?.unwrap_or_default();
     let folder_packed: Vec<u32> = order
         .iter()
         .map(|f| match (*f as usize).checked_sub(known) {
@@ -442,64 +477,78 @@ pub fn assemble(
             Some(n) => sizes.of_folder.get(g.read[n] as usize).copied().filter(|p| *p != NONE).unwrap_or(0),
         })
         .collect();
-
-    let id_width = g.folders.ids.width.max(base.as_ref().map_or(0, Base::width)).max(1);
-    let gather_ids = |numbers: &[u32], known: usize, old: Option<&Ids>, new: &dyn Fn(usize) -> u32, of: &Ids| -> Ids {
-        let mut ids = Ids { width: id_width, hash: Vec::with_capacity(numbers.len() * id_width), letters: Vec::with_capacity(numbers.len()) };
-        for c in numbers {
-            let (letters, hash) = match (old, (*c as usize).checked_sub(known)) {
-                (Some(old), None) => old.parts(*c as usize),
-                (_, n) => of.parts(new(n.unwrap_or(0)) as usize),
-            };
-            ids.letters.push(letters);
-            ids.hash.extend_from_slice(hash);
-        }
-        ids
-    };
-    let known_ids = base.as_ref().map(|b| &b.contents.ids);
-    let object_ids = gather_ids(&objects, known_contents, known_ids, &|n| new_contents[n], &g.contents.ids);
-    let piece_ids = gather_ids(&pieces, known_contents, known_ids, &|n| new_contents[n], &g.contents.ids);
-    let folder_ids = gather_ids(&order, known, base.as_ref().map(|b| &b.folders.ids), &|n| g.read[n], &g.folders.ids);
-    let letters = g.letters.0.clone();
-    let dropped = known + g.read.len() - order.len();
-    drop((g, number, content, new_contents, common));
+    drop((old_folder_packed, sizes));
 
     let counted = count(&out, &snapshots, &splits, objects.len(), packed.len());
+    (grown.pieces, about.first_split_folder) = (splits.piece.len(), splits.first_folder);
     let contents = Contents { size: Sizes::new(size), packed, sources: Column::new(counted.sources), pairs: Column::new(counted.pairs), splits };
+    to.add(of_contents(&contents))?;
+    drop(contents);
 
-    // ---- files at paths, and the first dates only the current index knows
-    let without = rows(&out, &snapshots, paths.parent.len(), &places);
-    let mut earlier = match before.or(base.map(|b| b.store)) {
-        Some(store) => earlier(&Index::load(store, rules)?, &sources, &names, &paths, &without)?,
-        None => vec![],
-    };
-    let rows = without.dated(&earlier);
-    let more = other_spellings(&sources, &names, &paths, &rows);
-    let rows = rows.dated(&more);
-    // Of two dates for one row the second is the older
-    earlier.extend(more);
-    earlier.sort_unstable();
-    earlier.dedup_by_key(|e| e.0);
-    let grown = Grown { folders: order.len(), entries, pieces: contents.splits.piece.len(), dropped, rows: rows.name.len(), earlier: earlier.len() };
-    let facts = Facts {
-        names,
-        sources: keys,
-        snapshots,
-        folders: out,
-        summaries,
-        troubles,
-        oddities,
-        unread,
-        contents,
-        folder_packed,
-        folder_sources: counted.of_folder,
-        letters,
-        object_ids,
-        folder_ids,
-        piece_ids,
-        earlier,
-    };
-    Ok((facts, Ready { paths, places, rows }, grown))
+    // ---- ids, the new ones and then those of the current index
+    about.id_width = run_folders.width.max(store.as_ref().map_or(0, |s| s.manifest.id_width)).max(1);
+    let mut ids = Ids::with_room(about.id_width, objects.len() + pieces.len());
+    new_contents.iter().enumerate().for_each(|(n, c)| ids.put(number[known_contents + n], run_contents.parts(*c as usize)));
+    if let Some(store) = &store {
+        let first = store.table("object_ids")?.rows();
+        store.each_id("object_ids", |n, id| ids.put(number[n], id))?;
+        store.each_id("piece_ids", |n, id| ids.put(number[first + n], id))?;
+    }
+    to.add(vec![of_ids("object_ids", &ids, 0..objects.len()), of_ids("piece_ids", &ids, objects.len()..ids.len())])?;
+    drop((ids, number, new_contents, run_contents, objects, pieces));
+    let mut ids = Ids::with_room(about.id_width, order.len());
+    g.read.iter().enumerate().for_each(|(n, f)| ids.put(new_folder[known + n], run_folders.parts(*f as usize)));
+    if let Some(store) = &store {
+        store.each_id("folder_ids", |n, id| ids.put(new_folder[n], id))?;
+    }
+    to.add(vec![of_ids("folder_ids", &ids, 0..ids.len())])?;
+    drop(ids);
+
+    // ---- times and what else kopia wrote about entries and folders
+    let went = |to: &[u32], entry: usize| to.get(entry).copied().filter(|e| *e != NONE);
+    let mut unread: Vec<Unread> = still_unread.into_iter().filter_map(|u| went(&sub_to, u.entry as usize).map(|entry| Unread { entry, ..u.clone() })).collect();
+    for (e, f) in g.sub_folder.iter().enumerate() {
+        if folder_of_new[*f as usize] == NONE
+            && let Some(entry) = went(&sub_to, old_subs + e)
+        {
+            let trouble = g.troubles.binary_search_by_key(&(e as u32), |t| t.0).ok().map(|i| g.troubles[i].clone());
+            let (_, cut_short, errors) = trouble.unwrap_or_default();
+            unread.push(Unread { entry, id: run_folders.text(*f as usize, &g.letters.0), summary: g.summary(*f), cut_short, errors });
+        }
+    }
+    unread.sort_unstable_by_key(|u| u.entry);
+    let mut oddities: Vec<Oddity> = vec![];
+    for o in store.as_ref().map(Oddity::load).transpose()?.unwrap_or_default() {
+        if let Some(entry) = went(if o.is_folder { &sub_to } else { &file_to }, o.entry as usize) {
+            oddities.push(Oddity { entry, ..o });
+        }
+    }
+    for o in &g.oddities {
+        let (to, first) = if o.is_folder { (&sub_to, old_subs) } else { (&file_to, old_files) };
+        if let Some(entry) = went(to, first + o.entry as usize) {
+            oddities.push(Oddity { entry, ..o.clone() });
+        }
+    }
+    oddities.sort_by_key(|o| (o.is_folder, o.entry));
+    let (summaries, troubles) = summaries(store.as_ref(), &g, &order, &new_folder, &folder_of_new, known, &read_since)?;
+    g.summaries = vec![];
+
+    out.sub_mode = vec![0; out.sub_name.len()];
+    if let Some(store) = &store {
+        put(&mut out.sub_mode, &sub_to, 0, store.table("subfolders")?.numbers::<UInt8Type>("mode", 0)?.into_iter());
+    }
+    put(&mut out.sub_mode, &sub_to, old_subs, g.sub_mode.iter().copied());
+    out.sub_time = times(store.as_ref(), "subfolders", &sub_to, old_subs, std::mem::take(&mut g.sub_time), out.sub_name.len())?;
+    drop(sub_to);
+    out.file_time = times(store.as_ref(), "files", &file_to, old_files, std::mem::take(&mut g.file_time), out.file_name.len())?;
+    drop(file_to);
+
+    about.time_unit = common_unit(&[&out.sub_time, &out.file_time]);
+    let facts = Facts { folders: out, summaries, troubles, oddities, unread, folder_packed, folder_sources: counted.of_folder, ..Default::default() };
+    let mut last = of_folders(&facts, about.time_unit);
+    last.extend(of_snapshots(&keys, &snapshots));
+    to.add(last)?;
+    Ok(Assembled { writing: to, about, grown })
 }
 
 /// One column in the new order.
@@ -507,13 +556,31 @@ fn pick<T: Send>(from: &[u32], old: usize, of_old: impl Fn(usize) -> T + Sync, o
     from.par_iter().map(|e| if (*e as usize) < old { of_old(*e as usize) } else { of_new(*e as usize - old) }).collect()
 }
 
-fn times(store: Option<&Store>, table: &str, from: &[u32], old: usize, new: &[i64]) -> Result<Vec<i64>> {
-    let Some(store) = store else { return Ok(pick(from, 0, |_| NO_TIME, |e| new[e])) };
-    let seconds = store.table(table)?.numbers::<Int64Type>("seconds", NO_TIME)?;
-    let mut out = pick(from, old, |e| seconds[e], |e| new[e]);
-    drop(seconds);
-    let rest = store.table(table)?.numbers::<UInt32Type>("rest", 0)?;
-    out.par_iter_mut().zip(from).filter(|(_, e)| (**e as usize) < old).for_each(|(t, e)| *t = store.manifest.time(*t, rest[*e as usize]));
+/// Where each entry went, from where each one comes; [`NONE`] for those that are left behind.
+fn way_back(from: &[u32], count: usize) -> Vec<u32> {
+    let mut out = vec![NONE; count];
+    from.iter().enumerate().for_each(|(now, was)| out[*was as usize] = now as u32);
+    out
+}
+
+/// Puts the values of entries from number `first` on where these went.
+fn put<T>(out: &mut [T], to: &[u32], first: usize, values: impl Iterator<Item = T>) {
+    for (to, value) in to.iter().skip(first).zip(values).filter(|(to, _)| **to != NONE) {
+        out[*to as usize] = value;
+    }
+}
+
+/// The times of all entries. Those of the current index are never all held in the form they lie on disk.
+fn times(store: Option<&Store>, table: &str, to: &[u32], old: usize, new: Vec<i64>, count: usize) -> Result<Vec<i64>> {
+    let mut out = vec![NO_TIME; count];
+    if let Some(store) = store {
+        store.table(table)?.each_block(&["seconds", "rest"], |first, block| {
+            let (seconds, rest) = (numbers::<Int64Type>(block, "seconds")?, numbers::<UInt32Type>(block, "rest")?);
+            put(&mut out, to, first, seconds.values().iter().zip(rest.values()).map(|(s, r)| store.manifest.time(*s, *r)));
+            Ok(())
+        })?;
+    }
+    put(&mut out, to, old, new.into_iter());
     Ok(out)
 }
 
@@ -561,40 +628,6 @@ fn names(old: &Names, both: &Both, is_reached: &[bool], root_parts: &[u32]) -> (
     (out, of_old, of_new)
 }
 
-/// Where entries went. Only few are looked for, so the way back is made on the first question.
-struct EntryMap<'a> {
-    sub_from: &'a [u32],
-    file_from: &'a [u32],
-    subs: Option<Vec<u32>>,
-    files: Option<Vec<u32>>,
-    old: (usize, usize),
-}
-
-impl<'a> EntryMap<'a> {
-    fn new(sub_from: &'a [u32], file_from: &'a [u32], old_subs: usize, old_files: usize) -> Self {
-        EntryMap { sub_from, file_from, subs: None, files: None, old: (old_subs, old_files) }
-    }
-
-    fn way_back(from: &[u32], old: usize) -> Vec<u32> {
-        let mut out = vec![NONE; from.iter().max().map_or(0, |m| *m as usize + 1).max(old)];
-        from.iter().enumerate().for_each(|(now, was)| out[*was as usize] = now as u32);
-        out
-    }
-
-    fn sub(&mut self, entry: u32) -> Option<u32> {
-        let map = self.subs.get_or_insert_with(|| Self::way_back(self.sub_from, self.old.0));
-        map.get(entry as usize).copied().filter(|e| *e != NONE)
-    }
-
-    fn any(&mut self, is_folder: bool, entry: u32) -> Option<u32> {
-        if is_folder {
-            return self.sub(entry);
-        }
-        let map = self.files.get_or_insert_with(|| Self::way_back(self.file_from, self.old.1));
-        map.get(entry as usize).copied().filter(|e| *e != NONE)
-    }
-}
-
 type Troubles = Vec<(u32, String, String)>;
 
 /// A folder's summary stands in the entries that point at it, always the same. `read_since`: folder objects that were
@@ -624,20 +657,18 @@ fn summaries(
     }
     // Also for a folder object the index knew only as the root of a snapshot, which no entry describes
     let at = |f: u32| Some(f).filter(|f| *f != NONE).map(|f| new_folder[f as usize]).filter(|n| *n != NONE);
-    let mut note = |folder: u32, summary: &Summary, trouble: Option<(&String, &String)>| {
-        let Some(n) = at(folder) else { return };
-        if out[n as usize] == Summary::default() {
-            out[n as usize] = *summary;
+    let all = read_since.iter().map(|(folder, u)| (*folder, &u.summary)).chain(folder_of_new.iter().copied().zip(&g.summaries));
+    for (n, summary) in all.filter_map(|(folder, s)| at(folder).map(|n| (n as usize, s))) {
+        if out[n] == Summary::default() {
+            out[n] = *summary;
         }
-        if let Some((cut_short, errors)) = trouble.filter(|t| !t.0.is_empty() || !t.1.is_empty()) {
+    }
+    let of_run = g.troubles.iter().map(|(e, cut_short, errors)| (folder_of_new[g.sub_folder[*e as usize] as usize], cut_short, errors));
+    let all = read_since.iter().map(|(folder, u)| (*folder, &u.cut_short, &u.errors)).chain(of_run);
+    for (folder, cut_short, errors) in all.filter(|t| !t.1.is_empty() || !t.2.is_empty()) {
+        if let Some(n) = at(folder) {
             troubles.entry(n).or_insert_with(|| (cut_short.clone(), errors.clone()));
         }
-    };
-    read_since.iter().for_each(|(folder, u)| note(*folder, &u.summary, Some((&u.cut_short, &u.errors))));
-    let mut more = g.troubles.iter().peekable();
-    for (e, s) in g.summaries.iter().enumerate() {
-        let trouble = more.next_if(|t| t.0 as usize == e);
-        note(folder_of_new[g.sub_folder[e] as usize], s, trouble.map(|t| (&t.1, &t.2)));
     }
     let mut troubles: Troubles = troubles.into_iter().map(|(n, (a, b))| (n, a, b)).collect();
     troubles.sort_unstable();
@@ -742,9 +773,8 @@ impl Folders {
 
 /// The first date of files that stand in the index under several spellings, where the source doesn't tell case apart:
 /// a file, or a folder above it, that only changed its case is still the same file.
-fn other_spellings(sources: &[Source], names: &Names, paths: &Paths, rows: &Rows) -> Vec<(u32, i64)> {
-    let hasher = ahash::RandomState::with_seeds(5, 6, 7, 8);
-    let folded: Vec<u64> = (0..names.len() as u32).into_par_iter().map(|n| hasher.hash_one(names.folded(n))).collect();
+fn other_spellings(sources: &[Source], names: &Hashed, paths: &Paths, rows: &Rows) -> Vec<(u32, i64)> {
+    let folded = &names.folded;
     // Few names have a twin that differs only in case, and nothing else has to be looked at
     let mut sorted = folded.clone();
     sorted.par_sort_unstable();
@@ -772,7 +802,7 @@ fn other_spellings(sources: &[Source], names: &Names, paths: &Paths, rows: &Rows
         .flat_map_iter(|p| {
             let is_twin = has_twin[group[p] as usize];
             let files = rows.first_of[p] as usize..rows.first_of[p + 1] as usize;
-            let (group, twins, folded) = (group[p], &twins, &folded);
+            let (group, twins) = (group[p], &twins);
             files.filter_map(move |r| {
                 let (source, name) = (rows.source.get(r), folded[rows.name[r] as usize]);
                 let counts = !sources[source as usize].case_sensitive && (is_twin || twins.contains(&name));
@@ -785,59 +815,96 @@ fn other_spellings(sources: &[Source], names: &Names, paths: &Paths, rows: &Rows
     same.flat_map(|same| same.iter().filter(|f| f.3 > same[0].3).map(|f| (f.4, same[0].3))).collect()
 }
 
+/// Names as numbers: the same one for all that differ only in case, and one for each as it is written. Takes a fraction
+/// of what the names do.
+struct Hashed {
+    folded: Vec<u64>,
+    exact: Vec<u64>,
+}
+
+impl Hashed {
+    fn of(names: &Names) -> Self {
+        let hasher = ahash::RandomState::with_seeds(5, 6, 7, 8);
+        let all = || (0..names.len() as u32).into_par_iter();
+        Hashed { folded: all().map(|n| hasher.hash_one(names.folded(n))).collect(), exact: all().map(|n| hasher.hash_one(names.get(n))).collect() }
+    }
+}
+
 /// First dates from the current index that lie before every snapshot still there. The same file is the same path in the
 /// same source; where the source doesn't tell case apart, a folder or file that only changed its case is the same.
-fn earlier(old: &Index, sources: &[Source], names: &Names, paths: &Paths, rows: &Rows) -> Result<Vec<(u32, i64)>> {
-    let by_key: HashMap<&str, u32> = sources.iter().enumerate().map(|(i, s)| (s.key.as_str(), i as u32)).collect();
-    let source_of: Vec<u32> = old.sources.iter().map(|s| by_key.get(s.key.as_str()).copied().unwrap_or(NONE)).collect();
-    // Names compare by a number: the same one for all that differ only in case
-    let hasher = ahash::RandomState::with_seeds(5, 6, 7, 8);
-    let folded = |names: &Names| -> Vec<u64> { (0..names.len() as u32).into_par_iter().map(|n| hasher.hash_one(names.folded(n))).collect() };
-    let exact = |names: &Names| -> Vec<u64> { (0..names.len() as u32).into_par_iter().map(|n| hasher.hash_one(names.get(n))).collect() };
-    let (old_folded, new_folded, old_exact, new_exact) = (folded(&old.names), folded(names), exact(&old.names), exact(names));
-
-    let mut below: AHashMap<(u32, u64), Vec<u32>> = AHashMap::with_capacity(old.path_count());
-    let top = |is_posix: bool| if is_posix { NONE - 1 } else { NONE };
-    for p in 0..old.path_count() {
-        let above = match old.paths.parent[p] {
-            NONE => top(p as u32 >= old.paths.first_posix),
-            above => above,
-        };
-        below.entry((above, old_folded[old.paths.name[p] as usize])).or_default().push(p as u32);
+fn earlier(old: &Store, sources: &[Source], names: &Hashed, paths: &Paths, rows: &Rows) -> Result<Vec<(u32, i64)>> {
+    // Only what this needs of it, since the new index lies in memory beside it
+    let (old_names, old_paths, old_sources) = (Hashed::of(&old.names()?), old.paths()?, old.sources()?);
+    let (first_of, old_name) = (old.row_starts()?, old.u32s("rows", "name")?);
+    let (old_source, old_first, dates) = (old.column("rows", "source")?, old.column("rows", "first_seen")?, old.dates()?);
+    let (folders, files) = (old_paths.parent.len(), old_name.len());
+    let below = |values: &[u32], limit: usize| values.par_iter().all(|v| (*v as usize) < limit);
+    let is_whole = first_of.len() == folders + 1
+        && first_of.is_sorted()
+        && first_of[folders] as usize == files
+        && old_paths.name.len() == folders
+        && below(&old_paths.name, old_names.exact.len())
+        && below(&old_name, old_names.exact.len())
+        && old_source.len() == files
+        && old_first.len() == files
+        && old_source.max().is_none_or(|s| (s as usize) < old_sources.len())
+        && old_first.max().is_none_or(|d| (d as usize) < dates.len());
+    if !is_whole {
+        return Err(Error::Damaged("files point at something that isn't there".into()));
     }
-    // The old folders each new one is, and whether its whole path is written the same
-    let mut same: Vec<Vec<(u32, bool)>> = Vec::with_capacity(paths.parent.len());
+    let by_key: HashMap<&str, u32> = sources.iter().enumerate().map(|(i, s)| (s.key.as_str(), i as u32)).collect();
+    let source_of: Vec<u32> = old_sources.iter().map(|s| by_key.get(s.as_str()).copied().unwrap_or(NONE)).collect();
+
+    // The old folders by the folder above them and their name
+    let top = |is_posix: bool| if is_posix { NONE - 1 } else { NONE };
+    let mut known: Vec<(u32, u64, u32)> = (0..folders as u32)
+        .into_par_iter()
+        .map(|p| {
+            let above = match old_paths.parent[p as usize] {
+                NONE => top(p >= old_paths.first_posix),
+                above => above,
+            };
+            (above, old_names.folded[old_paths.name[p as usize] as usize], p)
+        })
+        .collect();
+    known.par_sort_unstable();
+    // Which old folders each new one is, one after another, and whether the whole path is written the same
+    let (mut first_same, mut same): (Vec<u32>, Vec<(u32, bool)>) = (vec![0], Vec::with_capacity(paths.parent.len()));
+    let mut found: Vec<(u32, bool)> = vec![];
     for p in 0..paths.parent.len() {
         let name = paths.name[p] as usize;
-        let above = match paths.parent[p] {
-            NONE => vec![(top(p as u32 >= paths.first_posix), true)],
-            above => same[above as usize].clone(),
+        let mut look = |above: u32, is_exact: bool| {
+            let wanted = (above, names.folded[name]);
+            let from = known.partition_point(|k| (k.0, k.1) < wanted);
+            let these = known[from..].iter().take_while(|k| (k.0, k.1) == wanted);
+            found.extend(these.map(|k| (k.2, is_exact && old_names.exact[old_paths.name[k.2 as usize] as usize] == names.exact[name])));
         };
-        let found = above
-            .into_iter()
-            .flat_map(|(above, is_exact)| below.get(&(above, new_folded[name])).into_iter().flatten().map(move |q| (*q, is_exact)))
-            .map(|(q, is_exact)| (q, is_exact && old_exact[old.paths.name[q as usize] as usize] == new_exact[name]))
-            .collect();
-        same.push(found);
+        match paths.parent[p] {
+            NONE => look(top(p as u32 >= paths.first_posix), true),
+            above => same[first_same[above as usize] as usize..first_same[above as usize + 1] as usize].iter().for_each(|(q, is_exact)| look(*q, *is_exact)),
+        }
+        same.append(&mut found);
+        first_same.push(same.len() as u32);
     }
-    drop(below);
+    drop(known);
 
-    let out: Vec<Vec<(u32, i64)>> = (0..paths.parent.len())
+    let out = (0..paths.parent.len())
         .into_par_iter()
         .with_min_len(256)
-        .map(|p| {
+        .flat_map_iter(|p| {
             let files = rows.first_of[p] as usize..rows.first_of[p + 1] as usize;
-            if files.is_empty() || same[p].is_empty() {
+            let same = &same[first_same[p] as usize..first_same[p + 1] as usize];
+            if files.is_empty() || same.is_empty() {
                 return vec![];
             }
             // Source, name without its case, name as written (0 when a folder above is written differently), date
             let mut known: Vec<(u32, u64, u64, i64)> = vec![];
-            for (q, is_exact) in &same[p] {
-                for r in old.files_in(*q) {
-                    let source = source_of[old.rows.source.get(r) as usize];
+            for (q, is_exact) in same {
+                for r in first_of[*q as usize] as usize..first_of[*q as usize + 1] as usize {
+                    let source = source_of[old_source.get(r) as usize];
                     if source != NONE {
-                        let name = old.rows.name[r] as usize;
-                        known.push((source, old_folded[name], if *is_exact { old_exact[name] } else { 0 }, old.first_seen(r)));
+                        let name = old_name[r] as usize;
+                        known.push((source, old_names.folded[name], if *is_exact { old_names.exact[name] } else { 0 }, dates[old_first.get(r) as usize]));
                     }
                 }
             }
@@ -845,13 +912,13 @@ fn earlier(old: &Index, sources: &[Source], names: &Names, paths: &Paths, rows: 
             files
                 .filter_map(|r| {
                     let (source, name) = (rows.source.get(r), rows.name[r] as usize);
-                    let from = known.partition_point(|k| (k.0, k.1) < (source, new_folded[name]));
-                    let is_same = |k: &&(u32, u64, u64, i64)| !sources[source as usize].case_sensitive || k.2 == new_exact[name];
-                    let first = known[from..].iter().take_while(|k| (k.0, k.1) == (source, new_folded[name])).filter(is_same).map(|k| k.3).min()?;
+                    let from = known.partition_point(|k| (k.0, k.1) < (source, names.folded[name]));
+                    let is_same = |k: &&(u32, u64, u64, i64)| !sources[source as usize].case_sensitive || k.2 == names.exact[name];
+                    let first = known[from..].iter().take_while(|k| (k.0, k.1) == (source, names.folded[name])).filter(is_same).map(|k| k.3).min()?;
                     (first < rows.dates[rows.first_seen.get(r) as usize]).then_some((r as u32, first))
                 })
                 .collect()
         })
         .collect();
-    Ok(out.concat())
+    Ok(out)
 }

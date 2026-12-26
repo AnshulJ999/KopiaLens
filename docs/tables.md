@@ -33,6 +33,8 @@ Right-click any column header for these choices:
 - **Width:** **Fill the width** stretches the columns across the window. **Fit to contents** keeps each column as wide as its contents.
 - **Reset this table** puts the whole table back as it was.
 
+To put every table back at once, use **Reset all tables…** in **Settings → Appearance**. A backup of your settings is made first.
+
 To set the alignment every table starts from, use **Table alignment** in **Settings → Appearance**. A table's own alignment, and then a column's, win over it.
 
 ## How times read

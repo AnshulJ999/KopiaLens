@@ -310,6 +310,8 @@ fn launch(app: &Shared, repo: &Repo, is_full: bool, trigger: &str) -> Value {
     }
     let mut command = run::command_behind(&program, &args);
     command.env("KOPIALENS_DATA_DIR", &app.own.data).env("KOPIALENS_CONFIG_DIR", &app.own.config).env("KOPIALENS_INDEX_TRIGGER", trigger);
+    // A run lives for seconds and needs more memory than anything else here, so what it frees goes back at once
+    command.env("MIMALLOC_PURGE_DELAY", "0");
     command.env_remove("KOPIALENS_STAND_IN").stdout(Stdio::piped()).stderr(Stdio::null());
     // The key goes in where no other program can see it
     let key = vault.as_text();

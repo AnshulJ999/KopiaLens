@@ -8,22 +8,20 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use arrow_array::Array;
 use arrow_array::types::{Int64Type, UInt8Type, UInt32Type, UInt64Type};
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::column::{Column, NONE, Sizes, starts};
 use crate::error::{Error, Result};
-use crate::model::{Contents, Facts, Folders, Ids, NO_TIME, Oddity, Paths, Place, Rows, SUMMARY, Several, Snapshots, Splits, Summary, Unread};
+use crate::model::{Contents, Ids, NO_TIME, Oddity, Paths, Place, Rows, SUMMARY, Several, Snapshots, Splits, Summary, Unread};
 use crate::table::copy_moved;
-use crate::table::{Key, Table, Written, copy, write};
+use crate::table::{Key, Table, copy};
 use crate::text::Names;
 use crate::versions;
 
 pub const FORMAT: u32 = 3;
 pub(crate) const MANIFEST: &str = "manifest.json";
-const SECOND: i64 = 1_000_000_000;
+pub(crate) const SECOND: i64 = 1_000_000_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Manifest {
@@ -130,7 +128,7 @@ impl Store {
             return Err(Error::Damaged("versions belong to files that aren't there".into()));
         }
         Ok(Rows {
-            first_of: self.starts("paths", "files")?,
+            first_of: self.row_starts()?,
             name: self.u32s("rows", "name")?,
             source: self.column("rows", "source")?,
             object: self.u32s("rows", "object")?,
@@ -140,8 +138,17 @@ impl Store {
             versions: self.column("rows", "versions")?,
             several: Several::new(count, several, contents, vec![]),
             there: vec![],
-            dates: self.table("dates")?.numbers::<Int64Type>("date", 0)?,
+            dates: self.dates()?,
         })
+    }
+
+    /// Where each path's files begin among the rows.
+    pub fn row_starts(&self) -> Result<Vec<u32>> {
+        self.starts("paths", "files")
+    }
+
+    pub fn dates(&self) -> Result<Vec<i64>> {
+        self.table("dates")?.numbers::<Int64Type>("date", 0)
     }
 
     pub fn contents(&self) -> Result<Contents> {
@@ -194,22 +201,6 @@ impl Store {
         Ok((0..path.len()).map(|i| Place { path: path[i], source: source[i], newest: newest[i], oldest: oldest[i], folder: folder[i] }).collect())
     }
 
-    /// The folder objects' lists without the times, which only the panels need.
-    pub fn folders(&self) -> Result<Folders> {
-        Ok(Folders {
-            subs: self.starts("folders", "subs")?,
-            files: self.starts("folders", "files")?,
-            sub_name: self.u32s("subfolders", "name")?,
-            sub_folder: self.table("subfolders")?.numbers::<UInt32Type>("folder", NONE)?,
-            sub_mode: vec![],
-            sub_time: vec![],
-            file_name: self.u32s("files", "name")?,
-            file_object: self.u32s("files", "object")?,
-            file_kind: self.table("files")?.numbers::<UInt8Type>("kind", 0)?,
-            file_time: vec![],
-        })
-    }
-
     pub fn sub_starts(&self) -> Result<Vec<u32>> {
         self.starts("folders", "subs")
     }
@@ -219,61 +210,22 @@ impl Store {
     }
 
     pub fn ids(&self, table: &str) -> Result<Ids> {
-        let t = self.table(table)?;
-        let width = self.manifest.id_width;
-        let parts = t.scan(&["hash", "letters"], |b| {
-            let hash = crate::table::fixed(b, "hash")?;
-            let letters = crate::table::numbers::<UInt8Type>(b, "letters")?;
-            if hash.value_length() as usize != width {
-                return Err(Error::Damaged("ids of another length".into()));
-            }
-            Ok(((0..hash.len()).flat_map(|i| hash.value(i).iter().copied()).collect::<Vec<u8>>(), letters.values().to_vec()))
-        })?;
-        let mut ids = Ids { width, ..Default::default() };
-        for (hash, letters) in parts {
-            ids.hash.extend(hash);
-            ids.letters.extend(letters);
-        }
+        let mut ids = Ids::with_room(self.manifest.id_width, self.table(table)?.rows());
+        self.each_id(table, |n, id| ids.put(n as u32, id))?;
         Ok(ids)
     }
-}
 
-/// Everything that follows from the facts.
-pub struct Ready {
-    pub paths: Paths,
-    pub places: Vec<Place>,
-    pub rows: Rows,
-}
-
-// Seconds and the rest stand apart: many times are whole seconds, and the rest doesn't pack at all
-fn seconds(time: i64) -> i64 {
-    if time == NO_TIME { NO_TIME } else { time.div_euclid(SECOND) }
-}
-
-fn rest(time: i64, unit: u32) -> u32 {
-    if time == NO_TIME { 0 } else { time.rem_euclid(SECOND) as u32 / unit }
-}
-
-/// How many each one has, from where each begins.
-fn count<'a>(name: &'static str, starts: &'a [u32]) -> Written<'a> {
-    Written::u32s(name, |i| starts[i + 1] - starts[i])
-}
-
-fn summaries<'a>(of: impl Fn(usize) -> Summary + Copy + Send + Sync + 'a) -> impl Iterator<Item = Written<'a>> {
-    SUMMARY.into_iter().map(move |(name, field)| Written::i64s(name, move |i| *field(&mut of(i))))
-}
-
-fn ids(ids: &Ids) -> Vec<Written<'_>> {
-    vec![Written::ids("hash", &ids.hash, ids.width), Written::u8s("letters", |i| ids.letters[i])]
-}
-
-/// Windows counts in steps of 100 ns, other systems in single ones.
-fn common_unit(times: &[&[i64]]) -> u32 {
-    fn divisor(a: u32, b: u32) -> u32 {
-        if b == 0 { a } else { divisor(b, a % b) }
+    /// Calls `each` with the number, the letters, and the hash of every id of a table.
+    pub fn each_id(&self, table: &str, mut each: impl FnMut(usize, (u8, &[u8]))) -> Result<()> {
+        self.table(table)?.each_block(&["hash", "letters"], |first, block| {
+            let (hash, letters) = (crate::table::fixed(block, "hash")?, crate::table::numbers::<UInt8Type>(block, "letters")?);
+            if hash.value_length() as usize != self.manifest.id_width {
+                return Err(Error::Damaged("ids of another length".into()));
+            }
+            letters.values().iter().enumerate().for_each(|(i, l)| each(first + i, (*l, hash.value(i))));
+            Ok(())
+        })
     }
-    let all = times.iter().flat_map(|t| t.iter()).filter(|t| **t != NO_TIME);
-    all.fold(0, |unit, t| if unit == 1 { 1 } else { divisor(t.rem_euclid(SECOND) as u32, unit) }).max(1)
 }
 
 impl Manifest {
@@ -283,157 +235,7 @@ impl Manifest {
     }
 }
 
-/// Writes a whole index beside the current one and then points the manifest at it.
-pub fn save(folder: &Path, facts: &Facts, ready: &Ready, key: Option<&Key>, made_from: serde_json::Value) -> Result<Manifest> {
-    let generation = versions::next(folder);
-    let pool = folder.join("tables");
-    std::fs::create_dir_all(&pool).map_err(|e| Error::file(&pool, e))?;
-
-    let objects = facts.contents.size.len();
-    let (f, c, r) = (&facts.folders, &facts.contents, &ready.rows);
-    let time_unit = common_unit(&[&f.sub_time, &f.file_time]);
-    let several = r.several.rows();
-    let mut of_folders = vec![count("subs", &f.subs), count("files", &f.files)];
-    of_folders.extend(summaries(|i| facts.summaries[i]));
-    of_folders.extend([Written::u32s("packed", |i| facts.folder_packed[i]), Written::u32s("sources", |i| facts.folder_sources[i])]);
-    let mut of_unread = vec![Written::u32s("entry", |i| facts.unread[i].entry), Written::texts("id", |i| &facts.unread[i].id)];
-    of_unread.extend(summaries(|i| facts.unread[i].summary));
-    of_unread.extend([Written::texts("incomplete", |i| &facts.unread[i].cut_short), Written::texts("errors", |i| &facts.unread[i].errors)]);
-    let tables: Vec<(&str, usize, Vec<Written>)> = vec![
-        ("names", facts.names.len(), vec![Written::texts("name", |i| facts.names.get(i as u32))]),
-        ("sources", facts.sources.len(), vec![Written::texts("source", |i| &facts.sources[i]), count("snapshots", &facts.snapshots.first)]),
-        (
-            "snapshots",
-            facts.snapshots.id.len(),
-            vec![Written::texts("id", |i| &facts.snapshots.id[i]), Written::i64s("start", |i| facts.snapshots.start[i]), Written::u32s("root", |i| facts.snapshots.root[i])],
-        ),
-        ("folders", f.len(), of_folders),
-        (
-            "folder_troubles",
-            facts.troubles.len(),
-            vec![Written::u32s("folder", |i| facts.troubles[i].0), Written::texts("incomplete", |i| &facts.troubles[i].1), Written::texts("errors", |i| &facts.troubles[i].2)],
-        ),
-        (
-            "oddities",
-            facts.oddities.len(),
-            vec![
-                Written::u8s("is_folder", |i| facts.oddities[i].is_folder as u8),
-                Written::u32s("entry", |i| facts.oddities[i].entry),
-                Written::texts("text", |i| &facts.oddities[i].text),
-            ],
-        ),
-        ("unread", facts.unread.len(), of_unread),
-        (
-            "subfolders",
-            f.sub_name.len(),
-            vec![
-                Written::u32s("name", |i| f.sub_name[i]),
-                Written::u32s("folder", |i| f.sub_folder[i]),
-                Written::u8s("mode", |i| f.sub_mode[i]),
-                Written::i64s("seconds", |i| seconds(f.sub_time[i])),
-                Written::u32s("rest", move |i| rest(f.sub_time[i], time_unit)),
-            ],
-        ),
-        (
-            "files",
-            f.file_name.len(),
-            vec![
-                Written::u32s("name", |i| f.file_name[i]),
-                Written::u32s("object", |i| f.file_object[i]),
-                Written::u8s("kind", |i| f.file_kind[i]),
-                Written::i64s("seconds", |i| seconds(f.file_time[i])),
-                Written::u32s("rest", move |i| rest(f.file_time[i], time_unit)),
-            ],
-        ),
-        (
-            "objects",
-            objects,
-            vec![
-                Written::u64s("size", |i| c.size.get(i)),
-                Written::u32s("packed", |i| c.packed[i]),
-                Written::u32s("sources", |i| c.sources.get(i)),
-                Written::u32s("pairs", |i| c.pairs.get(i)),
-            ],
-        ),
-        (
-            "pieces",
-            c.packed.len() - objects,
-            vec![
-                Written::u32s("packed", move |i| c.packed[objects + i]),
-                Written::u32s("sources", move |i| c.sources.get(objects + i)),
-                Written::u32s("pairs", move |i| c.pairs.get(objects + i)),
-            ],
-        ),
-        ("splits", c.splits.object.len(), vec![Written::u32s("object", |i| c.splits.object[i]), count("pieces", &c.splits.first)]),
-        ("split_pieces", c.splits.piece.len(), vec![Written::u32s("content", |i| c.splits.piece[i])]),
-        ("object_ids", facts.object_ids.len(), ids(&facts.object_ids)),
-        ("folder_ids", facts.folder_ids.len(), ids(&facts.folder_ids)),
-        ("piece_ids", facts.piece_ids.len(), ids(&facts.piece_ids)),
-        ("earlier", facts.earlier.len(), vec![Written::u32s("row", |i| facts.earlier[i].0), Written::i64s("date", |i| facts.earlier[i].1)]),
-        (
-            "paths",
-            ready.paths.parent.len(),
-            vec![
-                Written::u32s("parent", |i| ready.paths.parent[i]),
-                Written::u32s("name", |i| ready.paths.name[i]),
-                Written::u32s("end", |i| ready.paths.end[i]),
-                count("files", &r.first_of),
-            ],
-        ),
-        (
-            "places",
-            ready.places.len(),
-            vec![
-                Written::u32s("path", |i| ready.places[i].path),
-                Written::u16s("source", |i| ready.places[i].source as u16),
-                Written::u32s("newest", |i| ready.places[i].newest),
-                Written::u32s("oldest", |i| ready.places[i].oldest),
-                Written::u32s("folder", |i| ready.places[i].folder),
-            ],
-        ),
-        (
-            "rows",
-            r.name.len(),
-            vec![
-                Written::u32s("name", |i| r.name[i]),
-                Written::u32s("source", |i| r.source.get(i)),
-                Written::u32s("object", |i| r.object[i]),
-                Written::u8s("latest", |i| r.latest[i]),
-                Written::u32s("first_seen", |i| r.first_seen.get(i)),
-                Written::u32s("last_seen", |i| r.last_seen.get(i)),
-                Written::u32s("versions", |i| r.versions.get(i)),
-                Written::u32s("there", |i| r.there[i]),
-            ],
-        ),
-        ("several", several.len(), vec![Written::u32s("row", |i| several[i]), Written::u32s("object", |i| r.several.object[i]), Written::u32s("there", |i| r.several.there[i])]),
-        ("dates", r.dates.len(), vec![Written::i64s("date", |i| r.dates[i])]),
-    ];
-    let written: Vec<Result<(String, Vec<String>)>> = tables
-        .into_par_iter()
-        .with_max_len(1)
-        .map(|(name, rows, columns)| {
-            let file = format!("{name}-{generation}.parquet");
-            write(&pool.join(&file), rows, &columns, key)?;
-            Ok((name.to_owned(), vec![format!("tables/{file}")]))
-        })
-        .collect();
-    let manifest = Manifest {
-        format: FORMAT,
-        generation,
-        encrypted: key.is_some(),
-        tables: written.into_iter().collect::<Result<_>>()?,
-        first_posix: ready.paths.first_posix,
-        first_split_folder: c.splits.first_folder,
-        letters: facts.letters.clone(),
-        id_width: facts.object_ids.width.max(facts.folder_ids.width).max(1),
-        time_unit,
-        made_from,
-    };
-    publish(folder, &manifest)?;
-    Ok(manifest)
-}
-
-fn publish(folder: &Path, manifest: &Manifest) -> Result<()> {
+pub(crate) fn publish(folder: &Path, manifest: &Manifest) -> Result<()> {
     versions::write(&folder.join(MANIFEST), &serde_json::to_vec_pretty(manifest)?)
 }
 

@@ -15,11 +15,11 @@ Deleting snapshots and sources needs the **Full Access** permission ([Permission
    - **Reclaimable**: the space the whole set gives back. KopiaLens works out the exact figure for the set, which is often more than the snapshots' own figures added up.
    - **Pinned** and **Kept by retention**: restore points you chose to keep. Deleting removes them, and their pins with them.
    - **Snapshots deleted**: the list, newest first.
-   - **Biggest files**: the largest files the delete gives back. **Fast (approx)** lists the files these snapshots added, some of which other snapshots still hold. **Precise** lists only what really frees. The first precise list can take a minute.
+   - **Biggest files**: the largest files the delete gives back. **Fast (approx)** lists the files these snapshots added, some of which other snapshots still hold. **Precise** lists only what really frees.
 4. Select **Dry run**. Kopia checks the delete without changing anything.
 5. Select **Delete** and confirm.
 
-When no analysis exists yet, the reclaimable figure adds up each snapshot's own number, and the panel says so. Select **Analyze** in the Snapshots tab for the exact figure.
+Snapshots newer than the index aren't counted yet, and the panel says so. Update the index to see what they free.
 
 ## Delete a source
 

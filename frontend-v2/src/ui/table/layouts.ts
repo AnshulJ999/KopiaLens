@@ -54,13 +54,35 @@ export const layoutNow = (table: string): SavedLayout => layoutIn(queryClient.ge
 
 const saving = new Map<string, ReturnType<typeof setTimeout>>();
 
-/** Back to how the table comes. */
-export function resetLayout(table: string): void {
-  const name = nameOf(table);
+const saveFresh = (name: string) => api.post("/api/settings/table", { id: name, config: FRESH });
+function showFresh(name: string): void {
   clearTimeout(saving.get(name));
   keep(name, FRESH);
   windows.postMessage({ name, layout: FRESH });
-  api.post("/api/settings/table", { id: name, config: FRESH }).catch(notifyFailure);
+}
+
+/** Back to how the table comes. */
+export function resetLayout(table: string): void {
+  showFresh(nameOf(table));
+  saveFresh(nameOf(table)).catch(notifyFailure);
+}
+
+const tablesIn = (all: Layouts | undefined): string[] =>
+  [...new Set([...Object.keys(all ?? {}).filter((key) => key.startsWith(nameOf(""))).map((key) => key.slice(nameOf("").length)), ...HAVE_CLASSIC])];
+
+/** The tables somebody changed anything about, here or in the classic page. */
+export function useArranged(): string[] {
+  const { data } = useQuery(layoutsQuery);
+  const isChoice = ([part, value]: [string, unknown]) => part !== "version" && part !== "fresh" && value !== undefined && (typeof value !== "object" || value === null || Object.keys(value).length > 0);
+  return tablesIn(data).filter((table) => Object.entries(layoutIn(data, table)).some(isChoice));
+}
+
+/** Several tables back to how they come. They only change on screen once every one is saved. */
+export async function resetLayouts(tables: readonly string[]): Promise<void> {
+  const names = tables.map(nameOf);
+  for (const name of names) clearTimeout(saving.get(name));
+  await Promise.all(names.map(saveFresh));
+  names.forEach(showFresh);
 }
 
 function changeLayout(table: string, part: Partial<SavedLayout>): void {
@@ -96,8 +118,7 @@ export interface OwnTimes { table: string; column: string; name: string; as: Tim
 /** Every column, of all tables, that writes its times its own way. */
 export function useOwnTimes(): OwnTimes[] {
   const { data } = useQuery(layoutsQuery);
-  const own = Object.keys(data ?? {}).filter((key) => key.startsWith(nameOf(""))).map((key) => key.slice(nameOf("").length));
-  return [...new Set([...own, ...HAVE_CLASSIC])].flatMap((table) => {
+  return tablesIn(data).flatMap((table) => {
     const { times = {}, timeNames } = layoutIn(data, table);
     return Object.entries(times).map(([column, as]) => ({ table, column, name: timeNames?.[column] ?? column, as }));
   });

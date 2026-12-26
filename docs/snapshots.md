@@ -25,14 +25,11 @@ Pick **All sources** or one source in the list at the top left. KopiaLens rememb
 
 Reclaimable counts each snapshot on its own. Deleting two snapshots often frees more than their two numbers added up, because data they share comes back only when both go. The delete panel works out the real total for the snapshots you select.
 
-## Churn and Reclaimable need Analyze
+## Churn and Reclaimable come from the index
 
-The **Churn (new)** and **Reclaimable** columns stay empty until they are worked out.
+KopiaLens works out **Churn (new)** and **Reclaimable** each time you open the list. With **All sources** selected, the list is sorted by Reclaimable, so the snapshots that free the most come first.
 
-- With one source selected, select **Analyze** to work them out for that source.
-- With **All sources** selected, **Analyze** works them out for every source. The list is then sorted by Reclaimable, so the snapshots that free the most come first.
-
-**Numbers from the last run** means the figures belong to the previous index run. Select **Analyze** to bring them up to date.
+A snapshot that is newer than the index has no figures yet, and the list says **Numbers from the last run**. The next index run adds them.
 
 For a repository reached through a kopia server, the space columns don't show: KopiaLens has no index for it ([Browse-only](glossary.md#browse-only)).
 

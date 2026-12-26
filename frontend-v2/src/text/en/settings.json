@@ -37,6 +37,10 @@
   "searchBoxes": { "two": "Header and Search tab", "one": "Header only" },
   "mountHost": "The host folder mapped to {{folder}} in the container. Mount paths are shown as this folder.",
   "tabOrder": { "reset": "Reset to default", "done": "Tab order reset" },
+  "tables": {
+    "button": "Reset all tables…", "none": "No table was changed.", "ask": "Reset all tables?", "confirm": "Reset tables", "done": "Tables reset",
+    "what": "Columns, widths, and sorting go back to the defaults. A backup of your settings is made first, so you can undo this under Config."
+  },
   "groups": {
     "app": "App", "data": "Data", "access": "Access", "more": "More",
     "indexCopies": "Index backups", "refresh": "Refresh", "indexing": "Indexing"
@@ -126,7 +130,7 @@
     "number_style": "Numbers", "byte_units": "Sizes", "date_style": "Dates", "clock": "Times", "time_format": "Times", "header_search_only": "Search boxes", "search_dedupe_by": "Dedupe in Search merges",
     "ask_snapshot_now": "Snapshot now", "snapshot_progress": "Snapshot now's progress", "page_address": "Address follows the page", "folder_picker": "Folder picker", "mount_dir": "Snapshot mount folder", "mount_host_path": "Mount folder on the host",
     "theme": "Theme", "density": "Density", "density_pct": "Density: text", "density_space": "Density: spacing", "font": "Font", "file_icons": "File and folder icons", "sort_arrows": "Sort arrows in table headers", "tab_order": "Tab order",
-    "table_align": "Table alignment", "panel_layout": "Detail panel layout", "hide_overdue": "Hide overdue badges", "docs_view": "Documentation opens as", "policy_layout": "Policy editor layout", "policy_leave": "Leaving a policy with unsaved changes",
+    "table_align": "Table alignment", "table_layouts": "Table layouts", "panel_layout": "Detail panel layout", "hide_overdue": "Hide overdue badges", "docs_view": "Documentation opens as", "policy_layout": "Policy editor layout", "policy_leave": "Leaving a policy with unsaved changes",
     "repo_labels": "Repo labels", "repo_status": "Repository status", "repo_chip_click": "Clicking a repository's status", "logo": "Logo", "retention_chips": "Retention chips", "retention_chip_color": "Chip colour", "show_pro_badge": "Pro badge",
     "autostart": "Start at logon", "desktop_signin": "Sign in automatically", "tray_click": "Clicking the tray icon", "tray_double_click": "Double-clicking the tray icon", "tray_icon": "Tray icon", "notifications": "Notifications",
     "index_mode": "Kopia indexing", "index_time": "Run at", "index_interval": "Every", "index_min_gap": "After opening, at most every", "index_pause": "Pause indexing", "dashboard_mode": "Dashboard numbers", "full_rebuild": "Full rebuild", "index_keep_versions": "Keep older versions",
@@ -154,6 +158,7 @@
     "file_icons": "Shown before names in Tree, Search, Churn, Excluded and the panels.",
     "sort_arrows": "With \"Sorted column only\", hovering a header still shows its arrow.",
     "tab_order": "Drag a tab to move it. Your order is saved.",
+    "table_layouts": "The columns, widths, and sorting you changed, in every table.",
     "table_align": "Every table starts here. A table's … menu (Table layout…) or a right-click on a column header changes one table or column.",
     "panel_layout": "Applies to the file and folder detail panels. Classic shows every section in order; Tabbed keeps the summary cards on screen and groups the rest under Overview / Storage / Versions / Actions.",
     "hide_overdue": "The Dashboard's Next snapshot column stops marking backups that didn't start on time.",

@@ -2,6 +2,7 @@
 //! can be a night behind.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -107,8 +108,9 @@ pub struct Listings {
     known: Mutex<HashMap<String, (Instant, Arc<Listing>)>>,
     /// One listing at a time per repository: a start brings many first questions at once.
     turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    /// Repositories something has changed in, whose list has to be read before the next answer.
-    changed: Mutex<HashSet<String>>,
+    /// Repositories whose list has to be read before the next answer, with the number of the newest change in them.
+    changed: Mutex<HashMap<String, u64>>,
+    changes: AtomicU64,
     failed: Mutex<HashMap<String, String>>,
     /// Snapshots by ids that kopia's list doesn't have any more, while a page can still show them.
     former: Mutex<HashMap<String, HashMap<String, Moment>>>,
@@ -142,9 +144,15 @@ impl Listings {
         }
         of_repo.extend(gone);
     }
+
     /// The next question asks kopia again.
     pub fn forget(&self, repo: &str) {
-        self.changed.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned());
+        let number = self.changes.fetch_add(1, Ordering::Relaxed);
+        self.changed.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), number);
+    }
+
+    fn change(&self, repo: &str) -> Option<u64> {
+        self.changed.lock().unwrap_or_else(PoisonError::into_inner).get(repo).copied()
     }
 
     /// The list in memory, however old. Never starts kopia.
@@ -163,7 +171,7 @@ impl Listings {
 
     /// What is known, and whether kopia should be asked again behind it.
     pub fn get(&self, kopia: &Kopia, repo: &Repo) -> Result<(Arc<Listing>, bool), Refusal> {
-        let has_changed = || self.changed.lock().unwrap_or_else(PoisonError::into_inner).contains(&repo.id);
+        let has_changed = || self.change(&repo.id).is_some();
         let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|(at, l)| (l.clone(), !repo.demo && at.elapsed() >= FRESH));
         if let Some(found) = known().filter(|_| !has_changed()) {
             return Ok(found);
@@ -175,7 +183,7 @@ impl Listings {
             if let Some(found) = known().filter(|_| !has_changed()) {
                 return Ok(found);
             }
-            match self.read(kopia, repo) {
+            match self.read_in_turn(kopia, repo) {
                 Ok(listing) => Ok((listing, false)),
                 // An old list that is true is better than none
                 Err(e) => known().map(|(l, _)| (l, false)).ok_or(e),
@@ -183,9 +191,16 @@ impl Listings {
         })
     }
 
-    /// Asks kopia. A failure never replaces a list that was read before.
+    /// Asks kopia, once whoever asks already has its answer: of two at a time, the older one could come in last. A
+    /// failure never replaces a list that was read before.
     pub fn read(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
-        self.changed.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
+        let turn = self.turn(&repo.id);
+        let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        self.read_in_turn(kopia, repo)
+    }
+
+    fn read_in_turn(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
+        let change = self.change(&repo.id);
         let read = || {
             let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
             if reply.rc != 0 {
@@ -197,7 +212,7 @@ impl Listings {
         };
         let answer = read();
         let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
-        match answer {
+        let out = match answer {
             Ok(listing) => {
                 failed.remove(&repo.id);
                 let listing = Arc::new(listing);
@@ -213,7 +228,14 @@ impl Listings {
                 }
                 Err(e)
             }
+        };
+        // Only now, or somebody else would get the old list while this one was being read. A change that came meanwhile
+        // has a number of its own and stays.
+        let mut changed = self.changed.lock().unwrap_or_else(PoisonError::into_inner);
+        if changed.get(&repo.id).copied() == change {
+            changed.remove(&repo.id);
         }
+        out
     }
 }
 

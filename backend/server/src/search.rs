@@ -400,8 +400,8 @@ struct FolderLine {
     excl: u64,
     sources: u32,
     source: Option<String>,
-    /// These take longer to work out, so the page asks for them row by row.
     physical: Option<u64>,
+    /// What is missing, the page asks for row by row: the first two for a very large folder, and the versions.
     physical_all: Option<u64>,
     freeable: Option<u64>,
     folder_versions: Option<u64>,
@@ -420,9 +420,9 @@ fn folder_line(index: &Index, g: &Group) -> FolderLine {
         excl: 0,
         sources: g.sources,
         source: g.source.map(|s| index.sources[s].key.clone()),
-        physical: None,
-        physical_all: None,
-        freeable: None,
+        physical: Some(g.packed),
+        physical_all: g.stored,
+        freeable: g.freed,
         folder_versions: None,
     }
 }
@@ -463,11 +463,6 @@ struct FolderInList {
     stored_all_versions: Option<u64>,
     frees_all_versions: Option<u64>,
     versions: Option<u64>,
-    /// The line stands for only some of the folder's files.
-    #[serde(skip)]
-    is_part: bool,
-    #[serde(skip)]
-    packed: u64,
     #[serde(skip)]
     first: i64,
     #[serde(skip)]
@@ -495,7 +490,7 @@ impl Line {
         }
     }
 
-    /// The value it is placed by. A folder is placed by its files' own sizes added up until its exact ones are known.
+    /// The value it is placed by.
     fn value(&self, sort: Sort) -> Option<Place<'_>> {
         Some(match self {
             Line::File(f) => match sort {
@@ -513,15 +508,15 @@ impl Line {
             },
             Line::Folder(f) => match sort {
                 Sort::Size => Place::Number(f.size),
-                Sort::Physical => Place::Number(f.packed),
+                Sort::Physical => Place::Number(f.physical?),
                 Sort::Path => Place::Text(&f.full_path),
                 Sort::Name => Place::Text(&f.name),
                 Sort::Source => Place::Text(f.source.as_deref()?),
                 Sort::LastSeen => Place::Moment(f.last),
                 Sort::FirstSeen => Place::Moment(f.first),
-                // Until its own is worked out, a folder stands where its files' sizes put it, or last
-                Sort::Stored | Sort::Freed if f.is_part => Place::Number(f.packed),
-                Sort::Stored | Sort::Freed | Sort::Versions | Sort::Extension | Sort::Latest => return None,
+                Sort::Stored => Place::Number(f.stored_all_versions?),
+                Sort::Freed => Place::Number(f.frees_all_versions?),
+                Sort::Versions | Sort::Extension | Sort::Latest => return None,
             },
         })
     }
@@ -558,9 +553,13 @@ pub async fn mixed(app: Shared, asked: Asked) -> Answer {
     let question = question?;
     filter.deleted_only = question.filter.deleted_only;
     let descending = q.text_or("dir", "desc") != "asc";
-    asks.wanted.by = if question.sort == "size" { By::Size } else { By::Packed };
+    asks.wanted.by = match question.sort.as_str() {
+        "size" => By::Size,
+        "stored" => By::Stored,
+        "frees" => By::Freed,
+        _ => By::Packed,
+    };
     asks.wanted.descending = descending;
-    let narrowed = !filter.text.is_empty() || filter.sources.is_some() || !filter.extensions.is_empty() || !filter.without_extensions.is_empty() || filter.deleted_only;
 
     let (lines, total, folders) = app
         .ask(&repo, move |index, stop| {
@@ -582,18 +581,16 @@ pub async fn mixed(app: Shared, asked: Asked) -> Answer {
                     full_path: l.folder,
                     loose: l.loose,
                     size: l.logical,
-                    physical: None,
+                    physical: l.physical,
                     files: l.files,
                     deleted_files: l.deleted_files,
                     last_seen: l.last_seen,
                     first_seen: l.first_seen,
                     sources: l.sources,
                     source: l.source,
-                    stored_all_versions: None,
-                    frees_all_versions: None,
+                    stored_all_versions: l.physical_all,
+                    frees_all_versions: l.freeable,
                     versions: None,
-                    is_part: narrowed || l.loose,
-                    packed: l.phys,
                     first: index.rows.dates[g.sum.first_seen as usize],
                     last: index.rows.dates[g.sum.last_seen as usize],
                 })
