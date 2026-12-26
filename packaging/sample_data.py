@@ -3,8 +3,9 @@
     python packaging/sample_data.py --server <kopialens-server> --out <file.zip> [--files 50000]
 
 The repository comes from the generator in ``app/core/sampledata.py``, and the server makes its index. The file is
-uploaded once, to a release of its own; its address and its SHA-256 stand in ``backend/server/src/sample.rs``. It has to be
-made again only when the format of the index changes: the server refuses one of another format.
+published once, on kopialens.com under /downloads, with a number in its name; its address and its SHA-256 stand in
+``backend/server/src/sample.rs``. It has to be made again only when the format of the index changes: the server refuses one of
+another format. The new one gets the next number, and the old one stays for the versions that ask for it.
 """
 import argparse
 import datetime as dt

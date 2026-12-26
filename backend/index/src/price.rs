@@ -65,7 +65,7 @@ pub fn contents_of<'a>(index: &'a Index, object: &'a u32) -> Option<&'a [u32]> {
     }
 }
 
-fn pair(object: u32, source: u32) -> u64 {
+pub fn pair(object: u32, source: u32) -> u64 {
     (object as u64) << 32 | source as u64
 }
 
@@ -77,11 +77,15 @@ fn object_in(pair: u64) -> u32 {
 type Use = (u32, u32, u32);
 
 /// Prices any number of (source, object) pairs. `kept`: contents that stay needed, sorted.
-fn price(index: &Index, mut pairs: Vec<u64>, kept: &[u32]) -> Price {
-    pairs.par_sort_unstable();
-    pairs.dedup();
+pub fn price(index: &Index, mut pairs: Vec<u64>, kept: &[u32]) -> Price {
     let splits = &index.contents.splits;
     let split_files = &splits.object[..splits.first_folder as usize];
+    // Going through every split file only pays off for many
+    if pairs.len() < split_files.len() {
+        return price_few(index, pairs, kept);
+    }
+    pairs.par_sort_unstable();
+    pairs.dedup();
     let is_kept = |c: u32| !kept.is_empty() && kept.binary_search(&c).is_ok();
 
     // Every use of a piece: (content, source, object)
@@ -165,6 +169,29 @@ fn price(index: &Index, mut pairs: Vec<u64>, kept: &[u32]) -> Price {
         })
         .reduce(Price::default, Price::join);
     out = out.join(whole).join(pieces);
+    out
+}
+
+/// The same, looking up each object's pieces by themselves.
+fn price_few(index: &Index, mut pairs: Vec<u64>, kept: &[u32]) -> Price {
+    pairs.sort_unstable();
+    pairs.dedup();
+    let mut out = Price::default();
+    let mut uses: Vec<Use> = Vec::with_capacity(pairs.len());
+    for same in pairs.chunk_by(|a, b| object_in(*a) == object_in(*b)) {
+        let object = object_in(same[0]);
+        out.objects += 1;
+        match contents_of(index, &object) {
+            None => out.unknown += 1,
+            Some(pieces) => same.iter().for_each(|p| uses.extend(pieces.iter().map(|c| (*c, *p as u32, object)))),
+        }
+    }
+    uses.sort_unstable();
+    uses.dedup();
+    for same in uses.chunk_by(|a, b| a.0 == b.0) {
+        let sources = same.chunk_by(|a, b| a.1 == b.1).count() as u32;
+        out.count(index, same[0].0, sources, same.len() as u32, kept.binary_search(&same[0].0).is_ok());
+    }
     out
 }
 
