@@ -459,6 +459,8 @@ fn tell_others(app: &Shared, job: &Arc<Job>) {
     let what = if job.kind.name == "policy_write" { job.then() } else { job.kind.name.to_owned() };
     if DELETES.contains(&what.as_str()) {
         app.forget_listing(&repo.id);
+        // Only after that, or the list from before the delete would be taken for a new one
+        crate::returned::note(app, repo, job.took_away());
         // A sample's delete was only played, so there is nothing to catch up with
         if !repo.demo && app.stand_in.is_none() {
             crate::scheduler::request(app, &repo.id, None, "delete");

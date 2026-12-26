@@ -7704,9 +7704,9 @@ export interface components {
             kind: "recovered";
             alerted?: boolean;
         };
-        /** @description Damaged indexes that were replaced by a backup copy. */
+        /** @description Damaged indexes that were replaced by a backup copy, and snapshots that came back after a delete. */
         IndexNotices: {
-            notices: components["schemas"]["IndexNotice"][];
+            notices: (components["schemas"]["IndexNotice"] | components["schemas"]["SnapshotsBack"])[];
         };
         /** @description What the indexing panel shows, in one place. */
         IndexPanelProgress: {
@@ -10027,6 +10027,14 @@ export interface components {
             analyzing: boolean;
             all_sources?: boolean;
         };
+        /** @description Snapshots a delete had replaced or taken away, and that kopia lists again. Only the Rust server sends these. */
+        SnapshotsBack: {
+            id: string;
+            repo: string;
+            /** @enum {string} */
+            kind: "files-back" | "snapshots-back";
+            snapshots: string[];
+        };
         SnapshotsReclaim: {
             reclaim: number;
             reclaim_gb: number;
@@ -10814,6 +10822,7 @@ export type SnapshotDiff = components['schemas']['SnapshotDiff'];
 export type SnapshotEntry = components['schemas']['SnapshotEntry'];
 export type SnapshotFolder = components['schemas']['SnapshotFolder'];
 export type Snapshots = components['schemas']['Snapshots'];
+export type SnapshotsBack = components['schemas']['SnapshotsBack'];
 export type SnapshotsReclaim = components['schemas']['SnapshotsReclaim'];
 export type SourceFacts = components['schemas']['SourceFacts'];
 export type SourceImpact = components['schemas']['SourceImpact'];

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,11 +17,12 @@ use kopialens_state::vault::{Level, Lines};
 use regex_lite::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::listing::{Moment, Snapshot};
+use crate::listing::{Listing, Moment, Snapshot};
 use crate::not_restored::{End, IN_HISTORY, NotRestored, Restore};
 use crate::policies::Write;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
+use crate::returned::Gone;
 use crate::run::{self, From, Running};
 use crate::{App, Shared, cut_off, fresh, kopia, playback};
 
@@ -88,12 +89,14 @@ impl Kind {
     }
 
     /// What another change of the same repository says it waits for.
-    fn waited_for(&self) -> &'static str {
+    fn waited_for(&self, by_a_delete: bool) -> &'static str {
         match self.name {
             "maintenance" => "maintenance",
             "move_history" => "the merge",
             "encryption_level" => "the encryption change",
-            _ => "the other delete",
+            "snapshot_pin" => "the pin",
+            _ if by_a_delete => "the other delete",
+            _ => "the delete",
         }
     }
 }
@@ -187,6 +190,8 @@ struct Now {
     removed_nothing: bool,
     /// Snapshots it named that weren't there any more.
     already_gone: usize,
+    /// What it replaced or took away.
+    took_away: Gone,
 }
 
 impl Default for Now {
@@ -218,6 +223,7 @@ impl Default for Now {
             says_changed: false,
             removed_nothing: false,
             already_gone: 0,
+            took_away: vec![],
         }
     }
 }
@@ -234,6 +240,8 @@ impl Now {
 
 pub struct Job {
     pub id: String,
+    /// Its place in the queue: changes wait for those with a smaller one.
+    number: AtomicU64,
     pub kind: &'static Kind,
     pub repo: Repo,
     label: String,
@@ -274,6 +282,7 @@ impl Job {
         let shown = lines[lines.len().saturating_sub(IN_MEMORY)..].iter().map(|l| if TIMED.is_match(l) { l.clone() } else { format!("--:--:-- {l}") }).collect();
         Some(Arc::new(Job {
             id: word("job_id"),
+            number: AtomicU64::new(0),
             kind: Kind::named(&word("kind"))?,
             repo: if word("kind") == "encryption_level" { Repo::everything() } else { app.repo(&word("repo")).ok()? },
             label: word("label"),
@@ -336,6 +345,11 @@ impl Job {
         self.changes && self.repo.id == repo
     }
 
+    /// Whether kopia writes snapshots anew for it. Two such at a time don't see each other: both would leave theirs.
+    fn rewrites(&self) -> bool {
+        self.kind.name == "snapshot_pin" && !self.dry || self.changes && !matches!(self.kind.name, "maintenance" | "encryption_level")
+    }
+
     pub fn state(&self) -> State {
         self.now().state
     }
@@ -347,6 +361,11 @@ impl Job {
 
     pub fn log(&self) -> &Path {
         &self.log
+    }
+
+    /// What it replaced or took away, once.
+    pub fn took_away(&self) -> Gone {
+        std::mem::take(&mut self.now().took_away)
     }
 
     /// The kind of the delete after the policies, or nothing.
@@ -455,6 +474,10 @@ pub type Refused = String;
 #[derive(Default)]
 pub struct Jobs {
     all: Mutex<Vec<Arc<Job>>>,
+    /// How many places in the queue were given out. The next one is taken while `all` is held.
+    numbers: AtomicU64,
+    /// Changes that aren't jobs, each with its place and its repository.
+    tickets: Mutex<Vec<(u64, String)>>,
     /// One writer of the history at a time.
     history: Mutex<()>,
     /// When the server began to end.
@@ -464,7 +487,56 @@ pub struct Jobs {
 /// What a job's last lines tell about it once it is over, for those that act on it.
 pub type Afterwards = fn(&Shared, &Arc<Job>);
 
+/// The turn of a change that isn't a job, such as a new description. Later changes wait until it is dropped.
+pub struct Ticket {
+    app: Shared,
+    number: u64,
+}
+
+impl Ticket {
+    /// Waits for the changes before it, or gives up after a while.
+    pub fn take(app: &Shared, repo: &str) -> Option<Ticket> {
+        const PATIENCE: Duration = Duration::from_secs(60);
+        let ticket = {
+            let _all = app.jobs.all();
+            let number = app.jobs.next_number();
+            app.jobs.tickets().push((number, repo.to_owned()));
+            Ticket { app: app.clone(), number }
+        };
+        let until = Instant::now() + PATIENCE;
+        while app.jobs.before(repo, ticket.number, false, true).is_some() {
+            if Instant::now() > until {
+                return None;
+            }
+            std::thread::sleep(TURN);
+        }
+        Some(ticket)
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        self.app.jobs.tickets().retain(|(number, _)| *number != self.number);
+    }
+}
+
 impl Jobs {
+    fn next_number(&self) -> u64 {
+        self.numbers.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn tickets(&self) -> std::sync::MutexGuard<'_, Vec<(u64, String)>> {
+        self.tickets.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What stands before a place in a repository's queue, in words. `only_rewriting`: only what writes snapshots anew.
+    fn before(&self, repo: &str, number: u64, by_a_delete: bool, only_rewriting: bool) -> Option<&'static str> {
+        let counts = |j: &Job| j.rewrites() || j.changes && !only_rewriting;
+        let is_before = |j: &&Arc<Job>| j.repo.id == repo && j.number.load(Ordering::Relaxed) < number && counts(j) && j.is_running();
+        let job = self.all().iter().find(is_before).map(|j| j.kind.waited_for(by_a_delete));
+        job.or_else(|| self.tickets().iter().any(|(n, r)| *n < number && r == repo).then_some("the new description"))
+    }
+
     /// The logs that are being written now.
     pub fn open_logs(&self) -> Vec<PathBuf> {
         self.all().iter().filter(|j| j.is_running()).map(|j| j.log.clone()).collect()
@@ -524,7 +596,7 @@ impl Jobs {
             return Err("nothing to run for this job".into());
         }
         let changes = (order.kind.changes || order.also_deletes) && !order.dry;
-        let named = if changes { named_snapshots(app, &order) } else { HashMap::new() };
+        let named = if order.dry { HashMap::new() } else { named_snapshots(app, &order) };
         let folder = app.own.data.join("logs").join("jobs");
         let id = random::hex(6);
         let time = TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y%m%d_%H%M%S").to_string();
@@ -539,6 +611,7 @@ impl Jobs {
         let job = Arc::new(Job {
             log: folder.join(format!("job_{}_repo{}_{time}_{id}.log", order.kind.name, order.repo.id)),
             id,
+            number: AtomicU64::new(0),
             changes,
             kind: order.kind,
             repo: order.repo,
@@ -564,6 +637,7 @@ impl Jobs {
             {
                 return Err(format!("{} is already running.", other.label_of_kind()));
             }
+            job.number.store(self.next_number(), Ordering::Relaxed);
             all.push(job.clone());
         }
         if !job.dry {
@@ -710,10 +784,12 @@ pub fn kopia_logs(log: &Path) -> Vec<PathBuf> {
 
 /// The snapshots a kopia command changes or deletes, by their ids.
 fn snapshot_ids(args: &[String]) -> Vec<&String> {
-    match args.iter().position(|a| a == "delete").filter(|at| *at > 0 && args[at - 1] == "snapshot") {
-        Some(at) => args[at + 1..].iter().filter(|a| a.bytes().all(|b| b.is_ascii_alphanumeric())).collect(),
-        None => args.windows(2).filter(|w| w[0] == "--manifest-id").map(|w| &w[1]).collect(),
-    }
+    let Some(at) = args.windows(2).position(|w| w[0] == "snapshot" && matches!(&*w[1], "delete" | "pin")) else {
+        return args.windows(2).filter(|w| w[0] == "--manifest-id").map(|w| &w[1]).collect();
+    };
+    // The name of a pin can look like an id
+    let is_name = |before: &String| matches!(before.as_str(), "--add" | "--remove");
+    args[at + 1..].windows(2).filter(|w| !is_name(&w[0]) && w[1].bytes().all(|b| b.is_ascii_alphanumeric())).map(|w| &w[1]).collect()
 }
 
 fn all_snapshot_ids(steps: &[Step]) -> HashSet<String> {
@@ -736,17 +812,18 @@ fn indexed_snapshots(app: &App, repo: &str, ids: HashSet<String>, handle: &tokio
     handle.block_on(app.ask(repo, find)).unwrap_or_default()
 }
 
-/// What a job has to wait for, in words.
+/// What a job has to wait for, in words. A pin only waits for what writes snapshots anew: maintenance can take hours, and
+/// an index run reads what is there.
 fn obstacle(app: &App, job: &Job) -> Option<String> {
-    let before = app.jobs.all().iter().take_while(|j| j.id != job.id).find(|j| j.is_changing(&job.repo.id) && j.is_running()).map(|j| j.kind.waited_for());
-    before.or_else(|| app.passes.is_running(&job.repo.id).then_some("indexing")).map(|what| format!("Waiting for {what} to finish"))
+    let before = app.jobs.before(&job.repo.id, job.number.load(Ordering::Relaxed), job.kind.is_delete(), !job.changes);
+    before.or_else(|| (job.changes && app.passes.is_running(&job.repo.id)).then_some("indexing")).map(|what| format!("Waiting for {what} to finish"))
 }
 
 /// Waits until a job may begin. Its steps, with a line about what changed since the preview; `None` when it was stopped
 /// first.
 fn in_turn(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, named: &HashMap<String, Moment>, handle: &tokio::runtime::Handle) -> Result<Option<(Vec<Step>, String)>, String> {
     let mut has_waited = false;
-    if job.changes && job.kind.name != "encryption_level" {
+    if (job.changes || job.rewrites()) && job.kind.name != "encryption_level" {
         while let Some(why) = obstacle(app, job) {
             job.now().progress = why;
             has_waited = true;
@@ -771,7 +848,35 @@ fn in_turn(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, named: &HashMap<Strin
             return Err(format!("Nothing was changed: this repository's permissions are \"{}\" now.", mode.label()));
         }
     }
-    if job.changes && !job.repo.demo { with_new_ids(app, job, steps, named, handle).map(Some) } else { Ok(Some((steps, String::new()))) }
+    if (job.changes || job.rewrites()) && !job.repo.demo { with_new_ids(app, job, steps, named, handle).map(Some) } else { Ok(Some((steps, String::new()))) }
+}
+
+/// The id each snapshot has now, by the one it had.
+type NewIds = HashMap<String, Option<String>>;
+
+/// The ids snapshots have now, by the ones they had; `None` for those that aren't there any more. kopia is asked for its
+/// list, which comes with them.
+fn ids_now(app: &App, repo: &Repo, wanted: HashSet<String>, named: &HashMap<String, Moment>, handle: &tokio::runtime::Handle) -> Result<(NewIds, Arc<Listing>), Refusal> {
+    let listing = app.listings.read(&app.kopia, repo)?;
+    let known: HashSet<&str> = listing.sources.iter().flat_map(|(_, all)| all).map(|s| s.id.as_str()).collect();
+    let lost: HashSet<String> = wanted.iter().filter(|id| !known.contains(id.as_str()) && !named.contains_key(*id)).cloned().collect();
+    let indexed = if lost.is_empty() { HashMap::new() } else { indexed_snapshots(app, &repo.id, lost, handle) };
+    let of_moment = |m: &Moment| {
+        let all = listing.get(&m.source).unwrap_or_default().iter().filter(|s| s.started == Some(m.started) && m.end.as_ref().is_none_or(|end| *end == s.end));
+        if let [one] = all.collect::<Vec<_>>()[..] { Some(one.id.clone()) } else { None }
+    };
+    let now = wanted.into_iter().map(|id| {
+        let new = if known.contains(id.as_str()) { Some(id.clone()) } else { named.get(&id).or_else(|| indexed.get(&id)).and_then(of_moment) };
+        (id, new)
+    });
+    Ok((now.collect(), listing.clone()))
+}
+
+/// The id a snapshot has now, if it is still there. A page can show a list from before a delete.
+pub fn id_now(app: &App, repo: &Repo, id: &str, handle: &tokio::runtime::Handle) -> Result<Option<String>, Refusal> {
+    let wanted = HashSet::from([id.to_owned()]);
+    let named = app.listings.moments(&repo.id, &wanted);
+    Ok(ids_now(app, repo, wanted, &named, handle)?.0.remove(id).flatten())
 }
 
 /// Whether kopia's id of an object is a folder's.
@@ -797,23 +902,14 @@ fn with_new_ids(app: &App, job: &Job, steps: Vec<Step>, named: &HashMap<String, 
         return Ok((steps, String::new()));
     }
     let failed = |e: Refusal| format!("Nothing was changed: kopia couldn't read the snapshots again. {}", e.sentence());
-    let listing = app.listings.read(&app.kopia, &job.repo).map_err(failed)?;
+    let (now, listing) = ids_now(app, &job.repo, wanted, named, handle).map_err(failed)?;
     let known: HashMap<&str, (&str, &Snapshot)> = listing.sources.iter().flat_map(|(source, all)| all.iter().map(move |s| (s.id.as_str(), (source.as_str(), s)))).collect();
-    let lost: HashSet<String> = wanted.iter().filter(|id| !known.contains_key(id.as_str()) && !named.contains_key(*id)).cloned().collect();
-    let indexed = if lost.is_empty() { HashMap::new() } else { indexed_snapshots(app, &job.repo.id, lost, handle) };
-    // `None`: it isn't there any more. One id kopia doesn't know would keep it from deleting any of the others.
-    let now: HashMap<&str, Option<&str>> = wanted
-        .iter()
-        .map(|id| {
-            let of_moment = |m: &Moment| {
-                let all = listing.get(&m.source).unwrap_or_default().iter().filter(|s| s.started == Some(m.started) && m.end.as_ref().is_none_or(|end| *end == s.end));
-                if let [one] = all.collect::<Vec<_>>()[..] { Some(one.id.as_str()) } else { None }
-            };
-            let is_here = known.contains_key(id.as_str());
-            (id.as_str(), if is_here { Some(id.as_str()) } else { named.get(id).or_else(|| indexed.get(id)).and_then(of_moment) })
-        })
-        .collect();
-    job.now().already_gone = now.values().filter(|n| n.is_none()).count();
+    // One id kopia doesn't know would keep it from changing any of the others
+    let gone = now.values().filter(|n| n.is_none()).count();
+    if !job.changes && gone == now.len() {
+        return Err(format!("Nothing was changed: the {} there any more.", if gone == 1 { "snapshot isn't" } else { "snapshots aren't" }));
+    }
+    job.now().already_gone = gone;
     let mut out = vec![];
     for step in steps {
         match step {
@@ -821,7 +917,7 @@ fn with_new_ids(app: &App, job: &Job, steps: Vec<Step>, named: &HashMap<String, 
             other => out.push(other),
         }
     }
-    let (renamed, gone) = (now.iter().filter(|(id, new)| new.is_some_and(|n| n != **id)).count(), job.now().already_gone);
+    let renamed = now.iter().filter(|(id, new)| new.as_ref().is_some_and(|n| n != *id)).count();
     let notes = [(renamed, "got a new id since the preview"), (gone, if gone == 1 { "was already gone" } else { "were already gone" })];
     let notes = notes.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{} {what}.", crate::starting::counted(*n, "snapshot")));
     Ok((out, notes.collect::<Vec<_>>().join(" ")))
@@ -829,8 +925,8 @@ fn with_new_ids(app: &App, job: &Job, steps: Vec<Step>, named: &HashMap<String, 
 
 /// One command with the ids of now. A folder has another content once a file in it is gone, so it is looked up again in
 /// the snapshots that changed, and then there can be several commands.
-fn renewed(app: &App, job: &Job, args: Vec<String>, now: &HashMap<&str, Option<&str>>, known: &HashMap<&str, (&str, &Snapshot)>) -> Result<Vec<Step>, Refusal> {
-    let ids: Vec<(String, String)> = snapshot_ids(&args).into_iter().filter_map(|id| Some((id.clone(), now.get(id.as_str()).copied().flatten()?.to_owned()))).collect();
+fn renewed(app: &App, job: &Job, args: Vec<String>, now: &NewIds, known: &HashMap<&str, (&str, &Snapshot)>) -> Result<Vec<Step>, Refusal> {
+    let ids: Vec<(String, String)> = snapshot_ids(&args).into_iter().filter_map(|id| Some((id.clone(), now.get(id)?.clone()?))).collect();
     if ids.is_empty() {
         return Ok(vec![Step::Gone]);
     }
@@ -901,7 +997,11 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
             log.line(&format!("--- command {}/{count} ---", i + 1));
         }
         let is_removal = matches!(step, Step::Kopia(_) | Step::Gone) && job.changes;
-        (job.now().says_unchanged, job.now().says_changed) = (matches!(step, Step::Gone), false);
+        let before = {
+            let mut now = job.now();
+            (now.says_unchanged, now.says_changed) = (matches!(step, Step::Gone), false);
+            now.took_away.len()
+        };
         let (code, complaint) = match step {
             Step::Kopia(args) => run_kopia(app, job, &args, i + 1, &mut log, handle),
             Step::SavePolicy(write) => save_policy(app, job, write, &mut log, handle),
@@ -926,6 +1026,8 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
         removals += usize::from(is_removal);
         in_vain += usize::from(is_removal && now.says_unchanged && !now.says_changed);
         if code != 0 {
+            // kopia saves what a command did only when all of it went well
+            now.took_away.truncate(before);
             failed += usize::from(is_removal);
             now.errors += 1;
             now.code = Some(code);
@@ -952,7 +1054,6 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
         note_freed(app, job, &mut log);
     }
     let mut now = job.now();
-    // kopia saves what a command did only when all of it went well
     let has_deleted_nothing = job.kind.is_delete() && failed > 0 && failed == removals;
     now.state = if job.is_stopping() {
         State::Stopped
@@ -1481,6 +1582,7 @@ fn take_line(app: &App, job: &Job, from: From, line: &str, log: &mut Option<Line
         let mut now = job.now();
         now.says_unchanged |= line.trim() == "No changes.";
         now.says_changed |= line.contains("Fixed and committed ") && !line.contains("committed 0 ");
+        now.took_away.extend(crate::returned::in_line(&line));
     }
 }
 

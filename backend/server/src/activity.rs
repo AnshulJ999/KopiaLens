@@ -85,19 +85,24 @@ pub async fn end_pause(app: Shared, asked: Asked) -> Answer {
     set_pause(&app, &asked.caller().actor, None, None)
 }
 
-// ---- notices about a damaged index
+// ---- notices about a damaged index, and about snapshots that came back
 
 fn notices(app: &App) -> Vec<Value> {
     app.own.vault.read_json(&app.own.data.join("index_notices.json")).and_then(|n| n.as_array().cloned()).unwrap_or_default()
 }
 
 pub async fn list_notices(app: Shared, _: Asked) -> Answer {
-    let open: Vec<Value> = notices(&app).into_iter().filter(|n| !truth(&n["dismissed"])).collect();
+    let mut open: Vec<Value> = notices(&app).into_iter().filter(|n| !truth(&n["dismissed"])).collect();
+    open.extend(crate::returned::notices(&app));
     sent(json!({"notices": open}))
 }
 
 pub async fn dismiss(app: Shared, asked: Asked) -> Answer {
-    let (id, mut all) = (asked.part("notice_id"), notices(&app));
+    let id = asked.part("notice_id");
+    if crate::returned::dismiss(&app, &id) {
+        return sent(json!({"ok": true}));
+    }
+    let mut all = notices(&app);
     for notice in all.iter_mut().filter(|n| n["id"] == id.as_str()) {
         notice["dismissed"] = json!(true);
     }
