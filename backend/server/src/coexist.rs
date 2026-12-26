@@ -244,8 +244,10 @@ fn scan(ours: &[u32]) -> Look {
             // By its parent: the kopia of KopiaUI is often the one on the PATH, too
             let parent = program.parent().and_then(|p| system.process(p)).map(name).unwrap_or_default();
             let exe = program.exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            // Scoop and Chocolatey put a small program in front of kopia, which starts the real one
+            let is_behind_ours = program.parent().is_some_and(|p| ours.contains(&p.as_u32()));
             let app = match () {
-                () if ours.contains(&id.as_u32()) => "kopialens",
+                () if is_behind_ours || ours.contains(&id.as_u32()) => "kopialens",
                 () if is_kopiaui(&parent) => "kopiaui",
                 () if parent.contains("blinkdisk") || exe.contains("blinkdisk") => "blinkdisk",
                 () => "kopia",
