@@ -810,7 +810,8 @@ fn with_new_ids(app: &App, job: &Job, steps: Vec<Step>, named: &HashMap<String, 
             other => out.push(other),
         }
     }
-    let notes = [(now.iter().filter(|(id, new)| new.is_some_and(|n| n != **id)).count(), "got a new id since the preview"), (job.now().already_gone, "went since the preview")];
+    let (renamed, gone) = (now.iter().filter(|(id, new)| new.is_some_and(|n| n != **id)).count(), job.now().already_gone);
+    let notes = [(renamed, "got a new id since the preview"), (gone, if gone == 1 { "was already gone" } else { "were already gone" })];
     let notes = notes.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{} {what}.", crate::starting::counted(*n, "snapshot")));
     Ok((out, notes.collect::<Vec<_>>().join(" ")))
 }
@@ -945,7 +946,9 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
     now.state = if job.is_stopping() {
         State::Stopped
     } else if has_deleted_nothing {
-        now.error = Some(format!("Nothing was removed. {}", now.error.take().unwrap_or_default()));
+        let said = now.error.take().unwrap_or_default();
+        let reason = said.split_once(": ").map_or(said.as_str(), |(_, reason)| reason.trim_start_matches("ERROR "));
+        now.error = Some(format!("Nothing was removed. Kopia says: {reason}"));
         State::Failed
     } else if job.kind.fails_as_a_whole() && now.code != Some(0) {
         State::Failed

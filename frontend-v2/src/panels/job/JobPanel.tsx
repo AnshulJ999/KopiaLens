@@ -158,7 +158,7 @@ const JobTitle = ({ job }: { job: FollowedJob }) => {
 function useAbout(job: FollowedJob | undefined): string {
   const { t } = useTranslation("jobs");
   if (!job) return "";
-  if (deletes(job)) return !job.dry && job.state === "done" && !job.held ? "" : t("about.delete");
+  if (deletes(job)) return job.state === "failed" || (!job.dry && job.state === "done" && !job.held) ? "" : t("about.delete");
   if (job.kind === "maintenance") return t("about.maintenance");
   if (job.kind === "restore") return job.target ? t("about.restore", { folder: job.target }) : "";
   return job.kind === "policy_write" ? t("about.policy") : "";
