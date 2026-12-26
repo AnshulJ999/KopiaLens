@@ -11,7 +11,7 @@ The panel shows what the job is (a dry run is marked **dry run**), how long it h
 - Deletes and merges in one repository run one after another. The next one waits for the one before it, and for indexing, then starts by itself. The panel says what it waits for and, from the second one on, its place in line. It removes exactly what its preview showed.
 - A pin or a new description starts at once, also when deletes are waiting. It waits only while a delete is running, usually a second or two.
 - Maintenance runs beside all of them. With **Safety: None** it runs alone: it waits for the others and for a running backup, and they all wait for it.
-- **Stop** stops the job. KopiaLens ends kopia straight away. Work that kopia finished before the stop stays done, so a delete stopped part-way may already have changed some snapshots. A job that is still waiting is taken out of the line, and nothing has changed.
+- **Stop** stops the job. KopiaLens ends kopia straight away. Work that kopia finished before the stop stays done, so a delete stopped part-way may already have changed some snapshots. A job that is still waiting is taken out of the line, and nothing has changed. A restore removes the files it hadn't finished writing.
 - Jobs that are still waiting when KopiaLens closes are canceled.
 - **Run in background** closes the panel. The job keeps running, and a chip in the top bar shows it. Select the chip to open the panel again.
 

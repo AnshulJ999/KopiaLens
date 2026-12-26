@@ -13,6 +13,7 @@ use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
 
 use crate::jobs::{self, Job, kopia_logs};
 use crate::run::whole_programs;
+use crate::unfinished::Begun;
 use crate::{App, Shared, starting};
 
 const LOOK: Duration = Duration::from_secs(2);
@@ -57,7 +58,7 @@ fn change(app: &App, change: impl FnOnce(&mut Map<String, Value>)) {
 /// Writes down that a job goes on, and how far it is.
 pub fn note(app: &App, job: &Job) {
     if !job.repo.demo && !app.is_demo {
-        let entry = json!({"server": *ME, "record": job.record(), "actor": job.actor()});
+        let entry = json!({"server": *ME, "record": job.record(), "actor": job.actor(), "restoring": job.restoring().map(|b| b.as_json())});
         change(app, |all| drop(all.insert(job.id.clone(), entry)));
     }
 }
@@ -115,6 +116,13 @@ fn put_on_record(app: &Shared, entry: &Value) {
     }
     let end = if was_on { now() } else { last_sign(job.log()).unwrap_or_else(now) };
     app.own.vault.append(job.log(), &format!("{} KopiaLens ended before this finished", jobs::clock()));
+    if let Some(begun) = Begun::of(&entry["restoring"]) {
+        // The last thing kopia says of a restore that came to its end
+        let is_through = kopia_logs(job.log()).last().is_some_and(|log| app.own.vault.all_lines(log).iter().any(|l| l.contains(" Restored ")));
+        job.clear_unfinished(app, &begun, is_through, |line| {
+            app.own.vault.append(job.log(), &format!("{} {line}", jobs::clock()));
+        });
+    }
     job.cut_off(end);
     jobs::finish(app, &job, starting::afterwards);
 }

@@ -36,6 +36,8 @@ class Task(TypedDict):
     total: NotRequired[int | None]
     in_line: NotRequired[int]
     """Only while a job waits: its place among those of the repository that do. Its status is "running" then too."""
+    storage_silent_since: NotRequired[float]
+    """Only while a backup runs whose storage doesn't answer: since when."""
     log_path: NotRequired[str]
     removed: NotRequired[RemovedSnapshots]
 

@@ -25,6 +25,7 @@ import { Bar, Callout, Note, Segments } from "@/ui/parts";
 import { ViewError } from "@/ui/ViewError";
 import { Counters } from "./Counters";
 import { NotRestored } from "./NotRestored";
+import { StorageSilent } from "./StorageSilent";
 import { closeJob, forgetHeld, startJob, useHeldDeletes, useOpenJob } from "./job";
 import { placeText } from "./waiting";
 
@@ -181,9 +182,11 @@ function Body({ job }: { job: FollowedJob }) {
           <span data-field="outcome" className={cn(bad ? "text-danger" : partly || running || job.state === "stopped" || job.state === "interrupted" ? "text-warn" : "text-ok")}>{words.outcome}</span>
           <span className="tabular-nums">{t("jobs:elapsed", { time: format.elapsed(job.elapsed) })}</span>
         </div>
+        {job.storage_silent_since && <StorageSilent since={job.storage_silent_since} />}
         {job.state === "failed" && job.error && <p className="text-xs break-words text-danger">{job.error}</p>}
         {job.freed && <p className="text-xs font-medium text-ok">{t("jobs:freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
         {words.verified && <p className="text-xs font-medium text-ok">{words.verified}</p>}
+        {!!job.removed_unfinished && <Note>{t("jobs:removedUnfinished", { count: job.removed_unfinished, shown: format.count(job.removed_unfinished) })}</Note>}
         {!!job.kept_last && <Note>{t("jobs:keptLast", { count: job.kept_last, shown: format.count(job.kept_last) })}</Note>}
         {job.removed_nothing && !job.kept_last && <Note>{t("jobs:nothingRemovedWhy")}</Note>}
         {deletes(job) && !job.dry && job.state === "interrupted" && <Note>{t("jobs:interruptedDelete")}</Note>}

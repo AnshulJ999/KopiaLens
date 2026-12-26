@@ -26,7 +26,7 @@ pub const RUN: usize = 32000;
 pub const LATE: i32 = -9;
 pub const NOT_FOUND: &str = "kopia was not found. Install Kopia or KopiaUI, or set the path to the kopia program in Settings (see the Kopia setup section).";
 /// Commands that only read, by their first words. Nothing else goes through `Kopia::read`.
-const READ_ONLY: [&[&str]; 19] = [
+const READ_ONLY: [&[&str]; 20] = [
     &["index", "list"],
     &["index", "inspect"],
     &["repository", "status"],
@@ -40,6 +40,7 @@ const READ_ONLY: [&[&str]; 19] = [
     &["policy", "list"],
     &["policy", "show"],
     &["policy", "export"],
+    &["blob", "list"],
     &["blob", "stats"],
     &["manifest", "list"],
     &["manifest", "show"],

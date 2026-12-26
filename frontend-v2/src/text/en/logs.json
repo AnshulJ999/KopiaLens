@@ -126,6 +126,8 @@
     "alreadyGone_other": "{{count}} were already gone",
     "keptLast_one": "{{count}} kept: no newer copy left",
     "keptLast_other": "{{count}} kept: no newer copies left",
+    "removedUnfinished_one": "{{count}} unfinished file removed",
+    "removedUnfinished_other": "{{count}} unfinished files removed",
     "keptExisting_one": "{{count}} existing file kept",
     "keptExisting_other": "{{count}} existing files kept",
     "canceled": "{{what}}. Stopped before it began",

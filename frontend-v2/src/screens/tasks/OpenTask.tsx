@@ -10,6 +10,7 @@ import { useIsPhone } from "@/look/layout";
 import { useNow } from "@/look/now";
 import { Counters } from "@/panels/job/Counters";
 import { openJob } from "@/panels/job/job";
+import { StorageSilent } from "@/panels/job/StorageSilent";
 import { savePrefs, usePref } from "@/state/prefs";
 import { Button, IconButton } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -70,6 +71,7 @@ function Body({ side, of: { shown: task, lines, cut, log, setLog, error, refetch
         {took !== null && <Fact name={t("facts.duration")} value={format.duration(took)} />}
         {!!task.total && <Fact name={t("facts.steps")} value={t("facts.of", { done: task.done ?? 0, total: task.total })} />}
       </div>
+      {task.storage_silent_since && <div className={cn("shrink-0 border-b border-bd py-2", side)}><StorageSilent since={task.storage_silent_since} /></div>}
       {task.removed && <p className={cn("shrink-0 border-b border-bd py-2 text-xs", side)} data-testid="task-removed">{removedOf(task.removed)}</p>}
       {percent !== null && <div className={cn("shrink-0 border-b border-bd py-2", side)}><Bar value={percent} label={t("status.running")} /></div>}
       <dl className={cn("grid shrink-0 grid-cols-2 gap-2 border-b border-bd py-2 @lg:grid-cols-5", side)} data-testid="task-summary">

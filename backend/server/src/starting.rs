@@ -511,8 +511,10 @@ fn as_task(job: &Value) -> Value {
         "description": word("label") + if job["dry"] == true { " (dry run)" } else { "" }, "source": "", "status": status, "start": first("started", "created"), "end": job["finished"],
         "error": error, "progress": word("progress_text"), "counters": if job["counters"].is_object() { job["counters"].clone() } else { json!({}) }, "done": job["done"], "total": job["total"],
     });
-    if let Some(place) = job.get("in_line") {
-        out["in_line"] = place.clone();
+    for name in ["in_line", "storage_silent_since"] {
+        if let Some(value) = job.get(name) {
+            out[name] = value.clone();
+        }
     }
     out
 }

@@ -40,7 +40,7 @@ pub enum End {
 impl End {
     pub fn sentence(&self) -> &'static str {
         match self {
-            End::Full => "The disk is full, so restoring stopped. The files being written at that moment may be incomplete.",
+            End::Full => "The disk is full, so restoring stopped.",
             End::TargetGone => "The destination can't be reached any more, so restoring stopped.",
             End::StorageGone => "The repository's storage can't be reached any more, so restoring stopped.",
             End::Asked => "Restoring stopped at the first error, because Continue on errors is off.",
@@ -91,7 +91,7 @@ fn number_before(text: &str, word: &str) -> u64 {
 }
 
 /// Whether the folder a target lies in is gone, such as a drive somebody has unplugged.
-fn is_gone(target: &Path) -> bool {
+pub fn is_gone(target: &Path) -> bool {
     let root: PathBuf = target.components().take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir)).collect();
     let above = if cfg!(windows) { root.as_path() } else { target.parent().unwrap_or(target) };
     !above.as_os_str().is_empty() && !above.exists()

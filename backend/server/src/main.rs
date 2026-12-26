@@ -81,6 +81,7 @@ mod scripts;
 mod search;
 mod shell;
 mod signing;
+mod silence;
 mod snapshots;
 mod stand_in;
 mod starting;
@@ -89,6 +90,7 @@ mod targets;
 mod temporary;
 mod times;
 mod tree;
+mod unfinished;
 mod version;
 mod web;
 
@@ -158,6 +160,7 @@ pub struct App {
     pub stats: stats::Stats,
     pub saved: saved::Saved,
     pub engine: engine::Engine,
+    pub silences: silence::Silences,
     pub watch: coexist::Watch,
     pub disk: disk::Disk,
     pub excluded: excluded::Listings,
@@ -854,6 +857,7 @@ async fn serve() -> std::io::Result<()> {
         stats: stats::Stats::default(),
         saved,
         engine: engine::Engine::default(),
+        silences: silence::Silences::default(),
         watch: coexist::Watch::default(),
         disk: disk::Disk::default(),
         excluded: excluded::Listings::default(),

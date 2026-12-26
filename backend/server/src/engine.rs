@@ -26,7 +26,7 @@ use crate::coexist::{self, MOVED};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::web::Client;
-use crate::{App, Shared, run, web};
+use crate::{App, Shared, run, silence, web};
 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const POLL_EVERY: Duration = Duration::from_secs(5);
@@ -41,6 +41,8 @@ const REMOVED: usize = 50;
 /// Seconds after its time at which a backup counts as overdue.
 const OVERDUE: f64 = 900.0;
 const DAY: f64 = 86400.0;
+/// What stands for the backups a server makes where those that run are watched.
+const PLANNED: &str = "server";
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
@@ -625,7 +627,7 @@ pub fn watch(app: &Shared) {
     });
 }
 
-fn called(repo: &Repo) -> String {
+pub fn called(repo: &Repo) -> String {
     let word = |name: &str| repo.record[name].as_str().filter(|n| !n.is_empty()).map(str::to_owned);
     word("short_name").or_else(|| word("name")).unwrap_or_else(|| format!("Repo {}", repo.id))
 }
@@ -729,6 +731,7 @@ fn give_up(app: &App, server: &Server, reason: &str, error: &str) -> bool {
 fn poll(app: &Shared, server: &Arc<Server>) -> bool {
     const SLOW: &str = "KopiaLens's kopia server didn't open the repository in time";
     if server.is_over() {
+        app.silences.over(&server.repo.id, PLANNED);
         if server.is_stopping.load(Ordering::Acquire) {
             return false;
         }
@@ -775,6 +778,13 @@ fn poll(app: &Shared, server: &Arc<Server>) -> bool {
     }
     let Ok(tasks) = server.screens.get("/api/v1/tasks") else { return true };
     let (mut has_changed, mut has_backed_up) = (false, false);
+    let uploads = tasks["tasks"].as_array().into_iter().flatten().filter(|t| t["kind"] == "Snapshot" && t["endTime"].as_str().is_none());
+    let counted: String = uploads.map(|t| t["counters"].to_string()).collect();
+    if counted.is_empty() {
+        app.silences.over(&server.repo.id, PLANNED);
+    } else {
+        silence::look(app, &server.repo, PLANNED, counted);
+    }
     for task in tasks["tasks"].as_array().into_iter().flatten() {
         let id = task["id"].as_str().unwrap_or_default().to_owned();
         held(&server.tasks).insert(id.clone(), task.clone());
@@ -858,11 +868,23 @@ pub fn history(app: &App, limit: usize) -> Vec<Value> {
     app.own.vault.last_lines(&history_file(app), limit).iter().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 
+/// The same with what only one that runs has.
+fn as_live_task(app: &App, server: &Server, task: &Value) -> Value {
+    let mut out = as_task(server, task);
+    if out["kind"] == "Snapshot"
+        && out["status"] == "running"
+        && let Some(since) = app.silences.since(&server.repo.id)
+    {
+        out["storage_silent_since"] = json!(since);
+    }
+    out
+}
+
 /// Tasks of the servers that run now.
 pub fn live_tasks(app: &App) -> Vec<Value> {
     let servers: Vec<Arc<Server>> = held(&app.engine.servers).values().cloned().collect();
     let hidden = held(&app.engine.hidden).clone();
-    let all = servers.iter().flat_map(|s| held(&s.tasks).values().filter(|t| !is_noise(t)).map(|t| as_task(s, t)).collect::<Vec<_>>());
+    let all = servers.iter().flat_map(|s| held(&s.tasks).values().filter(|t| !is_noise(t)).map(|t| as_live_task(app, s, t)).collect::<Vec<_>>());
     all.filter(|t| !hidden.contains(t["id"].as_str().unwrap_or_default())).collect()
 }
 
@@ -871,7 +893,7 @@ pub fn live_task(app: &App, repo: &str, tag: &str, id: &str) -> Option<(Value, V
     let server = app.engine.running(repo).filter(|s| s.tag == tag)?;
     let task = held(&server.tasks).get(id).cloned()?;
     let lines = app.own.vault.all_lines(&server.collect(app, id));
-    Some((as_task(&server, &task), lines))
+    Some((as_live_task(app, &server, &task), lines))
 }
 
 /// Lets go of old tasks and their logs once a day; those that found nothing to do sooner. Where retention removed a

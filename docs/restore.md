@@ -29,7 +29,9 @@ The restore runs as a job in the [job panel](job-panel.md).
 
 ### The preview
 
-The preview counts the files that are **New**, **Identical** (same size and modified time), **Replaced**, **Different, kept** and **Deleted**. It lists names this computer can't use, which can stop a restore. Tick **Continue on errors** to skip them.
+The preview counts the files that are **New**, **Identical** (same size and modified time), **Replaced**, **Different, kept** and **Deleted**. It lists names this computer can't use. Those are left out, and the job lists them afterwards.
+
+If a restore ends early, because you stop it, the disk fills up, or KopiaLens closes, the files it was writing at that moment are removed again. The job says how many. Start the same restore again to get them back; files that are already there are kept. A file you changed in the meantime is never removed.
 
 With more than 100,000 files, the preview checks the first 100,000. **Check all files** checks the rest, which can take a while.
 

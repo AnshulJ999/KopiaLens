@@ -36,6 +36,8 @@ export interface Job {
   kept_last?: number;
   /** Files a restore kept as they are, though they differ from the backup. */
   kept_existing?: number;
+  /** Files a restore had begun when it ended early, which it took away again. */
+  removed_unfinished?: number;
   created?: number;
   /** Null while it waits for indexing or for another change of the same repository. */
   started?: number | null;
@@ -73,6 +75,8 @@ export interface NotRestored {
 }
 
 export interface JobStatus extends Job {
+  /** A running backup whose storage doesn't answer: since when, in seconds. */
+  storage_silent_since?: number;
   error: string | null;
   elapsed: number;
   line_count: number;

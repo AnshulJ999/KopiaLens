@@ -24,6 +24,8 @@ use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::returned::{Gone, last_ones};
 use crate::run::{self, From, Running};
+use crate::silence::Watch;
+use crate::unfinished::{self, Begun};
 use crate::{App, Shared, cut_off, fresh, kopia, playback};
 
 /// How long kopia gets to save what it has when the server ends. A container gives everything ten seconds.
@@ -182,6 +184,10 @@ struct Now {
     /// The server's task this job follows. The list of tasks shows that one.
     server_task: Option<String>,
     not_restored: NotRestored,
+    /// The command of a restore that runs.
+    restoring: Option<Begun>,
+    /// Files its commands left unfinished, which are gone again.
+    removed_unfinished: usize,
     /// Why a restore was ended before it was through.
     broke_off: Option<End>,
     /// What kopia said about the command that runs: that it changed nothing, or that it did.
@@ -223,6 +229,8 @@ impl Default for Now {
             last_progress: None,
             server_task: None,
             not_restored: NotRestored::default(),
+            restoring: None,
+            removed_unfinished: 0,
             broke_off: None,
             says_unchanged: false,
             says_changed: false,
@@ -242,7 +250,8 @@ impl Now {
         let already_gone = (self.already_gone > 0).then(|| ("already_gone", json!(self.already_gone)));
         let kept_last = (self.kept_last > 0).then(|| ("kept_last", json!(self.kept_last)));
         let kept = (self.not_restored.kept > 0).then(|| ("kept_existing", json!(self.not_restored.kept)));
-        [removed_nothing, already_gone, kept_last, kept].into_iter().flatten()
+        let unfinished = (self.removed_unfinished > 0).then(|| ("removed_unfinished", json!(self.removed_unfinished)));
+        [removed_nothing, already_gone, kept_last, kept, unfinished].into_iter().flatten()
     }
 }
 
@@ -485,11 +494,28 @@ impl Job {
         add("freed", now.freed.clone());
         add("in_line", now.in_line.map(Value::from));
         add("server_task", now.server_task.clone().map(Value::from));
+        add("storage_silent_since", app.silences.since(&self.repo.id).filter(|_| self.is_backup() && now.state == State::Running).map(Value::from));
         add("not_restored", (now.not_restored.count > 0).then(|| now.not_restored.shown(None)));
         now.outcome().for_each(|(name, value)| add(name, Some(value)));
         add("summary", (!now.summary.is_empty()).then(|| Value::Object(now.summary.clone())));
         add("note", self.detail["note"].as_str().filter(|n| !n.is_empty()).map(Value::from));
         out
+    }
+
+    pub fn restoring(&self) -> Option<Begun> {
+        self.now().restoring.clone()
+    }
+
+    /// Takes away the files a restore had begun when it ended early, and says so.
+    pub fn clear_unfinished(&self, app: &Shared, begun: &Begun, is_through: bool, mut say: impl FnMut(&str)) {
+        match unfinished::remove(app, &self.repo.id, begun, is_through) {
+            Ok(0) => {}
+            Ok(count) => {
+                self.now().removed_unfinished += count;
+                say(&format!("{} removed. Restore again to get {} back.", crate::starting::counted(count, "unfinished file"), if count == 1 { "it" } else { "them" }));
+            }
+            Err(which) => say(&format!("Files that were being written may be incomplete: {which}")),
+        }
     }
 
     fn label_of_kind(&self) -> &'static str {
@@ -1108,8 +1134,16 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
         if job.is_stopping() || job.now().broke_off.is_some() {
             break;
         }
-        // A restore can have thousands of steps
-        if !job.dry && noted.is_none_or(|at| at.elapsed() > Duration::from_secs(1)) {
+        let begun = match &step {
+            Step::Kopia(args) if job.kind.name == "restore" && !job.repo.demo => Begun::now(args),
+            _ => None,
+        };
+        let missing = {
+            let mut now = job.now();
+            now.restoring = begun.clone();
+            now.not_restored.count
+        };
+        if !job.dry && (begun.is_some() || noted.is_none_or(|at| at.elapsed() > Duration::from_secs(1))) {
             cut_off::note(app, job);
             noted = Some(Instant::now());
         }
@@ -1148,7 +1182,17 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
                 None => run_kopia(app, job, &otherwise, i + 1, &mut log, handle),
             },
         };
+        if let Some(begun) = begun {
+            let (is_through, lacks_some) = {
+                let now = job.now();
+                (code == 0 && !job.is_stopping() && now.broke_off.is_none(), now.not_restored.count > missing)
+            };
+            if !is_through || lacks_some {
+                job.clear_unfinished(app, &begun, is_through, |line| job.say(&mut log, line));
+            }
+        }
         let mut now = job.now();
+        now.restoring = None;
         now.done = i + 1;
         removals += usize::from(is_removal);
         in_vain += usize::from(is_removal && now.says_unchanged && !now.says_changed);
@@ -1536,6 +1580,10 @@ fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: 
             }
         }
     } else {
+        let _watch = job.is_backup().then(|| {
+            let watched = job.clone();
+            Watch::begin(app, &job.repo, &job.id, move || watched.now().counters.as_ref().map(Value::to_string).unwrap_or_default())
+        });
         let whole: Vec<String> = [job.repo.start.as_slice(), args, &flags(job, number)].concat();
         let started = |running: Running| {
             *job.program.lock().unwrap_or_else(PoisonError::into_inner) = Some(running.clone());

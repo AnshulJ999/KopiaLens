@@ -272,6 +272,11 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// The folder object with one of kopia's ids.
+    pub fn at(&mut self, id: &str) -> Result<Folder, Refusal> {
+        Ok(self.placed([id.to_owned()])?.remove(0))
+    }
+
     pub fn index(&self) -> &'a Index {
         self.index
     }
@@ -480,6 +485,16 @@ pub fn folders_at(app: &App, repo: &str, roots: &[String], names: &[&str], any_c
         }
     }
     Ok(at)
+}
+
+/// How large the file at a path below a folder object is, as kopia lists it now. `None`: no file is there.
+pub fn size_of_file(app: &App, repo: &str, root: &str, path: &[&str], any_case: bool) -> Result<Option<u64>, Refusal> {
+    let Some((name, folders)) = path.split_last() else { return Ok(None) };
+    let Some(Some(folder)) = folders_at(app, repo, &[root.to_owned()], folders, any_case)?.pop() else { return Ok(None) };
+    let list = read(app, repo, &[folder], &AtomicBool::new(false))?.remove(0).map_err(Refusal::failed)?;
+    let folded = lower(name);
+    let files = || list.iter().filter(|r| r.kind != "d");
+    Ok(files().find(|r| r.name == *name).or_else(|| files().find(|r| any_case && lower(&r.name) == folded)).map(|r| r.size))
 }
 
 /// A snapshot's own folder as an entry. Only kopia's list of snapshots says how much is in it.

@@ -38,8 +38,11 @@
   "nothingRemovedWhy": "The backups changed since the preview. Preview it again to see what's there now.",
   "keptLast_one": "{{shown}} snapshot was kept, because no newer copy of it is left.",
   "keptLast_other": "{{shown}} snapshots were kept, because no newer copies of them are left.",
+  "removedUnfinished_one": "{{shown}} unfinished file was removed. Restore again to get it back.",
+  "removedUnfinished_other": "{{shown}} unfinished files were removed. Restore again to get them back.",
   "failed": "Failed",
   "elapsed": "elapsed {{time}}",
+  "storageSilent": "The storage hasn't answered since {{time}}. Kopia keeps trying.",
   "freed": "Freed {{size}} · repository now {{now}}",
   "verified": "Checked {{objects}} objects ({{size}}). Downloaded and checked {{files}} files ({{read}}).",
   "spaceLater": "Space comes back after maintenance.",
@@ -98,7 +101,7 @@
     },
     "restore": {
       "title": "Stop this restore?",
-      "callout": "Files already restored stay where they are. The file being written right now may be left incomplete.",
+      "callout": "Files already restored stay where they are. Unfinished ones are removed; restore again to get them back.",
       "confirm": "Stop restore"
     }
   }
