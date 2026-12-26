@@ -163,7 +163,7 @@ pub fn look(app: &App, repo: &Repo) {
     (kept.files, kept.snapshots) = (files, snapshots);
     save(app, &repo.id, &kept);
     drop(compared);
-    const WHY: &str = "This can happen when a backup runs during a delete. Open KopiaLens to remove them.";
+    const WHY: &str = "This can happen when a backup runs during a delete. You can remove them in KopiaLens.";
     if new_files > 0 {
         let what = format!("{} as they were before you deleted files from them. {WHY}", counted(new_files, "snapshot") + if new_files == 1 { " is back" } else { " are back" });
         engine::alert(app, Some(&repo.id), "warn", &format!("Deleted files are back in {}", repo.called()), &what);
