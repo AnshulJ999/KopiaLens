@@ -77,7 +77,7 @@ fn unpack(package: &[u8], to: &Path) -> Result<(), String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(package)).map_err(|e| text(&e))?;
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).map_err(|e| text(&e))?;
-        let name = PathBuf::from(file.name());
+        let name = PathBuf::from(&*file.name().map_err(|e| text(&e))?);
         if file.is_dir() || !name.components().all(|c| matches!(c, Component::Normal(_))) {
             continue;
         }

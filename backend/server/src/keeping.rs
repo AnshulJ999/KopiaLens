@@ -353,7 +353,7 @@ fn unpacked(content: &[u8]) -> Result<(Value, Files), String> {
     let (mut about, mut files) = (None, Files::new());
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).map_err(|_| NOT_OURS)?;
-        let name = file.name().to_owned();
+        let name = file.name().map_err(|_| NOT_OURS)?.into_owned();
         if name != "manifest.json" {
             if name.contains(['/', '\\']) || group_of(&name).is_none() {
                 return Err(format!("unexpected file in the export: {name}"));
