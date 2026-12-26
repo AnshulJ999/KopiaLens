@@ -9,12 +9,11 @@ Output: <OUT_DIR>/kopialens.dist/, the same place and program name as build_serv
     devnotes/                 the Notes widget, when its sources are there (packaging/notes_bundle.py)
     VERSION  COMMIT           for whoever looks into the folder; the program has both compiled in
 
-packaging/release.py runs this instead of build_server.py when KOPIALENS_SERVER=rust, and adds kopia and the notices.
+packaging/release.py runs this instead of build_server.py for a commit that has backend/, and adds kopia and the notices.
 Needs Rust, and Node.js for the UI.
 """
 import argparse
 import os
-import re
 import runpy
 import shutil
 import subprocess
@@ -26,6 +25,7 @@ sys.path[:0] = [KL_ROOT, os.path.join(KL_ROOT, "packaging")]
 import appversion  # noqa: E402
 import build_server  # noqa: E402
 import build_ui  # noqa: E402
+import which_server  # noqa: E402
 
 OUT_DIR = build_server.OUT_DIR
 DIST = os.path.join(OUT_DIR, "kopialens.dist")
@@ -35,13 +35,10 @@ PICTURES = ("vendor/icons/material", "vendor/icons/fluent-emoji", "logos/tray")
 
 
 def revoked() -> str:
-    """The licence ids `release.py banned` keeps in app/licensing/keys.py. The keys there and in the Rust code must be the same."""
-    here = runpy.run_path(os.path.join(KL_ROOT, "app", "licensing", "keys.py"))
-    with open(os.path.join(KL_ROOT, "backend", "server", "src", "licence.rs"), encoding="utf-8") as fh:
-        theirs = dict(re.findall(r'\("(\w+)", "(k4\.public\.[\w-]+)"\)', fh.read()))
-    if theirs != here["PUBLIC_KEYS"]:
-        sys.exit("the licence keys in backend/server/src/licence.rs differ from app/licensing/keys.py")
-    return ",".join(sorted(here["BANNED_IDS"]))
+    """The licence ids `release.py banned` keeps in app/licensing/keys.py."""
+    if differ := which_server.differences():
+        sys.exit("the Python and the Rust code don't agree on " + "; ".join(differ))
+    return ",".join(sorted(runpy.run_path(os.path.join(KL_ROOT, "app", "licensing", "keys.py"))["BANNED_IDS"]))
 
 
 def c_flags() -> str:

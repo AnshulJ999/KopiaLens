@@ -1,10 +1,13 @@
 # The Linux x64 release build on the maintainer's PC, with the same base and tools as the
-# GitHub job: Ubuntu 22.04 for the oldest supported glibc, the same Python build, Tauri CLI and Nuitka.
+# GitHub job: Ubuntu 22.04 for the oldest supported glibc, the same Python build, Tauri CLI and Nuitka,
+# and Node.js for the page.
 # No source goes in the image; the release script pipes a clean export of the commit into the container.
 FROM ubuntu:22.04
 
 ARG PYTHON_VERSION=3.13.18
 ARG PYTHON_URL=https://github.com/actions/python-versions/releases/download/3.13.18-40336726450/python-3.13.18-linux-22.04-x64.tar.gz
+ARG NODE_VERSION=24.24.0
+ARG NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 ARG TAURI_CLI_VERSION=2.12.1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -20,6 +23,11 @@ ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
 RUN mkdir -p "$PYTHON_HOME" && curl -fsSL "$PYTHON_URL" | tar -xz -C "$PYTHON_HOME" \
     && ln -sf python3.13 "$PYTHON_HOME/bin/python" \
     && python -m ensurepip && python -m pip install --quiet --upgrade pip
+
+RUN curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" \
+    && echo "$NODE_SHA256  /tmp/node.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --exclude='*.md' --exclude=LICENSE \
+    && rm /tmp/node.tar.xz && node --version && npm --version
 
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
     && cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked \

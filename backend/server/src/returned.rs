@@ -129,6 +129,20 @@ fn back(listing: &Listing, gone: &HashMap<&str, Option<&str>>) -> (Vec<String>, 
     (files, snapshots)
 }
 
+/// Which of these snapshots have no newer record beside them that would stay: removing one of them would take the last there
+/// is. Asked again right before a delete, since retention or another program can have changed something after the notice.
+pub fn last_ones(app: &App, repo: &str, listing: &Listing, picked: &HashSet<String>) -> Vec<String> {
+    let kept = read(app, repo).unwrap_or_default();
+    let gone: HashSet<&String> = kept.deletes.iter().flat_map(|d| d.ids.keys()).collect();
+    let mut out = vec![];
+    for (_, all) in &listing.sources {
+        let (old, others): (Vec<_>, Vec<_>) = all.iter().partition(|s| picked.contains(&s.id));
+        let stays: HashSet<(&str, &str)> = others.iter().filter(|s| !gone.contains(&s.id)).map(|s| (s.start.as_str(), s.end.as_str())).collect();
+        out.extend(old.iter().filter(|s| !stays.contains(&(s.start.as_str(), s.end.as_str()))).map(|s| s.id.clone()));
+    }
+    out
+}
+
 /// Whether there is a list that nothing was compared with yet.
 pub fn is_due(app: &App, repo: &Repo) -> bool {
     let Some((_, number)) = app.listings.settled(&repo.id) else { return false };

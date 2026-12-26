@@ -135,7 +135,12 @@ fn delete_snapshots(repo: &Repo, params: &Value, dry: bool) -> Result<Made, Refu
         return Err(refused("snapshot_ids is empty"));
     }
     let label = counted(ids.len(), "snapshot") + if dry { " - dry run" } else { "" };
-    Ok(Made::new(repo, deletion_commands(repo, &ids, dry)?, json!({"snapshots": ids.len(), "dry": dry}), label))
+    let mut detail = json!({"snapshots": ids.len(), "dry": dry});
+    // Each of them has a newer copy, and without that one it is to stay
+    if yes(params, "beside_newer") {
+        detail["beside_newer"] = json!(true);
+    }
+    Ok(Made::new(repo, deletion_commands(repo, &ids, dry)?, detail, label))
 }
 
 fn maintenance(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refusal> {
@@ -501,11 +506,15 @@ fn as_task(job: &Value) -> Value {
     let first = |a: &str, b: &str| if kopialens_state::settings::truth(&job[a]) { job[a].clone() } else { job[b].clone() };
     let error = Some(word("error")).filter(|e| !e.is_empty()).or_else(|| job["not_restored"]["count"].as_u64().map(not_restored));
     let error = error.or_else(|| is_in_vain.then(|| "Nothing was removed.".to_owned())).unwrap_or_default();
-    json!({
+    let mut out = json!({
         "id": format!("job:{}", word("job_id")), "repo": word("repo"), "origin": "kopialens", "kind": Kind::named(&word("kind")).map_or_else(|| word("kind_label"), |k| k.task.to_owned()),
         "description": word("label") + if job["dry"] == true { " (dry run)" } else { "" }, "source": "", "status": status, "start": first("started", "created"), "end": job["finished"],
         "error": error, "progress": word("progress_text"), "counters": if job["counters"].is_object() { job["counters"].clone() } else { json!({}) }, "done": job["done"], "total": job["total"],
-    })
+    });
+    if let Some(place) = job.get("in_line") {
+        out["in_line"] = place.clone();
+    }
+    out
 }
 
 /// Finished without an error in next to no time: a planned backup that found nothing to do.

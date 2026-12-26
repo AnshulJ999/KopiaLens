@@ -202,6 +202,7 @@ export function lineOf(r: AuditRecord): string {
   return [
     ...(line ? [line] : []),
     ...(number(s.already_gone) ? [t("audit.alreadyGone", { count: number(s.already_gone) })] : []),
+    ...(number(s.kept_last) ? [t("audit.keptLast", { count: number(s.kept_last) })] : []),
     ...(number(s.kept_existing) ? [t("audit.keptExisting", { count: number(s.kept_existing) })] : []),
     ...(number(s.errors) ? [t("audit.errors", { count: number(s.errors) })] : []),
     ...(s.stopped ? [t("audit.stopped")] : []),

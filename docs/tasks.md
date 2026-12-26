@@ -9,13 +9,15 @@ The Tasks tab lists every backup, maintenance run and KopiaLens job, running and
 | Column | What it means |
 |---|---|
 | **Started** | When the task started |
-| **Status** | **Running**, **Succeeded**, **Finished with errors**, **Failed**, **Canceled** or **Interrupted** |
+| **Status** | **Running**, **Waiting**, **Succeeded**, **Finished with errors**, **Failed**, **Canceled** or **Interrupted** |
 | **Kind** | What sort of task it is: Snapshot, Maintenance, Remove files, Prune versions, Restore, Verify and so on |
 | **What** | The folder or the action it worked on. A dry run says **(dry run)** |
 | **Repository** | The repository it ran on |
 | **Took** | How long it ran, or has run so far |
 
 Backups and maintenance appear here when KopiaLens runs a repository's backups ([Who runs backups](backups.md#who-runs-backups)). Jobs you start in KopiaLens, such as deletes, restores and dry runs, appear for every repository. While a task runs, the Tasks tab shows the count, for example **Tasks (1)**.
+
+**Waiting** means that the job starts by itself when others in the same repository are done, with its place in line from the second one on. Open it to see what it waits for ([While a job runs](job-panel.md#while-a-job-runs)).
 
 **Interrupted** means that KopiaLens ended before the job did, for example in a crash or a power cut. Kopia may have finished the work anyway, so check the result; the job's log says how far it got.
 

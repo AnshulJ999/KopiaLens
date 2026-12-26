@@ -36,6 +36,8 @@
   "interruptedDelete": "Some or all of it may be gone. Preview it again to see what's left.",
   "nothingRemoved": "Nothing was removed",
   "nothingRemovedWhy": "The backups changed since the preview. Preview it again to see what's there now.",
+  "keptLast_one": "{{shown}} snapshot was kept, because no newer copy of it is left.",
+  "keptLast_other": "{{shown}} snapshots were kept, because no newer copies of them are left.",
   "failed": "Failed",
   "elapsed": "elapsed {{time}}",
   "freed": "Freed {{size}} · repository now {{now}}",
@@ -72,6 +74,12 @@
   "earlier_one": "{{count}} earlier in log",
   "earlier_other": "{{count}} earlier in log",
   "waiting": "waiting for output...",
+  "queue": {
+    "pill": "waiting",
+    "waiting": "Waiting",
+    "place": "no. {{place}} in line",
+    "waitingAt": "Waiting, no. {{place}} in line"
+  },
   "expand": "Expand output",
   "collapse": "Collapse output",
   "stopButton": "Stop",

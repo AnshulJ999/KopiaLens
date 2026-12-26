@@ -25,6 +25,7 @@ const PRODUCT: &str = "kopialens";
 const CAPABILITY: &str = "reclaim";
 /// Compiled in on purpose: a file beside the program could be swapped for somebody's own keys. `m1` signs licences
 /// made by hand, `w1` those of the licence service. The key for test purchases is never trusted.
+const SERVICE: &str = "https://licence.kopialens.com";
 const KEYS: [(&str, &str); 2] = [("m1", "k4.public.CA5tbNuOoF-1TmwqggfVSQrY_jkvDJFKXjo39QwYtDo"), ("w1", "k4.public.DzC7IkTuiro34R86DnVXzLvhH7ouhKL_ZuJhpSyPjZw")];
 /// Licences that were paid back or passed on, as far as they were known when this version was made. A release adds
 /// the newest ones while it is built.
@@ -123,7 +124,7 @@ fn locked<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Licences {
     pub fn new(data: &std::path::Path, keychain: Arc<Keychain>) -> Self {
-        let service = kopialens_state::variable("KOPIALENS_LICENCE_SERVICE").unwrap_or_else(|| "https://licence.kopialens.com".into());
+        let service = kopialens_state::variable("KOPIALENS_LICENCE_SERVICE").unwrap_or_else(|| SERVICE.into());
         Licences {
             data: data.to_owned(),
             shelf: Shelf::new(data),

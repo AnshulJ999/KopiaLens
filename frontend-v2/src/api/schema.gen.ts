@@ -7859,6 +7859,8 @@ export interface components {
             created: number;
             /** @description None while it waits for indexing or for another change of the repository; ``progress_text`` says which. */
             started: number | null;
+            /** @description Only while it waits: its place among the jobs of the repository that do. */
+            in_line?: number;
             finished: number | null;
             elapsed: number;
             /** @description Commands to run; ``done`` counts the finished ones. */
@@ -7892,6 +7894,8 @@ export interface components {
             removed_nothing?: boolean;
             /** @description Snapshots it named that weren't there any more. */
             already_gone?: number;
+            /** @description Snapshots it left alone, since no newer copy of them was there any more. */
+            kept_last?: number;
             /** @description Files a restore kept as they are, though they differ from the backup. */
             kept_existing?: number;
             level?: {
@@ -7921,6 +7925,7 @@ export interface components {
             error: string | null;
             created: number;
             started: number | null;
+            in_line?: number;
             finished: number | null;
             elapsed: number;
             total: number;
@@ -7949,6 +7954,7 @@ export interface components {
             not_restored?: components["schemas"]["NotRestored"];
             removed_nothing?: boolean;
             already_gone?: number;
+            kept_last?: number;
             kept_existing?: number;
             level?: {
                 [key: string]: unknown;
@@ -8314,6 +8320,7 @@ export interface components {
             };
             done?: number | null;
             total?: number | null;
+            in_line?: number;
             log_path?: string;
             removed?: components["schemas"]["RemovedSnapshots"];
             /** @description Finished cleanly within a moment, such as a backup with nothing new. */
@@ -10153,6 +10160,7 @@ export interface components {
             };
             done?: number | null;
             total?: number | null;
+            in_line?: number;
             log_path?: string;
             removed?: components["schemas"]["RemovedSnapshots"];
             lines: string[];

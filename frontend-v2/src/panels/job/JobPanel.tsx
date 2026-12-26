@@ -26,6 +26,7 @@ import { ViewError } from "@/ui/ViewError";
 import { Counters } from "./Counters";
 import { NotRestored } from "./NotRestored";
 import { closeJob, forgetHeld, startJob, useHeldDeletes, useOpenJob } from "./job";
+import { placeText } from "./waiting";
 
 const DELETES = ["remove_files", "prune_versions", "snapshot_delete"];
 
@@ -41,7 +42,7 @@ function useWords(job: FollowedJob) {
   const { state, errors, total, done, kind, dry, not_restored: missing } = job;
   const failed = errors && !missing ? [t("failedCount", { count: errors })] : [];
   const progress = () => {
-    if (state === "running" && !job.started && job.progress_text) return job.progress_text;
+    if (job.in_line) return [job.progress_text, placeText(job.in_line)].filter(Boolean).join(" · ");
     if (total > 1) return [t(kind === "policy_write" ? "steps" : "batches", { done, count: total }), `${percentOf(job)}%`, ...failed].join(" · ");
     return state === "running" ? job.progress_text || t("working") : "";
   };
@@ -131,7 +132,8 @@ function Tools({ job, repoName }: { job: FollowedJob; repoName: string }) {
   const details = !job.dry && <Button look="quiet" title={t("detailsTip")} data-testid="job-details" onClick={showTask}>{t("details")}</Button>;
   if (job.state !== "running") return details;
   const stop = async () => {
-    const kind = ASKED_BEFORE_STOP.find((k) => k === job.kind);
+    // One that waits hasn't changed anything yet
+    const kind = job.in_line ? undefined : ASKED_BEFORE_STOP.find((k) => k === job.kind);
     if (kind) {
       const yes = await ask({
         title: t(`stop.${kind}.title`), callout: t(`stop.${kind}.callout`), confirm: t(`stop.${kind}.confirm`), danger: true,
@@ -152,7 +154,7 @@ function Tools({ job, repoName }: { job: FollowedJob; repoName: string }) {
 
 const JobTitle = ({ job }: { job: FollowedJob }) => {
   const { t } = useTranslation("jobs");
-  return <><span className="truncate">{job.kind_label}</span>{job.dry && <span className="kl-pill">{t("dryRun")}</span>}{job.state === "running" && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>;
+  return <><span className="truncate">{job.kind_label}</span>{job.dry && <span className="kl-pill">{t("dryRun")}</span>}{job.in_line ? <span className="kl-pill">{t("queue.pill")}</span> : job.state === "running" && <span className="size-2 shrink-0 animate-pulse rounded-full bg-warn" />}</>;
 };
 /** What is worth knowing about this kind of job. */
 function useAbout(job: FollowedJob | undefined): string {
@@ -173,7 +175,7 @@ function Body({ job }: { job: FollowedJob }) {
   return (
     <>
       <div className="flex flex-col gap-1.5 border-b border-bd px-4 py-3">
-        <Bar value={percentOf(job)} label={job.kind_label} />
+        <Bar value={job.in_line ? 0 : percentOf(job)} label={job.kind_label} />
         <div className="flex items-center gap-2 text-xs text-muted">
           <span className="min-w-0 flex-1 truncate">{words.progress}</span>
           <span data-field="outcome" className={cn(bad ? "text-danger" : partly || running || job.state === "stopped" || job.state === "interrupted" ? "text-warn" : "text-ok")}>{words.outcome}</span>
@@ -182,7 +184,8 @@ function Body({ job }: { job: FollowedJob }) {
         {job.state === "failed" && job.error && <p className="text-xs break-words text-danger">{job.error}</p>}
         {job.freed && <p className="text-xs font-medium text-ok">{t("jobs:freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
         {words.verified && <p className="text-xs font-medium text-ok">{words.verified}</p>}
-        {job.removed_nothing && <Note>{t("jobs:nothingRemovedWhy")}</Note>}
+        {!!job.kept_last && <Note>{t("jobs:keptLast", { count: job.kept_last, shown: format.count(job.kept_last) })}</Note>}
+        {job.removed_nothing && !job.kept_last && <Note>{t("jobs:nothingRemovedWhy")}</Note>}
         {deletes(job) && !job.dry && job.state === "interrupted" && <Note>{t("jobs:interruptedDelete")}</Note>}
         {deletes(job) && !job.dry && job.state === "done" && !job.held && !job.removed_nothing && (
           <div className="flex items-center gap-2"><Note>{t("jobs:spaceLater")}</Note><Button look="quiet" className="h-5.5" data-testid="job-maintenance" onClick={() => showMaintenance(job.repo)}>{t("repository:maintenance.run")}</Button></div>

@@ -16,6 +16,8 @@ and the Home Assistant add-on's config.yaml; `desktop` stamps it into the Tauri 
 and tauri.conf.json are never edited by hand.
 
 Output: <BUILD_ROOT>/release/<version>/ (or KOPIALENS_RELEASE_DIR) plus release.log there.
+A commit with the Rust server (backend/) ships that one, others the Python one; KOPIALENS_SERVER=python or =rust
+says otherwise (which_server.py).
 KOPIALENS_RELEASE_SKIP_TESTS=1 skips the test step while iterating. A build carries the Notes widget
 (Settings > Experimental, off by default) when its sources are present. --testing (old name --with-notes) makes a testing
 build: Experimental and Notes start switched on, its files are named -testing and it writes no
@@ -50,6 +52,7 @@ import appversion  # noqa: E402
 import installer_test  # noqa: E402
 import notes_bundle  # noqa: E402
 import updater_key  # noqa: E402
+import which_server  # noqa: E402
 from datetime import datetime, timezone
 
 KL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -69,7 +72,7 @@ STAGE = os.path.join(SHELL, "release-stage")
 SHELL_TARGET = os.path.join(BUILD_ROOT, "shell-target")
 PORTABLE_MARKER = "KopiaLens-portable.txt"
 # Which server the build ships: the Rust one (backend/), or the Python one compiled with Nuitka.
-RUST_SERVER = os.environ.get("KOPIALENS_SERVER") == "rust"
+RUST_SERVER = which_server.is_rust()
 KEYS_FILE = os.path.join(KL_ROOT, "app", "licensing", "keys.py")
 LICENSEKIT_DIR = os.path.join(REPO_ROOT, "LicenseKit")
 SYNC_MAX_AGE_DAYS = 7
@@ -129,9 +132,8 @@ def versions() -> dict:
         cargo = re.search(r'^version\s*=\s*"([^"]+)"', fh.read(), re.M).group(1)
     with open(os.path.join(SHELL, "tauri.conf.json"), encoding="utf-8") as fh:
         tauri = json.load(fh)["version"]
-    with open(os.path.join(KL_ROOT, "app", "core", "kopiabin.py"), encoding="utf-8") as fh:
-        kopia = re.search(r'^TESTED_VERSION\s*=\s*"([^"]+)"', fh.read(), re.M).group(1)
-    return {"app": app, "cargo": cargo, "tauri": tauri, "kopia": kopia}
+    copies = which_server.rust_copies() if RUST_SERVER else which_server.python_copies()
+    return {"app": app, "cargo": cargo, "tauri": tauri, "kopia": copies["kopia's tested version"]}
 
 
 def release_version() -> str:
@@ -158,12 +160,11 @@ def stamp_ha_config(version: str) -> None:
 
 
 def updater_keys() -> tuple[str, str]:
-    """The updater public key in tauri.conf.json and the server's copy in checkin.py."""
+    """The updater public key in tauri.conf.json and the copy of the server that ships."""
     with open(os.path.join(SHELL, "tauri.conf.json"), encoding="utf-8") as fh:
         shell_key = json.load(fh).get("plugins", {}).get("updater", {}).get("pubkey", "")
-    with open(os.path.join(KL_ROOT, "app", "core", "checkin.py"), encoding="utf-8") as fh:
-        m = re.search(r'^UPDATE_PUBKEY = "([^"]*)"', fh.read(), re.M)
-    return shell_key, m.group(1) if m else ""
+    copies = which_server.rust_copies() if RUST_SERVER else which_server.python_copies()
+    return shell_key, copies["the updater's public key"]
 
 
 def rust_env(*flags: str) -> dict:
@@ -562,6 +563,9 @@ def sandbox_licensing() -> str:
     with open(KEYS_FILE, encoding="utf-8") as fh:
         if re.search(r'^\s*"s1"\s*:', fh.read(), re.M):
             found.append("key s1 in app/licensing/keys.py")
+    rust = which_server.rust_copies()
+    if "sandbox" in rust.get("the licence service's address", "") or "s1" in rust.get("the licence keys", {}):
+        found.append("SERVICE or KEYS in backend/server/src/licence.rs")
     return ", ".join(found)
 
 
@@ -593,10 +597,13 @@ def step_check() -> None:
     if not shell_key:
         fail("no updater public key in shell/src-tauri/tauri.conf.json (plugins.updater.pubkey)")
     if shell_key != server_key:
-        fail("UPDATE_PUBKEY in app/core/checkin.py differs from the updater key in tauri.conf.json")
+        fail(f"the updater key of the server ({'KEY in backend/server/src' if RUST_SERVER else 'UPDATE_PUBKEY in app/core'}/checkin) differs from the one in tauri.conf.json")
+    # Many tools here still read the Python code, so its copies have to be the same
+    if differ := which_server.differences():
+        fail("the two servers don't agree on " + "; ".join(differ))
     if "desktop" in _ctx["steps"]:
         signing_env()   # asks for the key password now, not after the server build
-    log(f"  {PLATFORM}-{ARCH}, kopia {v['kopia']}, updater key matches")
+    log(f"  {PLATFORM}-{ARCH}, the {'Rust' if RUST_SERVER else 'Python'} server, kopia {v['kopia']}, updater key matches")
 
 
 def step_tests() -> None:
