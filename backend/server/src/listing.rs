@@ -103,13 +103,22 @@ impl Moment {
 /// Former ids kept for each repository.
 const FORMER: usize = 20_000;
 
+struct Known {
+    at: Instant,
+    list: Arc<Listing>,
+    /// How many changes KopiaLens knew of when it asked kopia for it.
+    number: u64,
+}
+
 #[derive(Default)]
 pub struct Listings {
-    known: Mutex<HashMap<String, (Instant, Arc<Listing>)>>,
+    known: Mutex<HashMap<String, Known>>,
     /// One listing at a time per repository: a start brings many first questions at once.
     turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Repositories whose list has to be read before the next answer, with the number of the newest change in them.
     changed: Mutex<HashMap<String, u64>>,
+    /// The number of the newest change in each repository, which stays also when kopia couldn't be asked after it.
+    newest: Mutex<HashMap<String, u64>>,
     changes: AtomicU64,
     failed: Mutex<HashMap<String, String>>,
     /// Snapshots by ids that kopia's list doesn't have any more, while a page can still show them.
@@ -148,7 +157,16 @@ impl Listings {
     /// The next question asks kopia again.
     pub fn forget(&self, repo: &str) {
         let number = self.changes.fetch_add(1, Ordering::Relaxed);
+        self.newest.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), number);
         self.changed.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), number);
+    }
+
+    /// The list in memory, if kopia was asked for it after the last change KopiaLens knows of, with a number that grows
+    /// with each change.
+    pub fn settled(&self, repo: &str) -> Option<(Arc<Listing>, u64)> {
+        let newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner).get(repo).copied();
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        known.get(repo).filter(|k| newest.is_none_or(|n| n < k.number)).map(|k| (k.list.clone(), k.number))
     }
 
     fn change(&self, repo: &str) -> Option<u64> {
@@ -157,7 +175,7 @@ impl Listings {
 
     /// The list in memory, however old. Never starts kopia.
     pub fn known(&self, repo: &str) -> Option<Arc<Listing>> {
-        self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|(_, l)| l.clone())
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|k| k.list.clone())
     }
 
     /// What went wrong when kopia was asked last.
@@ -172,7 +190,7 @@ impl Listings {
     /// What is known, and whether kopia should be asked again behind it.
     pub fn get(&self, kopia: &Kopia, repo: &Repo) -> Result<(Arc<Listing>, bool), Refusal> {
         let has_changed = || self.change(&repo.id).is_some();
-        let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|(at, l)| (l.clone(), !repo.demo && at.elapsed() >= FRESH));
+        let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| (k.list.clone(), !repo.demo && k.at.elapsed() >= FRESH));
         if let Some(found) = known().filter(|_| !has_changed()) {
             return Ok(found);
         }
@@ -200,7 +218,7 @@ impl Listings {
     }
 
     fn read_in_turn(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
-        let change = self.change(&repo.id);
+        let (change, number) = (self.change(&repo.id), self.changes.load(Ordering::Relaxed));
         let read = || {
             let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
             if reply.rc != 0 {
@@ -216,9 +234,9 @@ impl Listings {
             Ok(listing) => {
                 failed.remove(&repo.id);
                 let listing = Arc::new(listing);
-                let before = self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (Instant::now(), listing.clone()));
-                if let Some((_, before)) = before {
-                    self.keep_former(&repo.id, &before, &listing);
+                let before = self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Known { at: Instant::now(), list: listing.clone(), number });
+                if let Some(before) = before {
+                    self.keep_former(&repo.id, &before.list, &listing);
                 }
                 Ok(listing)
             }

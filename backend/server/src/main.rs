@@ -71,6 +71,7 @@ mod repos;
 mod reset;
 mod restoring;
 mod retention;
+mod returned;
 mod run;
 mod sample;
 mod saved;
@@ -162,6 +163,7 @@ pub struct App {
     pub excluded: excluded::Listings,
     pub licences: licence::Licences,
     pub hidden: free::Hidden,
+    pub returned: returned::Returned,
     pub failures: web::Failures,
     pub checkin: checkin::Checkin,
     pub changelogs: changelog::Read,
@@ -233,7 +235,9 @@ impl App {
 
     /// Asks kopia for its snapshots now. A failure is noted and changes nothing else.
     pub fn read_listing(&self, repo: &Repo) {
-        let _ = self.listings.read(&self.kopia, repo);
+        if self.listings.read(&self.kopia, repo).is_ok() {
+            returned::look(self, repo);
+        }
     }
 
     /// Why kopia couldn't list a repository's snapshots when it was asked last.
@@ -308,6 +312,8 @@ impl App {
         let (listing, is_old) = self.listings.get(&self.kopia, &repo)?;
         if is_old {
             self.refresh_listing(&repo);
+        } else if returned::is_due(self, &repo) {
+            self.behind(format!("returned {}", repo.id), &repo, |app, repo| returned::look(app, repo));
         }
         Ok(listing)
     }
@@ -853,6 +859,7 @@ async fn serve() -> std::io::Result<()> {
         excluded: excluded::Listings::default(),
         licences,
         hidden: free::Hidden::default(),
+        returned: returned::Returned::default(),
         failures: web::Failures::default(),
         checkin: checkin::Checkin::default(),
         changelogs: changelog::Read::default(),

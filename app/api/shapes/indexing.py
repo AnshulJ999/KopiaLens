@@ -197,6 +197,14 @@ IndexNotice = TypedDict("IndexNotice", {
 })
 
 
+class SnapshotsBack(TypedDict):
+    """Snapshots a delete had replaced or taken away, and that kopia lists again. Only the Rust server sends these."""
+    id: str
+    repo: str
+    kind: Literal["files-back", "snapshots-back"]
+    snapshots: list[str]
+
+
 class IndexNotices(TypedDict):
-    """Damaged indexes that were replaced by a backup copy."""
-    notices: list[IndexNotice]
+    """Damaged indexes that were replaced by a backup copy, and snapshots that came back after a delete."""
+    notices: list[IndexNotice | SnapshotsBack]

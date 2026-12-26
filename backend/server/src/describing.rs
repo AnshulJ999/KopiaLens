@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::asked::Asked;
 use crate::backups::set_client;
 use crate::help::apart;
+use crate::jobs::{Ticket, id_now};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::temporary::{Failed, Temporary, Wish, connection};
@@ -41,8 +42,16 @@ pub async fn of_snapshot(app: Shared, asked: Asked) -> Answer {
     if record.demo {
         return Err(Refusal::Said(StatusCode::CONFLICT, "Not available in the demo.".into()));
     }
-    let (state, id) = (app.clone(), snapshot.clone());
-    let done = apart(move || edit(&state, &record, &id, text.trim(), typed.as_deref())).await?;
+    let (state, id, handle) = (app.clone(), snapshot.clone(), tokio::runtime::Handle::current());
+    let done = apart(move || {
+        // kopia writes the snapshot anew for this, as a delete does, and two of them at a time would both leave theirs
+        let Some(_turn) = Ticket::take(&state, &record.id) else {
+            return Err(Refusal::Said(StatusCode::CONFLICT, "A delete is still running. Try again when it's done.".into()));
+        };
+        let now = id_now(&state, &record, &id, &handle)?.ok_or_else(|| Refusal::Said(StatusCode::CONFLICT, "This snapshot isn't there any more.".into()))?;
+        Ok(edit(&state, &record, &now, text.trim(), typed.as_deref()))
+    })
+    .await??;
     match done {
         Err(Failed::NeedsPassword) => return sent(json!({"ok": false, "need_password": true})),
         Err(Failed::Said(why)) => {
