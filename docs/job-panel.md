@@ -8,6 +8,7 @@ Every action that changes something, and every dry run, runs as a [job](glossary
 
 The panel shows what the job is (a dry run is marked **dry run**), how long it has run, and its progress where kopia reports one.
 
+- A delete, maintenance or a merge waits while the repository is being indexed or another of them is running, and starts by itself afterwards. The panel says what it waits for. It removes exactly what its preview showed.
 - **Stop** stops the job. KopiaLens ends kopia straight away. Work that kopia finished before the stop stays done, so a delete stopped part-way may already have changed some snapshots.
 - **Run in background** closes the panel. The job keeps running, and a chip in the top bar shows it. Select the chip to open the panel again.
 
@@ -23,6 +24,8 @@ The panel shows what the job is (a dry run is marked **dry run**), how long it h
 The panel shows the result:
 
 - After a delete: **Freed**, and the repository's size now. The space comes back after maintenance, so the panel offers **Run maintenance…** ([Maintenance](maintenance.md)).
+- **1 snapshot was already gone**: retention or another app removed it since you picked it. The others were deleted.
+- **Nothing was removed**: what the job was to remove isn't in the backups any more, because they changed since the preview. Preview it again to see what's there now.
 - After **Exclude & delete**: the rules saved to each policy, then the delete. If a rule couldn't be added, the delete didn't run, and the panel says so. If kopia stored something different from what was written, the panel tells you to check the Policies tab.
 
 A finished job stays in the [Tasks](tasks.md) tab and in **Logs → Activity**. Its full log is kept in the data folder, under `logs/jobs` ([Logs](logs.md)).

@@ -130,8 +130,9 @@ pub fn forget(app: &App, repo: &str) -> bool {
         })
 }
 
-/// Starts a run that waits, if its time has come or somebody asks for it now.
-fn try_start(app: &Shared, repo: &str, is_asked: bool) -> Value {
+/// Starts a run that waits, if its time has come or somebody (`asked_by`) asks for it now.
+fn try_start(app: &Shared, repo: &str, asked_by: Option<&str>) -> Value {
+    let is_asked = asked_by.is_some();
     let refused = |why: &str| json!({"started": false, "reason": why});
     let Some(wish) = app.passes.waiting.all().iter().find(|(r, _)| r == repo).map(|(_, w)| w.clone()) else { return refused("nothing queued") };
     if !app.passes.is_running(repo) && app.passes.last_start(repo).is_some_and(|t| t >= wish.asked) {
@@ -147,7 +148,12 @@ fn try_start(app: &Shared, repo: &str, is_asked: bool) -> Value {
     if app.jobs.list().iter().any(|j| j.is_running() && j.is_changing(repo)) {
         return refused("a delete is still running");
     }
-    let answer = passes::start(app, repo, false, Trigger::Somebody);
+    let trigger = match asked_by {
+        _ if wish.reason == "first" => Trigger::First,
+        Some(name) => Trigger::Somebody(name),
+        None => Trigger::Deletes,
+    };
+    let answer = passes::start(app, repo, false, trigger);
     if answer["started"] == true {
         forget(app, repo);
         tracing::info!("repository {repo}: {}", if wish.reason == "first" { "the first index run began" } else { "an index run began because of deletes" });
@@ -162,7 +168,7 @@ fn work_off(app: &Shared) {
             forget(app, &repo);
             continue;
         }
-        try_start(app, &repo, false);
+        try_start(app, &repo, None);
     }
 }
 
@@ -236,7 +242,7 @@ fn follow(app: &Shared) {
         if names.is_none_or(|n| kept["followed"][&repo.id] == n.as_str()) {
             continue;
         }
-        if passes::start(app, &repo.id, false, Trigger::Nightly(now()))["started"] == true {
+        if passes::start(app, &repo.id, false, Trigger::New(now()))["started"] == true {
             tracing::info!("repository {}: an index run began because there are new backups", repo.id);
         }
         // The others get their turn when it is over
@@ -427,7 +433,13 @@ pub async fn run_waiting(app: Shared, asked: Asked) -> Answer {
     let repo = q.needed("repo");
     q.checked()?;
     passes::needs_kopia(&app, &repo)?;
-    sent(apart(move || try_start(&app, &repo, true)).await?)
+    let actor = asked.caller().actor;
+    let work = move || {
+        let begun = try_start(&app, &repo, Some(&actor));
+        passes::note_token(&app, &actor, "index-start", &repo, begun["started"] == true);
+        begun
+    };
+    sent(apart(work).await?)
 }
 
 /// Indexes new repositories now, one after another.
@@ -445,9 +457,10 @@ pub async fn index_new(app: Shared, asked: Asked) -> Answer {
     let is_showcase = app.is_showcase();
     let wanted: Vec<String> = known.iter().filter(|r| !app.kopia.connection(r).is_through_server && (is_showcase || !r.demo)).map(|r| r.id.clone()).collect();
     let Some(first) = wanted.first().cloned() else { return sent(json!({"ok": true, "queued": [], "started": false})) };
+    let actor = asked.caller().actor;
     let work = move || {
         wanted.iter().for_each(|id| request(&app, id, Some(0.0), "first"));
-        let begun = try_start(&app, &first, true);
+        let begun = try_start(&app, &first, Some(&actor));
         json!({"ok": true, "queued": wanted, "started": begun["started"] == true})
     };
     sent(apart(work).await?)

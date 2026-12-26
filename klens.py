@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
         _check_version(cli)
         out = _cmd(args, cli)
         _print(out, args.table)
-        if isinstance(out, dict) and out.get("state") in ("failed", "stopped"):
+        if isinstance(out, dict) and out.get("state") in ("failed", "stopped", "interrupted"):
             return 1
         return 0
     except Failed as exc:

@@ -15,6 +15,7 @@ mod churn;
 mod coexist;
 mod connecting;
 mod cron;
+mod cut_off;
 mod dashboard;
 mod deletes;
 mod describing;
@@ -890,6 +891,7 @@ async fn serve() -> std::io::Result<()> {
         tokio::task::spawn_blocking(move || {
             encrypting::open_at_start(&app);
             backblaze::begin(&app);
+            cut_off::take_up(&app);
             let taken = app.indexes.take_over();
             encrypting::catch_up_all(&app);
             scheduler::begin(&app);

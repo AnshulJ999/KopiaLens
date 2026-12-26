@@ -186,7 +186,10 @@ fn restore(app: &App, repo: &Repo, params: &Value) -> Result<Made, Refusal> {
     }
     let commands = items.iter().map(|(from, to)| crate::restoring::command(repo, from, to, &params["options"])).collect::<Result<Vec<_>, _>>()?;
     let target = Some(text(params, "label_target")).filter(|t| !t.is_empty()).unwrap_or_else(|| items[0].1.clone());
-    let detail = json!({"source_id": items[0].0, "target": target, "items": items.len(), "dry": false});
+    let mut detail = json!({"source_id": items[0].0, "target": target, "items": items.len(), "dry": false});
+    if crate::restoring::has_to_be_stopped(&params["options"]) {
+        detail["stops_at_errors"] = json!(true);
+    }
     Ok(Made::new(repo, commands, detail, format!("to {target}")))
 }
 
@@ -408,7 +411,7 @@ fn index_the_first(app: &Shared, repo: &Repo) {
 }
 
 /// What the end of a job changes elsewhere: the list of snapshots, the policies, and the index.
-fn afterwards(app: &Shared, job: &Arc<Job>) {
+pub fn afterwards(app: &Shared, job: &Arc<Job>) {
     const DELETES: [&str; 5] = ["remove_files", "snapshot_delete", "prune_versions", "source_delete", "move_history"];
     let (state, repo) = (job.state(), &job.repo);
     let shown = job.shown(app);
@@ -421,6 +424,10 @@ fn afterwards(app: &Shared, job: &Arc<Job>) {
         && let Some(count) = shown["not_restored"]["count"].as_u64()
     {
         crate::web::tell(app, "Restoring finished", &not_restored(count), "warn");
+    }
+    // It never got its turn, so nothing has changed
+    if shown["started"].is_null() {
+        return;
     }
     // What kopia's server did itself it knows already, and reading everything anew has it plan a folder that still waits for
     // its first backup a second time
@@ -438,7 +445,7 @@ fn afterwards(app: &Shared, job: &Arc<Job>) {
         "maintenance" => crate::stats::refresh(app, repo),
         _ => {}
     }
-    if !is_real || shown["mutating"] != true || shown["held"] == true {
+    if !is_real || shown["mutating"] != true || shown["held"] == true || shown["removed_nothing"] == true {
         return;
     }
     let what = if job.kind.name == "policy_write" { job.then() } else { job.kind.name.to_owned() };
@@ -474,14 +481,16 @@ pub async fn list(app: Shared, _: Asked) -> Answer {
 fn as_task(job: &Value) -> Value {
     let word = |name: &str| job[name].as_str().unwrap_or_default().to_owned();
     let state = word("state");
+    let is_in_vain = job["removed_nothing"] == true;
     let status = match state.as_str() {
-        "done" if job["errors"].as_u64().unwrap_or(0) > 0 => "warning",
+        "done" if job["errors"].as_u64().unwrap_or(0) > 0 || is_in_vain => "warning",
         "done" => "success",
         "stopped" => "canceled",
         other => other,
     };
     let first = |a: &str, b: &str| if kopialens_state::settings::truth(&job[a]) { job[a].clone() } else { job[b].clone() };
-    let error = Some(word("error")).filter(|e| !e.is_empty()).or_else(|| job["not_restored"]["count"].as_u64().map(not_restored)).unwrap_or_default();
+    let error = Some(word("error")).filter(|e| !e.is_empty()).or_else(|| job["not_restored"]["count"].as_u64().map(not_restored));
+    let error = error.or_else(|| is_in_vain.then(|| "Nothing was removed.".to_owned())).unwrap_or_default();
     json!({
         "id": format!("job:{}", word("job_id")), "repo": word("repo"), "origin": "kopialens", "kind": Kind::named(&word("kind")).map_or_else(|| word("kind_label"), |k| k.task.to_owned()),
         "description": word("label") + if job["dry"] == true { " (dry run)" } else { "" }, "source": "", "status": status, "start": first("started", "created"), "end": job["finished"],

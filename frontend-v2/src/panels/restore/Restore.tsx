@@ -150,8 +150,8 @@ function Where({ r }: { r: Restoring }) {
 }
 
 type Switch = { [K in keyof Options]: Options[K] extends boolean ? K : never }[keyof Options];
-const PLAIN: Switch[] = ["restore_owners", "restore_permissions", "restore_times", "skip_existing", "ignore_errors", "write_files_atomically", "write_sparse_files", "ignore_permission_errors"];
-const CAREFUL: Switch[] = ["overwrite_files", "overwrite_directories", "overwrite_symlinks"];
+const PLAIN: Switch[] = ["restore_owners", "restore_permissions", "restore_times", "skip_existing", "overwrite_directories", "ignore_errors", "write_files_atomically", "write_sparse_files", "ignore_permission_errors"];
+const CAREFUL: Switch[] = ["overwrite_files", "overwrite_symlinks"];
 
 function MoreOptions({ r }: { r: Restoring }) {
   const { t } = useTranslation("restore");

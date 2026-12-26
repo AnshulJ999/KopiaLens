@@ -16,7 +16,7 @@ export interface Job {
   repo: string;
   label: string;
   dry: boolean;
-  state: "running" | "done" | "failed" | "stopped";
+  state: "running" | "done" | "failed" | "stopped" | "interrupted";
   /** Steps finished, of how many, and how many of them failed. */
   done: number;
   total: number;
@@ -27,7 +27,15 @@ export interface Job {
   also_deletes?: boolean;
   /** A rule couldn't be added, so the delete that was to follow it didn't run. */
   held?: boolean;
+  /** Nothing of what it was to remove was there any more. */
+  removed_nothing?: boolean;
+  /** Snapshots it named that weren't there any more. */
+  already_gone?: number;
+  /** Files a restore kept as they are, though they differ from the backup. */
+  kept_existing?: number;
   created?: number;
+  /** Null while it waits for indexing or for another change of the same repository. */
+  started?: number | null;
   finished?: number | null;
 }
 
@@ -143,7 +151,7 @@ export const jobsQuery = queryOptions({
 
 /** Running jobs, and for a day the ones that went wrong and nobody opened. `now` in milliseconds. */
 export const worthShowing = (jobs: readonly Job[], seen: readonly string[], now: number): Job[] =>
-  jobs.filter((j) => j.state === "running" || ((j.state === "failed" || (j.state === "done" && j.errors > 0))
+  jobs.filter((j) => j.state === "running" || ((j.state === "failed" || j.state === "interrupted" || (j.state === "done" && (j.errors > 0 || !!j.removed_nothing)))
     && !seen.includes(j.job_id) && now / 1000 - (j.finished || j.created || 0) < DAY));
 
 /** One job, followed line by line while it runs. */

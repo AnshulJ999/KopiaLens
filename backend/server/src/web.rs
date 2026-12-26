@@ -199,7 +199,7 @@ pub fn ask(address: &str, body: &Value, limit: Duration) -> Result<Value, Error>
 fn weight(level: &str) -> u8 {
     match level {
         "error" => 2,
-        "warn" => 1,
+        "warn" | "notice" => 1,
         _ => 0,
     }
 }

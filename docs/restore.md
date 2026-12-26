@@ -16,7 +16,7 @@ Open it with **Restore…** on a file or folder in the Tree or Search, **Restore
    - **Where it came from**: back to the path it was backed up from.
    - **Next to the original**: a dated copy beside the original, for example `notes (2026-09-01).txt`.
 3. Choose what happens to **Existing files**:
-   - **Keep existing**: only add what is missing. Nothing is overwritten.
+   - **Keep existing**: only add what is missing. Nothing is overwritten. When it's done, the job says how many files it kept that differ from the snapshot.
    - **Replace different**: replace files that differ from the snapshot. Extra files stay.
    - **Match snapshot**: replace files that differ and delete files the snapshot doesn't have.
    - **Custom**: set by **More options**.
@@ -35,7 +35,7 @@ With more than 100,000 files, the preview checks the first 100,000. **Check all 
 
 ### More options
 
-**More options** has kopia's restore settings: **Restore ownership**, **Restore permissions**, **Restore modified time**, **Skip existing**, **Continue on errors**, **Write atomically**, **Sparse files**, **Ignore permission errors**, the overwrite options, **Delete extra files** and **Parallel**.
+**More options** has kopia's restore settings: **Restore ownership**, **Restore permissions**, **Restore modified time**, **Skip existing**, **Restore into existing folders**, **Continue on errors**, **Write atomically**, **Sparse files**, **Ignore permission errors**, the overwrite options, **Delete extra files** and **Parallel**. With **Restore into existing folders** off, a folder that exists and isn't empty is left out with everything in it.
 
 **Shallow depth** makes a shallow restore: folders deeper than this become small placeholder files instead of their contents, which kopia can restore in full later. **Full files under** restores files smaller than this size in full instead of as placeholders.
 

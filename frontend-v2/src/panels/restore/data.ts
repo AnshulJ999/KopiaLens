@@ -26,8 +26,9 @@ export interface Options {
   zip_uncompressed: boolean; parallel: number; shallow: string; shallow_minsize_kb: string;
 }
 
+// With `overwrite_directories` off, kopia restores nothing into a folder that exists already.
 export const PRESETS = {
-  safe: { skip_existing: true, overwrite_files: false, overwrite_directories: false, overwrite_symlinks: false, delete_extra: false },
+  safe: { skip_existing: true, overwrite_files: false, overwrite_directories: true, overwrite_symlinks: false, delete_extra: false },
   replace: { skip_existing: false, overwrite_files: true, overwrite_directories: true, overwrite_symlinks: true, delete_extra: false },
   exact: { skip_existing: false, overwrite_files: true, overwrite_directories: true, overwrite_symlinks: true, delete_extra: true },
 } as const satisfies Record<string, Partial<Options>>;

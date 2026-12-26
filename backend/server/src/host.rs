@@ -1,6 +1,6 @@
 //! What the computer KopiaLens runs on can do for the person using it, and how it writes numbers and dates.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
@@ -14,9 +14,10 @@ use serde_json::{Map, Value, json};
 use crate::asked::Asked;
 use crate::{Answer, App, Shared, sent};
 
-/// Which of these folders are there. Windows can take more than a minute to say so about a computer that is off, so each
-/// drive and each share is asked on its own, and what hasn't answered after a few seconds counts as not there.
-pub fn folders_there(all: impl IntoIterator<Item = String>) -> HashSet<String> {
+/// Whether these folders are there. Windows can take more than a minute to say so about a computer that is off, and a disk
+/// that sleeps has to wake up first, so each drive and each share is asked on its own. What hasn't answered after a few
+/// seconds is left out.
+pub fn folders_there(all: impl IntoIterator<Item = String>) -> BTreeMap<String, bool> {
     const PATIENCE: Duration = Duration::from_secs(5);
     let mut places: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for path in all {
@@ -29,13 +30,18 @@ pub fn folders_there(all: impl IntoIterator<Item = String>) -> HashSet<String> {
     let (tell, heard) = mpsc::channel();
     for paths in places.into_values() {
         let tell = tell.clone();
-        std::thread::spawn(move || paths.into_iter().filter(|p| Path::new(p).is_dir()).for_each(|p| drop(tell.send(p))));
+        std::thread::spawn(move || {
+            for path in paths {
+                let is_there = Path::new(&path).is_dir();
+                let _ = tell.send((path, is_there));
+            }
+        });
     }
     drop(tell);
     let until = Instant::now() + PATIENCE;
-    let mut out = HashSet::new();
-    while let Ok(path) = heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
-        out.insert(path);
+    let mut out = BTreeMap::new();
+    while let Ok((path, is_there)) = heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        out.insert(path, is_there);
     }
     out
 }

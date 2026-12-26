@@ -7729,7 +7729,10 @@ export interface components {
             ok: boolean;
             reason: string | null;
             ts_epoch?: number;
+            /** @description "nightly" (the schedule), "new" (new backups), "delete", "first", or "manual". */
             trigger?: string;
+            /** @description Who started it by hand. */
+            actor?: string;
             full?: boolean;
             elapsed?: number;
             log?: unknown;
@@ -7854,6 +7857,7 @@ export interface components {
             rc: number | null;
             error: string | null;
             created: number;
+            /** @description None while it waits for indexing or for another change of the repository; ``progress_text`` says which. */
             started: number | null;
             finished: number | null;
             elapsed: number;
@@ -7884,6 +7888,12 @@ export interface components {
             note?: string;
             freed?: components["schemas"]["FreedSpace"] | null;
             not_restored?: components["schemas"]["NotRestored"];
+            /** @description It was to remove something, and nothing of it was there any more. */
+            removed_nothing?: boolean;
+            /** @description Snapshots it named that weren't there any more. */
+            already_gone?: number;
+            /** @description Files a restore kept as they are, though they differ from the backup. */
+            kept_existing?: number;
             level?: {
                 [key: string]: unknown;
             };
@@ -7896,7 +7906,7 @@ export interface components {
             jobs: components["schemas"]["Job"][];
         };
         /** @enum {string} */
-        JobState: "running" | "done" | "failed" | "stopped";
+        JobState: "running" | "done" | "failed" | "stopped" | "interrupted";
         JobStatus: {
             job_id: string;
             kind: components["schemas"]["JobKind"];
@@ -7937,6 +7947,9 @@ export interface components {
             note?: string;
             freed?: components["schemas"]["FreedSpace"] | null;
             not_restored?: components["schemas"]["NotRestored"];
+            removed_nothing?: boolean;
+            already_gone?: number;
+            kept_existing?: number;
             level?: {
                 [key: string]: unknown;
             };
@@ -8302,6 +8315,7 @@ export interface components {
             done?: number | null;
             total?: number | null;
             log_path?: string;
+            removed?: components["schemas"]["RemovedSnapshots"];
             /** @description Finished cleanly within a moment, such as a backup with nothing new. */
             routine: boolean;
         };
@@ -9145,6 +9159,12 @@ export interface components {
             content: string;
             batches: number;
             items: number;
+        };
+        /** @description Snapshots that retention removed after a backup. */
+        RemovedSnapshots: {
+            count: number;
+            /** @description When they were taken, the newest first; at most 50. */
+            taken: number[];
         };
         Repo: {
             id: string;
@@ -10126,6 +10146,7 @@ export interface components {
             done?: number | null;
             total?: number | null;
             log_path?: string;
+            removed?: components["schemas"]["RemovedSnapshots"];
             lines: string[];
             cursor: number;
             job_id?: string;
@@ -10726,6 +10747,7 @@ export type RemoveDetail = components['schemas']['RemoveDetail'];
 export type RemoveList = components['schemas']['RemoveList'];
 export type RemovePlan = components['schemas']['RemovePlan'];
 export type RemoveScript = components['schemas']['RemoveScript'];
+export type RemovedSnapshots = components['schemas']['RemovedSnapshots'];
 export type Repo = components['schemas']['Repo'];
 export type RepoBackups = components['schemas']['RepoBackups'];
 export type RepoEncryption = components['schemas']['RepoEncryption'];

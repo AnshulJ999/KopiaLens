@@ -41,7 +41,8 @@ pub fn knows(listing: &crate::listing::Listing, path: &str) -> bool {
 }
 
 fn values<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
-    args.windows(2).filter(|w| w[0] == flag).map(|w| w[1].as_str()).collect()
+    let in_one_piece = args.iter().filter_map(|a| a.strip_prefix(flag)?.strip_prefix('='));
+    args.windows(2).filter(|w| w[0] == flag).map(|w| w[1].as_str()).chain(in_one_piece).collect()
 }
 
 /// The words of a command that belong to no flag, after its first ones.

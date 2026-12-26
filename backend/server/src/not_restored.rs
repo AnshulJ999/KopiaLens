@@ -19,6 +19,10 @@ pub struct NotRestored {
     pub count: usize,
     folders: usize,
     items: Vec<Value>,
+    /// Files that are there already, differ from the backup, and were to stay as they are.
+    pub kept: usize,
+    /// kopia's lines about errors since it last gave their number.
+    lines: usize,
     /// What kopia's last lines say it wrote or found there already.
     pub written: u64,
     looked: Option<Instant>,
@@ -29,6 +33,8 @@ pub enum End {
     Full,
     TargetGone,
     StorageGone,
+    /// Somebody wants it to stop at the first error.
+    Asked,
 }
 
 impl End {
@@ -37,6 +43,7 @@ impl End {
             End::Full => "The disk is full, so restoring stopped. The files being written at that moment may be incomplete.",
             End::TargetGone => "The destination can't be reached any more, so restoring stopped.",
             End::StorageGone => "The repository's storage can't be reached any more, so restoring stopped.",
+            End::Asked => "Restoring stopped at the first error, because Continue on errors is off.",
         }
     }
 }
@@ -71,6 +78,12 @@ fn parted(text: &str) -> (&str, &str) {
     all.iter().find(named).or_else(|| all.iter().find(is_path)).copied().unwrap_or_else(whole)
 }
 
+/// Whether kopia left something alone only because it is there already. It calls that an error.
+fn is_there_already(line: &str) -> bool {
+    let is_file = line.contains("unable to create \"") && line.contains("\", it already exists on");
+    is_file || line.contains("will not overwrite existing symlink on") || line.contains("\" already exists and is not a symlink on")
+}
+
 /// The number before a word: `Restored 12 files, 3 directories`.
 fn number_before(text: &str, word: &str) -> u64 {
     let Some((before, _)) = text.split_once(word) else { return 0 };
@@ -89,6 +102,9 @@ pub struct Restore<'a> {
     pub from: &'a str,
     pub to: &'a str,
     pub is_archive: bool,
+    /// Files that are there already stay as they are.
+    pub keeps: bool,
+    pub stops_at_errors: bool,
 }
 
 impl NotRestored {
@@ -99,11 +115,17 @@ impl NotRestored {
             self.written += number_before(rest, " files") + number_before(rest, " symbolic links");
             self.written += rest.split_once(", skipped ").and_then(|(_, r)| r.split(' ').next()?.parse::<u64>().ok()).unwrap_or(0);
             // Lines can be missing where kopia's words change one day; its own count is always there
-            let counted = rest.split_once(", ignored ").and_then(|(_, r)| r.split(' ').next()?.parse().ok()).unwrap_or(0);
-            self.count = self.count.max(counted);
+            let counted: usize = rest.split_once(", ignored ").and_then(|(_, r)| r.split(' ').next()?.parse().ok()).unwrap_or(0);
+            self.count += counted.saturating_sub(std::mem::take(&mut self.lines));
             return None;
         }
-        let (said, path) = parted(line.strip_prefix("ignored error ")?);
+        let line = line.strip_prefix("ignored error ")?;
+        self.lines += 1;
+        if restore.keeps && is_there_already(line) {
+            self.kept += 1;
+            return None;
+        }
+        let (said, path) = parted(line);
         let why = why(said);
         // The very thing asked for: kopia couldn't look into it, but a folder's id says what it is
         let is_folder = if path.is_empty() { restore.from.starts_with('k') } else { !said.starts_with("copy file") && !said.starts_with("create symlink") };
@@ -120,6 +142,9 @@ impl NotRestored {
         }
         if why == "full" {
             return Some(End::Full);
+        }
+        if restore.stops_at_errors {
+            return Some(End::Asked);
         }
         if self.looked.is_some_and(|at| at.elapsed() < LOOK) {
             return None;

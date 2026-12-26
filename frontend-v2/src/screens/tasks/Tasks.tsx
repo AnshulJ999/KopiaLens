@@ -82,7 +82,7 @@ export function Tasks({ repo }: { repo: string }) {
   const status = STATUSES.find((s) => s === view.status) ?? "all";
   const text = view.q.trim().toLowerCase();
   const fits = (task: Task) => (!view.of || task.repo === view.of) && (!view.kind || task.kind === view.kind)
-    && (status === "all" || (status === "failed" ? task.status === "failed" || task.status === "warning" : task.status === "running"))
+    && (status === "all" || (status === "failed" ? ["failed", "warning", "interrupted"].includes(task.status) : task.status === "running"))
     && (!hideRoutine || !task.routine || task.id === view.task) && (!text || `${task.description} ${task.error}`.toLowerCase().includes(text));
   const rows = data.tasks.filter(fits).map((task): Row => ({ ...task, ...figuresOf(task), tab: repo, what: whatOf(task), repoName: label(task.repo), seconds: secondsOf(task, now), percent: progressOf(task, now).percent }));
   const kinds = [...new Set(data.tasks.map((task) => task.kind).filter(Boolean))].toSorted();

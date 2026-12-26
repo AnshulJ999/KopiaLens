@@ -147,7 +147,7 @@ pub fn read_new_ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Re
     }
     let index = app.handle.block_on(app.indexes.get(&repo.id))?;
     let (before, backed_up): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|f| f.is_on_disk);
-    let now = on_this_disk(app, repo, &index, &Book::names_of_files(defined), &backed_up);
+    let now = on_this_disk(app, repo, &index, &Book::names_of_files(defined), &backed_up, &before);
     if now != before {
         app.saved.put(&on_disk_name(repo), &json!(now));
         app.policies.files.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
@@ -174,8 +174,9 @@ const LARGEST_FILE: u64 = 4 << 20;
 const MOST_OF_A_NAME: usize = 1000;
 
 /// Ignore files in this computer's own sources that the backups don't hold. Everything is always asked, KopiaLens's own
-/// scanner only when somebody chose that, since it goes through every folder.
-fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_up: &[IgnoreFile]) -> Vec<IgnoreFile> {
+/// scanner only when somebody chose that, since it goes through every folder. Where a drive doesn't answer in time, what was
+/// known before still counts.
+fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_up: &[IgnoreFile], before: &[IgnoreFile]) -> Vec<IgnoreFile> {
     let is_allowed = match disk::provider(app) {
         Some(disk::Provider::Everything) => true,
         Some(disk::Provider::Scan) => app.own.settings.get("disk_ignore_search") == json!(true),
@@ -184,7 +185,8 @@ fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_
     let here = client_of(app, repo).ok().and_then(|c| c["host"].as_str().map(str::to_lowercase)).filter(|h| !h.is_empty());
     let Some(here) = here.filter(|_| is_allowed && !names.is_empty()) else { return vec![] };
     let there = crate::host::folders_there(index.sources.iter().filter(|s| s.host == here).map(|s| s.root.clone()));
-    let ours: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && there.contains(&s.root)).collect();
+    let ours: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && there.get(&s.root) == Some(&true)).collect();
+    let silent: Vec<&String> = index.sources.iter().filter(|s| s.host == here && !there.contains_key(&s.root)).map(|s| &s.key).collect();
     let holds = |s: &Source, path: &str| is_in(path, &s.root, s.separator, !s.case_sensitive);
     // One inside another is searched with it
     let mut tops: Vec<&Source> = vec![];
@@ -195,7 +197,7 @@ fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_
         }
     }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut out = vec![];
+    let mut out: Vec<IgnoreFile> = before.iter().filter(|f| silent.contains(&&f.source)).cloned().collect();
     for top in tops {
         let (found, is_all) = disk::find(app, &top.root, &names, false, MOST_OF_A_NAME * names.len());
         if !is_all {

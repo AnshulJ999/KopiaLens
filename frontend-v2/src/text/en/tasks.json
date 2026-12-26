@@ -32,8 +32,12 @@
     "warning": "Finished with errors",
     "failed": "Failed",
     "canceled": "Canceled",
-    "canceling": "Canceling"
+    "canceling": "Canceling",
+    "interrupted": "Interrupted"
   },
+  "removed_one": "Removed {{count}} old snapshot ({{when}}), by retention",
+  "removed_other": "Removed {{count}} old snapshots ({{when}}), by retention",
+  "more": "and {{count}} more",
   "columns": {
     "started": "Started",
     "status": "Status",
@@ -58,7 +62,8 @@
     "percent": "{{percent}}%",
     "left": "about {{left}} left",
     "success": "Succeeded after {{took}}",
-    "warning": "Finished after {{took}} with errors"
+    "warning": "Finished after {{took}} with errors",
+    "interrupted": "Interrupted: KopiaLens ended before this finished"
   },
   "facts": {
     "started": "Started",

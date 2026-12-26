@@ -709,6 +709,23 @@ pub async fn stop_check(app: Shared, asked: Asked) -> Answer {
     sent(json!({"ok": true}))
 }
 
+/// A choice of the restore panel. One thing that can't be restored doesn't keep the others back, and a folder that is there
+/// already gets what is missing in it, unless somebody wants it otherwise.
+fn is_chosen(options: &Value, name: &str) -> bool {
+    if options[name].is_null() { matches!(name, "ignore_errors" | "overwrite_directories") } else { kopialens_state::settings::truth(&options[name]) }
+}
+
+/// Whether files that are there already stay as they are, also when they differ.
+pub fn keeps_existing(options: &Value) -> bool {
+    is_chosen(options, "skip_existing") && !is_chosen(options, "overwrite_files")
+}
+
+/// kopia calls each file it keeps an error. So it is told to go on over errors then, and KopiaLens has to end the restore
+/// at a real one.
+pub fn has_to_be_stopped(options: &Value) -> bool {
+    keeps_existing(options) && !is_chosen(options, "ignore_errors")
+}
+
 /// The restore of one item with the choices of its panel. kopia writes over what is there unless told not to.
 pub fn command(repo: &crate::repos::Repo, from: &str, to: &str, options: &Value) -> Result<Vec<String>, Refusal> {
     // A choice, its flag, and whether the flag stands for yes or for no
@@ -725,8 +742,7 @@ pub fn command(repo: &crate::repos::Repo, from: &str, to: &str, options: &Value)
         ("overwrite_directories", "--no-overwrite-directories", false),
         ("overwrite_symlinks", "--no-overwrite-symlinks", false),
     ];
-    // One thing that can't be restored doesn't keep the others back, unless somebody wants it that way
-    let chosen = |name: &str| if options[name].is_null() { name == "ignore_errors" } else { kopialens_state::settings::truth(&options[name]) };
+    let chosen = |name: &str| is_chosen(options, name) || name == "ignore_errors" && keeps_existing(options);
     let number = |name: &str| options[name].as_f64().or_else(|| options[name].as_str()?.trim().parse().ok());
     let mut out = crate::kopia::whole(repo, &["restore", from, to])?;
     out.extend(FLAGS.iter().filter(|(name, _, when)| chosen(name) == *when).map(|(_, flag, _)| (*flag).to_owned()));

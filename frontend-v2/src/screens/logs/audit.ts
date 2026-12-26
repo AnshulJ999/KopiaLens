@@ -1,6 +1,7 @@
 import { folderOf } from "@/data/owners";
 import * as format from "@/format/format";
 import { nameOf } from "@/format/paths";
+import { FIELDS } from "@/panels/settings/fields";
 import { i18next } from "@/text/i18n";
 import { say } from "@/text/text";
 import type { AuditRecord } from "./data";
@@ -16,13 +17,13 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const hasFailed = (r: AuditRecord): boolean => (r.rc !== null && r.rc !== undefined && r.rc !== 0) || number(factsOf(r).errors) > 0;
 
 /** Who asked for it: a person, a token, or KopiaLens itself. */
-export function actorOf({ actor }: AuditRecord): string {
+export function actorOf({ actor }: Pick<AuditRecord, "actor">): string {
   if (!actor) return "";
   if (actor === "system") return "KopiaLens";
   return actor.startsWith("token:") ? t("audit.token", { name: actor.slice("token:".length) }) : actor;
 }
 
-const EVENTS = ["executed", "generated", "dry-run", "mount", "unmount", "config"] as const;
+const EVENTS = ["executed", "generated", "dry-run", "mount", "unmount", "config", "interrupted", "canceled"] as const;
 export function eventOf(r: AuditRecord): string {
   if (hasFailed(r)) return t("audit.event.failed");
   if (factsOf(r).dry === true) return t("audit.event.dry-run");
@@ -35,6 +36,7 @@ const ACTIONS = [
   "policy-delete", "policy-import", "policy-backup", "policy-restore", "snapshot-create", "snapshot-pin", "snapshot-verify", "snapshot-estimate", "write-mode", "encryption-level", "encryption-reset", "blob-stats", "repo-attach", "repo-remove", "repo-unlock",
   "source-delete", "move-history", "snapshot-description", "mount", "unmount", "download", "approval", "approval-approve", "approval-deny", "token-create", "token-edit", "token-revoke", "engine-choice", "engine-pause", "engine-resume", "engine-pause-source",
   "engine-resume-source", "client-scripts", "notification-profile", "notification-profile-delete", "repo-connect", "repo-create", "repo-reconnect", "repo-take-connection", "repo-readonly", "repo-set-client", "export", "import", "index_recovered",
+  "settings", "account-create", "account-password", "account-rename", "account-split", "account-join", "password-reset", "sign-in", "sign-out-all", "index-pause", "index-resume", "index-start", "index-stop",
 ] as const;
 export function actionOf(r: AuditRecord): string {
   if (r.action === "policy-write" && factsOf(r).then) return t("audit.excludeDelete");
@@ -82,6 +84,23 @@ const encryptionOf = (value: unknown): string => {
 const tokenOf = (s: Facts): string =>
   t(s.expires ? "audit.tokenUntil" : "audit.tokenOpen", { name: text(s.name ?? "?"), access: accessOf(s.mode), day: s.expires ? format.day(number(s.expires)) : "" });
 
+/** The names and choices of settings stand in the texts of the Settings window, for most of them. */
+const written = (...keys: string[]): string => {
+  const key = keys.find((k) => i18next.exists(k));
+  return key ? (i18next.t as unknown as (key: string) => string)(key) : "";
+};
+const FIELD: Readonly<Record<string, { kind: string } | undefined>> = FIELDS;
+function valueOf(name: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return written("settings:none");
+  if (typeof value === "boolean") return written(value ? "settings:on" : "settings:off");
+  if (FIELD[name]?.kind === "time") return number(value) ? format.duration(number(value)) : written("settings:off");
+  return written(`settings:choices.${name}.${String(value).replace(".", "_")}`) || text(value);
+}
+function settingOf({ name, ...values }: { name: string; from?: unknown; to?: unknown }): string {
+  const label = written(`settings:labels.${name}`, `config:names.kopialens_${name}`) || capital(name.replaceAll("_", " "));
+  return "to" in values ? t("audit.setting", { name: label, from: valueOf(name, values.from), to: valueOf(name, values.to) }) : label;
+}
+
 /** Actions with one plain line, by the name the server records. */
 const LINES: Partial<Record<string, (s: Facts, done: "done" | "would") => string>> = {
   "source-delete": (s, done) => t(`audit.sourceDeleted.${s.policy ? "withPolicy" : "alone"}.${done}`, { source: folderOf(text(s.source ?? "?")) }),
@@ -120,6 +139,19 @@ const LINES: Partial<Record<string, (s: Facts, done: "done" | "would") => string
   "policy-restore": (s) => t("audit.fromBackup", { name: text(s.file ?? "?") }),
   export: (s) => capital(several(s.groups).map(text).join(", ")),
   import: (s) => several(s.files).map(text).join(", "),
+  settings: (s) => (several(s.changes) as Parameters<typeof settingOf>[0][]).map(settingOf).join(" · "),
+  "account-create": (s) => text(s.name ?? "?"),
+  "account-password": (s) => (s.both ? t("audit.bothPasswords") : ""),
+  "account-rename": (s) => change(s),
+  "account-split": () => "",
+  "account-join": () => "",
+  "password-reset": () => t("audit.withRecoveryKey"),
+  "sign-in": (s) => t(s.on ? "audit.readOnly.on" : "audit.readOnly.off"),
+  "sign-out-all": () => "",
+  "index-pause": (s) => pauseOf(s.hours),
+  "index-resume": () => "",
+  "index-start": () => "",
+  "index-stop": () => "",
 };
 
 function sentence(r: AuditRecord, s: Facts): string | null {
@@ -160,7 +192,16 @@ function sentence(r: AuditRecord, s: Facts): string | null {
 /** What happened, in a sentence. */
 export function lineOf(r: AuditRecord): string {
   const s = factsOf(r);
+  // Neither done nor planned: what it was about, and that it broke off
+  if (r.event === "interrupted" || r.event === "canceled") return t(`audit.${r.event}`, { what: text(s.label ?? "") || actionOf(r) });
+  if (s.removed_nothing) return t("audit.removedNothing");
   const line = sentence(r, s);
   if (line === null) return listed(s);
-  return [...(line ? [line] : []), ...(number(s.errors) ? [t("audit.errors", { count: number(s.errors) })] : []), ...(s.stopped ? [t("audit.stopped")] : [])].join(" · ");
+  return [
+    ...(line ? [line] : []),
+    ...(number(s.already_gone) ? [t("audit.alreadyGone", { count: number(s.already_gone) })] : []),
+    ...(number(s.kept_existing) ? [t("audit.keptExisting", { count: number(s.kept_existing) })] : []),
+    ...(number(s.errors) ? [t("audit.errors", { count: number(s.errors) })] : []),
+    ...(s.stopped ? [t("audit.stopped")] : []),
+  ].join(" · ");
 }

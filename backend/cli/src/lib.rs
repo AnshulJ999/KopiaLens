@@ -406,7 +406,7 @@ fn run(line: Line, command: Command, version: &str) -> Result<u8, Failed> {
     compare_versions(&mut client);
     let answer = work(&mut client, command)?;
     shown::answer(&answer, line.table);
-    Ok(u8::from(["failed", "stopped"].iter().any(|s| answer["state"] == *s)))
+    Ok(u8::from(["failed", "stopped", "interrupted"].iter().any(|s| answer["state"] == *s)))
 }
 
 /// Runs one command. `version` is KopiaLens's own.

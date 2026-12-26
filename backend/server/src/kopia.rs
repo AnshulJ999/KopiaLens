@@ -217,12 +217,18 @@ fn for_target(target: Option<&str>) -> Result<String, Refusal> {
     }
 }
 
+/// A flag with something people type behind it. What begins with a dash stands in one piece with it, or kopia takes it for
+/// a flag of its own.
+fn flagged(flag: &str, value: &str) -> Vec<String> {
+    if value.starts_with('-') { vec![format!("{flag}={value}")] } else { vec![flag.to_owned(), value.to_owned()] }
+}
+
 /// Changes a policy's exclusion rules.
 pub fn set_rules(repo: &Repo, target: Option<&str>, add: &[String], remove: &[String]) -> Result<Vec<String>, Refusal> {
     let mut out = base(repo)?;
     out.extend(["policy".into(), "set".into(), for_target(target)?]);
-    out.extend(remove.iter().flat_map(|r| ["--remove-ignore".to_owned(), r.clone()]));
-    out.extend(add.iter().flat_map(|r| ["--add-ignore".to_owned(), r.clone()]));
+    out.extend(remove.iter().flat_map(|r| flagged("--remove-ignore", r)));
+    out.extend(add.iter().flat_map(|r| flagged("--add-ignore", r)));
     Ok(out)
 }
 
@@ -292,7 +298,7 @@ pub fn remove_files(repo: &Repo, by: Match, items: &[String], sources: Option<&[
             finish(&mut line);
             used = 0;
         }
-        line.extend([by.flag().to_owned(), item]);
+        line.extend(flagged(by.flag(), &item));
         used += more;
     }
     finish(&mut line);
@@ -375,8 +381,8 @@ pub fn pin(repo: &Repo, ids: &[String], remove: bool, name: &str, instead_of: Op
     }
     let mut out = whole(repo, &["snapshot", "pin"])?;
     out.extend(ids.iter().cloned());
-    out.extend([if remove { "--remove" } else { "--add" }.to_owned(), name.to_owned()]);
-    out.extend(instead_of.filter(|n| !remove && !n.is_empty()).into_iter().flat_map(|n| ["--remove".to_owned(), n.to_owned()]));
+    out.extend(flagged(if remove { "--remove" } else { "--add" }, name));
+    out.extend(instead_of.filter(|n| !remove && !n.is_empty()).into_iter().flat_map(|n| flagged("--remove", n)));
     Ok(out)
 }
 
@@ -387,7 +393,7 @@ pub fn create_snapshot(repo: &Repo, path: &str, description: &str) -> Result<Vec
     }
     let mut out = whole(repo, &["snapshot", "create", path])?;
     if !description.is_empty() {
-        out.extend(["--description".to_owned(), description.chars().take(1000).collect()]);
+        out.extend(flagged("--description", &description.chars().take(1000).collect::<String>()));
     }
     Ok(out)
 }

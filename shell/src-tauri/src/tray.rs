@@ -243,7 +243,12 @@ pub fn health(state: &Value) -> Health {
     }
 }
 
-fn tooltip(h: Health, state: Option<&Value>) -> String {
+/// What this copy is called: a test build beside the installed one has a name of its own.
+pub fn product(app: &AppHandle) -> String {
+    app.config().product_name.clone().unwrap_or_else(|| "KopiaLens".into())
+}
+
+fn tooltip(app: &AppHandle, h: Health, state: Option<&Value>) -> String {
     let detail = match (h, state) {
         (Health::Starting, _) => "starting".to_string(),
         (Health::Down, _) => "not running".to_string(),
@@ -262,7 +267,7 @@ fn tooltip(h: Health, state: Option<&Value>) -> String {
         }
         _ => String::new(),
     };
-    format!("KopiaLens{} - {detail}", beta(state))
+    format!("{}{} - {detail}", product(app), beta(state))
 }
 
 /// " Beta" while a copy runs (or, for an update, is offered) a beta version.
@@ -455,7 +460,7 @@ pub fn create(app: &AppHandle, shell: &Arc<Shell>) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon(&choice, light))
         .icon_as_template(as_template(&choice))
-        .tooltip(tooltip(h, state.as_ref()))
+        .tooltip(tooltip(app, h, state.as_ref()))
         .menu(&menu)
         .show_menu_on_left_click(click == "menu")
         .on_menu_event(|app, event| crate::on_menu(app, event.id().as_ref()))
@@ -506,7 +511,7 @@ pub fn refresh(app: &AppHandle, shell: &Arc<Shell>, h: Health) {
             *shown = key;
         }
     }
-    let tip = tooltip(h, state.as_ref());
+    let tip = tooltip(app, h, state.as_ref());
     let autostart = autostart_on(app);
     let menu_now = format!("{:?}|{}|{}", state.as_ref().map(menu_state), h as u8, autostart);
     let text_now = state.as_ref().map(menu_text).unwrap_or_default();

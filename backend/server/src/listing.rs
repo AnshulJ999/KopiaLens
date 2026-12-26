@@ -84,6 +84,24 @@ impl Listing {
     }
 }
 
+/// What tells a snapshot apart when its id changes, as it does whenever kopia takes files out of it or pins it.
+#[derive(Clone)]
+pub struct Moment {
+    pub source: String,
+    pub started: i64,
+    /// Several half-finished ones can have begun at once. The index doesn't know when they ended.
+    pub end: Option<String>,
+}
+
+impl Moment {
+    fn of(source: &str, s: &Snapshot) -> Option<Moment> {
+        Some(Moment { source: source.to_owned(), started: s.started?, end: Some(s.end.clone()) })
+    }
+}
+
+/// Former ids kept for each repository.
+const FORMER: usize = 20_000;
+
 #[derive(Default)]
 pub struct Listings {
     known: Mutex<HashMap<String, (Instant, Arc<Listing>)>>,
@@ -92,9 +110,38 @@ pub struct Listings {
     /// Repositories something has changed in, whose list has to be read before the next answer.
     changed: Mutex<HashSet<String>>,
     failed: Mutex<HashMap<String, String>>,
+    /// Snapshots by ids that kopia's list doesn't have any more, while a page can still show them.
+    former: Mutex<HashMap<String, HashMap<String, Moment>>>,
 }
 
 impl Listings {
+    /// The snapshots of some ids, as far as this or an earlier list knows them.
+    pub fn moments(&self, repo: &str, ids: &HashSet<String>) -> HashMap<String, Moment> {
+        let mut out: HashMap<String, Moment> = {
+            let former = self.former.lock().unwrap_or_else(PoisonError::into_inner);
+            former.get(repo).into_iter().flatten().filter(|(id, _)| ids.contains(*id)).map(|(id, m)| (id.clone(), m.clone())).collect()
+        };
+        if let Some(listing) = self.known(repo) {
+            let all = listing.sources.iter().flat_map(|(source, all)| all.iter().map(move |s| (source, s)));
+            out.extend(all.filter(|(_, s)| ids.contains(&s.id)).filter_map(|(source, s)| Some((s.id.clone(), Moment::of(source, s)?))));
+        }
+        out
+    }
+
+    fn keep_former(&self, repo: &str, before: &Listing, now: &Listing) {
+        let here: HashSet<&str> = now.sources.iter().flat_map(|(_, all)| all).map(|s| s.id.as_str()).collect();
+        let all = before.sources.iter().flat_map(|(source, all)| all.iter().map(move |s| (source, s)));
+        let gone: Vec<(String, Moment)> = all.filter(|(_, s)| !here.contains(s.id.as_str())).filter_map(|(source, s)| Some((s.id.clone(), Moment::of(source, s)?))).collect();
+        if gone.is_empty() {
+            return;
+        }
+        let mut former = self.former.lock().unwrap_or_else(PoisonError::into_inner);
+        let of_repo = former.entry(repo.to_owned()).or_default();
+        if of_repo.len() + gone.len() > FORMER {
+            of_repo.clear();
+        }
+        of_repo.extend(gone);
+    }
     /// The next question asks kopia again.
     pub fn forget(&self, repo: &str) {
         self.changed.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned());
@@ -154,7 +201,10 @@ impl Listings {
             Ok(listing) => {
                 failed.remove(&repo.id);
                 let listing = Arc::new(listing);
-                self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (Instant::now(), listing.clone()));
+                let before = self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (Instant::now(), listing.clone()));
+                if let Some((_, before)) = before {
+                    self.keep_former(&repo.id, &before, &listing);
+                }
                 Ok(listing)
             }
             Err(e) => {

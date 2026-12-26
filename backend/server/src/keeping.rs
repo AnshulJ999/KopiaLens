@@ -31,11 +31,46 @@ pub async fn save(app: Shared, asked: Asked) -> Answer {
     let Value::Object(given) = body.value else {
         return Err(Refusal::Wrong(vec![json!({"type": "dict_type", "loc": ["body"], "msg": "Input should be a valid dictionary", "input": body.value})]));
     };
-    let before = crate::backblaze::place(&app);
+    let (before, settings) = (crate::backblaze::place(&app), app.own.settings.all());
     let all = app.own.settings.save(given)?;
+    note_changes(&app, &asked.caller().actor, &settings);
     logging::follow_settings(&app.own);
     crate::help::apart(move || crate::backblaze::follow(&app, &before)).await?;
     sent(all)
+}
+
+/// What the page remembers by itself, and how it looks. People change these all day without thinking of it as a setting.
+#[rustfmt::skip]
+const PASSING: [&str; 66] = [
+    "audit_groups", "audit_hide_routine", "bz_churn_collapse", "bz_churn_depth", "bz_queue_collapse", "bz_queue_depth", "bz_sessions_layout", "bz_tree_drive", "churn_days", "churn_default",
+    "churn_depth", "churn_view", "columns", "dark_theme", "dashboard_page_size", "delete_top_n", "density", "density_pct", "density_space", "docs_view", "file_icons", "font", "group_depth",
+    "group_depth_mode", "group_loose", "group_min_depth", "header_search_only", "hide_overdue", "last_panel", "last_repo", "light_theme", "logo", "owner_filter_by_repo", "page_size", "panel_layout",
+    "policy_folded", "policy_layout", "policy_leave", "recent", "repo_chip_click", "repo_labels", "repo_order", "repo_status", "retention_chip_color", "retention_chips", "search_dedupe",
+    "search_dir", "search_kind", "search_sort", "show_pro_badge", "sim_policy_by_repo", "snap_source", "snap_source_by_repo", "sort_arrows", "tab_order", "table_align", "tables",
+    "task_hide_routine", "task_view", "theme", "time_format", "tree_dedupe", "tree_mode", "tree_source_by_repo", "tree_view", "window",
+];
+
+/// Writes down which settings aren't as they were `before`, and who changed them. A token's changes all count. Values stand
+/// there only where they are short and no secret.
+pub fn note_changes(app: &App, actor: &str, before: &Value) {
+    const LONGEST: usize = 100;
+    let (then, now) = (flat(before), flat(&app.own.settings.all()));
+    let is_short = |v: &Value| match v {
+        Value::String(text) => text.chars().count() <= LONGEST,
+        Value::Array(_) | Value::Object(_) => false,
+        _ => true,
+    };
+    let change = |path: &String| {
+        let (name, from, to) = (path.rsplit('.').next().unwrap_or(path), then.get(path).unwrap_or(&Value::Null), now.get(path).unwrap_or(&Value::Null));
+        if from == to || !actor.starts_with("token:") && PASSING.contains(&name) {
+            return None;
+        }
+        Some(if !is_secret(name) && is_short(from) && is_short(to) { json!({"name": name, "from": from, "to": to}) } else { json!({"name": name}) })
+    };
+    let changes: Vec<Value> = then.keys().chain(now.keys()).collect::<BTreeSet<_>>().into_iter().filter_map(change).collect();
+    if !changes.is_empty() {
+        app.own.audit.write(actor, Entry { event: "executed", action: "settings", summary: json!({"changes": changes}), ..Entry::default() });
+    }
 }
 
 pub async fn layouts(app: Shared, _: Asked) -> Answer {

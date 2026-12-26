@@ -41,13 +41,19 @@ function useWords(job: FollowedJob) {
   const { state, errors, total, done, kind, dry, not_restored: missing } = job;
   const failed = errors && !missing ? [t("failedCount", { count: errors })] : [];
   const progress = () => {
+    if (state === "running" && !job.started && job.progress_text) return job.progress_text;
     if (total > 1) return [t(kind === "policy_write" ? "steps" : "batches", { done, count: total }), `${percentOf(job)}%`, ...failed].join(" · ");
     return state === "running" ? job.progress_text || t("working") : "";
   };
   const outcome = () => {
     if (state === "running") return dry ? t("dryRunning") : "";
     if (state === "failed") return t("failed");
+    if (state === "interrupted") return t("interrupted");
+    if (job.removed_nothing) return t("nothingRemoved");
     if (state === "done" && missing) return t("finishedWithout", { count: missing.count, shown: format.count(missing.count) });
+    const { already_gone: gone = 0, kept_existing: kept = 0 } = job;
+    if (state === "done" && kept) return t("finishedKept", { count: kept, shown: format.count(kept) });
+    if (state === "done" && gone) return [t("finishedGone", { count: gone, shown: format.count(gone) }), ...failed].join(" · ");
     return [t(state === "stopped" ? "stopped" : "finished"), ...failed].join(" · ");
   };
 
@@ -162,7 +168,7 @@ function Body({ job }: { job: FollowedJob }) {
   const { t } = useTranslation(["jobs", "repository"]);
   const words = useWords(job);
   const running = job.state === "running";
-  const partly = job.state === "done" && !!job.not_restored;
+  const partly = job.state === "done" && (!!job.not_restored || !!job.removed_nothing);
   const bad = !partly && (job.state === "failed" || job.errors > 0);
   return (
     <>
@@ -170,13 +176,14 @@ function Body({ job }: { job: FollowedJob }) {
         <Bar value={percentOf(job)} label={job.kind_label} />
         <div className="flex items-center gap-2 text-xs text-muted">
           <span className="min-w-0 flex-1 truncate">{words.progress}</span>
-          <span data-field="outcome" className={cn(bad ? "text-danger" : partly || running || job.state === "stopped" ? "text-warn" : "text-ok")}>{words.outcome}</span>
+          <span data-field="outcome" className={cn(bad ? "text-danger" : partly || running || job.state === "stopped" || job.state === "interrupted" ? "text-warn" : "text-ok")}>{words.outcome}</span>
           <span className="tabular-nums">{t("jobs:elapsed", { time: format.elapsed(job.elapsed) })}</span>
         </div>
         {job.state === "failed" && job.error && <p className="text-xs break-words text-danger">{job.error}</p>}
         {job.freed && <p className="text-xs font-medium text-ok">{t("jobs:freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
         {words.verified && <p className="text-xs font-medium text-ok">{words.verified}</p>}
-        {deletes(job) && !job.dry && job.state === "done" && !job.held && (
+        {job.removed_nothing && <Note>{t("jobs:nothingRemovedWhy")}</Note>}
+        {deletes(job) && !job.dry && job.state === "done" && !job.held && !job.removed_nothing && (
           <div className="flex items-center gap-2"><Note>{t("jobs:spaceLater")}</Note><Button look="quiet" className="h-5.5" data-testid="job-maintenance" onClick={() => showMaintenance(job.repo)}>{t("repository:maintenance.run")}</Button></div>
         )}
       </div>
