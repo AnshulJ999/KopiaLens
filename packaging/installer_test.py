@@ -7,8 +7,8 @@ themselves: installer_test_sandbox.ps1.
     python packaging\\installer_test.py [path\\to\\setup.exe]
 
 Without a path it tests the newest installer under <BUILD_ROOT>\\release. release.py runs it when the
-installer's files changed since the last pass, or with --installer-test. Needs the Windows Sandbox
-feature; only one Sandbox runs at a time.
+installer's files or the Rust server changed since the last pass, or with --installer-test. Needs the
+Windows Sandbox feature; only one Sandbox runs at a time.
 """
 import glob
 import hashlib
@@ -20,6 +20,8 @@ import sys
 import time
 from datetime import datetime
 from xml.sax.saxutils import escape
+
+import which_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KL_ROOT = os.path.dirname(HERE)
@@ -68,6 +70,8 @@ def inputs_hash() -> str:
     for path in INPUTS:
         with open(path, "rb") as fh:
             h.update(fh.read())
+    # The test also starts the installed server, on a Windows that has none of what this PC has
+    h.update(which_server.sources_hash().encode())
     return h.hexdigest()
 
 
@@ -80,7 +84,7 @@ def last_pass() -> dict | None:
 
 
 def needed() -> bool:
-    """True when the installer's files changed since the last passing run."""
+    """True when what the installer is made of changed since the last passing run."""
     passed = last_pass()
     return not passed or passed.get("hash") != inputs_hash()
 
