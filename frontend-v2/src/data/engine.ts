@@ -5,6 +5,7 @@ import { notifyFailure, notifyInfo, notifyWarning } from "@/ui/notice";
 import { appKey } from "./areas";
 import { queryClient } from "./client";
 import { isHeld, newDataWaits } from "./held";
+import { reloadIndexNotices } from "./notices";
 import { markStale } from "./stale";
 
 export interface BackupPause {
@@ -62,7 +63,10 @@ export const engineQuery = queryOptions({
     if (!before) return now;
     if ((before.approvals_waiting ?? 0) !== (now.approvals_waiting ?? 0)) void queryClient.invalidateQueries({ queryKey: appKey("approvals") });
     const seen = before.alert_seq ?? 0;
-    if ((now.alert_seq ?? 0) > seen && !inDesktopApp) void showAlerts(seen).catch(() => { /* they stay in Logs */ });
+    if ((now.alert_seq ?? 0) > seen) {
+      void reloadIndexNotices();
+      if (!inDesktopApp) void showAlerts(seen).catch(() => { /* they stay in Logs */ });
+    }
     for (const { repo, done_seq = 0 } of now.repos) {
       const old = before.repos.find((r) => r.repo === repo);
       if (!old || (old.done_seq ?? 0) === done_seq) continue;

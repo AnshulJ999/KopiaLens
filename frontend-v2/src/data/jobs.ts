@@ -5,6 +5,7 @@ import { recall, remember } from "@/state/browser";
 import { appKey } from "./areas";
 import { queryClient } from "./client";
 import { isHeld, newDataWaits } from "./held";
+import { reloadIndexNotices } from "./notices";
 import type { FieldChange } from "./policies";
 import { type DataEvent, markStale } from "./stale";
 
@@ -142,6 +143,7 @@ export const jobsQuery = queryOptions({
       const event = job.dry ? null : changedBy(job);
       if (event && markStale(queryClient, event, isHeld())) newDataWaits();
       void queryClient.invalidateQueries({ queryKey: pendingQuery.queryKey });
+      if (event?.type === "snapshots-changed") void reloadIndexNotices();
     }
     return jobs;
   },

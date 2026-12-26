@@ -24,6 +24,20 @@
     "last": "The index for {{repo}} was damaged. KopiaLens switched to the last good copy.",
     "note": "The next index brings it up to date."
   },
+  "back": {
+    "files": {
+      "title_one": "{{count}} snapshot in {{repo}} is back as it was before you deleted files from it",
+      "title_other": "{{count}} snapshots in {{repo}} are back as they were before you deleted files from them",
+      "note": "This can happen when a backup runs during a delete. The snapshots without those files are still there.",
+      "remove": "Remove the old ones…"
+    },
+    "snapshots": {
+      "title_one": "{{count}} deleted snapshot in {{repo}} is back",
+      "title_other": "{{count}} deleted snapshots in {{repo}} are back",
+      "note": "This can happen when a backup runs during a delete.",
+      "remove": "Delete again…"
+    }
+  },
   "indexing": {
     "title": "Building the first index…",
     "note": "You can keep using KopiaLens. The pages fill in when it finishes.",

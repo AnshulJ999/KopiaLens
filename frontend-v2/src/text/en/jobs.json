@@ -33,6 +33,7 @@
   },
   "stopped": "Stopped",
   "interrupted": "Interrupted: KopiaLens ended before this finished",
+  "interruptedDelete": "Some or all of it may be gone. Preview it again to see what's left.",
   "nothingRemoved": "Nothing was removed",
   "nothingRemovedWhy": "The backups changed since the preview. Preview it again to see what's there now.",
   "failed": "Failed",

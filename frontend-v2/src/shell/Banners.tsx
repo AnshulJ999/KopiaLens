@@ -1,17 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isWebDemo } from "@/boot";
 import { appQuery, type Repo, repoKind } from "@/data/app";
 import { engineQuery } from "@/data/engine";
+import { queryClient } from "@/data/client";
 import { indexStatusQuery, startIndex } from "@/data/indexStatus";
-import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, useTrouble } from "@/data/notices";
+import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, reloadIndexNotices, type SnapshotsBack, useTrouble } from "@/data/notices";
+import { EVERY_SOURCE, useSourceName } from "@/data/owners";
 import { useRepoLabel } from "@/data/repoNames";
+import { snapshotListQuery } from "@/data/snapshots";
 import * as format from "@/format/format";
 import { ApprovalBanner } from "@/panels/approvals/Approvals";
 import { showIndexing } from "@/panels/indexing/Indexing";
 import { showAddRepository } from "@/panels/repository/open";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { openSettings } from "@/panels/settings/openSettings";
+import { showDeleteSnapshots } from "@/panels/snapshots/DeleteSnapshots";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { notifyFailure } from "@/ui/notice";
@@ -43,6 +48,26 @@ function BackupsStopped({ repo }: { repo: string }) {
   return <Banner tone="danger" data-testid="engine-banner" title={t("stopped.title")} note={(engine.error ?? "") + again}>{whoRuns}</Banner>;
 }
 
+/** Deleted snapshots that kopia lists again. They go through the same preview and question as any other delete. */
+function CameBack({ notice: { repo, kind, snapshots: ids }, children }: { notice: SnapshotsBack; children: ReactNode }) {
+  const { t } = useTranslation("banners");
+  const label = useRepoLabel();
+  const sourceName = useSourceName(repo);
+  const what = kind === "files-back" ? "files" : "snapshots";
+  const remove = async () => {
+    const { snapshots } = await queryClient.fetchQuery({ ...snapshotListQuery(repo, EVERY_SOURCE), staleTime: 0 });
+    const rows = snapshots.filter((s) => ids.includes(s.id)).map((s) => ({ ...s, repo, sourceName: sourceName(s.source) }));
+    if (rows.length) showDeleteSnapshots(rows);
+    else await reloadIndexNotices();
+  };
+  return (
+    <Banner data-testid="came-back" title={t(`back.${what}.title`, { count: ids.length, repo: label(repo) })} note={t(`back.${what}.note`)}>
+      <Button data-testid="remove-came-back" onClick={() => void remove().catch(notifyFailure)}>{t(`back.${what}.remove`)}</Button>
+      {children}
+    </Banner>
+  );
+}
+
 /** What concerns the whole page, above the open tab. */
 export function Banners({ open }: { open: Repo }) {
   const { t } = useTranslation(["banners", "common"]);
@@ -66,7 +91,7 @@ export function Banners({ open }: { open: Repo }) {
       ))}
       <ApprovalBanner onShowAll={() => openSettings("tokens")} />
       {unlisted.map((n) => <Banner key={n.repo} data-testid="listing-failed-notice" title={t("unlisted", { name: n.name })} note={n.reason}><Button onClick={() => openSettings("repositories")}>{t("banners:repoSettings")}</Button>{dismiss(() => dismissUnlisted(n.repo))}</Banner>)}
-      {indexes.map((n) => (
+      {indexes.map((n) => (n.kind !== "recovered" ? <CameBack key={n.id} notice={n}>{dismiss(() => dismissIndexNotice(n.id))}</CameBack> :
         <Banner key={n.id} data-testid="index-recovered-notice" note={t("index.note")}
           title={n.version_at ? t("index.from", { repo: label(n.repo), when: format.moment(n.version_at) }) : t("index.last", { repo: label(n.repo) })}>
           {dismiss(() => dismissIndexNotice(n.id))}

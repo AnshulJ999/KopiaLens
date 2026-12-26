@@ -55,6 +55,8 @@
     "kopialens_encryption": "Encryption",
     "kopialens_encryption_level": "Encryption level",
     "kopialens_kopia_path": "Kopia program",
+    "kopialens_notify_webhook": "Notification webhook",
+    "kopialens_disk_paths": "Other places to check",
     "last_repo": "Last repository"
   },
   "repoFields": {

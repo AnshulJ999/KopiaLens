@@ -90,7 +90,9 @@ const written = (...keys: string[]): string => {
   return key ? (i18next.t as unknown as (key: string) => string)(key) : "";
 };
 const FIELD: Readonly<Record<string, { kind: string } | undefined>> = FIELDS;
-function valueOf(name: string, value: unknown): string {
+function valueOf(name: string, value: unknown, other: unknown): string {
+  // A switch nobody touched yet has no value
+  if (value === null && typeof other === "boolean") return written(other ? "settings:off" : "settings:on");
   if (value === null || value === undefined || value === "") return written("settings:none");
   if (typeof value === "boolean") return written(value ? "settings:on" : "settings:off");
   if (FIELD[name]?.kind === "time") return number(value) ? format.duration(number(value)) : written("settings:off");
@@ -98,7 +100,7 @@ function valueOf(name: string, value: unknown): string {
 }
 function settingOf({ name, ...values }: { name: string; from?: unknown; to?: unknown }): string {
   const label = written(`settings:labels.${name}`, `config:names.kopialens_${name}`) || capital(name.replaceAll("_", " "));
-  return "to" in values ? t("audit.setting", { name: label, from: valueOf(name, values.from), to: valueOf(name, values.to) }) : label;
+  return "to" in values ? t("audit.setting", { name: label, from: valueOf(name, values.from, values.to), to: valueOf(name, values.to, values.from) }) : label;
 }
 
 /** Actions with one plain line, by the name the server records. */

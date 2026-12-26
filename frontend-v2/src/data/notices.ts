@@ -9,7 +9,10 @@ import { licenceQuery } from "./permissions";
 /** A settings file that was damaged when KopiaLens started, and what it did about it. */
 export interface FileNotice { id: string; file: string; kind: string; backup_at?: string | number; kept_as?: string }
 /** An index that was damaged and switched to an older copy. */
-export interface IndexNotice { id: string; repo: string; version_at?: string | number }
+export interface IndexRecovered { id: string; repo: string; kind: "recovered"; version_at?: string | number }
+/** Snapshots a delete took away and kopia lists again: as they were before files were deleted from them, or whole ones. */
+export interface SnapshotsBack { id: string; repo: string; kind: "files-back" | "snapshots-back"; snapshots: string[] }
+export type IndexNotice = IndexRecovered | SnapshotsBack;
 
 export const fileNoticesQuery = queryOptions({
   queryKey: appKey("file-notices"),
@@ -21,6 +24,9 @@ export const indexNoticesQuery = queryOptions({
   queryFn: async ({ signal }) => (await api.get("/api/index/notices", { signal }) as { notices?: IndexNotice[] }).notices ?? [],
   staleTime: Infinity,
 });
+
+/** A delete ended, or the server has something to tell. */
+export const reloadIndexNotices = (): Promise<void> => queryClient.invalidateQueries({ queryKey: indexNoticesQuery.queryKey });
 
 export async function dismissFileNotice(id: string): Promise<void> {
   queryClient.setQueryData(fileNoticesQuery.queryKey, (all) => all?.filter((n) => n.id !== id));

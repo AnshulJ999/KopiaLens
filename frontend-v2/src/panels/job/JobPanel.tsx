@@ -158,7 +158,7 @@ const JobTitle = ({ job }: { job: FollowedJob }) => {
 function useAbout(job: FollowedJob | undefined): string {
   const { t } = useTranslation("jobs");
   if (!job) return "";
-  if (deletes(job)) return job.state === "failed" || (!job.dry && job.state === "done" && !job.held) ? "" : t("about.delete");
+  if (deletes(job)) return job.state === "failed" || (!job.dry && (job.state === "interrupted" || (job.state === "done" && !job.held))) ? "" : t("about.delete");
   if (job.kind === "maintenance") return t("about.maintenance");
   if (job.kind === "restore") return job.target ? t("about.restore", { folder: job.target }) : "";
   return job.kind === "policy_write" ? t("about.policy") : "";
@@ -183,6 +183,7 @@ function Body({ job }: { job: FollowedJob }) {
         {job.freed && <p className="text-xs font-medium text-ok">{t("jobs:freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
         {words.verified && <p className="text-xs font-medium text-ok">{words.verified}</p>}
         {job.removed_nothing && <Note>{t("jobs:nothingRemovedWhy")}</Note>}
+        {deletes(job) && !job.dry && job.state === "interrupted" && <Note>{t("jobs:interruptedDelete")}</Note>}
         {deletes(job) && !job.dry && job.state === "done" && !job.held && !job.removed_nothing && (
           <div className="flex items-center gap-2"><Note>{t("jobs:spaceLater")}</Note><Button look="quiet" className="h-5.5" data-testid="job-maintenance" onClick={() => showMaintenance(job.repo)}>{t("repository:maintenance.run")}</Button></div>
         )}
