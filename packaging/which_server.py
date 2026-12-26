@@ -7,6 +7,7 @@ import runpy
 
 KL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUST_CODE = os.path.join(KL_ROOT, "backend", "server", "src")
+PYTHON_CODE = os.path.join(KL_ROOT, "app", "core")
 # What the program and its page are built from, and the folders in there that a build makes.
 SOURCES = ["backend", "frontend-v2"]
 MADE = {"target", "node_modules", "dist"}
@@ -66,6 +67,8 @@ def rust_copies() -> dict:
 
 
 def differences() -> list[str]:
-    """What the two servers don't agree on, in words."""
+    """What the two servers don't agree on, in words. Nothing where only one of them is there, as in an image's build."""
+    if not os.path.isdir(PYTHON_CODE):
+        return []
     ours, theirs = python_copies(), rust_copies()
     return [f"{name}: {ours[name] or 'not found'} in the Python code, {theirs[name] or 'not found'} in the Rust code" for name in theirs if not theirs[name] or theirs[name] != ours[name]]

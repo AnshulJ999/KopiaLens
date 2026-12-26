@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::client::Failed;
 
+#[cfg(any(windows, target_os = "macos"))]
 const SERVICE: &str = "KopiaLens CLI";
 
 fn set(name: &str) -> Option<PathBuf> {
@@ -106,7 +107,12 @@ mod place {
             }
             child.wait()
         };
-        run().map(|_| "the macOS Keychain".to_owned()).map_err(|e| Failed::new(format!("The macOS Keychain can't be reached: {e}"), 1))
+        run().map_err(|e| Failed::new(format!("The macOS Keychain can't be reached: {e}"), 1))?;
+        // The tool ends well even where the keychain is locked
+        if token.is_some() && self::token(url).as_deref() != token {
+            return Err(Failed::new("The macOS Keychain didn't save the token. Unlock it and try again.", 1));
+        }
+        Ok("the macOS Keychain".to_owned())
     }
 }
 
