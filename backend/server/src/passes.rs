@@ -775,6 +775,7 @@ pub async fn stop(app: Shared, asked: Asked) -> Answer {
         }
         tracing::info!("repository {repo}: the index run (process {process}) was asked to stop");
         note_stop(&app, &repo);
+        crate::scheduler::forget_all(&app);
         note_token(&app, &actor, "index-stop", &repo, true);
         std::thread::spawn(move || {
             let asked = Instant::now();

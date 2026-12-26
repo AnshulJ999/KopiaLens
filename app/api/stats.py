@@ -26,7 +26,7 @@ from ..core import audit
 from ..core.kopia import kopia, page_kopia_ok
 from ..index import sidecache
 from .answers import answers
-from .shapes.stats import DescriptionSaved, RepositoryStats
+from .shapes.stats import DescriptionSaved, LimitsSaved, PasswordChanged, RepositoryStats
 
 router = APIRouter(tags=["stats"])
 log = get_logger("stats")
@@ -503,6 +503,32 @@ def set_description(payload: DescriptionRequest) -> dict:
                             or "kopia couldn't change the description.")
     threading.Thread(target=refresh_stats, args=(repo,), daemon=True).start()
     return {"ok": True, "description": text}
+
+
+class LimitsRequest(BaseModel):
+    repo: str
+    upload: float = 0
+    download: float = 0
+
+
+@router.post("/repository/limits")
+@answers(LimitsSaved)
+def set_limits(payload: LimitsRequest) -> dict:
+    """Speed limits of a connection in bytes a second, 0 for none. The Rust server does this."""
+    raise HTTPException(status_code=501, detail="This version can't set speed limits.")
+
+
+class PasswordRequest(BaseModel):
+    repo: str
+    current: str
+    new: str
+
+
+@router.post("/repository/password")
+@answers(PasswordChanged)
+def change_password(payload: PasswordRequest) -> dict:
+    """A new password for a repository. The Rust server does this."""
+    raise HTTPException(status_code=501, detail="This version can't change a repository's password.")
 
 
 def set_blob_stats(repo: str, text: str) -> None:

@@ -992,6 +992,11 @@ impl Server {
         self.screens.post("/api/v1/snapshots/edit", &json!({"snapshots": [snapshot], "description": text})).map(drop)
     }
 
+    /// New speed limits, which count at once, also for a backup that is under way.
+    pub fn limit(&self, limits: &Value) -> Result<(), web::Error> {
+        self.control.put("/api/v1/control/throttle", limits).map(drop)
+    }
+
     /// The server reads the repository's sources and policies again, after a change on the command line.
     pub fn refresh(&self) {
         if let Err(e) = self.control.post("/api/v1/control/refresh", &json!({})) {
@@ -1062,6 +1067,7 @@ pub fn choose(app: &Shared, actor: &str, repo: &Repo, is_ours: bool, moves: bool
         fs::create_dir_all(own.parent().unwrap_or(&own)).map_err(|e| e.to_string())?;
         let args = ["--config-file", &own.display().to_string(), "repository", "connect", "from-config", "--file", &theirs.display().to_string(), "--no-check-for-updates"]
             .map(String::from);
+        let before = coexist::read_connection(theirs);
         let mut command = run::command(&repo.start[0], &args);
         command.env("KOPIA_PASSWORD", password).env("KOPIA_CHECK_FOR_UPDATES", "false");
         let said = run::finish(command, Some(Duration::from_secs(300))).map_err(|e| e.to_string())?;
@@ -1069,6 +1075,7 @@ pub fn choose(app: &Shared, actor: &str, repo: &Repo, is_ours: bool, moves: bool
             let why = web::last_words(&said.err);
             return Err(if why.is_empty() { "kopia couldn't open the repository with that password.".into() } else { why });
         }
+        coexist::carry_over(&before, &own);
         kopialens_state::files::replace(theirs, Path::new(&format!("{}{MOVED}", theirs.display())))
             .map_err(|e| format!("KopiaLens connected, but couldn't rename KopiaUI's file: {e}"))?;
         app.repos.set(&repo.id, vec![("config_file", json!(own.display().to_string())), ("engine_moved_from", json!(theirs.display().to_string()))])?;
@@ -1102,7 +1109,7 @@ pub fn status(app: &App, repo: &Repo) -> Value {
         "repo": repo.id, "choice": if view.is_chosen { "kopialens" } else { "external" }, "state": state, "engine": view.engine, "conflict": view.conflict, "until_restart": until_restart,
         "pause": pause_of(app, Some(&repo.id)), "next": next, "paused_sources": paused.len(), "done_seq": held(&app.engine.finished).get(&repo.id).copied().unwrap_or(0),
         "evidence": if view.is_chosen { json!({}) } else { crate::dashboard::evidence(app, repo) }, "error": failure.as_ref().map_or("", |f| f.error.as_str()),
-        "retry_at": failure.as_ref().map(|f| f.next_try), "connecting": is_connecting,
+        "retry_at": failure.as_ref().map(|f| f.next_try), "connecting": is_connecting, "maintenance": crate::upkeep::now(app, repo, &view),
     })
 }
 

@@ -88,6 +88,12 @@ class MaintenanceFacts(TypedDict):
     last_full_success: bool | None
 
 
+class SpeedLimits(TypedDict):
+    """Bytes a second, None without a limit."""
+    upload: float | None
+    download: float | None
+
+
 class RepositoryFormat(TypedDict):
     config_file: str
     description: str
@@ -102,6 +108,11 @@ class RepositoryFormat(TypedDict):
     index_version: int | None
     max_pack_size: int | None
     epochs: bool
+    # Only the Rust server sends these
+    limits: NotRequired[SpeedLimits | None]
+    """None for a repository reached through a kopia server."""
+    shared_with: NotRequired[str | None]
+    """The other app on this computer that uses the same connection file."""
 
 
 class IndexCounts(TypedDict):
@@ -154,6 +165,19 @@ class RepositoryStats(TypedDict):
 class DescriptionSaved(TypedDict):
     ok: bool
     description: str
+
+
+class LimitsSaved(TypedDict):
+    ok: bool
+    limits: SpeedLimits
+    restart_apps: list[str]
+    """Apps that go by the new limits only after their next start."""
+
+
+class PasswordChanged(TypedDict):
+    ok: bool
+    ask_again: list[str]
+    """Apps on this computer that have a connection of their own and need the new password."""
 
 
 class KopiaCommands(TypedDict):

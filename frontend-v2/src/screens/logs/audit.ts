@@ -1,3 +1,4 @@
+import { limitsInWords } from "@/actions/speedLimits";
 import { folderOf } from "@/data/owners";
 import * as format from "@/format/format";
 import { nameOf } from "@/format/paths";
@@ -35,7 +36,7 @@ const ACTIONS = [
   "remove-files", "remove-files-chunked", "remove-files-commands", "snapshot-delete", "snapshot-delete-commands", "remove-plan", "remove-bat", "prune-versions", "policy-write", "policy-set",
   "policy-delete", "policy-import", "policy-backup", "policy-restore", "snapshot-create", "snapshot-pin", "snapshot-verify", "snapshot-estimate", "write-mode", "encryption-level", "encryption-reset", "blob-stats", "repo-attach", "repo-remove", "repo-unlock",
   "source-delete", "move-history", "snapshot-description", "mount", "unmount", "download", "approval", "approval-approve", "approval-deny", "token-create", "token-edit", "token-revoke", "engine-choice", "engine-pause", "engine-resume", "engine-pause-source",
-  "engine-resume-source", "client-scripts", "notification-profile", "notification-profile-delete", "repo-connect", "repo-create", "repo-reconnect", "repo-take-connection", "repo-readonly", "repo-set-client", "export", "import", "index_recovered",
+  "engine-resume-source", "client-scripts", "repo-limits", "repo-password", "notification-profile", "notification-profile-delete", "repo-connect", "repo-create", "repo-reconnect", "repo-take-connection", "repo-readonly", "repo-set-client", "export", "import", "index_recovered",
   "settings", "account-create", "account-password", "account-rename", "account-split", "account-join", "password-reset", "sign-in", "sign-out-all", "index-pause", "index-resume", "index-start", "index-stop",
 ] as const;
 export function actionOf(r: AuditRecord): string {
@@ -126,6 +127,8 @@ const LINES: Partial<Record<string, (s: Facts, done: "done" | "would") => string
   "engine-pause-source": (s) => `${folderOf(text(s.source ?? "?"))}: ${pauseOf(s.hours)}`,
   "engine-resume-source": (s) => folderOf(text(s.source ?? "?")),
   "client-scripts": (s) => t(s.enable ? "audit.scripts.on" : "audit.scripts.off"),
+  "repo-limits": (s) => limitsInWords({ upload: number(s.upload), download: number(s.download) }),
+  "repo-password": () => "",
   "notification-profile": (s) => text(s.profile ?? "?"),
   "notification-profile-delete": (s) => text(s.profile ?? "?"),
   "repo-connect": (s) => text(s.config ?? "?"),

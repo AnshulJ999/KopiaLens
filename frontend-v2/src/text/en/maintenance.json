@@ -3,6 +3,11 @@
   "help": "A quick run tidies the index and cache. A full run deletes data no snapshot uses any more, which is when space comes back.",
   "reading": "Reading maintenance info…",
   "runs": "Runs as a job. Kopia usually needs a few runs to return all space.",
+  "now": {
+    "full": "{{app}} has been running full maintenance since {{when}}.",
+    "quick": "{{app}} has been running quick maintenance since {{when}}.",
+    "slow": "{{now}} Pages can take longer until it's done."
+  },
   "notOwner": "This computer is not the maintenance owner ({{owner}}). Kopia refuses to run maintenance from here.",
   "none": {
     "here": "Deletes unused data right away. KopiaLens waits for a running backup first, and starts no others until it's done. A backup from another computer can still lose files.",

@@ -211,7 +211,7 @@ fn is_made_here(app: &App, file: &Path) -> bool {
 }
 
 /// The other app that opens every connection of the folder a file lies in.
-fn shared_with(file: &Path) -> Option<&'static str> {
+pub fn shared_with(file: &Path) -> Option<&'static str> {
     let is_in = |folder: Option<PathBuf>| folder.is_some_and(|f| file.parent().is_some_and(|p| same(&p.display().to_string()) == same(&f.display().to_string())));
     if is_in(coexist::kopia_folder()) && crate::programs::has_kopiaui() {
         Some("KopiaUI")
@@ -825,8 +825,11 @@ fn unlock(app: &App, actor: &str, id: &str, password: &str) -> Done<Value> {
     let mut said = tell(app, Some(&file), &words(&["repository", "status", "--json"]), Some(password), &[], None, OPEN);
     if said.is_ok() {
         let before: Vec<(PathBuf, Vec<u8>)> = siblings(&file).into_iter().filter_map(|p| Some((p.clone(), fs::read(p).ok()?))).collect();
+        let had = read_connection(&file);
         said = tell(app, Some(&file), &args, Some(password), &[], None, OPEN);
-        if !said.is_ok() {
+        if said.is_ok() {
+            coexist::carry_over(&had, &file);
+        } else {
             for (path, bytes) in before.iter().filter(|(p, _)| !p.exists()) {
                 if let Err(e) = files::save(path, bytes) {
                     tracing::error!("repository {id}: {} couldn't be put back: {e}", path.display());
@@ -842,6 +845,13 @@ fn unlock(app: &App, actor: &str, id: &str, password: &str) -> Done<Value> {
         return Err(Some(last_words(&said.err)).filter(|r| !r.is_empty()).unwrap_or_else(|| NOT_OPENED.into()).into());
     }
     Ok(json!({"ok": true, "status": probe(app, None, Some(id))?}))
+}
+
+/// Has kopia keep a password that was just changed, where it couldn't do that by itself.
+pub fn save_password(app: &App, actor: &str, id: &str, password: &str) {
+    if unlock(app, actor, id, password).is_err() {
+        tracing::warn!("repository {id}: its new password couldn't be saved on this computer");
+    }
 }
 
 /// What "Connect again" has to ask for: the keys KopiaLens never kept. Not possible where one lies deeper than a field.
@@ -949,6 +959,7 @@ fn take(app: &App, actor: &str, id: &str, mode: &str, password: &str) -> Done<Va
         remove_files(&to);
         return Err(Some(last_words(&said.err)).filter(|r| !r.is_empty()).unwrap_or_else(|| "kopia couldn't open the repository with that password.".into()).into());
     }
+    coexist::carry_over(&read_connection(&from), &to);
     let mut facts = vec![("config_file", json!(to))];
     if mode == "move" {
         if let Err(e) = files::replace(&from, Path::new(&format!("{}{MOVED}", from.display()))) {

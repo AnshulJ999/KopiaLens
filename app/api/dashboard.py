@@ -18,7 +18,7 @@ from ..index.builder import index_status_with_summary
 from ..settings import drop_defaults, load_settings, mutate_settings
 from .answers import answers
 from .shapes.activity import IndexBackups, IndexRuns
-from .shapes.common import IndexStart, Ok
+from .shapes.common import IndexAllStart, IndexStart, Ok
 from .shapes.dashboard import Dashboard
 from .shapes.indexing import Freshness, IndexLog, IndexNotices, IndexStatus, QueuedIndexes
 from .shapes.settings import Settings, TableLayouts
@@ -250,6 +250,13 @@ def post_index_build(repo: str, source: str | None = None, full: bool = False) -
         raise                       # let the dedicated 503 handler explain it
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/index/build-all")
+@answers(IndexAllStart)
+def post_index_build_all() -> dict:
+    """Every repository, one after another. The Rust server does this."""
+    raise HTTPException(status_code=501, detail="This version can't index all repositories at once.")
 
 
 @router.get("/index/freshness")

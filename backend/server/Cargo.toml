@@ -28,6 +28,7 @@ rayon.workspace = true
 rcgen = "0.14"
 regex-lite = "0.1"
 serde.workspace = true
+memchr.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 sysinfo = { version = "0.37", default-features = false, features = ["disk", "system"] }

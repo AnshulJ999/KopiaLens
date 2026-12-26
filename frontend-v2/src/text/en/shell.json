@@ -55,6 +55,7 @@
     "title": "Index updates",
     "first": "First index queued",
     "firstTip": "Starts as soon as the index running now finishes. One repository indexes at a time.",
+    "all": "Index update queued",
     "in": "Index update in {{time}}",
     "starting": "Index update starting…",
     "tip": "Deletes finished. The index updates once no delete has run for the quiet period (Settings, Indexing).",
@@ -164,6 +165,9 @@
     "queued": "queued",
     "indexNow": "Index now",
     "started": "Index update started for {{name}}",
+    "indexAll": "Index all repositories",
+    "allStarted_one": "Indexing {{count}} repository",
+    "allStarted_other": "Indexing {{count}} repositories, one after another",
     "switch": "Switch to this repository"
   },
   "start": {

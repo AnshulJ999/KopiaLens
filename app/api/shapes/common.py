@@ -42,6 +42,12 @@ class IndexStop(TypedDict):
     """Why there was nothing to stop."""
 
 
+class IndexAllStart(TypedDict):
+    """The repositories that are indexed one after another now."""
+    ok: bool
+    queued: list[str]
+
+
 class IndexStart(TypedDict):
     """Whether an index run began."""
     started: bool

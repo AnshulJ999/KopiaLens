@@ -2,6 +2,8 @@ import { ArrowClockwise, CaretRight, CheckCircle, Info, Warning } from "@phospho
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useMaintenanceNow } from "@/actions/maintenanceNow";
+import { limitsInWords } from "@/actions/speedLimits";
 import { api } from "@/api/client";
 import { appQuery } from "@/data/app";
 import { jobsQuery } from "@/data/jobs";
@@ -13,6 +15,8 @@ import * as format from "@/format/format";
 import { showCommand } from "@/panels/command/CommandPanel";
 import { startJob } from "@/panels/job/job";
 import { showMaintenance } from "@/panels/maintenance/Maintenance";
+import { showChangePassword } from "@/panels/repository/ChangePassword";
+import { showSpeedLimits } from "@/panels/repository/SpeedLimits";
 import { showVerify } from "@/panels/verify/Verify";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -92,8 +96,10 @@ function Content({ parsed: { content, growth_7d: growth } }: { parsed: Parsed })
 
 function MaintenanceBox({ repo, parsed: { maintenance: m } }: { repo: string; parsed: Parsed }) {
   const { t } = useTranslation("repository");
+  const now = useMaintenanceNow(repo);
   return (
     <Box id="maintenance" title={t("maintenance.title")}>
+      {now && <p data-testid="maintenance-now" className="font-medium text-warn">{now}</p>}
       <p className="flex items-center gap-1">{m?.owner_match === false && <span title={t("maintenance.notUs")} className="text-warn"><Warning size={14} /></span>}{t("maintenance.owner", { owner: m?.owner || "?" })}</p>
       {m?.last_quick && <p>{t("maintenance.lastQuick", { when: when(m.last_quick) })}</p>}
       {m?.last_full && <p className={cn(m.last_full_success === false && "text-warn")}>{t(m.last_full_success === false ? "maintenance.lastFullFailed" : "maintenance.lastFull", { when: when(m.last_full) })}</p>}
@@ -128,6 +134,8 @@ function Details({ repo, demo, details: d }: { repo: string; demo: boolean; deta
   const { t } = useTranslation(["repository", "sources"]);
   const client = useQueryClient();
   const off = useWhyOff(repo, "non_destructive");
+  const noPassword = useWhyOff(repo, "full");
+  const { limits } = d;
   const edit = async () => {
     try {
       const description = await editDescription(repo, d.description, (key) => t(`repository:${key}`));
@@ -143,12 +151,14 @@ function Details({ repo, demo, details: d }: { repo: string; demo: boolean; deta
         <h2 className="flex-1 text-sm font-medium">{t("repository:details.title")}</h2>
         <Button className={SMALL} onClick={() => void showCommand(repo, "repository")}>{t("sources:command.open")}</Button>
         {!demo && <Button className={SMALL} data-testid="open-verify" onClick={() => showVerify(repo)}>{t("repository:details.verify")}</Button>}
+        {!demo && limits && <Button className={SMALL} data-testid="open-password" disabled={noPassword !== null} title={noPassword ?? undefined} onClick={() => showChangePassword(repo)}>{t("repository:password.open")}</Button>}
       </div>
       <Facts rows={[
         [t("repository:details.description"), <span key="description" className="flex items-center gap-2"><span className="min-w-0">{d.description || none}</span>{!demo && <Button look="quiet" className="-my-1 h-5.5" disabled={off !== null} title={off ?? undefined} onClick={() => void edit()}>{t("repository:details.edit")}</Button>}</span>],
         [t("repository:details.file"), <span key="file" translate="no" className="font-mono">{d.config_file || none}</span>],
         [t("repository:details.as"), d.read_only ? t("repository:details.readOnly", { who: d.connected_as }) : d.connected_as || none],
         [t("repository:details.scripts"), t(d.scripts ? "repository:details.scriptsOn" : "repository:details.scriptsOff")],
+        ...(limits && !demo ? [[t("repository:limits.title"), <span key="limits" className="flex items-center gap-2"><span className="min-w-0">{limitsInWords(limits)}</span><Button look="quiet" className="-my-1 h-5.5" data-testid="open-limits" disabled={off !== null} title={off ?? undefined} onClick={() => showSpeedLimits(repo, limits, d.shared_with ?? null)}>{t("repository:details.edit")}</Button></span>] as const] : []),
         [t("repository:details.encryption"), d.encryption || none], [t("repository:details.hash"), d.hash || none], [t("repository:details.splitter"), d.splitter || none],
         [t("repository:details.ecc"), d.ecc || t("repository:off")],
         [t("repository:details.format"), t("repository:details.formatIndex", { version: d.format_version ?? "?", index: d.index_version ?? "?" })],

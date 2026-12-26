@@ -59,6 +59,23 @@ pub fn read_connection(file: &Path) -> Value {
     fs::read(file).ok().and_then(|t| kopialens_state::document::read_json(&t)).filter(Value::is_object).unwrap_or(json!({}))
 }
 
+/// Gives a connection that kopia has just made anew what the one before it had besides the storage: this computer's name,
+/// whether scripts may run, speed limits, sizes of the cache. kopia would begin with its usual values.
+pub fn carry_over(before: &Value, file: &Path) {
+    let mut new = read_connection(file);
+    let (Some(old), Some(all)) = (before.as_object(), new.as_object_mut().filter(|n| !n.is_empty())) else { return };
+    for (name, value) in old.iter().filter(|(name, _)| !matches!(name.as_str(), "storage" | "apiServer" | "caching")) {
+        all.insert(name.clone(), value.clone());
+    }
+    if let (Some(old), Some(caching)) = (before["caching"].as_object(), all.get_mut("caching").and_then(Value::as_object_mut)) {
+        // The folder belongs to the file
+        old.iter().filter(|(name, _)| *name != "cacheDirectory").for_each(|(name, value)| drop(caching.insert(name.clone(), value.clone())));
+    }
+    if let Err(e) = kopialens_state::files::save(file, serde_json::to_string_pretty(&new).unwrap_or_default().as_bytes()) {
+        tracing::error!("{} lost the settings it had before: {e}", file.display());
+    }
+}
+
 /// A path in a form that two spellings of it share.
 pub fn same(path: &str) -> String {
     let whole = std::path::absolute(path).map_or_else(|_| path.to_owned(), |p| p.display().to_string());
@@ -186,13 +203,15 @@ struct Server {
 #[derive(Clone, Default)]
 struct Look {
     servers: Vec<Server>,
+    /// Maintenance somebody runs with kopia's command: the connection, whether it is a full one, and since when.
+    by_hand: Vec<(PathBuf, (bool, f64))>,
     is_kopiaui_open: bool,
 }
 
 #[derive(Default)]
 pub struct Watch(Mutex<Option<(Instant, Look)>>);
 
-fn label(app: &str) -> &'static str {
+pub fn label(app: &str) -> &'static str {
     match app {
         "kopiaui" => "KopiaUI",
         "blinkdisk" => "BlinkDisk",
@@ -234,11 +253,25 @@ fn scan(ours: &[u32]) -> Look {
     let what = whole_programs().with_cmd(UpdateKind::Always).with_exe(UpdateKind::Always);
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&could), false, what);
     let usual = kopia_folder().unwrap_or_default().join("repository.config");
+    let words_of = |program: &sysinfo::Process| -> Vec<String> { program.cmd().iter().map(|w| w.to_string_lossy().into_owned()).collect() };
+    let connection_of = |words: &[String]| {
+        let named = words.iter().position(|w| w == "--config-file").and_then(|i| words.get(i + 1).cloned());
+        named.or_else(|| words.iter().find_map(|w| w.strip_prefix("--config-file=").map(str::to_owned))).map_or_else(|| usual.clone(), PathBuf::from)
+    };
+    let by_hand = could
+        .iter()
+        .filter_map(|id| system.process(*id))
+        // KopiaLens's own are jobs
+        .filter(|program| program.parent().is_none_or(|p| p.as_u32() != std::process::id()))
+        .map(|program| (program, words_of(program)))
+        .filter(|(_, words)| words.windows(2).any(|w| w[0] == "maintenance" && w[1] == "run"))
+        .map(|(program, words)| (connection_of(&words), (words.iter().any(|w| w == "--full"), program.start_time() as f64)))
+        .collect();
     let mut servers: Vec<Server> = could
         .iter()
         .filter_map(|id| {
             let program = system.process(*id)?;
-            let words: Vec<String> = program.cmd().iter().map(|w| w.to_string_lossy().into_owned()).collect();
+            let words = words_of(program);
             if !["server", "start"].iter().all(|w| words.iter().any(|x| x == w)) {
                 return None;
             }
@@ -253,16 +286,11 @@ fn scan(ours: &[u32]) -> Look {
                 () if parent.contains("blinkdisk") || exe.contains("blinkdisk") => "blinkdisk",
                 () => "kopia",
             };
-            let named = words
-                .iter()
-                .position(|w| w == "--config-file")
-                .and_then(|i| words.get(i + 1).cloned())
-                .or_else(|| words.iter().find_map(|w| w.strip_prefix("--config-file=").map(str::to_owned)));
-            Some(Server { id: id.as_u32(), app, connection: named.map_or_else(|| usual.clone(), PathBuf::from), is_read_only: words.iter().any(|w| w == "--readonly") })
+            Some(Server { id: id.as_u32(), app, connection: connection_of(&words), is_read_only: words.iter().any(|w| w == "--readonly") })
         })
         .collect();
     servers.sort_unstable_by_key(|s| s.id);
-    Look { servers, is_kopiaui_open }
+    Look { servers, by_hand, is_kopiaui_open }
 }
 
 fn connections_in(folder: Option<PathBuf>) -> Vec<PathBuf> {
@@ -291,6 +319,8 @@ pub struct View {
     pub identity: String,
     /// The programs that run on it: app, process, connection, and whether it is the very same file.
     pub running: Vec<(&'static str, u32, PathBuf, bool)>,
+    /// Maintenance somebody runs on it with kopia's command: whether it is a full one, and since when.
+    pub by_hand: Option<(bool, f64)>,
     pub kopiaui_connection: Option<PathBuf>,
     pub kopiaui_shares_file: bool,
     has_kopiaui: bool,
@@ -312,6 +342,7 @@ pub fn view(app: &App, repo: &Repo) -> View {
         identity: identity(&connection),
         connection: file,
         running: vec![],
+        by_hand: None,
         kopiaui_connection: None,
         kopiaui_shares_file: false,
         has_kopiaui: false,
@@ -324,6 +355,7 @@ pub fn view(app: &App, repo: &Repo) -> View {
     };
     let Some(key) = storage_key(&connection) else { return out };
     let look = app.watch.look(&app.engine.process_ids());
+    out.by_hand = look.by_hand.iter().find(|(file, _)| is_same_file(file, &out.connection) || storage_key(&read_connection(file)).as_ref() == Some(&key)).map(|(_, run)| *run);
     for server in &look.servers {
         // A server goes on with a connection that was renamed under it until its app starts anew
         let theirs = match read_connection(&server.connection) {
@@ -373,6 +405,11 @@ impl View {
             "kopiaui_autostart": self.starts_kopiaui, "blinkdisk_vault": path(&self.vault), "blinkdisk": self.is_blinkdisk, "engine": self.engine, "conflict": self.conflict,
             "owner": owner, "owner_is_us": owner.filter(|o| !o.is_empty() && !self.identity.is_empty()).map(|o| o == self.identity),
         })
+    }
+
+    /// Whether BlinkDisk has a connection to it on this computer.
+    pub fn has_vault(&self) -> bool {
+        self.vault.is_some()
     }
 
     /// The apps besides KopiaLens that run on exactly this file, as they are called.

@@ -45,6 +45,7 @@ mod kopia;
 mod layers;
 mod leaving_out;
 mod licence;
+mod limits;
 mod listing;
 mod logging;
 mod memory;
@@ -58,6 +59,7 @@ mod own_folders;
 mod pages;
 mod panels;
 mod passes;
+mod password;
 mod playback;
 mod policies;
 mod policy;
@@ -91,6 +93,7 @@ mod temporary;
 mod times;
 mod tree;
 mod unfinished;
+mod upkeep;
 mod version;
 mod web;
 
@@ -162,6 +165,7 @@ pub struct App {
     pub engine: engine::Engine,
     pub silences: silence::Silences,
     pub watch: coexist::Watch,
+    pub upkeep: upkeep::Logs,
     pub disk: disk::Disk,
     pub excluded: excluded::Listings,
     pub licences: licence::Licences,
@@ -551,6 +555,7 @@ fn routes() -> Router<Shared> {
         .route("/api/index/pending", read(scheduler::waiting))
         .route("/api/index/pending/run", write(scheduler::run_waiting))
         .route("/api/index/build", write(passes::build))
+        .route("/api/index/build-all", write(scheduler::index_all))
         .route("/api/index/stop", write(passes::stop))
         .route("/api/index/log", read(passes::log))
         .route("/api/index/backups", read(index_copies::list))
@@ -606,6 +611,8 @@ fn routes() -> Router<Shared> {
         .route("/api/restore/open", write(folders::open))
         .route("/api/engine/snapshot-description", write(describing::of_snapshot))
         .route("/api/stats/description", write(describing::of_connection))
+        .route("/api/repository/limits", write(limits::change))
+        .route("/api/repository/password", write(password::change))
         .route("/api/client/scripts", write(describing::scripts))
         .route("/api/snapshots/analyze", write(snapshots::analyze))
         .route("/api/snapshots/analyze-all", write(snapshots::analyze_all))
@@ -859,6 +866,7 @@ async fn serve() -> std::io::Result<()> {
         engine: engine::Engine::default(),
         silences: silence::Silences::default(),
         watch: coexist::Watch::default(),
+        upkeep: upkeep::Logs::default(),
         disk: disk::Disk::default(),
         excluded: excluded::Listings::default(),
         licences,

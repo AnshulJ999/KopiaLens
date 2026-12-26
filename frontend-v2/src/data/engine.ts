@@ -29,6 +29,8 @@ export interface RepoEngine {
   retry_at?: number | null;
   /** Counts finished backups and maintenance runs. */
   done_seq?: number;
+  /** Maintenance that runs on this computer now, whoever started it. `since`: seconds since 1970. */
+  maintenance?: { app: string; label: string; full: boolean; since: number } | null;
   /** What the snapshots say, where KopiaLens doesn't make them. */
   evidence?: { known?: boolean; last_snapshot?: string | null; by?: string; overdue?: boolean };
 }

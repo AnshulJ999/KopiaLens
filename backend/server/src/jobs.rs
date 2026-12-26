@@ -569,6 +569,8 @@ pub struct Jobs {
     numbers: AtomicU64,
     /// Changes that aren't jobs, each with its place and its repository.
     tickets: Mutex<Vec<(u64, String)>>,
+    /// Repositories something works on that nothing may run beside.
+    alone: Mutex<HashSet<String>>,
     /// One writer of the history at a time.
     history: Mutex<()>,
     /// When the server began to end.
@@ -611,7 +613,46 @@ impl Drop for Ticket {
     }
 }
 
+/// A repository for something that takes a moment and that nothing may run beside. Until it is dropped, no job begins
+/// there and KopiaLens's own kopia server stays away.
+pub struct Alone {
+    app: Shared,
+    repo: String,
+}
+
+impl Alone {
+    /// Or what is in the way.
+    pub fn take(app: &Shared, repo: &str) -> Result<Alone, String> {
+        let all = app.jobs.all();
+        if let Some(job) = all.iter().find(|j| j.repo.id == repo && j.is_running()) {
+            return Err(format!("{} is still running on this repository. Try again when it's done.", job.label_of_kind()));
+        }
+        if app.jobs.tickets().iter().any(|(_, r)| r == repo) || !app.jobs.alone().insert(repo.to_owned()) {
+            return Err("Something else is being changed in this repository. Try again in a moment.".into());
+        }
+        Ok(Alone { app: app.clone(), repo: repo.to_owned() })
+    }
+}
+
+impl Drop for Alone {
+    fn drop(&mut self) {
+        self.app.jobs.alone().remove(&self.repo);
+        self.app.engine.wake();
+    }
+}
+
 impl Jobs {
+    fn alone(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.alone.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Maintenance that runs as a job now: whether it is a full one, and since when.
+    pub fn maintenance(&self, repo: &str) -> Option<(bool, f64)> {
+        let all = self.all();
+        let job = all.iter().find(|j| j.repo.id == repo && j.kind.name == "maintenance" && j.has_turn() && j.is_running())?;
+        Some((job.detail["full"] == true, job.now().started.unwrap_or(job.created)))
+    }
+
     fn next_number(&self) -> u64 {
         self.numbers.fetch_add(1, Ordering::Relaxed) + 1
     }
@@ -623,6 +664,9 @@ impl Jobs {
     /// What a description has to wait for.
     fn before_ticket(&self, repo: &str, number: u64) -> Option<&'static str> {
         let all = self.all();
+        if self.alone().contains(repo) {
+            return Some("Another change");
+        }
         let job = all.iter().find(|j| j.repo.id == repo && j.is_before_quick(number) && j.is_running());
         let job = job.map(|j| {
             if j.is_quick() {
@@ -670,7 +714,7 @@ impl Jobs {
 
     /// Whether KopiaLens's own kopia server has to stay away from a repository for now.
     pub fn keeps_backups_away(&self, repo: &str) -> bool {
-        self.all().iter().any(|j| j.repo.id == repo && j.needs_repo_alone() && j.has_turn() && j.is_running())
+        self.alone().contains(repo) || self.all().iter().any(|j| j.repo.id == repo && j.needs_repo_alone() && j.has_turn() && j.is_running())
     }
 
     /// The logs that are being written now.
@@ -769,6 +813,9 @@ impl Jobs {
         {
             // Looking for another one and adding this one are one step, or two quick starts could both pass
             let mut all = self.all();
+            if self.alone().contains(&job.repo.id) {
+                return Err("The password of this repository is being changed. Try again in a moment.".into());
+            }
             if job.kind.name == "encryption_level"
                 && let Some(other) = all.iter().find(|j| j.changes && j.repo.id == job.repo.id && j.is_running())
             {

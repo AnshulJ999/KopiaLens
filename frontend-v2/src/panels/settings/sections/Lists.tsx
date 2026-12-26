@@ -7,7 +7,7 @@ import { appUrl } from "@/boot";
 import { appQuery, repoKind } from "@/data/app";
 import { helpQuery } from "@/data/help";
 import { hostQuery } from "@/data/host";
-import { indexStatusQuery } from "@/data/indexStatus";
+import { indexStatusQuery, startAllIndexes } from "@/data/indexStatus";
 import { addBackblaze, foundBackblazeQuery } from "@/data/repoAdmin";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
@@ -84,6 +84,12 @@ function Pause() {
   return <span className="flex flex-wrap justify-end gap-1 phone:justify-start">{pauseChoices.map(({ id, label }) => <Button key={id} onClick={() => void start(id)}>{say(label)}</Button>)}</span>;
 }
 
+function IndexAll() {
+  const { t } = useTranslation(["settings", "shell"]);
+  const start = useMutation({ mutationFn: startAllIndexes, onSuccess: (count) => notify(t("shell:status.allStarted", { count })), onError: notifyFailure });
+  return <SetButton data-testid="set-index-all" disabled={start.isPending} onClick={() => start.mutate()}>{t("settings:indexAll")}</SetButton>;
+}
+
 function FullRebuild() {
   const { t } = useTranslation("settings");
   const { repo = "" } = useOpenPlace();
@@ -145,6 +151,7 @@ export function Indexing() {
       {mode === "changes" && <Row name="index_min_gap" />}
       <Row name="index_pause"><Pause /></Row>
       <Row name="dashboard_mode" />
+      <Row name="index_all"><IndexAll /></Row>
       <Row name="full_rebuild"><FullRebuild /></Row>
       <Group>{t("groups.indexCopies")}</Group>
       <IndexCopies />

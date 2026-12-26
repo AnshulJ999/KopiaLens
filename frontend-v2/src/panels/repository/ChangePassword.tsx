@@ -1,0 +1,51 @@
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api } from "@/api/client";
+import { Button } from "@/ui/Button";
+import { notify, notifyWarning } from "@/ui/notice";
+import { showPanel } from "@/ui/panel/open";
+import { Panel, useClosePanel } from "@/ui/panel/Panel";
+import { Callout, Field, Input, Note } from "@/ui/parts";
+
+const Cancel = () => {
+  const { t } = useTranslation("common");
+  return <Button onClick={useClosePanel()}>{t("cancel")}</Button>;
+};
+
+function ChangePassword({ repo, onClose }: { repo: string; onClose: () => void }) {
+  const { t } = useTranslation("repository");
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const change = useMutation({
+    mutationFn: () => {
+      if (!current || !next.trim()) throw new Error(t("password.missing"));
+      if (next !== again) throw new Error(t("password.differ"));
+      return api.post("/api/repository/password", { repo, current, new: next });
+    },
+    onSuccess: ({ ask_again: apps }) => {
+      if (apps.length) notifyWarning(t("password.changedApps", { apps: apps.join(", ") }));
+      else notify(t("password.changed"));
+      onClose();
+    },
+  });
+  const secret = (id: "current" | "next" | "again", value: string, set: (text: string) => void) => (
+    <Field label={t(`password.${id}`)}><Input type="password" value={value} autoComplete={id === "current" ? "off" : "new-password"} data-testid={`password-${id}`} onChange={(e) => set(e.target.value)} /></Field>
+  );
+  return (
+    <Panel id="change-password" size="question" title={t("password.title")} onClose={onClose}
+      footer={{ end: <><Cancel /><Button look="primary" type="submit" form="change-password" data-testid="password-change" disabled={change.isPending}>{t(change.isPending ? "password.changing" : "password.change")}</Button></> }}>
+      <form id="change-password" className="space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); change.mutate(); }}>
+        {secret("current", current, setCurrent)}
+        <div className="grid gap-2 sm:grid-cols-2">{secret("next", next, setNext)}{secret("again", again, setAgain)}</div>
+        <Callout>{t("password.keep")}</Callout>
+        <Note>{t("password.others")}</Note>
+        {change.error && <p role="alert" className="text-xs break-words text-danger">{change.error.message}</p>}
+      </form>
+    </Panel>
+  );
+}
+
+/** Gives a repository a new password. */
+export const showChangePassword = (repo: string): void => showPanel((close) => <ChangePassword repo={repo} onClose={close} />);

@@ -10,7 +10,7 @@ import type { Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { engineQuery, resumeBackups } from "@/data/engine";
 import { type Freshness, freshnessQuery, hasNews, isLate } from "@/data/freshness";
-import { startIndex } from "@/data/indexStatus";
+import { startAllIndexes, startIndex } from "@/data/indexStatus";
 import * as format from "@/format/format";
 import { i18next } from "@/text/i18n";
 import { cn } from "@/ui/cn";
@@ -104,6 +104,14 @@ function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
   );
 }
 
+/** Every index in one go, where there is more than one. */
+function AllIndexes() {
+  const { t } = useTranslation("shell");
+  const { data: count = 0 } = useQuery({ ...freshnessQuery, select: (s) => s.repos.filter((r) => !r.via_server).length });
+  const start = () => startAllIndexes().then((n) => notify(t("status.allStarted", { count: n })), notifyFailure);
+  return count > 1 && <div className="py-2 first:pt-0 last:pb-0"><button type="button" data-testid="index-all" className={BUTTON} onClick={() => void start()}>{t("status.indexAll")}</button></div>;
+}
+
 /** One chip for every repository, where there is no room for a chip each. */
 export function AllReposChip({ repos, open }: { repos: readonly Repo[]; open: string }) {
   const { t } = useTranslation("shell");
@@ -123,6 +131,7 @@ export function StatusPopover({ of, paused = [], openRepo, chip }: { of: readonl
           <Popover.Popup className={cn("kl-pop max-h-(--available-height) w-72 divide-y divide-bd-soft overflow-auto rounded-lg border border-bd bg-surface p-3 text-sm shadow-lg outline-none")}>
             <PauseRows of={paused} />
             {of.map((f) => <RepoLine key={f.repo} f={f} open={f.repo === openRepo} />)}
+            <AllIndexes />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

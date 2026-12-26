@@ -50,9 +50,14 @@ struct Looks {
 struct Wish {
     asked: f64,
     due: f64,
-    /// `first` for a new repository, which no pause holds back; otherwise `delete`.
+    /// `first` for a new repository, `all` when somebody asked for every one of them, otherwise `delete`. Only the last
+    /// is held back by a pause.
     reason: String,
+    /// Who asked for all of them.
+    by: String,
 }
+
+const ALL: &str = "all";
 
 fn file(app: &App) -> PathBuf {
     app.own.data.join("reindex_pending.json")
@@ -72,7 +77,14 @@ impl Waiting {
     }
 
     fn save(app: &App, all: &[(String, Wish)]) {
-        let kept: Map<String, Value> = all.iter().map(|(repo, w)| (repo.clone(), json!({"requested": w.asked, "due": w.due, "reason": w.reason}))).collect();
+        let one = |w: &Wish| {
+            let mut out = json!({"requested": w.asked, "due": w.due, "reason": w.reason});
+            if !w.by.is_empty() {
+                out["by"] = json!(w.by);
+            }
+            out
+        };
+        let kept: Map<String, Value> = all.iter().map(|(repo, w)| (repo.clone(), one(w))).collect();
         if !app.own.vault.write_json(&file(app), &Value::Object(kept)) {
             tracing::warn!("the index updates that wait couldn't be saved");
         }
@@ -89,7 +101,7 @@ impl Waiting {
         let kept = app.own.vault.read_json(&file(app)).unwrap_or_default();
         let read = |(repo, w): (&String, &Value)| {
             let reason = w["reason"].as_str().filter(|r| !r.is_empty()).unwrap_or("delete").to_owned();
-            Some((repo.clone(), Wish { asked: w["requested"].as_f64()?, due: w["due"].as_f64()?, reason }))
+            Some((repo.clone(), Wish { asked: w["requested"].as_f64()?, due: w["due"].as_f64()?, reason, by: w["by"].as_str().unwrap_or_default().to_owned() }))
         };
         *self.all() = kept.as_object().into_iter().flatten().filter_map(read).collect();
     }
@@ -106,7 +118,7 @@ impl Waiting {
 /// Asks for an index run. `wait`: seconds of quiet before it, or as many as the settings say.
 pub fn request(app: &App, repo: &str, wait: Option<f64>, reason: &str) {
     let at = now();
-    let wish = Wish { asked: at, due: at + wait.unwrap_or_else(|| delay(app)), reason: reason.to_owned() };
+    let wish = Wish { asked: at, due: at + wait.unwrap_or_else(|| delay(app)), reason: reason.to_owned(), by: String::new() };
     app.passes.waiting.change(app, |all| match all.iter_mut().find(|(r, _)| r == repo) {
         Some((_, before)) => *before = wish,
         None => all.push((repo.to_owned(), wish)),
@@ -142,7 +154,7 @@ fn try_start(app: &Shared, repo: &str, asked_by: Option<&str>) -> Value {
     if !is_asked && now() < wish.due {
         return refused("waiting");
     }
-    if !is_asked && wish.reason != "first" && pause_state(app)["paused"] == true {
+    if !is_asked && !matches!(wish.reason.as_str(), "first" | ALL) && pause_state(app)["paused"] == true {
         return refused("indexing is paused");
     }
     if let Some(why) = app.jobs.holds_index(repo) {
@@ -151,12 +163,18 @@ fn try_start(app: &Shared, repo: &str, asked_by: Option<&str>) -> Value {
     let trigger = match asked_by {
         _ if wish.reason == "first" => Trigger::First,
         Some(name) => Trigger::Somebody(name),
+        None if wish.reason == ALL => Trigger::Somebody(&wish.by),
         None => Trigger::Deletes,
     };
     let answer = passes::start(app, repo, false, trigger);
     if answer["started"] == true {
         forget(app, repo);
-        tracing::info!("repository {repo}: {}", if wish.reason == "first" { "the first index run began" } else { "an index run began because of deletes" });
+        let why = match wish.reason.as_str() {
+            "first" => "the first index run began",
+            ALL => "an index run began because somebody asked for all of them",
+            _ => "an index run began because of deletes",
+        };
+        tracing::info!("repository {repo}: {why}");
     }
     answer
 }
@@ -439,6 +457,42 @@ pub async fn run_waiting(app: Shared, asked: Asked) -> Answer {
         begun
     };
     sent(apart(work).await?)
+}
+
+/// Indexes every repository now, one after another. One that is being indexed already isn't taken again.
+pub async fn index_all(app: Shared, asked: Asked) -> Answer {
+    ours(&app)?;
+    let actor = asked.caller().actor;
+    let work = move || {
+        let mut repos: Vec<Repo> = if app.is_showcase() { app.repos.list().all.iter().filter(|r| r.kind == "kopia").cloned().collect() } else { scheduled(&app) };
+        repos.retain(|r| !app.passes.is_running(&r.id));
+        let at = now();
+        app.passes.waiting.change(&app, |all| {
+            for repo in &repos {
+                match all.iter_mut().find(|(r, _)| *r == repo.id) {
+                    // A first run stays one, and only begins sooner
+                    Some((_, before)) if before.reason == "first" => before.due = at,
+                    Some((_, before)) => *before = Wish { asked: at, due: at, reason: ALL.into(), by: actor.clone() },
+                    None => all.push((repo.id.clone(), Wish { asked: at, due: at, reason: ALL.into(), by: actor.clone() })),
+                }
+            }
+        });
+        // Backblaze's data is read by a reader of its own, beside kopia's
+        let has_backblaze = !app.is_demo && app.repos.list().get(backblaze::ID).is_some();
+        let reads_backblaze = has_backblaze && backblaze::start(&app, false);
+        work_off(&app);
+        repos.iter().for_each(|r| passes::note_token(&app, &actor, "index-start", &r.id, true));
+        let queued: Vec<String> = repos.into_iter().map(|r| r.id).chain(reads_backblaze.then(|| backblaze::ID.to_owned())).collect();
+        json!({"ok": true, "queued": queued})
+    };
+    sent(apart(work).await?)
+}
+
+/// Somebody stopped a run: the ones they asked for together with it don't begin either.
+pub fn forget_all(app: &App) {
+    if app.passes.waiting.all().iter().any(|(_, w)| w.reason == ALL) {
+        app.passes.waiting.change(app, |all| all.retain(|(_, w)| w.reason != ALL));
+    }
 }
 
 /// Indexes new repositories now, one after another.

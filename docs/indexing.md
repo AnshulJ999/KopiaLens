@@ -31,7 +31,7 @@ Indexing runs one repository at a time, in its own process, so KopiaLens stays l
 
 After you delete files or snapshots, KopiaLens updates the index on its own 5 minutes after the last delete. Back-to-back deletes share one update.
 
-To update the index now, select **Index** in the top bar. For a repository that has never been indexed, the button says **Index now**.
+To update the index now, select **Index** in the top bar. For a repository that has never been indexed, the button says **Index now**. **Index all repositories**, in **Settings → Indexing** and behind the chips next to the tabs, updates every index, one after another. Stopping one of these runs also cancels the ones that wait.
 
 ### Pause indexing
 

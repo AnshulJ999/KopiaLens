@@ -1,12 +1,13 @@
 import { type CSSProperties, type ReactNode, startTransition, Suspense, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useMaintenanceNow } from "@/actions/maintenanceNow";
 import type { Place, Tab } from "@/address/places";
 import { useRepoLabel } from "@/data/repoNames";
 import { useDesign } from "@/look/design";
 import { cn } from "@/ui/cn";
 import { Contained } from "@/ui/Contained";
 import { Loading } from "@/ui/Loading";
-import { StillLoading } from "@/ui/stillLoading";
+import { LoadingReason, StillLoading } from "@/ui/stillLoading";
 import { ViewError } from "@/ui/ViewError";
 import { nameOf, useAhead } from "./ahead";
 import { Screen } from "./Screen";
@@ -22,7 +23,9 @@ const KEPT_READY = 2;
 const PATIENCE = { once: 80, wait: 300 };
 
 /** Holds one tab's screen, and says when nothing on it is still loading. */
-function Page({ name, onReady, children }: { name: string; onReady: (name: string, isReady: boolean) => void; children: ReactNode }) {
+function Page({ name, repo, onReady, children }: { name: string; repo: string; onReady: (name: string, isReady: boolean) => void; children: ReactNode }) {
+  const { t } = useTranslation("maintenance");
+  const maintenance = useMaintenanceNow(repo);
   const loading = useRef(0);
   const isThere = useRef(false);
   const look = () => { if (isThere.current && loading.current === 0) onReady(name, true); };
@@ -42,7 +45,7 @@ function Page({ name, onReady, children }: { name: string; onReady: (name: strin
       onReady(name, false);
     };
   }, [name, onReady]);
-  return <StillLoading value={say}>{children}</StillLoading>;
+  return <StillLoading value={say}><LoadingReason value={maintenance && t("now.slow", { now: maintenance })}>{children}</LoadingReason></StillLoading>;
 }
 
 /**
@@ -125,7 +128,7 @@ export function TabHost({ open: asked, tabs }: { open: Place; tabs: readonly Tab
               // The browser keeps what it drew of a tab kept ready but does no work for it until it shows again.
               !isSeen && !isUnder && (isOpen || isAhead ? "invisible" : "invisible [content-visibility:hidden]"))}
           >
-            <TabUsed value={at === awake || (isOpen && at === built) ? "open" : isAhead ? "ahead" : "kept"}><Page name={at} onReady={markReady}>
+            <TabUsed value={at === awake || (isOpen && at === built) ? "open" : isAhead ? "ahead" : "kept"}><Page name={at} repo={place.repo} onReady={markReady}>
               <Contained renderFault={(error, retry) => <ViewError title={t("tabFault")} error={error} onRetry={retry} />}><Suspense fallback={<Loading />}><Screen place={place} /></Suspense></Contained>
             </Page></TabUsed>
           </div>

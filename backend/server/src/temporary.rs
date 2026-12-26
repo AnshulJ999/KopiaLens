@@ -119,10 +119,12 @@ fn saved_password(file: &Path) -> Option<String> {
     let beside = beside.and_then(|t| String::from_utf8(BASE64_STANDARD.decode(t.trim()).ok()?).ok()).filter(|p| !p.is_empty());
     let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();
     let name = file.file_name()?.to_string_lossy().into_owned();
-    beside.or_else(|| {
+    let in_keychain = || {
         let code = |path: &str| Sha256::digest(path.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
         keychain::of_another_program(spellings(file).iter().map(|path| format!("{name}-{}", code(path))).collect(), user)
-    })
+    };
+    // In kopia's own order: the other place can still have a password from before it was changed
+    if cfg!(any(windows, target_os = "macos")) { in_keychain().or(beside) } else { beside.or_else(in_keychain) }
 }
 
 /// A connection file's content.

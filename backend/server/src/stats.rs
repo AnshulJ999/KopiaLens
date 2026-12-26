@@ -412,6 +412,12 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
     if app.now() - at > FRESH {
         refresh(&app, &repo);
     }
+    if let Some(details) = out.get_mut("parsed").and_then(|p| p.get_mut("details")).and_then(Value::as_object_mut) {
+        // Any app can change these, and the file is quickly read
+        let file = coexist::connection_file(&repo);
+        details.insert("limits".into(), crate::limits::of(&coexist::read_connection(&file)));
+        details.insert("shared_with".into(), json!(crate::connecting::shared_with(&file).filter(|_| !repo.demo)));
+    }
     out["blob_stats"] = json!(app.stats.blobs.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id));
     out["computed_at"] = json!(at);
     sent(out)

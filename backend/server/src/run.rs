@@ -23,6 +23,10 @@ pub fn keep_kopia_logs_in(folder: PathBuf) {
     let _ = KOPIA_LOGS.set(folder);
 }
 
+pub fn kopia_logs() -> Option<&'static std::path::Path> {
+    KOPIA_LOGS.get().map(PathBuf::as_path)
+}
+
 pub fn command(program: &str, args: &[String]) -> Command {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null());
@@ -138,7 +142,20 @@ pub fn finish(command: Command, limit: Option<Duration>) -> io::Result<Said> {
 }
 
 /// The same with something for the program to read.
-pub fn finish_with(mut command: Command, input: Option<String>, limit: Option<Duration>) -> io::Result<Said> {
+pub fn finish_with(command: Command, input: Option<String>, limit: Option<Duration>) -> io::Result<Said> {
+    let said = finish_bytes(command, input, limit)?;
+    Ok(Said { code: said.code, is_late: said.is_late, out: as_text(said.out), err: said.err })
+}
+
+/// What a program said when its output needn't be text.
+pub struct Bytes {
+    pub code: Option<i32>,
+    pub is_late: bool,
+    pub out: Vec<u8>,
+    pub err: String,
+}
+
+pub fn finish_bytes(mut command: Command, input: Option<String>, limit: Option<Duration>) -> io::Result<Bytes> {
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
@@ -164,19 +181,23 @@ pub fn finish_with(mut command: Command, input: Option<String>, limit: Option<Du
         });
         let complaints = threads.spawn(move || all(err));
         let out = all(out);
-        let err = complaints.join().unwrap_or_default();
+        let err = as_text(complaints.join().unwrap_or_default());
         let status = running.end()?;
         drop(over);
         let is_late = watch.is_some_and(|w| w.join().unwrap_or_default());
-        Ok(Said { code: status.code().filter(|_| !is_late), is_late, out, err })
+        Ok(Bytes { code: status.code().filter(|_| !is_late), is_late, out, err })
     })
 }
 
-fn all(from: Option<impl Read>) -> String {
+fn all(from: Option<impl Read>) -> Vec<u8> {
     let mut content = vec![];
     if let Some(mut from) = from {
         let _ = from.read_to_end(&mut content);
     }
+    content
+}
+
+fn as_text(content: Vec<u8>) -> String {
     String::from_utf8(content).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 

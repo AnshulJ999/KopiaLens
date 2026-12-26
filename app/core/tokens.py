@@ -366,6 +366,8 @@ _WRITES: dict[str, object] = {
     "POST /api/snapshots/pin": REPO,
     "POST /api/snapshots/set-reclaim": APP,
     "POST /api/stats/description": REPO,
+    "POST /api/repository/limits": PERSON,       # a very low one would keep backups from finishing
+    "POST /api/repository/password": NEVER,
     "POST /api/jobs/start": _job,
     **{f"POST /api/{p}": APP for p in ("jobs/stop", "tasks/cancel", "engine/cancel")},   # any Stop
     **{f"POST /api/disk-lookup/{p}": APP for p in ("count", "stop", "left")},   # reads the disk, keeps it busy
@@ -374,7 +376,7 @@ _WRITES: dict[str, object] = {
     "POST /api/engine/source-resume": APP,
     "POST /api/engine/pause": PERSON,            # pausing backups is the unsafe side
     "POST /api/engine/source-pause": PERSON,
-    **{f"POST /api/index/{p}": APP for p in ("backups/copy", "build", "notices/{notice_id}/dismiss",
+    **{f"POST /api/index/{p}": APP for p in ("backups/copy", "build", "build-all", "notices/{notice_id}/dismiss",
                                              "pause", "pending/run", "resume", "stop")},
     "POST /api/app/restart": APP,
     "POST /api/app/autostart": _autostart,

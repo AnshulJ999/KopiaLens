@@ -92,13 +92,14 @@ function Countdown({ of: { reason, due } }: { of: PendingIndex }) {
   const { t } = useTranslation("shell");
   const now = useNow(1000);
   if (reason === "first") return t("pending.first");
+  if (reason === "all") return t("pending.all");
   const left = Math.max(0, Math.round(due - now / 1000));
   return left ? t("pending.in", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` }) : t("pending.starting");
 }
 
 function UpdateNow({ of: { reason, repo } }: { of: PendingIndex }) {
   const { t } = useTranslation("shell");
-  if (reason === "first") return null;
+  if (reason === "first" || reason === "all") return null;
   const start = async () => {
     const answer = await api.post("/api/index/pending/run", undefined, { query: { repo } }) as { started?: boolean; reason?: string };
     if (answer.started === false && answer.reason && answer.reason !== "already up to date") notifyWarning(t("pending.queued", { reason: answer.reason }));
@@ -131,7 +132,7 @@ function Sections({ news, ids }: { news: HeaderNews; ids: readonly string[] }) {
         <section>
           <Heading>{t("pending.title")}</Heading>
           {news.pending.map((p) => (
-            <p key={p.repo} title={t(p.reason === "first" ? "pending.firstTip" : "pending.tip")} className="flex items-center gap-3 px-3 py-1.5 whitespace-nowrap touch:py-3">
+            <p key={p.repo} title={t(p.reason === "first" || p.reason === "all" ? "pending.firstTip" : "pending.tip")} className="flex items-center gap-3 px-3 py-1.5 whitespace-nowrap touch:py-3">
               <span className="font-medium" translate="no">{words.label(p.repo)}</span><span className="flex-1 text-muted tabular-nums"><Countdown of={p} /></span><UpdateNow of={p} />
             </p>
           ))}

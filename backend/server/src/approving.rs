@@ -234,7 +234,8 @@ pub fn described(app: &App, sent: &Sent) -> Described {
     out
 }
 
-const PLAIN: [(&str, &str); 15] = [
+const PLAIN: [(&str, &str); 16] = [
+    ("POST /api/repository/limits", "Change the speed limits of a repository"),
     ("POST /api/actions/remove-files", "Remove files from the backups"),
     ("POST /api/actions/remove-bat", "Create a script that removes files from the backups"),
     ("POST /api/actions/snapshot-delete", "Delete snapshots"),

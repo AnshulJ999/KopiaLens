@@ -31,7 +31,7 @@ export function measurer(host: HTMLElement, weight?: string): (text: string) => 
 
 const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
-/** The room a mark takes after a time. */
+/** The room a mark takes beside a time or a size. */
 const markWidth = ({ sign, label }: Pill, measure: (text: string) => number, unit: number): number =>
   (sign ? SIGN * unit : measure(" ") + measure(label) * PILL_TEXT + PILL_AROUND * unit);
 
@@ -72,7 +72,9 @@ export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<R
       }
       if (cell.kind === "bar") content += 5 * unit;
       if (cell.kind === "name" || (cell.kind === "path" && cell.mark)) content += 1.75 * unit;
-      if (cell.kind === "size" && cell.before) content += 1.75 * unit * Math.max(0, ...sample.map((row) => cell.before?.(row).length ?? 0));
+      if (cell.kind === "size" && cell.before) {
+        for (const row of sample) { const marks = cell.before(row); if (marks.length) content = Math.max(content, marks.reduce((sum, m) => sum + markWidth(m, measure, unit), measure(cellText(cell, row)))); }
+      }
     }
     const wanted = Math.max(title, content + CELL_EXTRA * unit);
     widths[column.id] = Math.ceil(Math.min((column.max ?? 40) * unit, Math.max((column.min ?? 3.5) * unit, wanted)));

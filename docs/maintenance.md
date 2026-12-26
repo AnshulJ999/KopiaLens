@@ -23,6 +23,10 @@ Maintenance runs as a job in the [job panel](job-panel.md). A full run after a l
 - When KopiaLens runs this repository's backups, it takes care of that: the maintenance waits for a running backup, no other one starts meanwhile, and missed backups run right afterwards.
 - KopiaLens can't stop backups that KopiaUI, another app, or another computer makes to the same repository. Quit KopiaUI first, and use **None** only when nothing else backs up to the repository.
 
+## See what's running
+
+A full run can take hours and keep the repository's drive busy, so pages that need kopia load slowly meanwhile. The **Maintenance** card in the Repository tab, the maintenance panel, and a page that is still loading then say who runs it and since when. KopiaLens shows its own runs, KopiaUI's, and ones started with kopia's command line. It can't see maintenance that runs on another computer.
+
 ## Why the space comes back later
 
 With **Normal** safety, kopia deletes a piece only after two full maintenance runs, some hours apart, have both found it unused. This protects a snapshot that is running at the same time. So one full run usually isn't enough. Kopia needs a few runs to return all the space ([When the space comes back](space.md#when-the-space-comes-back)).

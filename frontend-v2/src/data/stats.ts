@@ -4,6 +4,8 @@ import type { Answer } from "@/api/schema";
 import { repoKey } from "./areas";
 
 export type RepositoryStats = Answer<"/api/stats", "get">;
+/** Bytes a second. */
+export type SpeedLimits = Answer<"/api/repository/limits", "post">["limits"];
 
 /** What kopia says about a repository: its storage, content, maintenance and settings. */
 export const statsQuery = (repo: string) => queryOptions({

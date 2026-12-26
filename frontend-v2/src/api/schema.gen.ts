@@ -397,6 +397,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/index/build-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Index Build All
+         * @description Every repository, one after another. The Rust server does this.
+         */
+        post: operations["post_index_build_all_api_index_build_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/index/freshness": {
         parameters: {
             query?: never;
@@ -2227,6 +2247,46 @@ export interface paths {
          * @description Change this connection's description (`kopia repository set-client --description`).
          */
         post: operations["set_description_api_stats_description_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repository/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Limits
+         * @description Speed limits of a connection in bytes a second, 0 for none. The Rust server does this.
+         */
+        post: operations["set_limits_api_repository_limits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repository/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description A new password for a repository. The Rust server does this.
+         */
+        post: operations["change_password_api_repository_password_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5577,6 +5637,13 @@ export interface components {
             /** @default  */
             password?: string;
         };
+        LimitsRequest: {
+            repo: string;
+            /** @default 0 */
+            upload?: number;
+            /** @default 0 */
+            download?: number;
+        };
         MeasureBody: {
             path: string;
             lists?: components["schemas"]["RuleList"][];
@@ -5607,10 +5674,6 @@ export interface components {
         };
         OpenBody: {
             path: string;
-        };
-        PasswordRequest: {
-            current: string;
-            new: string;
         };
         PinRequest: {
             repo: string;
@@ -5937,6 +6000,10 @@ export interface components {
             /** @default  */
             code?: string;
         };
+        app__api__account__PasswordRequest: {
+            current: string;
+            new: string;
+        };
         app__api__appconfig__PauseRequest: {
             /** @default 0 */
             hours?: number;
@@ -6025,6 +6092,11 @@ export interface components {
         app__api__stats__DescriptionRequest: {
             repo: string;
             description: string;
+        };
+        app__api__stats__PasswordRequest: {
+            repo: string;
+            current: string;
+            new: string;
         };
         app__api__tokens__CreateRequest: {
             name: string;
@@ -7671,6 +7743,11 @@ export interface components {
             path: string;
             commands: components["schemas"]["IncludeCommand"][];
         };
+        /** @description The repositories that are indexed one after another now. */
+        IndexAllStart: {
+            ok: boolean;
+            queued: string[];
+        };
         IndexBackups: {
             keep: number;
             dir: string;
@@ -8316,6 +8393,12 @@ export interface components {
             checked_at?: string | null;
             patreon?: components["schemas"]["PatreonSupport"];
         };
+        LimitsSaved: {
+            ok: boolean;
+            limits: components["schemas"]["SpeedLimits"];
+            /** @description Apps that go by the new limits only after their next start. */
+            restart_apps: string[];
+        };
         ListedTask: {
             id: string;
             repo: string;
@@ -8549,6 +8632,11 @@ export interface components {
             bytes: number;
             count: number;
             files: components["schemas"]["SharedFile"][];
+        };
+        PasswordChanged: {
+            ok: boolean;
+            /** @description Apps on this computer that have a connection of their own and need the new password. */
+            ask_again: string[];
         };
         PathHolder: {
             source: string;
@@ -9356,6 +9444,10 @@ export interface components {
             index_version: number | null;
             max_pack_size: number | null;
             epochs: boolean;
+            /** @description None for a repository reached through a kopia server. */
+            limits?: components["schemas"]["SpeedLimits"] | null;
+            /** @description The other app on this computer that uses the same connection file. */
+            shared_with?: string | null;
         };
         RepositoryStats: {
             repo: string;
@@ -10133,6 +10225,11 @@ export interface components {
         Sources: {
             sources: string[];
         };
+        /** @description Bytes a second, None without a limit. */
+        SpeedLimits: {
+            upload: number | null;
+            download: number | null;
+        };
         Started: {
             started: boolean;
         };
@@ -10395,13 +10492,13 @@ export type JoinRequest = components['schemas']['JoinRequest'];
 export type KeyBody = components['schemas']['KeyBody'];
 export type KopiaPathRequest = components['schemas']['KopiaPathRequest'];
 export type LevelRequest = components['schemas']['LevelRequest'];
+export type LimitsRequest = components['schemas']['LimitsRequest'];
 export type MeasureBody = components['schemas']['MeasureBody'];
 export type ModeRequest = components['schemas']['ModeRequest'];
 export type MountOpenRequest = components['schemas']['MountOpenRequest'];
 export type MountRequest = components['schemas']['MountRequest'];
 export type MultiBody = components['schemas']['MultiBody'];
 export type OpenBody = components['schemas']['OpenBody'];
-export type PasswordRequest = components['schemas']['PasswordRequest'];
 export type PinRequest = components['schemas']['PinRequest'];
 export type PlanFile = components['schemas']['PlanFile'];
 export type PlanRequest = components['schemas']['PlanRequest'];
@@ -10449,6 +10546,7 @@ export type VariantsBody = components['schemas']['VariantsBody'];
 export type VersionRow = components['schemas']['VersionRow'];
 export type VersionsRequest = components['schemas']['VersionsRequest'];
 export type AppApiAccountCreateRequest = components['schemas']['app__api__account__CreateRequest'];
+export type AppApiAccountPasswordRequest = components['schemas']['app__api__account__PasswordRequest'];
 export type AppApiAppconfigPauseRequest = components['schemas']['app__api__appconfig__PauseRequest'];
 export type AppApiDeleteplanPlanBody = components['schemas']['app__api__deleteplan__PlanBody'];
 export type AppApiEncryptionUnlockRequest = components['schemas']['app__api__encryption__UnlockRequest'];
@@ -10460,6 +10558,7 @@ export type AppApiRestorePlanBody = components['schemas']['app__api__restore__Pl
 export type AppApiSetupCreateRequest = components['schemas']['app__api__setup__CreateRequest'];
 export type AppApiSetupUnlockRequest = components['schemas']['app__api__setup__UnlockRequest'];
 export type AppApiStatsDescriptionRequest = components['schemas']['app__api__stats__DescriptionRequest'];
+export type AppApiStatsPasswordRequest = components['schemas']['app__api__stats__PasswordRequest'];
 export type AppApiTokensCreateRequest = components['schemas']['app__api__tokens__CreateRequest'];
 export type About = components['schemas']['About'];
 export type Account = components['schemas']['Account'];
@@ -10645,6 +10744,7 @@ export type IgnoreFileShare = components['schemas']['IgnoreFileShare'];
 export type IgnoreFiles = components['schemas']['IgnoreFiles'];
 export type IncludeCommand = components['schemas']['IncludeCommand'];
 export type IncludeCommands = components['schemas']['IncludeCommands'];
+export type IndexAllStart = components['schemas']['IndexAllStart'];
 export type IndexBackups = components['schemas']['IndexBackups'];
 export type IndexCounts = components['schemas']['IndexCounts'];
 export type IndexEstimate = components['schemas']['IndexEstimate'];
@@ -10682,6 +10782,7 @@ export type LeftOutFinds = components['schemas']['LeftOutFinds'];
 export type LeftOutItem = components['schemas']['LeftOutItem'];
 export type LeftOutPart = components['schemas']['LeftOutPart'];
 export type Licence = components['schemas']['Licence'];
+export type LimitsSaved = components['schemas']['LimitsSaved'];
 export type ListedTask = components['schemas']['ListedTask'];
 export type LogRecord = components['schemas']['LogRecord'];
 export type LostFile = components['schemas']['LostFile'];
@@ -10713,6 +10814,7 @@ export type Opening = components['schemas']['Opening'];
 export type OtherLicence = components['schemas']['OtherLicence'];
 export type OtherPolicyEntry = components['schemas']['OtherPolicyEntry'];
 export type OthersShare = components['schemas']['OthersShare'];
+export type PasswordChanged = components['schemas']['PasswordChanged'];
 export type PathHolder = components['schemas']['PathHolder'];
 export type PathHolders = components['schemas']['PathHolders'];
 export type PathOnDisk = components['schemas']['PathOnDisk'];
@@ -10857,6 +10959,7 @@ export type SourcePolicyEntry = components['schemas']['SourcePolicyEntry'];
 export type SourcePrice = components['schemas']['SourcePrice'];
 export type SourceSimulation = components['schemas']['SourceSimulation'];
 export type Sources = components['schemas']['Sources'];
+export type SpeedLimits = components['schemas']['SpeedLimits'];
 export type Started = components['schemas']['Started'];
 export type StorageBreakdown = components['schemas']['StorageBreakdown'];
 export type StorageCapacity = components['schemas']['StorageCapacity'];
@@ -11311,6 +11414,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndexStart"];
+                };
+            };
+        };
+    };
+    post_index_build_all_api_index_build_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexAllStart"];
                 };
             };
         };
@@ -13715,6 +13838,54 @@ export interface operations {
             };
         };
     };
+    set_limits_api_repository_limits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimitsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsSaved"];
+                };
+            };
+        };
+    };
+    change_password_api_repository_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__stats__PasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordChanged"];
+                };
+            };
+        };
+    };
     audit_tail_api_audit_get: {
         parameters: {
             query?: {
@@ -15549,7 +15720,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PasswordRequest"];
+                "application/json": components["schemas"]["app__api__account__PasswordRequest"];
             };
         };
         responses: {

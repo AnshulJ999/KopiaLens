@@ -78,6 +78,12 @@ export function stamp(time: string | number): string {
 /** A time of day alone. */
 export const clock = (d: Date): string => dateFormats(`|clock|${styles().hour12}`).format(d);
 
+/** When something began that still goes on: the time alone if that was today. */
+export function began(seconds: number): string {
+  const at = toDate(seconds);
+  return at.toDateString() === new Date().toDateString() ? clock(at) : moment(seconds);
+}
+
 /** A date alone. */
 export function day(time: string | number): string {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(time)) ? new Date(`${time}T00:00:00`) : toDate(time);

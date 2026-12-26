@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { i18next } from "@/text/i18n";
-import { repoKey } from "./areas";
+import { appKey, repoKey } from "./areas";
 import { queryClient } from "./client";
 import { freshnessQuery } from "./freshness";
 
@@ -31,6 +31,13 @@ export async function startIndex(repo: string): Promise<void> {
     queryClient.invalidateQueries({ queryKey: repoKey("indexStatus", repo) }),
     queryClient.invalidateQueries({ queryKey: freshnessQuery.queryKey }),
   ]);
+}
+
+/** Brings every index up to date, one after another, and says how many that are. */
+export async function startAllIndexes(): Promise<number> {
+  const { queued } = await api.post("/api/index/build-all");
+  await Promise.all([freshnessQuery.queryKey, appKey("index-pending"), repoKey("indexStatus", queued[0] ?? "")].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  return queued.length;
 }
 
 

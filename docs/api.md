@@ -38,6 +38,7 @@ These routes keep their paths, parameters and reply fields within one API versio
 | `GET /api/snapshots?repo=` | A repository's snapshots |
 | `GET /api/index/status?repo=` | Index state and freshness |
 | `POST /api/index/build?repo=` | Start an index run |
+| `POST /api/index/build-all` | Index every repository, one after another |
 | `GET /api/engine/status` | Backups, running tasks, and approval requests waiting |
 | `POST /api/engine/snapshot` | Take a snapshot now: `{"repo", "source"}` |
 | `POST /api/actions/remove-plan` | Preview removing files. Replies with a `plan_token` |

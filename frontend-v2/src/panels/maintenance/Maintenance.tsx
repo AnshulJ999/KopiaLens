@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useMaintenanceNow } from "@/actions/maintenanceNow";
 import { appQuery } from "@/data/app";
 import { engineQuery } from "@/data/engine";
 import { useWhyOff } from "@/data/permissions";
@@ -72,6 +73,7 @@ function Maintenance({ repo, onClose }: { repo: string; onClose: () => void }) {
   const [safety, setSafety] = useState<Safety>("full");
   const { name, facts, next, owner, loading, error } = useMaintenance(repo, kind, safety);
   const warning = useWarning(repo);
+  const now = useMaintenanceNow(repo);
   return (
     <Panel id="maintenance" size="question" title={t("title")} help={t("help")} docs="maintenance" subtitle={name} onClose={onClose} footer={{ end: <Buttons repo={repo} kind={kind} safety={safety} facts={facts} off={loading || owner !== null} /> }}>
       <div className="space-y-4 p-4">
@@ -81,6 +83,7 @@ function Maintenance({ repo, onClose }: { repo: string; onClose: () => void }) {
         </div>
         {loading && <Note>{t("reading")}</Note>}
         {error && <Callout role="alert">{error.message}</Callout>}
+        {now && <Callout data-testid="maintenance-now">{now}</Callout>}
         {owner !== null && <Callout>{t("notOwner", { owner })}</Callout>}
         {safety === "none" && <Callout>{warning}</Callout>}
         {!loading && !error && <Facts rows={[...facts, ...(next ? [[t("facts.nextFull"), next] as const] : [])]} />}

@@ -178,6 +178,8 @@
       "engine-pause-source": "Pause a source",
       "engine-resume-source": "Resume a source",
       "client-scripts": "Snapshot scripts",
+      "repo-limits": "Speed limits",
+      "repo-password": "Change repository password",
       "notification-profile": "Save notification profile",
       "notification-profile-delete": "Delete notification profile",
       "repo-connect": "Connect repository",

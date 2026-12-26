@@ -106,6 +106,10 @@ impl Client {
         read(self.agent.post(format!("{}{path}", self.address)).header("Authorization", &self.login).send_json(body))
     }
 
+    pub fn put(&self, path: &str, body: &Value) -> Result<Value, Error> {
+        read(self.agent.put(format!("{}{path}", self.address)).header("Authorization", &self.login).send_json(body))
+    }
+
     /// The same with values behind the `?` and nothing in the body.
     pub fn post_to(&self, path: &str, query: &[(&str, String)]) -> Result<Value, Error> {
         let request = query.iter().fold(self.agent.post(format!("{}{path}", self.address)), |r, (name, value)| r.query(*name, value));

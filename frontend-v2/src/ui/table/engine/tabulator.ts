@@ -200,9 +200,9 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     if (live && Math.abs(live.getWidth() - width) > 1) quietly(() => { live.setWidth(width); });
   };
 
-  // Cells that say what is going on now can need more room than when the table was built. They get it,
-  // unless the user set the width, and keep it, so nothing moves back and forth.
-  const lively = spec.columns.filter(({ cell }) => (cell.kind === "actions" && cell.status) || (cell.kind === "time" && cell.mark));
+  // Cells that say what is going on now, or get their marks later, can need more room than when the table was
+  // built. They get it, unless the user set the width, and keep it, so nothing moves back and forth.
+  const lively = spec.columns.filter(({ cell }) => (cell.kind === "actions" && cell.status) || (cell.kind === "time" && cell.mark) || (cell.kind === "size" && cell.before));
   const widen = (needed: Record<string, number>) => {
     const tight = Object.entries(needed).filter(([id, width]) => layout.widths?.[id] === undefined && width > (natural[id] ?? 0));
     if (!tight.length) return;
