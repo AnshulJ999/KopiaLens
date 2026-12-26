@@ -23,6 +23,7 @@ const paused = ({ live }: SourceRow) => live?.paused ?? null;
 const cantPause = ({ engine }: SourceRow): Text | null => {
   if (runsHere(engine)) return null;
   if (engine?.choice !== "kopialens") return { key: "dashboard:off.notOurs" };
+  if (engine.state === "maintenance") return { key: "dashboard:off.maintenance" };
   return { key: engine.state === "paused" ? "dashboard:off.paused" : "dashboard:off.notRunning" };
 };
 

@@ -19,6 +19,7 @@ function State({ place }: { place: BackupPlace }) {
   if (mine && !engine.until_restart && (engine.state === "blocked" || engine.state === "failed")) return <span className={cn(PILL, "border-danger-bd bg-danger-bg text-danger")}><Warning size={12} />{t("state.stopped")}</span>;
   if (failed) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.unknown")}</span>;
   if (engine?.state === "paused") return <span className={cn(PILL, "border-warn-bd text-warn")}><Pause size={12} weight="bold" />{t("state.paused")}</span>;
+  if (engine?.state === "maintenance") return <span className={cn(PILL, "border-bd text-muted")}><Pause size={12} />{t("state.maintenance")}</span>;
   if (late.length) return <span className={cn(PILL, "border-warn-bd text-warn")}><Warning size={12} />{t("state.late", { count: late.length })}</span>;
   if (uploading) return <span className={cn(PILL, "border-bd text-muted")}><CircleNotch size={12} />{t("state.uploading")}</span>;
   return last && <span className={cn(PILL, "border-ok-bd bg-ok-bg text-ok")}><CheckCircle size={12} />{t("state.fine")}</span>;

@@ -55,6 +55,7 @@
     "hereNext": "Backups: KopiaLens · next {{when}}",
     "starting": "Backups: KopiaLens · starting…",
     "paused": "Backups: paused",
+    "maintenance": "Backups: waiting for maintenance",
     "takesOver": "Backups: KopiaLens takes over when KopiaUI restarts",
     "blocked": "Backups: {{app}} is running them",
     "failed": "Backups: stopped by an error",

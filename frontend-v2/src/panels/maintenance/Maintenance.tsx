@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
+import { engineQuery } from "@/data/engine";
 import { useWhyOff } from "@/data/permissions";
 import { statsQuery } from "@/data/stats";
 import * as format from "@/format/format";
@@ -16,6 +17,17 @@ type Kind = "quick" | "full";
 /** kopia's own names: "full" waits before it deletes unused data, "none" doesn't. */
 type Safety = "full" | "none";
 type Fact = readonly [name: string, value: string];
+
+const APPS = ["kopiaui", "blinkdisk"] as const;
+
+/** What "none" can do to a backup, and what keeps that from happening here: that depends on who makes the backups. */
+function useWarning(repo: string): string {
+  const { t } = useTranslation(["maintenance", "backups"]);
+  const { data: engine } = useQuery({ ...engineQuery, select: (s) => s.repos.find((r) => r.repo === repo) });
+  if (engine?.choice === "kopialens") return t("maintenance:none.here");
+  const app = APPS.find((a) => a === engine?.engine);
+  return app ? t("maintenance:none.app", { app: t(`backups:app.${app}`) }) : t("maintenance:none.elsewhere");
+}
 
 function useMaintenance(repo: string, kind: Kind, safety: Safety) {
   const { t } = useTranslation("maintenance");
@@ -37,10 +49,11 @@ function Buttons({ repo, kind, safety, facts, off }: { repo: string; kind: Kind;
   const { t } = useTranslation(["maintenance", "common"]);
   const close = useClosePanel();
   const why = useWhyOff(repo, "non_destructive");
+  const warning = useWarning(repo);
   const none = safety === "none";
   const run = async () => {
     const yes = await ask({
-      title: t(`maintenance:ask.${kind}`), facts, confirm: t(`maintenance:run.${kind}`), danger: none, ...(none && { callout: t("maintenance:noneNow") }), ...(kind === "full" && { note: t("maintenance:long") }),
+      title: t(`maintenance:ask.${kind}`), facts, confirm: t(`maintenance:run.${kind}`), danger: none, ...(none && { callout: warning }), ...(kind === "full" && { note: t("maintenance:long") }),
     });
     if (yes && await startJob("maintenance", repo, { full: kind === "full", safety }, t(none ? `maintenance:jobNone.${kind}` : `maintenance:job.${kind}`))) close();
   };
@@ -58,6 +71,7 @@ function Maintenance({ repo, onClose }: { repo: string; onClose: () => void }) {
   const [kind, setKind] = useState<Kind>("full");
   const [safety, setSafety] = useState<Safety>("full");
   const { name, facts, next, owner, loading, error } = useMaintenance(repo, kind, safety);
+  const warning = useWarning(repo);
   return (
     <Panel id="maintenance" size="question" title={t("title")} help={t("help")} docs="maintenance" subtitle={name} onClose={onClose} footer={{ end: <Buttons repo={repo} kind={kind} safety={safety} facts={facts} off={loading || owner !== null} /> }}>
       <div className="space-y-4 p-4">
@@ -68,7 +82,7 @@ function Maintenance({ repo, onClose }: { repo: string; onClose: () => void }) {
         {loading && <Note>{t("reading")}</Note>}
         {error && <Callout role="alert">{error.message}</Callout>}
         {owner !== null && <Callout>{t("notOwner", { owner })}</Callout>}
-        {safety === "none" && <Callout>{t("noneNow")}</Callout>}
+        {safety === "none" && <Callout>{warning}</Callout>}
         {!loading && !error && <Facts rows={[...facts, ...(next ? [[t("facts.nextFull"), next] as const] : [])]} />}
         <Note>{t("runs")}</Note>
       </div>

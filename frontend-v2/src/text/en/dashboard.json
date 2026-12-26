@@ -32,6 +32,7 @@
   "off": {
     "notOurs": "Only when KopiaLens runs this repository's backups",
     "paused": "Backups are paused for this repository",
+    "maintenance": "Backups wait until maintenance is done",
     "notRunning": "KopiaLens's backups aren't running right now"
   },
   "empty": "Nothing to show",
