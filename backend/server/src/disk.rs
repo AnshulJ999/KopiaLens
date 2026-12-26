@@ -156,7 +156,7 @@ pub struct Disk {
     busy: Mutex<Vec<(String, Lane)>>,
     running: (Mutex<usize>, Condvar),
     ids: AtomicU64,
-    state: Mutex<Option<(Instant, Value)>>,
+    state: Mutex<Option<(Instant, String, Value)>>,
     kinds: Mutex<HashMap<String, &'static str>>,
 }
 
@@ -564,10 +564,12 @@ pub fn status_for(app: &App, is_sample: bool) -> Value {
 
 fn status_now(app: &App, is_new: bool) -> Value {
     let limit = short_limit(app).as_secs_f64();
-    let kept = held(&app.disk.state).clone().filter(|(at, _)| !is_new && at.elapsed() < STATE);
+    let mode = mode(app);
+    // Another choice counts at once
+    let choice = format!("{mode} {}", app.own.settings.text("es_path"));
+    let kept = held(&app.disk.state).clone().filter(|(at, of, _)| !is_new && at.elapsed() < STATE && *of == choice);
     let mut out = kept.map_or_else(
         || {
-            let mode = mode(app);
             let theirs = if matches!(mode, "auto" | "everything") { everything::state(app) } else { json!({"supported": cfg!(windows), "installed": null, "running": null}) };
             let is_up = theirs["running"] == true;
             let (provider, note) = match mode {
@@ -581,10 +583,10 @@ fn status_now(app: &App, is_new: bool) -> Value {
             };
             let out =
                 json!({"mode": mode, "provider": provider, "available": provider.is_some(), "everything": theirs, "scanner": {"found": true}, "note": note, "scan_budget": limit});
-            *held(&app.disk.state) = Some((Instant::now(), out.clone()));
+            *held(&app.disk.state) = Some((Instant::now(), choice, out.clone()));
             out
         },
-        |(_, kept)| kept,
+        |(.., kept)| kept,
     );
     out["scans"] = json!(app.disk.shown());
     out
