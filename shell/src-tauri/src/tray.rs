@@ -195,6 +195,7 @@ fn backups_text(b: &Value) -> String {
             },
             "starting" => "Backups: KopiaLens, starting".into(),
             "paused" => "Backups: paused".into(),
+            "maintenance" => "Backups: waiting for maintenance".into(),
             "blocked" => format!("Backups: {} is running them", app_name(s(b, "engine"))),
             "failed" => "Backups: stopped by an error".into(),
             _ => "Backups: KopiaLens".into(),

@@ -10,6 +10,11 @@ use std::time::{Duration, Instant};
 /// Seconds a program that was asked to stop gets to save what it has.
 const GRACE: Duration = Duration::from_secs(300);
 
+/// What to look at when looking for programs. On Linux the library otherwise lists every thread as a program of its own.
+pub fn whole_programs() -> sysinfo::ProcessRefreshKind {
+    sysinfo::ProcessRefreshKind::nothing().without_tasks()
+}
+
 /// Where every kopia this server starts writes its own log files.
 static KOPIA_LOGS: OnceLock<PathBuf> = OnceLock::new();
 

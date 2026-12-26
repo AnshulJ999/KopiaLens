@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::repos::Repo;
+use crate::run::whole_programs;
 use crate::{App, stats};
 
 /// How long a look at the running programs is good for.
@@ -223,14 +224,14 @@ impl Watch {
 
 /// Names of all programs first, which is cheap; command lines only of the few that could be a server.
 fn scan(ours: &[u32]) -> Look {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
     let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, whole_programs());
     let name = |p: &sysinfo::Process| p.name().to_string_lossy().to_lowercase();
     let is_kopiaui_open = system.processes().values().any(|p| is_kopiaui(&name(p)));
     let could: Vec<Pid> =
         system.processes().iter().filter(|(_, p)| !is_kopiaui(&name(p)) && (name(p).contains("kopia") || name(p).contains("blinkdisk"))).map(|(id, _)| *id).collect();
-    let what = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always).with_exe(UpdateKind::Always);
+    let what = whole_programs().with_cmd(UpdateKind::Always).with_exe(UpdateKind::Always);
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&could), false, what);
     let usual = kopia_folder().unwrap_or_default().join("repository.config");
     let mut servers: Vec<Server> = could
