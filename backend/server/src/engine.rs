@@ -99,7 +99,7 @@ impl Server {
             let _ = held(&self.child).kill();
         }
         self.note(&format!("=== KopiaLens stopped its kopia server ({reason}) ==="));
-        let is_usual = ["off", "paused", "write_mode", "removed", "KopiaLens is closing"].contains(&reason);
+        let is_usual = ["off", "paused", "maintenance", "write_mode", "removed", "KopiaLens is closing"].contains(&reason);
         let line = format!("engine stopped repo={} reason={reason}", self.repo.id);
         if is_usual { tracing::info!("{line}") } else { tracing::warn!("{line}") }
     }
@@ -291,6 +291,39 @@ impl Engine {
         self.wake();
         let servers: Vec<Arc<Server>> = held(&self.servers).drain().map(|(_, s)| s).collect();
         std::thread::scope(|threads| servers.iter().for_each(|s| drop(threads.spawn(|| s.stop("KopiaLens is closing")))));
+    }
+
+    /// Whether a repository's server backs something up now, or has folders waiting for that.
+    pub fn is_backing_up(&self, repo: &str) -> bool {
+        let is_busy = |all: &[Value]| all.iter().any(|s| matches!(s["status"].as_str(), Some("PENDING" | "UPLOADING")));
+        self.running(repo).is_some_and(|server| {
+            // Its last look says it cheaply; only a "no" has to be true at this moment
+            let was_busy = is_busy(&held(&server.sources));
+            was_busy || server.control.get("/api/v1/control/sources").map_or(true, |all| all["sources"].as_array().is_some_and(|all| is_busy(all)))
+        })
+    }
+
+    /// The server of a repository, also one that is only just starting.
+    pub fn running_soon(&self, app: &App, repo: &Repo) -> Option<Arc<Server>> {
+        const PATIENCE: Duration = Duration::from_secs(30);
+        let asked = Instant::now();
+        loop {
+            let server = self.running(&repo.id);
+            if server.is_some() || !wanted(app, repo).0 || asked.elapsed() > PATIENCE {
+                return server;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    /// Ends a repository's server while maintenance needs the repository alone. It starts again when that is over, and kopia
+    /// then makes up for the backups it missed.
+    pub fn stand_aside(&self, repo: &str) {
+        let server = held(&self.servers).remove(repo);
+        if let Some(server) = server {
+            server.stop("maintenance");
+        }
+        self.wake();
     }
 
     /// Ends a server so that it starts anew with its changed connection. Whether one ran.
@@ -554,6 +587,9 @@ fn wanted(app: &App, repo: &Repo) -> (bool, &'static str) {
     if pause_of(app, Some(&repo.id))["on"] == true {
         return (false, "paused");
     }
+    if app.jobs.keeps_backups_away(&repo.id) {
+        return (false, "maintenance");
+    }
     if app.mode(Some(&repo.id)) < kopialens_state::permissions::Mode::NonDestructive {
         return (false, "write_mode");
     }
@@ -564,6 +600,11 @@ fn wanted(app: &App, repo: &Repo) -> (bool, &'static str) {
         return (false, "failed");
     }
     (true, "running")
+}
+
+/// Whether KopiaLens's server makes a repository's backups, now or once maintenance is done.
+pub fn makes_backups(app: &App, repo: &Repo) -> bool {
+    matches!(wanted(app, repo), (true, _) | (false, "maintenance"))
 }
 
 /// Begins to watch if any repository was chosen, and stops watching when none is left.
@@ -597,7 +638,7 @@ fn reconcile(app: &Shared) {
         let (is_wanted, state) = wanted(app, &repo);
         let server = held(&app.engine.servers).get(&repo.id).cloned();
         let before = held(&app.engine.states).get(&repo.id).copied();
-        let was_ours = matches!(before, Some("running" | "starting"));
+        let was_ours = matches!(before, Some("running" | "starting" | "maintenance"));
         match state {
             "blocked" => *held(&app.engine.waited).entry(repo.id.clone()).or_default() |= was_ours,
             "off" | "paused" | "write_mode" => drop(held(&app.engine.waited).remove(&repo.id)),
@@ -945,6 +986,9 @@ impl Server {
 
 /// Starts a snapshot now. `false`: KopiaLens doesn't run this repository's backups.
 pub fn snapshot_now(app: &App, repo: &str, source: &str) -> Result<bool, Refusal> {
+    if app.jobs.keeps_backups_away(repo) {
+        return Err(Refusal::Said(axum::http::StatusCode::CONFLICT, "Backups of this repository wait until maintenance is done.".into()));
+    }
     let Some(server) = app.engine.running(repo) else { return Ok(false) };
     server.trigger(source).map(|()| true).map_err(|e| unreachable("start the snapshot", &e))
 }

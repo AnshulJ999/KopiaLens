@@ -28,6 +28,7 @@
     "fine": "Up to date",
     "late_one": "{{count}} late",
     "late_other": "{{count}} late",
+    "maintenance": "Waiting for maintenance",
     "paused": "Paused",
     "stopped": "Stopped",
     "unknown": "Can't check",

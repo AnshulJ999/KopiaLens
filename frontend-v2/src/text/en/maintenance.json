@@ -4,7 +4,11 @@
   "reading": "Reading maintenance info…",
   "runs": "Runs as a job. Kopia usually needs a few runs to return all space.",
   "notOwner": "This computer is not the maintenance owner ({{owner}}). Kopia refuses to run maintenance from here.",
-  "noneNow": "Safety none deletes unused data immediately. Run it only when no snapshot is in progress on this repository.",
+  "none": {
+    "here": "Deletes unused data right away. KopiaLens waits for a running backup first, and starts no others until it's done. A backup from another computer can still lose files.",
+    "app": "Deletes unused data right away. {{app}} runs this repository's backups, and a backup that runs at the same time can lose files without a warning. Quit {{app}} first.",
+    "elsewhere": "Deletes unused data right away. A backup that runs at the same time can lose files without a warning. Run it only when nothing backs up to this repository."
+  },
   "long": "A full run after a large delete can take hours. It keeps running in the background.",
   "type": {
     "quick": "Quick",

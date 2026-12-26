@@ -27,7 +27,7 @@ export function useTroubles(places: readonly BackupPlace[], now: number): Troubl
   return [
     ...stopped.map((place): Trouble => ({ kind: "engine", place })),
     // A folder is late because its backups are stopped or paused, which is said already.
-    ...places.filter((p) => p.late.length && !stopped.includes(p) && !pause?.on && p.engine?.state !== "paused").map((place): Trouble => ({ kind: "late", place, rows: place.late })),
+    ...places.filter((p) => p.late.length && !stopped.includes(p) && !pause?.on && p.engine?.state !== "paused" && p.engine?.state !== "maintenance").map((place): Trouble => ({ kind: "late", place, rows: place.late })),
     ...worthShowing(jobs, seen, now).filter((j) => j.state !== "running").map((job): Trouble => ({ kind: "job", job })),
     ...places.flatMap((place): Trouble[] => {
       const error = place.kind === "backblaze" ? place.failed : indexError(place);

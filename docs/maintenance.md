@@ -18,7 +18,10 @@ Open it with **Run maintenance…** in the Repository tab, or from the job panel
 
 Maintenance runs as a job in the [job panel](job-panel.md). A full run after a large delete can take hours. It keeps running in the background, and you can go on using the repository meanwhile. With **Safety: None**, deletes, pins, and the scheduled indexing of this repository wait until it's done.
 
-**Warning:** with **Safety: None**, kopia deletes unused data at once, without its usual wait. If a snapshot is running on this repository at the same time, from this computer or another, that snapshot can lose data. Use **None** only on a repository that only you use, when no snapshot is running.
+**Warning:** with **Safety: None**, kopia deletes unused data at once, without its usual wait. The files of a backup that is still running look unused to kopia, so it can delete them. The backup then ends as if all was well, and later backups don't repair it.
+
+- When KopiaLens runs this repository's backups, it takes care of that: the maintenance waits for a running backup, no other one starts meanwhile, and missed backups run right afterwards.
+- KopiaLens can't stop backups that KopiaUI, another app, or another computer makes to the same repository. Quit KopiaUI first, and use **None** only when nothing else backs up to the repository.
 
 ## Why the space comes back later
 

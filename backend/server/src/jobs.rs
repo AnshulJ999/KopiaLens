@@ -95,6 +95,7 @@ impl Kind {
             "move_history" => "the merge",
             "encryption_level" => "the encryption change",
             "snapshot_pin" => "the pin",
+            "snapshot_create" => "the backup",
             _ if by_a_delete => "the other delete",
             _ => "the delete",
         }
@@ -374,9 +375,13 @@ impl Job {
         self.kind.name == "maintenance" && self.detail["safety"] == "none"
     }
 
+    fn is_backup(&self) -> bool {
+        self.kind.name == "snapshot_create"
+    }
+
     /// Whether it waits for others of its repository, and they for it.
     fn takes_turns(&self) -> bool {
-        self.rewrites() || self.kind.name == "maintenance"
+        self.rewrites() || self.kind.name == "maintenance" || self.is_backup()
     }
 
     /// Whether it excludes a pin or a new description.
@@ -392,6 +397,11 @@ impl Job {
 
     /// Whether it goes before another one of the same repository.
     fn is_before(&self, other: &Job) -> bool {
+        // Kopia notes a backup only at its end. Until then its files look unused, and maintenance without safety would
+        // delete them. Neither waits for one that hasn't begun, and nothing else minds a backup.
+        if self.is_backup() || other.is_backup() {
+            return self.has_turn() && (self.needs_repo_alone() || other.needs_repo_alone());
+        }
         if other.is_quick() {
             return self.is_before_quick(other.number());
         }
@@ -605,6 +615,7 @@ impl Jobs {
         if job.has_turn() {
             return true;
         }
+        let is_backed_up = job.needs_repo_alone() && app.engine.is_backing_up(&job.repo.id);
         let waits = {
             let all = self.all();
             let before: Vec<&Arc<Job>> = all.iter().filter(|j| j.id != job.id && j.repo.id == job.repo.id && j.is_before(job) && j.is_running()).collect();
@@ -613,6 +624,7 @@ impl Jobs {
             let is_indexed = || !job.is_quick() && job.excludes_quick() && app.passes.is_running(&job.repo.id);
             let what = before.first().map(|j| j.kind.waited_for(job.kind.is_delete()));
             let what = what.or_else(|| has_ticket_before().then_some("the new description")).or_else(|| is_indexed().then_some("indexing"));
+            let what = what.or_else(|| is_backed_up.then_some("the backup"));
             if what.is_none() {
                 job.has_turn.store(true, Ordering::Release);
             }
@@ -628,6 +640,11 @@ impl Jobs {
         let all = self.all();
         let has = |is_one: fn(&Job) -> bool| all.iter().any(|j| j.repo.id == repo && is_one(j) && j.is_running());
         if has(|j| j.changes && j.rewrites()) { Some("a delete is still running") } else { has(|j| j.needs_repo_alone() && j.has_turn()).then_some("maintenance is still running") }
+    }
+
+    /// Whether KopiaLens's own kopia server has to stay away from a repository for now.
+    pub fn keeps_backups_away(&self, repo: &str) -> bool {
+        self.all().iter().any(|j| j.repo.id == repo && j.needs_repo_alone() && j.has_turn() && j.is_running())
     }
 
     /// The logs that are being written now.
@@ -928,6 +945,9 @@ fn in_turn(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, named: &HashMap<Strin
     if job.is_stopping() {
         return Ok(None);
     }
+    if job.needs_repo_alone() {
+        app.engine.stand_aside(&job.repo.id);
+    }
     if has_waited {
         // What was allowed when it was confirmed may not be any more
         let need = needed("POST", "/api/jobs/start", &json!({"kind": job.kind.name, "params": {"then": job.also_deletes}}));
@@ -1188,6 +1208,9 @@ pub fn finish(app: &Shared, job: &Arc<Job>, afterwards: Afterwards) {
         (now.state, now.code, now.done, now.errors, now.started, end)
     };
     app.jobs.remember(app, job);
+    if job.needs_repo_alone() {
+        app.engine.wake();
+    }
     let is_unknown = state == State::Interrupted;
     let never_began = state == State::Stopped && started.is_none();
     // Saving a policy writes a line of its own
@@ -1304,7 +1327,7 @@ fn share(counters: &Value, seconds: f64) -> (Option<f64>, String) {
 fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lines>) -> Option<(i32, String)> {
     /// How long the server may take to begin a folder that isn't waiting for another one.
     const BEGINS: Duration = Duration::from_secs(30);
-    let server = app.engine.running(&job.repo.id)?;
+    let server = app.engine.running_soon(app, &job.repo)?;
     // Whether the source has its turn or waits for it, which the job then says
     let has_turn = |source: &str| -> Result<bool, crate::web::Error> {
         let (is_on, other) = server.turn(source)?;

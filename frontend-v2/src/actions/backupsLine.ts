@@ -22,6 +22,7 @@ export function useBackupsLine(repo: string): { text: string; tip: string; tone:
         case "running": return next ? t("line.hereNext", { when: format.time(next, true).shown }) : t("line.here");
         case "starting": return t("line.starting");
         case "paused": return t("line.paused");
+        case "maintenance": return t("line.maintenance");
         case "blocked": return t("line.blocked", { app: app(engine.engine) });
         case "failed": return t("line.failed");
         case "write_mode": return t("line.writeMode", { mode: t(`actions:level.${modes?.repos[repo]?.mode ?? "full"}`) });
