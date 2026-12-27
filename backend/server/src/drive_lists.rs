@@ -124,6 +124,12 @@ pub fn get(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
     Ok(Some(loaded))
 }
 
+/// What is in memory of a drive is out of date.
+pub fn forget(app: &App, id: &str) {
+    app.excluded.forget();
+    held(&app.drives.lists.loaded).remove(id);
+}
+
 /// A new list is there: tables that only the one before needed go.
 pub fn is_new(app: &App, id: &str) {
     app.excluded.forget();

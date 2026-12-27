@@ -69,6 +69,9 @@ pub struct ListJob {
     /// Only what the system tells of is read. Where it can't tell, nothing happens.
     #[serde(default)]
     pub only_refresh: bool,
+    /// The program that asks Everything, for a list that stands until the first one is made. Only on Windows.
+    #[serde(default)]
+    pub everything: Option<PathBuf>,
     /// The time to give the list, in seconds since 1970, instead of now.
     #[serde(default)]
     pub at: Option<i64>,
@@ -240,8 +243,11 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
         None => Record::new(&drive.record, job.volume.clone(), String::new(), std::path::MAIN_SEPARATOR, cfg!(windows), key),
     };
     record.manifest.top = drive.top.display().to_string();
-    let before = if record.manifest.generation > 0 { Some(record.list()?) } else { None };
     let settings = json!(drive.settings);
+    if record.manifest.generation == 0 {
+        for_now(job, &mut record, &settings, at, say);
+    }
+    let before = if record.manifest.generation > 0 { Some(record.list()?) } else { None };
     let is_same_choice = record.manifest.settings == settings;
     let may_refresh = !job.whole && is_same_choice && at - record.manifest.read_whole < WHOLE_AFTER_DAYS * 86_400;
 
@@ -282,6 +288,30 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
         "read": of(&seen.folders), "unreadable": of(&seen.unreadable), "failed": of(&seen.failed), "seconds": start.elapsed().as_secs_f64(),
     }))
 }
+
+/// Writes what Everything knows of the drive, and tells of it with a line `"first": true`. No snapshot is made of it, and the
+/// list that is read from the drive takes its place.
+#[cfg(windows)]
+fn for_now(job: &ListJob, record: &mut Record, settings: &Value, at: i64, say: &(dyn Fn(&Value) + Sync)) {
+    let drive = &job.drive;
+    let Some(es) = job.everything.as_ref().filter(|_| drive.is_drive && !job.only_refresh) else { return };
+    let skipped: HashSet<String> = drive.skipped().map(folded).collect();
+    let made = crate::everything::read(es, &drive.top.to_string_lossy(), &skipped).map_err(|e| e.to_string()).and_then(|mut list| {
+        let forgets: (&[bool], &[bool]) = (&[], &[]);
+        let files = list.files();
+        let update =
+            Update { list: &mut list, before: None, forgets, held: vec![], forget: None, settings: settings.clone(), mark: Value::Null, at, is_whole: false, snapshot: None };
+        record.update(update, job.keep).map_err(|e| e.to_string())?;
+        Ok(files)
+    });
+    match made {
+        Ok(files) => say(&json!({"progress": true, "first": true, "files": 0, "before": files})),
+        Err(e) => tracing::debug!("no first list from Everything: {e}"),
+    }
+}
+
+#[cfg(not(windows))]
+fn for_now(_job: &ListJob, _record: &mut Record, _settings: &Value, _at: i64, _say: &(dyn Fn(&Value) + Sync)) {}
 
 /// `None`: only a refresh was wanted, and the system can't tell what changed.
 #[cfg(windows)]

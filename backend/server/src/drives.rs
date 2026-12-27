@@ -28,7 +28,7 @@ use crate::disk::{self, Place};
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::run::{self, Running};
-use crate::{Answer, App, Shared, backblaze, drive_lists, sent};
+use crate::{Answer, App, Shared, backblaze, drive_lists, everything, sent};
 
 /// Hours between two lists somebody can choose. 0: only when somebody starts one.
 const EVERY: [f64; 7] = [1.0, 6.0, 12.0, 24.0, 72.0, 168.0, 0.0];
@@ -386,6 +386,10 @@ fn execute(app: &App, work: &Work, job: &Job) -> Value {
             if row["end"] == true {
                 last = Some(row);
             } else {
+                if row["first"] == true {
+                    tracing::info!("drive {} has a first list by Everything: {} files", work.drive, row["before"]);
+                    drive_lists::forget(app, &work.drive);
+                }
                 let mut now = held(&work.now);
                 if now.line != row {
                     *held(&moved) = Instant::now();
@@ -455,6 +459,7 @@ pub fn make_list(app: &App, id: &str, wish: Wish) -> Result<Option<Arc<Work>>, R
         snapshot: wish != Wish::Refresh,
         whole: wish == Wish::Whole,
         only_refresh: wish == Wish::Refresh,
+        everything: if choice.everything && manifest(app, id).is_none() { everything::asker(app) } else { None },
         at: app.has_own_clock().then(|| app.now() as i64),
     };
     let id = id.to_owned();
@@ -582,6 +587,8 @@ fn ours(app: &App) -> Result<(), Refusal> {
 fn list_of(m: &Manifest) -> Value {
     let last = m.snapshots.last();
     json!({
+        // Until the drive itself was read once, what Everything knows stands in for it
+        "for_now": last.is_none(),
         "at": last.map(|s| s.at), "fresh": m.fresh, "files": last.map_or(0, |s| s.files), "folders": last.map_or(0, |s| s.folders), "bytes": last.map_or(0, |s| s.bytes),
         "unreadable": last.map_or(0, |s| s.unreadable), "way": last.map(|s| s.way), "snapshots": m.snapshots.len(), "first": m.snapshots.first().map(|s| s.at), "record_bytes": m.bytes,
         "doubted": last.filter(|s| s.is_doubted).map(|s| s.number),

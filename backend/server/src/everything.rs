@@ -87,6 +87,11 @@ fn ask_within(app: &App, args: &[&str], limit: Duration) -> String {
     }
 }
 
+/// The program to ask it with, where there is one.
+pub fn asker(app: &App) -> Option<PathBuf> {
+    Some(PathBuf::from(program(app))).filter(|p| cfg!(windows) && p.is_file() && !is_busy())
+}
+
 /// Whether Everything itself is installed, whatever its version.
 fn is_installed() -> bool {
     let folders = program_folders().into_iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten();

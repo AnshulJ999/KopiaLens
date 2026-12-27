@@ -2,6 +2,8 @@
 
 pub mod compare;
 #[cfg(windows)]
+pub mod everything;
+#[cfg(windows)]
 pub mod file_table;
 pub mod groups;
 pub mod hashes;
