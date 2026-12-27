@@ -30,6 +30,8 @@ pub struct Started {
 
 pub struct Own {
     pub data: PathBuf,
+    /// The folder with everything KopiaLens keeps on this computer. The helper has only a part of it for itself.
+    pub all_data: PathBuf,
     pub config: PathBuf,
     pub settings: Arc<Settings>,
     pub backups: Arc<Backups>,
@@ -70,7 +72,15 @@ impl FirstRun {
 
 impl Own {
     pub fn new(data: &Path) -> Self {
-        let config = variable("KOPIALENS_CONFIG_DIR").map_or_else(|| data.to_owned(), PathBuf::from);
+        Self::in_folders(data, variable("KOPIALENS_CONFIG_DIR").map_or_else(|| data.to_owned(), PathBuf::from), data)
+    }
+
+    /// For the helper, whose folder lies in the data folder of this computer's KopiaLens.
+    pub fn of_helper(folder: &Path) -> Self {
+        Self::in_folders(folder, folder.to_owned(), folder.parent().unwrap_or(folder))
+    }
+
+    fn in_folders(data: &Path, config: PathBuf, all_data: &Path) -> Self {
         let version = crate::version::VERSION;
         let backups = Arc::new(Backups::new(&config, version));
         let build = Build { testing: false, packaged: !cfg!(debug_assertions), prerelease: version.contains('-') };
@@ -90,6 +100,7 @@ impl Own {
             tag: OnceLock::new(),
             noting: Mutex::default(),
             data: data.to_owned(),
+            all_data: all_data.to_owned(),
             config,
             settings,
             backups,

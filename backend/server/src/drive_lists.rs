@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -22,6 +21,7 @@ use rayon::prelude::*;
 use serde_json::{Map, Value, json};
 
 use crate::asked::Asked;
+use crate::computers::Computer;
 use crate::help::apart;
 use crate::layers::{Book, IgnoreFile, Known};
 use crate::policy::{self, Defined};
@@ -84,6 +84,8 @@ pub struct Loaded {
     pub top: String,
     /// The path and the computer it is backed up as, when that isn't this one.
     elsewhere: Option<(String, String)>,
+    /// The computer the drive is in, when that isn't this one.
+    pub computer: Option<Computer>,
     used: Mutex<Instant>,
     compared: Kept<Stamp, Comparison>,
     past: Kept<u32, AsOf>,
@@ -115,13 +117,16 @@ pub fn get(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
     let start = Instant::now();
     let record = Record::open(&drives::folder(app, id), drives::key(app, id)?)?.ok_or(Error::NoIndex)?;
     let list = record.list()?;
-    let top = drives::choice(app).drive(id).map_or_else(|| record.manifest.top.clone(), |d| d.path.clone());
+    let choice = drives::choice(app);
+    let top = choice.drive(id).map_or_else(|| record.manifest.top.clone(), |d| d.path.clone());
+    let computer = choice.computer(id).cloned();
     tracing::info!("loaded the list of drive {id} in {} ms, {} files, {} MB", start.elapsed().as_millis(), list.files(), list.bytes() / 1_000_000);
     let loaded = Arc::new(Loaded {
         id: id.to_owned(),
         manifest: Arc::new(record.manifest),
         list,
-        elsewhere: disk::backed_up_as(app, &top),
+        elsewhere: computer.as_ref().map_or_else(|| disk::backed_up_as(app, &top), |c| Some((top.clone(), c.host.clone()))),
+        computer,
         top,
         used: Mutex::new(Instant::now()),
         compared: Mutex::default(),
@@ -166,10 +171,16 @@ pub fn rest(app: &App) {
     }
 }
 
-/// The drive with a list that a path is on, and the names below its top.
+/// The drive of this computer with a list that a path is on, and the names below its top.
 pub fn of_path<'a>(app: &App, path: &'a str) -> Result<Option<Within<'a>>, Refusal> {
+    within(app, path, None)
+}
+
+/// The same on a drive that is named, which can be of another computer.
+pub fn within<'a>(app: &App, path: &'a str, drive: Option<&str>) -> Result<Option<Within<'a>>, Refusal> {
     let choice = drives::choice(app);
-    let of = choice.drives.iter().filter(|d| d.on).filter_map(|d| Some((d, drives::way_below(path, &d.path)?)));
+    let is_it = |d: &&drives::Chosen| d.on && drive.map_or(d.computer.is_empty(), |id| d.id == id);
+    let of = choice.drives.iter().filter(is_it).filter_map(|d| Some((d, drives::way_below(path, &d.path)?)));
     let Some((drive, way)) = of.max_by_key(|(d, _)| d.path.len()) else { return Ok(None) };
     Ok(get(app, &drive.id)?.map(|l| (l, way)))
 }
@@ -177,6 +188,13 @@ pub fn of_path<'a>(app: &App, path: &'a str) -> Result<Option<Within<'a>>, Refus
 impl Loaded {
     fn fold(&self) -> bool {
         self.manifest.fold
+    }
+
+    /// The path of a folder of the list, on the computer it is in.
+    fn path(&self, folder: u32) -> String {
+        let separator = self.manifest.separator;
+        let way = self.list.way(folder);
+        if way.is_empty() { self.top.clone() } else { format!("{}{separator}{}", self.top.trim_end_matches(separator), way.join(&separator.to_string())) }
     }
 
     /// The top as the backups name it.
@@ -538,14 +556,14 @@ fn freshen_rules(app: &App) {
 }
 
 /// What Excluded shows of a folder that lies on a drive with a list. `None`: it doesn't.
-pub fn excluded(app: &App, folder: &str) -> Result<Option<Value>, Refusal> {
-    let Some((l, way)) = of_path(app, folder)? else { return Ok(None) };
+pub fn excluded(app: &App, folder: &str, drive: Option<&str>) -> Result<Option<Value>, Refusal> {
+    let Some((l, way)) = within(app, folder, drive)? else { return Ok(None) };
     drives::freshen(app, &l.id);
     freshen_rules(app);
     let list = &l.list;
     let base = json!({
         "folder": folder, "counting": 0, "not_counted": 0, "counted_at": l.manifest.fresh, "not_indexed": false, "scans": [], "drive": l.id,
-        "backed_up_as": disk::backed_up_as(app, folder).map(|(path, computer)| json!({"path": path, "computer": computer})),
+        "backed_up_as": l.elsewhere.as_ref().map(|(_, computer)| json!({"path": l.inside_backups(folder), "computer": computer})), "computer": l.computer,
     });
     let with = |more: Value| {
         let mut out = base.clone();
@@ -565,10 +583,9 @@ pub fn excluded(app: &App, folder: &str) -> Result<Option<Value>, Refusal> {
     items.truncate(MOST);
 
     // Which repositories hold it, and since when, stands in the indexes
-    let elsewhere = disk::backed_up_as(app, folder);
-    let (path, computer) = elsewhere.as_ref().map_or((folder, None), |(path, computer)| (path.as_str(), Some(computer.as_str())));
-    let backed = excluded::beside(app, path, computer, elsewhere.is_none())?;
-    let is_folded = separator_of(path) == '\\';
+    let (path, computer) = (l.inside_backups(folder), l.elsewhere.as_ref().map(|e| e.1.as_str()));
+    let backed = excluded::beside(app, &path, computer, l.elsewhere.is_none())?;
+    let is_folded = separator_of(&path) == '\\';
     for item in &mut items {
         let name = item["name"].as_str().unwrap_or_default();
         if let Some(b) = backed.get(&if is_folded { name.to_lowercase() } else { name.to_owned() }) {
@@ -581,7 +598,7 @@ pub fn excluded(app: &App, folder: &str) -> Result<Option<Value>, Refusal> {
     let below = at as usize..f.end[at as usize] as usize;
     let shown = |state: u8| -> Vec<String> {
         let some = below.clone().filter(|i| f.state[*i] == state).take(50);
-        some.map(|i| Path::new(&l.top).join(list.way(i as u32).join(&l.manifest.separator.to_string())).display().to_string()).collect()
+        some.map(|i| l.path(i as u32)).collect()
     };
     Ok(Some(with(json!({
         "items": items, "count": count, "total_excluded": missing.1, "total_backed": backed.1, "states": by_state(&sums), "without": c.without, "gone": false,

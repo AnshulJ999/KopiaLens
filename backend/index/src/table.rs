@@ -9,6 +9,7 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::{ArrowPrimitiveType, Int64Type};
 use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int64Array, PrimitiveArray, RecordBatch, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array};
 use arrow_schema::DataType;
+use bytes::Bytes;
 use parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
 use parquet::arrow::arrow_writer::{ArrowColumnChunk, compute_leaves};
 use parquet::arrow::{ArrowWriter, ProjectionMask};
@@ -38,6 +39,8 @@ pub struct Table {
     about: ArrowReaderMetadata,
     /// Of a table that DuckDB encrypted: its blocks are unlocked before the library sees them.
     duckdb: Option<Key>,
+    /// Of a table that isn't on disk: all of it.
+    content: Option<Bytes>,
 }
 
 impl Table {
@@ -49,7 +52,18 @@ impl Table {
             options = options.with_file_decryption_properties(FileDecryptionProperties::builder(key.0.to_vec()).build()?);
         }
         let about = ArrowReaderMetadata::load(&file, options).map_err(|e| Error::table(path, e))?;
-        Ok(Table { path: path.to_path_buf(), about, duckdb: None })
+        Ok(Table { path: path.to_path_buf(), about, duckdb: None, content: None })
+    }
+
+    /// A table that is only in memory. `name`: what it is called when something is wrong with it.
+    pub fn of_bytes(content: Vec<u8>, name: &Path, key: Option<&Key>) -> Result<Table> {
+        let content = Bytes::from(content);
+        let mut options = ArrowReaderOptions::new();
+        if content.starts_with(b"PARE") {
+            options = options.with_file_decryption_properties(FileDecryptionProperties::builder(key.ok_or(Error::Locked)?.0.to_vec()).build()?);
+        }
+        let about = ArrowReaderMetadata::load(&content, options).map_err(|e| Error::table(name, e))?;
+        Ok(Table { path: name.to_path_buf(), about, duckdb: None, content: Some(content) })
     }
 
     /// A table written by DuckDB, encrypted or not.
@@ -59,7 +73,7 @@ impl Table {
         }
         let key = key.ok_or(Error::Locked)?;
         let about = ArrowReaderMetadata::try_new(Arc::new(duckdb::describe(path, key)?), ArrowReaderOptions::new()).map_err(|e| Error::table(path, e))?;
-        Ok(Table { path: path.to_path_buf(), about, duckdb: Some(key.clone()) })
+        Ok(Table { path: path.to_path_buf(), about, duckdb: Some(key.clone()), content: None })
     }
 
     pub fn rows(&self) -> usize {
@@ -84,6 +98,8 @@ impl Table {
             let (about, bytes) = duckdb::block(&self.path, self.about.metadata(), key, group, columns)?;
             let about = ArrowReaderMetadata::try_new(Arc::new(about), ArrowReaderOptions::new()).map_err(|e| Error::table(&self.path, e))?;
             batches(bytes, about, 0, columns, batch)?
+        } else if let Some(content) = &self.content {
+            batches(content.clone(), self.about.clone(), group, columns, batch)?
         } else {
             let file = File::open(&self.path).map_err(|e| Error::file(&self.path, e))?;
             batches(file, self.about.clone(), group, columns, batch)?

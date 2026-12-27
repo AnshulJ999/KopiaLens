@@ -23,7 +23,7 @@ use crate::door::Peer;
 use crate::pages;
 use crate::policies::lowers_retention;
 use crate::refusal::Refusal;
-use crate::{App, LARGEST_BODY, Shared};
+use crate::{App, LARGEST_BODY, Shared, computers};
 
 /// Home Assistant's own proxy, the only one its add-ons are reached through.
 const HOME_ASSISTANT: &str = "172.30.32.2";
@@ -36,6 +36,8 @@ pub struct Caller {
     /// The name under which it is written down.
     pub actor: String,
     pub token: Option<Token>,
+    /// The computer whose helper asks.
+    pub helper: Option<String>,
     pub address: String,
     pub is_secure: bool,
     /// The path KopiaLens is served under, for every address sent back.
@@ -159,6 +161,28 @@ async fn admitted(app: &Shared, peer: SocketAddr, mut request: Request) -> Resul
         tracing::info!("refused a request from {address}, which isn't an allowed address");
         let page = "This address may not open KopiaLens. Ask whoever runs it to add it in Settings > Remote access.";
         return Err(Box::new(turned_away(&path, "This address may not open KopiaLens.", page)));
+    }
+
+    // A helper's token opens its own routes and nothing else, and nothing else opens those
+    let bearer = text(headers, "authorization").and_then(|h| h.split_once(' ')).filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer")).map(|(_, v)| v.trim());
+    let helpers = bearer.filter(|b| b.starts_with(computers::PREFIX));
+    if computers::is_route(&path) {
+        if access == Access::Window && !is_here(&address) {
+            let detail = "This KopiaLens opens only in its own window. Change that there in Settings > Remote access.";
+            return Err(Box::new(said(StatusCode::FORBIDDEN, json!({"detail": detail}))));
+        }
+        if path != computers::JOIN {
+            caller.helper = helpers.and_then(|secret| app.computers.of(secret));
+            let Some(id) = &caller.helper else {
+                return Err(Box::new(said(StatusCode::UNAUTHORIZED, json!({"detail": "This computer was removed from KopiaLens."}))));
+            };
+            caller.actor = format!("helper:{id}");
+        }
+        request.extensions_mut().insert(caller);
+        return Ok(request);
+    }
+    if helpers.is_some() {
+        return Err(Box::new(said(StatusCode::FORBIDDEN, json!({"detail": "A helper can only send lists of its drives."}))));
     }
 
     if let Some(secret) = text(headers, "authorization").and_then(in_header) {

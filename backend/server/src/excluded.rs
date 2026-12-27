@@ -17,7 +17,7 @@ use crate::asked::Asked;
 use crate::disk::{self, Entry, Provider};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, backblaze, drive_lists, drives, everything, kopia, sent, times};
+use crate::{Answer, App, Shared, backblaze, computers, drive_lists, drives, everything, kopia, sent, times};
 
 /// How long a listing is good for, so that going back and forth is immediate.
 const FRESH: Duration = Duration::from_secs(120);
@@ -295,9 +295,12 @@ pub fn count_all_again(app: &App) {
     }
 }
 
-fn listing(app: &App, folder: &str, tolerance: f64) -> Result<Value, Refusal> {
-    if let Some(listed) = drive_lists::excluded(app, folder)? {
+fn listing(app: &App, folder: &str, tolerance: f64, drive: Option<&str>) -> Result<Value, Refusal> {
+    if let Some(listed) = drive_lists::excluded(app, folder, drive)? {
         return Ok(listed);
+    }
+    if drives::choice(app).drives.iter().any(|d| !d.computer.is_empty() && Some(d.id.as_str()) == drive) {
+        return Err(Refusal::missing("The list of this drive hasn't come in yet."));
     }
     let is_folded = separator_of(folder) == '\\';
     let key = format!("{tolerance} {}", if is_folded { folder.to_lowercase() } else { folder.to_owned() });
@@ -348,7 +351,7 @@ async fn apart<T: Send + 'static>(app: &Shared, work: impl FnOnce(&App) -> Resul
 fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
     let elsewhere = d.place.as_ref().and_then(|_| disk::backed_up_as(app, &d.path));
     let choice = drives::choice(app);
-    if let Some(chosen) = choice.drives.iter().find(|c| c.on && c.path == d.path)
+    if let Some(chosen) = choice.ours().find(|c| c.path == d.path)
         && let Some(mut out) = drive_lists::whole(app, &chosen.id)?
     {
         let in_backblaze = if d.place.is_some() { (0, 0) } else { backblaze::backed_drive(app, &d.path) };
@@ -378,25 +381,58 @@ fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
     }))
 }
 
+/// The drives of other computers, as their lists say.
+fn drives_elsewhere(app: &App) -> Result<Vec<Value>, Refusal> {
+    let choice = drives::choice(app);
+    let one = |d: &drives::Chosen| {
+        let computer = choice.computer(&d.id)?;
+        let row = || {
+            let mut out = match drive_lists::whole(app, &d.id)? {
+                Some(whole) => whole,
+                None => {
+                    json!({"total_size": null, "total_files": null, "state": "not_counted", "counting": false, "counted_at": null, "backed_bytes": 0, "backed_files": 0, "excluded_bytes": 0, "excluded_files": 0})
+                }
+            };
+            for (name, value) in [
+                ("path", json!(d.path)),
+                ("used", computers::used(app, &computer.id, &d.id)),
+                ("drive", json!(d.id)),
+                ("place", json!(false)),
+                ("computer", json!(computer)),
+                ("here", json!(app.computers.is_here(&computer.id))),
+                ("bz_backed_bytes", json!(0)),
+                ("bz_backed_files", json!(0)),
+                ("backed_up_as", Value::Null),
+            ] {
+                out[name] = value;
+            }
+            Ok(out)
+        };
+        Some(row())
+    };
+    choice.drives.iter().filter(|d| d.on).filter_map(one).collect()
+}
+
 /// Every drive with its real numbers.
 pub async fn drives(app: Shared, _: Asked) -> Answer {
     let state = apart(&app, |app| Ok(disk::status(app, false))).await?;
     let has_lists = apart(&app, |app| Ok(drives::choice(app).set_up.is_some())).await?;
-    let all =
+    let mut all =
         if state["available"] == true || has_lists { apart(&app, |app| disk::drives(app).iter().map(|d| drive(app, d)).collect::<Result<Vec<_>, _>>()).await? } else { vec![] };
+    all.extend(apart(&app, drives_elsewhere).await?);
     let without = with_index(&app).1;
     sent(json!({"drives": all, "everything_ok": state["available"] == true || has_lists, "has_lists": has_lists, "without": without, "disk_lookup": state}))
 }
 
 pub async fn list(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
-    let path = q.text_or("path", "");
+    let (path, of) = (q.text_or("path", ""), q.text("drive"));
     q.checked()?;
     if path.is_empty() {
         return Err(Refusal::bad("path is required (use /excluded/drives for roots)"));
     }
     let tolerance = app.own.settings.get("excluded_tolerance").as_f64().filter(|t| *t != 0.0).unwrap_or(0.05);
-    let mut out = apart(&app, move |app| listing(app, &path, tolerance)).await?;
+    let mut out = apart(&app, move |app| listing(app, &path, tolerance, of.as_deref())).await?;
     out["scans"] = json!(app.disk.shown());
     sent(out)
 }

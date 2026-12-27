@@ -88,7 +88,9 @@ pub async fn lost(app: Shared, asked: Asked) -> Answer {
         let l = drive_lists::get(&app, &id)?.ok_or_else(|| Refusal::missing("This drive has no list."))?;
         let (list, compared) = drive_lists::against_all(&app, &l, number)?;
         let list = list.list(&l);
-        let theirs = backblaze::files_here(&app).map(|files| in_backblaze(list, &l.top, &files)).unwrap_or_default();
+        // Its records are this computer's
+        let files = if l.computer.is_none() { backblaze::files_here(&app) } else { None };
+        let theirs = files.map(|files| in_backblaze(list, &l.top, &files)).unwrap_or_default();
         let at = list.find(way(&path), l.manifest.fold).ok_or_else(|| Refusal::missing("This folder wasn't there then."))?;
         let in_kopia = |f: usize| matches!(compared.state(f), State::BackedUp | State::Changed);
         let in_theirs = |f: usize| theirs.get(f) == Some(&BACKED_UP);
@@ -108,10 +110,10 @@ pub async fn lost(app: Shared, asked: Asked) -> Answer {
 /// each. Without any such folder it is in no backup at all.
 pub async fn why(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
-    let (path, is_folder) = (q.needed("path"), q.yes("is_folder"));
+    let (path, is_folder, drive) = (q.needed("path"), q.yes("is_folder"), q.text("drive"));
     q.checked()?;
     let work = move || {
-        let (l, _) = drive_lists::of_path(&app, &path)?.ok_or_else(|| Refusal::missing("This folder isn't on a drive that has a list."))?;
+        let (l, _) = drive_lists::within(&app, &path, drive.as_deref())?.ok_or_else(|| Refusal::missing("This folder isn't on a drive that has a list."))?;
         let sides = drive_lists::sides(&app, &l)?;
         Ok::<_, Refusal>(json!({"path": path, "repos": sides.why(&l.inside_backups(&path), is_folder), "without": sides.without}))
     };
@@ -143,10 +145,10 @@ pub async fn beside_backblaze(app: Shared, asked: Asked) -> Answer {
 /// repository, since two of them can hold the same file.
 pub async fn only_backed_up(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
-    let path = q.needed("path");
+    let (path, drive) = (q.needed("path"), q.text("drive"));
     q.checked()?;
     let work = move || {
-        let (l, _) = drive_lists::of_path(&app, &path)?.ok_or_else(|| Refusal::missing("This folder isn't on a drive that has a list."))?;
+        let (l, _) = drive_lists::within(&app, &path, drive.as_deref())?.ok_or_else(|| Refusal::missing("This folder isn't on a drive that has a list."))?;
         let choice = drives::choice(&app);
         let skipped: Vec<String> = choice.drive(&l.id).into_iter().flat_map(|d| &d.folders).filter(|f| f.1 == Setting::Skip).map(|f| lower(&f.0)).collect();
         let sides = drive_lists::sides(&app, &l)?;
@@ -220,6 +222,6 @@ pub async fn presence(app: Shared, asked: Asked) -> Answer {
 pub fn for_backblaze(app: &App, mount: &str) -> Option<Arc<Loaded>> {
     let choice = drives::choice(app);
     let is_it = |path: &str| drives::way_below(path, mount).is_some_and(|w| w.is_empty()) && drives::way_below(mount, path).is_some();
-    let drive = choice.drives.iter().find(|d| d.on && is_it(&d.path))?;
+    let drive = choice.ours().find(|d| is_it(&d.path))?;
     drive_lists::get(app, &drive.id).ok().flatten()
 }

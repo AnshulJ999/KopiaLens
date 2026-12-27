@@ -237,6 +237,11 @@ enum Command {
     },
     /// The status of an approval request
     Approval { id: String },
+    /// Send the file lists of this computer's drives to a KopiaLens on another computer
+    Helper {
+        #[command(subcommand)]
+        what: HelperAsked,
+    },
     /// Call any API route, for example: klens api GET /api/repos
     Api {
         method: String,
@@ -248,6 +253,24 @@ enum Command {
         #[arg(long)]
         query: Vec<String>,
     },
+}
+
+/// What somebody wants of the helper, which is part of the server program.
+#[derive(Subcommand)]
+pub enum HelperAsked {
+    /// Join a KopiaLens with the code it shows under Excluded, Add a computer
+    Join {
+        /// Its address, for example http://192.168.1.10:7123
+        address: String,
+        /// The code
+        code: String,
+    },
+    /// Whether this computer sends its lists, and where
+    Status,
+    /// Send lists until this command is stopped
+    Run,
+    /// Stop sending lists. Those that were sent stay there
+    Leave,
 }
 
 type Answer = Result<Value, Failed>;
@@ -274,7 +297,7 @@ fn pages(docs: &Value) -> Value {
 fn work(client: &mut Client, command: Command) -> Answer {
     match command {
         // These are done before anything is asked
-        Command::Login { .. } | Command::Logout | Command::Version => Ok(Value::Null),
+        Command::Login { .. } | Command::Logout | Command::Version | Command::Helper { .. } => Ok(Value::Null),
         Command::Status => {
             let health = client.get("/health", &[])?;
             let (repos, backups) = (client.get("/api/repos", &[])?, client.get("/api/engine/status", &[])?);
@@ -409,8 +432,8 @@ fn run(line: Line, command: Command, version: &str) -> Result<u8, Failed> {
     Ok(u8::from(["failed", "stopped", "interrupted"].iter().any(|s| answer["state"] == *s)))
 }
 
-/// Runs one command. `version` is KopiaLens's own.
-pub fn main(args: impl Iterator<Item = OsString>, version: &str) -> u8 {
+/// Runs one command. `version` is KopiaLens's own; `helper` does what is asked of the helper.
+pub fn main(args: impl Iterator<Item = OsString>, version: &str, helper: &dyn Fn(HelperAsked) -> Result<Value, String>) -> u8 {
     let mut line = match Line::try_parse_from(std::iter::once("klens".into()).chain(args)) {
         Ok(line) => line,
         Err(e) => {
@@ -422,6 +445,18 @@ pub fn main(args: impl Iterator<Item = OsString>, version: &str) -> u8 {
         let _ = Line::command().print_help();
         return 0;
     };
+    if let Command::Helper { what } = command {
+        return match helper(what) {
+            Ok(answer) => {
+                shown::answer(&answer, line.table);
+                0
+            }
+            Err(e) => {
+                shown::note(&format!("klens: {e}"));
+                1
+            }
+        };
+    }
     run(line, command, version).unwrap_or_else(|e| {
         shown::note(&format!("klens: {}", e.text));
         e.code

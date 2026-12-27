@@ -2,6 +2,8 @@
 //!
 //! Nothing is read before somebody has set them up. Each list is made by this very program, started with `--drive`
 //! (`kopialens_disk::job`), so that a disk that stops answering never holds up the server.
+//!
+//! Drives of other computers stand among them. Their lists are made there and come in ready ([`crate::computers`]).
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -15,7 +17,7 @@ use axum::http::StatusCode;
 use kopialens_disk::groups::{GROUPS, Setting};
 use kopialens_disk::job::{CheckJob, Drive, HashJob, Job, ListJob, Settings, TakeJob};
 use kopialens_disk::record::{Keep, Manifest, Record};
-use kopialens_disk::volume;
+use kopialens_disk::{sent as from_elsewhere, volume};
 use kopialens_index::source::separator_of;
 use kopialens_index::table::Key;
 use kopialens_index::text::lower;
@@ -28,7 +30,7 @@ use crate::disk::{self, Place};
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::run::{self, Running};
-use crate::{Answer, App, Shared, backblaze, drive_lists, everything, index_copies, sent};
+use crate::{Answer, App, Shared, backblaze, computers, drive_lists, everything, helper, index_copies, sent};
 
 /// Hours between two lists somebody can choose. 0: only when somebody starts one.
 const EVERY: [f64; 7] = [1.0, 6.0, 12.0, 24.0, 72.0, 168.0, 0.0];
@@ -66,12 +68,16 @@ pub struct Choice {
     /// Let Everything make the first list, until KopiaLens's own is there.
     pub everything: bool,
     pub drives: Vec<Chosen>,
+    /// Other computers that send the lists of their drives.
+    pub computers: Vec<computers::Computer>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Chosen {
     pub id: String,
+    /// The id of the computer it belongs to. Empty: this one.
+    pub computer: String,
     pub path: String,
     pub on: bool,
     /// Folders with a choice of their own, as the names that lead to them.
@@ -91,6 +97,7 @@ impl Default for Choice {
             read_files: false,
             everything: true,
             drives: vec![],
+            computers: vec![],
         }
     }
 }
@@ -98,6 +105,17 @@ impl Default for Choice {
 impl Choice {
     pub fn drive(&self, id: &str) -> Option<&Chosen> {
         self.drives.iter().find(|d| d.id == id)
+    }
+
+    /// The drives of this computer whose lists are wanted.
+    pub fn ours(&self) -> impl Iterator<Item = &Chosen> {
+        self.drives.iter().filter(|d| d.on && d.computer.is_empty())
+    }
+
+    /// The computer a drive belongs to, when that isn't this one.
+    pub fn computer(&self, id: &str) -> Option<&computers::Computer> {
+        let of = self.drive(id).filter(|d| !d.computer.is_empty())?;
+        self.computers.iter().find(|c| c.id == of.computer)
     }
 
     fn options(&self) -> Value {
@@ -145,6 +163,30 @@ pub struct Drives {
     pub lists: drive_lists::Lists,
 }
 
+impl Drives {
+    pub fn new_id(&self) -> u64 {
+        self.ids.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// A comparison that another computer makes.
+    pub fn elsewhere(&self, drive: &str) -> Arc<Work> {
+        let work = Arc::new(Work::new(self.new_id(), drive, What::Check));
+        held(&self.work).push(work.clone());
+        work
+    }
+
+    /// That computer says how far it is.
+    pub fn report(&self, id: u64, said: &Value) {
+        let Some(work) = held(&self.work).iter().find(|w| w.id == id && w.what == What::Check).cloned() else { return };
+        let mut now = held(&work.now);
+        if matches!(now.state, "waiting" | "running") {
+            now.state = ["waiting", "done", "failed", "stopped"].into_iter().find(|s| said["state"] == *s).unwrap_or("running");
+            now.since.get_or_insert_with(Instant::now);
+            (now.line, now.end) = (said["line"].clone(), said["end"].clone());
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum What {
     List,
@@ -186,8 +228,37 @@ struct Doing {
 }
 
 impl Work {
-    fn is_over(&self) -> bool {
+    fn new(id: u64, drive: &str, what: What) -> Work {
+        let now = Mutex::new(Doing { state: "waiting", since: None, line: json!({}), end: Value::Null });
+        Work { id, drive: drive.to_owned(), what, now, is_unwanted: AtomicBool::new(false) }
+    }
+
+    /// A comparison that couldn't even begin.
+    pub fn failed(drive: &str, why: &str) -> Arc<Work> {
+        let work = Work::new(0, drive, What::Check);
+        {
+            let mut now = held(&work.now);
+            (now.state, now.end) = ("failed", json!({"error": why}));
+        }
+        Arc::new(work)
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn is_over(&self) -> bool {
         !matches!(held(&self.now).state, "waiting" | "running")
+    }
+
+    pub fn stop(&self) {
+        self.is_unwanted.store(true, Ordering::Release);
+    }
+
+    /// For the KopiaLens that wanted it, under the number it has there.
+    pub fn told(&self, id: u64) -> Value {
+        let now = held(&self.now);
+        json!({"id": id, "state": now.state, "line": now.line, "end": now.end})
     }
 
     pub fn shown(&self) -> Value {
@@ -214,7 +285,7 @@ pub fn choice(app: &App) -> Arc<Choice> {
     Arc::new(serde_json::from_value(app.own.drives.read().as_ref().clone()).unwrap_or_default())
 }
 
-fn choose(app: &App, change: impl FnOnce(&mut Choice)) -> Result<(), Refusal> {
+pub fn choose(app: &App, change: impl FnOnce(&mut Choice)) -> Result<(), Refusal> {
     let saved = app.own.drives.change(|file| {
         let mut new: Choice = serde_json::from_value(std::mem::take(file)).unwrap_or_default();
         change(&mut new);
@@ -223,6 +294,7 @@ fn choose(app: &App, change: impl FnOnce(&mut Choice)) -> Result<(), Refusal> {
     });
     saved.map_err(|e| Refusal::failed(e.to_string()))?;
     app.excluded.forget();
+    app.computers.bell.notify_waiters();
     Ok(())
 }
 
@@ -271,7 +343,7 @@ pub fn key(app: &App, id: &str) -> Result<Option<Key>, Refusal> {
 /// Every drive that has a record here.
 pub fn folders(app: &App) -> Vec<String> {
     let all = std::fs::read_dir(app.own.data.join("drives")).into_iter().flatten().flatten();
-    all.filter(|e| e.path().join("manifest.json").is_file()).filter_map(|e| e.file_name().into_string().ok()).collect()
+    all.filter(|e| e.path().join("manifest.json").is_file()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| !from_elsewhere::is_passing(n)).collect()
 }
 
 /// The drives whose records stand otherwise than wanted.
@@ -309,12 +381,17 @@ pub fn seal(app: &App, key: &[u8; 32], encrypted: bool) -> Result<(usize, usize)
             continue;
         };
         let _turn = app.drives.lists.hold();
-        let sealed = Record::open(&folder(app, &id), Some(Key(*key))).and_then(|r| {
-            let mut record = r.ok_or(kopialens_index::Error::NoIndex)?;
-            record.reseal(&Key(*key), encrypted)?;
-            record.tidy();
-            Ok(())
-        });
+        let place = folder(app, &id);
+        let sealed = if from_elsewhere::is_from_elsewhere(&place) {
+            from_elsewhere::reseal(&place, &Key(*key), encrypted)
+        } else {
+            Record::open(&place, Some(Key(*key))).and_then(|r| {
+                let mut record = r.ok_or(kopialens_index::Error::NoIndex)?;
+                record.reseal(&Key(*key), encrypted)?;
+                record.tidy();
+                Ok(())
+            })
+        };
         sealed.map_err(|e| format!("{id}: {e}"))?;
         drive_lists::forget(app, &id);
         done += 1;
@@ -337,13 +414,7 @@ fn submit(app: &App, drive: &str, what: What, job: Job, then: impl FnOnce(&Share
         checks -= usize::from(is_old && w.what == What::Check);
         !is_old
     });
-    let work = Arc::new(Work {
-        id: app.drives.ids.fetch_add(1, Ordering::Relaxed) + 1,
-        drive: drive.to_owned(),
-        what,
-        now: Mutex::new(Doing { state: "waiting", since: None, line: json!({}), end: Value::Null }),
-        is_unwanted: AtomicBool::new(false),
-    });
+    let work = Arc::new(Work::new(app.drives.new_id(), drive, what));
     all.push(work.clone());
     drop(all);
     let out = work.clone();
@@ -457,7 +528,7 @@ fn execute(app: &App, work: &Work, job: &Job) -> Value {
 fn job_of(app: &App, choice: &Choice, chosen: &Chosen, kind: &str, is_drive: bool) -> Result<Drive, Refusal> {
     let mut folders = chosen.folders.clone();
     // KopiaLens's own data changes with every list
-    if let Some(own) = way_below(&app.own.data.display().to_string(), &chosen.path).filter(|w| !w.is_empty()).map(|w| w.join("/"))
+    if let Some(own) = way_below(&app.own.all_data.display().to_string(), &chosen.path).filter(|w| !w.is_empty()).map(|w| w.join("/"))
         && !folders.iter().any(|f| f.0 == own)
     {
         folders.push((own, Setting::Latest));
@@ -484,9 +555,17 @@ pub enum Wish {
     Refresh,
 }
 
-/// Makes the list of a drive. `None`: it isn't there now, or nobody chose it.
+/// Makes the list of a drive. `None`: it isn't there now, nobody chose it, or another computer was told to make it.
 pub fn make_list(app: &App, id: &str, wish: Wish) -> Result<Option<Arc<Work>>, Refusal> {
     let choice = choice(app);
+    if let Some(chosen) = choice.drive(id).filter(|d| d.on && !d.computer.is_empty()) {
+        let what = if wish == Wish::Refresh { json!({"do": "refresh"}) } else { json!({"do": "list", "whole": wish == Wish::Whole}) };
+        // Nothing waits for one that is away: it makes its lists by itself
+        if wish != Wish::Refresh || app.computers.is_here(&chosen.computer) {
+            computers::order(app, &chosen.computer, id, what);
+        }
+        return Ok(None);
+    }
     let Some(chosen) = choice.drive(id).filter(|d| d.on) else { return Ok(None) };
     let Some(there) = found(app).into_iter().find(|f| f.id == id) else { return Ok(None) };
     // The drive can have got another letter
@@ -581,6 +660,7 @@ fn next(app: &App, choice: &Choice, id: &str) -> Option<f64> {
 pub fn tick(app: &Shared) {
     drive_lists::rest(app);
     index_copies::tick(app);
+    helper::look_after(app);
     let choice = choice(app);
     if app.is_demo || choice.set_up.is_none() || app.own.vault.is_shut() {
         return;
@@ -589,7 +669,7 @@ pub fn tick(app: &Shared) {
     let is_beside = choice.every_hours >= 24.0 && app.passes.running().is_none() && app.passes.ended_since(at - BESIDE_INDEX);
     let early = if is_beside { choice.every_hours * HOUR / 4.0 } else { 0.0 };
     let is_due = |id: &str| next(app, &choice, id).is_some_and(|t| t - early <= at);
-    for chosen in choice.drives.iter().filter(|d| d.on && is_due(&d.id)) {
+    for chosen in choice.ours().filter(|d| is_due(&d.id)) {
         if held(&app.drives.work).iter().any(|w| w.drive == chosen.id && w.what == What::List && !w.is_over()) {
             continue;
         }
@@ -641,29 +721,45 @@ fn list_of(m: &Manifest) -> Value {
     })
 }
 
-/// All that is known of the drives: those that are there, and those that have a list but are away.
-fn state(app: &App) -> Value {
+/// A drive with what somebody chose for it and the list there is. `about`: the rest, as its own computer knows it.
+pub fn shown(app: &App, choice: &Choice, id: &str, path: &str, about: &Value) -> Value {
+    let chosen = choice.drive(id);
+    let is_ours = choice.computer(id).is_none() && chosen.is_none_or(|c| c.computer.is_empty()) && !about["is_far"].as_bool().unwrap_or(false);
+    let separator = separator_of(path);
+    let whole = |way: &str| format!("{}{separator}{}", path.trim_end_matches(separator), way.replace('/', &separator.to_string()));
+    let folders: Vec<Value> = chosen.into_iter().flat_map(|c| &c.folders).map(|(way, keep)| json!({"path": whole(way), "keep": keep})).collect();
+    let mut out = json!({
+        // The drives of a computer that was just added are ticked, as all are at the first time
+        "id": id, "path": path, "on": chosen.map_or(choice.set_up.is_none() || !is_ours, |c| c.on), "is_new": choice.set_up.is_some() && chosen.is_none(), "folders": folders,
+        "paused": chosen.is_some_and(|c| c.is_paused), "list": manifest(app, id).map(|m| list_of(&m)),
+    });
+    for name in ["kind", "used", "total", "here", "place", "holds_data", "error", "tried", "read", "taken", "next"] {
+        out[name] = about[name].clone();
+    }
+    out
+}
+
+/// All that is known of the drives: those that are there, those that have a list but are away, and those of other computers.
+pub fn state(app: &App) -> Value {
     let (choice, results) = (choice(app), results(app));
     let is_shut = app.own.vault.is_shut();
     let there = if app.is_demo { vec![] } else { found(app) };
     let data = app.own.data.display().to_string();
     let one = |id: &str, path: &str, f: Option<&Found>| {
-        let chosen = choice.drive(id);
-        let separator = separator_of(path);
-        let whole = |way: &str| format!("{}{separator}{}", path.trim_end_matches(separator), way.replace('/', &separator.to_string()));
-        let folders: Vec<Value> = chosen.into_iter().flat_map(|c| &c.folders).map(|(way, keep)| json!({"path": whole(way), "keep": keep})).collect();
-        json!({
-            "id": id, "path": path, "kind": f.map(|f| f.kind), "used": f.map(|f| f.used), "total": f.map(|f| f.total), "here": f.is_some(), "place": f.is_some_and(|f| f.place.is_some()),
-            "on": chosen.map_or(choice.set_up.is_none(), |c| c.on), "is_new": choice.set_up.is_some() && chosen.is_none(), "folders": folders, "paused": chosen.is_some_and(|c| c.is_paused),
-            "holds_data": way_below(&data, path).is_some(), "list": manifest(app, id).map(|m| list_of(&m)), "error": results[id]["error"], "tried": results[id]["tried"], "read": results[id]["read"], "taken": results[id]["taken"],
-            "next": chosen.filter(|c| c.on && choice.set_up.is_some()).and_then(|_| next(app, &choice, id)),
-        })
+        let result = &results[id];
+        let about = json!({
+            "kind": f.map(|f| f.kind), "used": f.map(|f| f.used), "total": f.map(|f| f.total), "here": f.is_some(), "place": f.is_some_and(|f| f.place.is_some()),
+            "holds_data": way_below(&data, path).is_some(), "error": result["error"], "tried": result["tried"], "read": result["read"], "taken": result["taken"],
+            "next": choice.drive(id).filter(|c| c.on && choice.set_up.is_some()).and_then(|_| next(app, &choice, id)),
+        });
+        shown(app, &choice, id, path, &about)
     };
     let mut drives: Vec<Value> = there.iter().map(|f| one(&f.id, &f.path, Some(f))).collect();
-    drives.extend(choice.drives.iter().filter(|d| !there.iter().any(|f| f.id == d.id) && manifest(app, &d.id).is_some()).map(|d| one(&d.id, &d.path, None)));
+    let is_away = |d: &&Chosen| d.computer.is_empty() && !there.iter().any(|f| f.id == d.id) && manifest(app, &d.id).is_some();
+    drives.extend(choice.drives.iter().filter(is_away).map(|d| one(&d.id, &d.path, None)));
     json!({
         "set_up": choice.set_up.is_some(), "available": !app.is_demo, "locked": is_shut, "options": choice.options(), "defaults": Choice::default().options(), "drives": drives,
-        "work": at_work(app), "now": now(),
+        "computers": computers::shown(app, &choice), "work": at_work(app), "now": now(),
     })
 }
 
@@ -712,40 +808,66 @@ pub async fn set_up(app: Shared, asked: Asked) -> Answer {
         let there = found(&app);
         let mut chosen = old.drives.clone();
         for (id, on, folders) in drives {
-            let path = match there.iter().find(|f| f.id == id) {
-                Some(f) => f.path.clone(),
-                None => chosen.iter().find(|d| d.id == id).map(|d| d.path.clone()).ok_or_else(|| Refusal::bad("This drive isn't there any more."))?,
-            };
+            let computer = old.computers.iter().find(|c| id.strip_prefix(&c.id).is_some_and(|rest| rest.starts_with('-'))).map(|c| c.id.clone()).unwrap_or_default();
+            let now = if computer.is_empty() { there.iter().find(|f| f.id == id).map(|f| f.path.clone()) } else { computers::path_of(&app, &computer, &id) };
+            let before = || chosen.iter().find(|d| d.id == id).map(|d| d.path.clone());
+            let path = now.or_else(before).ok_or_else(|| Refusal::bad("This drive isn't there any more."))?;
             let folders = folders.map(|all| all.into_iter().map(|(folder, keep)| folder_choice(&path, &folder, &keep)).collect::<Result<Vec<_>, _>>()).transpose()?;
             match chosen.iter_mut().find(|d| d.id == id) {
                 Some(d) => {
                     (d.on, d.path) = (on, path);
                     d.folders = folders.unwrap_or(std::mem::take(&mut d.folders));
                 }
-                None => chosen.push(Chosen { id, path, on, folders: folders.unwrap_or_default(), is_paused: false }),
+                None => chosen.push(Chosen { id, computer, path, on, folders: folders.unwrap_or_default(), is_paused: false }),
             }
         }
-        choose(&app, |c| *c = Choice { set_up: c.set_up.or(Some(now())), every_hours: every, keep, groups, prints, read_files: read, everything, drives: chosen })?;
-        let new = choice(&app);
-        for d in new.drives.iter().filter(|d| d.on) {
-            let is_changed = manifest(&app, &d.id).is_none_or(|m| {
-                let before = old.drive(&d.id);
-                m.snapshots.is_empty() || before.is_none_or(|b| b.folders != d.folders) || old.groups != new.groups
-            });
-            if is_changed {
-                make_list(&app, &d.id, Wish::Snapshot)?;
-            } else if new.prints && !old.prints {
-                take_prints(&app, &d.id);
-            } else {
-                read_files(&app, &d.id);
+        choose(&app, |c| {
+            *c = Choice {
+                set_up: c.set_up.or(Some(now())),
+                every_hours: every,
+                keep,
+                groups,
+                prints,
+                read_files: read,
+                everything,
+                drives: chosen,
+                computers: std::mem::take(&mut c.computers),
             }
-        }
-        for d in new.drives.iter().filter(|d| !d.on || !new.read_files) {
-            stop_all(&app, &d.id, if d.on { &[What::Read] } else { &[What::Read, What::Take, What::List] });
-        }
+        })?;
+        put_to_work(&app, &old)?;
         Ok::<_, Refusal>(state(&app))
     };
     sent(apart(work).await??)
+}
+
+/// Begins what a new choice asks for, and ends what it doesn't want any more. Other computers hear of it themselves.
+fn put_to_work(app: &App, old: &Choice) -> Result<(), Refusal> {
+    let new = choice(app);
+    if new.set_up.is_none() {
+        return Ok(());
+    }
+    for d in new.ours() {
+        let before = old.drive(&d.id);
+        let is_changed = manifest(app, &d.id).is_none_or(|m| m.snapshots.is_empty() || before.is_none_or(|b| b.folders != d.folders) || old.groups != new.groups);
+        if is_changed {
+            make_list(app, &d.id, Wish::Snapshot)?;
+        } else if new.prints && !old.prints {
+            take_prints(app, &d.id);
+        } else {
+            read_files(app, &d.id);
+        }
+    }
+    for d in new.drives.iter().filter(|d| !d.on || !new.read_files || d.is_paused) {
+        stop_all(app, &d.id, if d.on { &[What::Read] } else { &[What::Read, What::Take, What::List] });
+    }
+    Ok(())
+}
+
+/// Follows what somebody chose for this computer on the KopiaLens it helps.
+pub fn adopt(app: &App, new: Choice) -> Result<(), Refusal> {
+    let old = choice(app);
+    choose(app, |c| *c = new)?;
+    put_to_work(app, &old)
 }
 
 fn folder_choice(drive: &str, folder: &str, keep: &str) -> Result<(String, Setting), Refusal> {
@@ -777,16 +899,33 @@ pub async fn scan(app: Shared, asked: Asked) -> Answer {
     sent(apart(work).await??)
 }
 
+pub fn stop_one(app: &App, id: u64) -> bool {
+    let found = held(&app.drives.work).iter().find(|w| w.id == id && !w.is_over()).cloned();
+    if let Some(work) = &found {
+        work.stop();
+        if let Some(computer) = choice(app).computer(&work.drive) {
+            // It ends there. Here nobody waits for it any more
+            computers::stop(app, &computer.id, id, true);
+            held(&work.now).state = "stopped";
+        }
+    }
+    found.is_some()
+}
+
+/// `computer`: the work goes on there, and the number is one of its own.
 pub async fn stop(app: Shared, asked: Asked) -> Answer {
     ours(&app)?;
     let mut b = asked.body()?;
-    let id = b.whole("id") as u64;
+    let (id, computer) = (b.whole("id") as u64, b.text("computer").filter(|c| !c.is_empty()));
     b.checked()?;
-    let found = held(&app.drives.work).iter().find(|w| w.id == id && !w.is_over()).cloned();
-    if let Some(work) = &found {
-        work.is_unwanted.store(true, Ordering::Release);
-    }
-    sent(json!({"stopped": found.is_some()}))
+    let is_stopped = match &computer {
+        Some(computer) => {
+            computers::stop(&app, computer, id, false);
+            true
+        }
+        None => stop_one(&app, id),
+    };
+    sent(json!({"stopped": is_stopped}))
 }
 
 /// Puts off reading a drive's files, or goes on with it.
@@ -814,38 +953,61 @@ pub async fn trust(app: Shared, asked: Asked) -> Answer {
     let (id, number) = (b.needed("drive"), b.whole("snapshot") as u32);
     b.checked()?;
     let work = move || {
-        if is_at_work(&app, &id, What::List) {
-            return Err(Refusal::Said(StatusCode::CONFLICT, "This drive is being read right now. Try again when that is done.".into()));
+        match choice(&app).computer(&id) {
+            Some(computer) => computers::order(&app, &computer.id, &id, json!({"do": "trust", "snapshot": number})),
+            None => trust_in(&app, &id, number)?,
         }
-        let record = Record::open(&folder(&app, &id), key(&app, &id)?)?;
-        record.ok_or_else(|| Refusal::missing("This drive has no list."))?.trust(number)?;
-        app.excluded.forget();
         Ok::<_, Refusal>(state(&app))
     };
     sent(apart(work).await??)
 }
 
-/// Begins to compare a restored folder with what a list says of it.
+pub fn trust_in(app: &App, id: &str, number: u32) -> Result<(), Refusal> {
+    if is_at_work(app, id, What::List) {
+        return Err(Refusal::Said(StatusCode::CONFLICT, "This drive is being read right now. Try again when that is done.".into()));
+    }
+    let record = Record::open(&folder(app, id), key(app, id)?)?;
+    record.ok_or_else(|| Refusal::missing("This drive has no list."))?.trust(number)?;
+    app.excluded.forget();
+    Ok(())
+}
+
+/// Begins to compare a restored folder with what a list says of it. `drive`: the one the folder was on, when that is of another
+/// computer. The restored folder then lies there too.
 pub async fn check(app: Shared, asked: Asked) -> Answer {
     ours(&app)?;
     let mut b = asked.body()?;
-    let (path, restored) = (b.needed("path"), b.needed("restored"));
+    let (path, restored, drive) = (b.needed("path"), b.needed("restored"), b.text("drive").filter(|d| !d.is_empty()));
     let snapshot = b.value.get("snapshot").filter(|v| !v.is_null()).is_some().then(|| b.whole("snapshot") as u32);
     b.checked()?;
     let work = move || {
-        if !Path::new(&restored).is_dir() {
-            return Err(Refusal::bad("The restored folder isn't there."));
-        }
         let choice = choice(&app);
-        let of = |d: &&Chosen| way_below(&path, &d.path).map(|w| (d.path.len(), (*d).clone(), w.join("/")));
-        let (_, chosen, from) = choice.drives.iter().filter_map(|d| of(&d)).max_by_key(|f| f.0).ok_or_else(|| Refusal::bad("This folder isn't on a drive that has a list."))?;
-        let mut drive = job_of(&app, &choice, &chosen, disk::kind(&app, &restored), true)?;
-        drive.threads = drive.threads.min(4);
-        let job = CheckJob { drive, snapshot, from, restored: PathBuf::from(&restored) };
-        let work = submit(&app, &chosen.id, What::Check, Job::Check(job), |_, _| {}).ok_or(Refusal::NotOurs)?;
-        Ok(json!({"id": work.id}))
+        let is_it = |d: &&Chosen| drive.as_ref().map_or(d.computer.is_empty(), |id| d.id == *id);
+        let of = |d: &Chosen| way_below(&path, &d.path).map(|w| (d.path.len(), d.clone(), w.join("/")));
+        let found = choice.drives.iter().filter(is_it).filter_map(of).max_by_key(|f| f.0);
+        let (_, chosen, from) = found.ok_or_else(|| Refusal::bad("This folder isn't on a drive that has a list."))?;
+        if !chosen.computer.is_empty() {
+            if !app.computers.is_here(&chosen.computer) {
+                return Err(Refusal::bad("This computer isn't connected right now."));
+            }
+            return computers::check(&app, &chosen.computer, &chosen.id, json!({"snapshot": snapshot, "from": from, "restored": restored}));
+        }
+        Ok(json!({"id": check_folder(&app, &chosen.id, snapshot, &from, &restored)?.id}))
     };
     sent(apart(work).await??)
+}
+
+/// `from`: the names that lead to the folder on its drive.
+pub fn check_folder(app: &App, id: &str, snapshot: Option<u32>, from: &str, restored: &str) -> Result<Arc<Work>, Refusal> {
+    if !Path::new(restored).is_dir() {
+        return Err(Refusal::bad("The restored folder isn't there."));
+    }
+    let choice = choice(app);
+    let chosen = choice.drive(id).ok_or_else(|| Refusal::bad("This drive has no list."))?;
+    let mut drive = job_of(app, &choice, chosen, disk::kind(app, restored), true)?;
+    drive.threads = drive.threads.min(4);
+    let job = CheckJob { drive, snapshot, from: from.to_owned(), restored: PathBuf::from(restored) };
+    submit(app, id, What::Check, Job::Check(job), |_, _| {}).ok_or(Refusal::NotOurs)
 }
 
 /// How far such a comparison is, and what came out.

@@ -13,6 +13,7 @@ mod changelog;
 mod checkin;
 mod churn;
 mod coexist;
+mod computers;
 mod connecting;
 mod cron;
 mod cut_off;
@@ -36,6 +37,7 @@ mod free;
 mod fresh;
 mod gate;
 mod help;
+mod helper;
 mod here;
 mod home;
 mod host;
@@ -49,6 +51,7 @@ mod layers;
 mod leaving_out;
 mod licence;
 mod limits;
+mod link;
 mod listing;
 mod logging;
 mod memory;
@@ -173,6 +176,10 @@ pub struct App {
     pub upkeep: upkeep::Logs,
     pub disk: disk::Disk,
     pub drives: drives::Drives,
+    pub computers: computers::Computers,
+    pub helper: helper::Child,
+    /// This process only makes lists for another KopiaLens.
+    pub is_helper: bool,
     pub excluded: excluded::Listings,
     pub licences: licence::Licences,
     pub hidden: free::Hidden,
@@ -672,6 +679,19 @@ fn routes() -> Router<Shared> {
         .route("/api/drives/only-backed-up", read(drive_questions::only_backed_up))
         .route("/api/drives/beside-backblaze", read(drive_questions::beside_backblaze))
         .route("/api/drives/presence", write(drive_questions::presence))
+        .route("/api/helpers", read(computers::list))
+        .route("/api/helpers/code", write(computers::new_code))
+        .route("/api/helpers/edit", write(computers::edit))
+        .route("/api/helpers/remove", write(computers::remove))
+        .route("/api/helpers/join", write(computers::join_other))
+        .route("/api/helpers/leave", write(computers::leave_other))
+        .route("/api/helper/join", write(computers::join))
+        .route("/api/helper/hello", write(computers::hello))
+        .route("/api/helper/offer", write(computers::offer))
+        .route("/api/helper/file", write(computers::file))
+        .route("/api/helper/record", write(computers::record))
+        .route("/api/helper/record/file", read(computers::record_file))
+        .route("/api/helper/leave", write(computers::left))
         .route("/api/drives/snapshots", read(drive_lists::snapshots))
         .route("/api/drives/browse", read(drive_lists::browse))
         .route("/api/drives/differences", read(drive_lists::differences))
@@ -789,7 +809,8 @@ fn main() -> std::process::ExitCode {
         }
         Some("--drive") => return std::process::ExitCode::from(kopialens_disk::job::main() as u8),
         Some("--reset-password") => return reset::main(),
-        Some("--cli") => return kopialens_cli::main(std::env::args_os().skip(2), version::VERSION).into(),
+        Some("--cli") => return kopialens_cli::main(std::env::args_os().skip(2), version::VERSION, &helper::command).into(),
+        Some("--helper") => return helper::main(std::env::args().nth(2).as_deref() == Some("--with-server")),
         Some("--version") => {
             println!("kopialens-server {}", version::VERSION);
             return std::process::ExitCode::SUCCESS;
@@ -845,6 +866,65 @@ async fn ended(app: Shared) {
     }
 }
 
+/// Everything that works together, not yet at work.
+fn made(own: Own, repos: Arc<Repos>, clock: Option<f64>, stand_in: Option<StandIn>, is_helper: bool) -> Shared {
+    let indexes = Arc::new(Indexes::new(&own.data, repos.clone(), own.vault.clone()));
+    let programs = Arc::new(programs::Finder::default());
+    let keychain = Arc::new(Keychain::default());
+    let licences = licence::Licences::new(&own.data, keychain);
+    let saved = saved::Saved::new(&own.data, own.vault.clone());
+    let app = Arc::new(App {
+        repos,
+        indexes: indexes.clone(),
+        remembering: encrypting::Remembering::default(),
+        backblaze: backblaze::Backblaze::default(),
+        is_demo: own.data.join("demo.json").is_file(),
+        clock,
+        disguise: Default::default(),
+        kopia: Kopia::new(&own.data, programs.clone(), own.settings.clone()),
+        listings: Listings::default(),
+        imports: Imports::default(),
+        autostart: shell::Autostart::default(),
+        programs,
+        plans: Plans::default(),
+        policies: Policies::default(),
+        checks: restoring::Checks::default(),
+        jobs: jobs::Jobs::default(),
+        removals: deletes::Removals::default(),
+        stats: stats::Stats::default(),
+        passwords: password::CutOff::default(),
+        saved,
+        engine: engine::Engine::default(),
+        silences: silence::Silences::default(),
+        watch: coexist::Watch::default(),
+        upkeep: upkeep::Logs::default(),
+        disk: disk::Disk::default(),
+        drives: drives::Drives::default(),
+        computers: computers::Computers::new(&own.config),
+        helper: helper::Child::default(),
+        is_helper,
+        excluded: excluded::Listings::default(),
+        licences,
+        hidden: free::Hidden::default(),
+        returned: returned::Returned::default(),
+        failures: web::Failures::default(),
+        checkin: checkin::Checkin::default(),
+        changelogs: changelog::Read::default(),
+        mounts: mounts::Mounts::default(),
+        sample: sample::Progress::default(),
+        passes: Arc::default(),
+        is_restart_wished: AtomicBool::new(false),
+        end: tokio::sync::Notify::new(),
+        behind: Mutex::default(),
+        me: OnceLock::new(),
+        handle: tokio::runtime::Handle::current(),
+        stand_in,
+        own,
+    });
+    let _ = app.me.set(Arc::downgrade(&app));
+    app
+}
+
 async fn serve() -> std::io::Result<()> {
     let data = home::data().map_err(std::io::Error::other)?;
     let mut own = Own::new(&data);
@@ -882,63 +962,13 @@ async fn serve() -> std::io::Result<()> {
         Ok(command) => Some(StandIn::start(&command, &data).await?),
         Err(_) => None,
     };
-    let indexes = Arc::new(Indexes::new(&data, repos.clone(), own.vault.clone()));
-    let programs = Arc::new(programs::Finder::default());
-    let keychain = Arc::new(Keychain::default());
-    let licences = licence::Licences::new(&data, keychain);
-    let saved = saved::Saved::new(&data, own.vault.clone());
     let clock = std::env::var("KOPIALENS_CLOCK").ok().and_then(|t| times::read(&t)).map(|t| t as f64 / 1e6);
-    let app = Arc::new(App {
-        repos,
-        indexes: indexes.clone(),
-        remembering: encrypting::Remembering::default(),
-        backblaze: backblaze::Backblaze::default(),
-        is_demo: data.join("demo.json").is_file(),
-        clock,
-        disguise: Default::default(),
-        kopia: Kopia::new(&data, programs.clone(), own.settings.clone()),
-        listings: Listings::default(),
-        own,
-        imports: Imports::default(),
-        autostart: shell::Autostart::default(),
-        programs,
-        plans: Plans::default(),
-        policies: Policies::default(),
-        checks: restoring::Checks::default(),
-        jobs: jobs::Jobs::default(),
-        removals: deletes::Removals::default(),
-        stats: stats::Stats::default(),
-        passwords: password::CutOff::default(),
-        saved,
-        engine: engine::Engine::default(),
-        silences: silence::Silences::default(),
-        watch: coexist::Watch::default(),
-        upkeep: upkeep::Logs::default(),
-        disk: disk::Disk::default(),
-        drives: drives::Drives::default(),
-        excluded: excluded::Listings::default(),
-        licences,
-        hidden: free::Hidden::default(),
-        returned: returned::Returned::default(),
-        failures: web::Failures::default(),
-        checkin: checkin::Checkin::default(),
-        changelogs: changelog::Read::default(),
-        mounts: mounts::Mounts::default(),
-        sample: sample::Progress::default(),
-        passes: Arc::default(),
-        is_restart_wished: AtomicBool::new(false),
-        end: tokio::sync::Notify::new(),
-        behind: Mutex::default(),
-        me: OnceLock::new(),
-        handle: tokio::runtime::Handle::current(),
-        stand_in,
-    });
-
-    let _ = app.me.set(Arc::downgrade(&app));
+    let app = made(own, repos, clock, stand_in, false);
     excluded::count_all_again(&app);
     engine::watch(&app);
     licence::begin(&app);
     checkin::begin(&app);
+    helper::look_after(&app);
     {
         let app = app.clone();
         tokio::task::spawn_blocking(move || {

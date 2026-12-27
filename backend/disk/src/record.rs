@@ -17,9 +17,10 @@ use crate::store::{TABLES, load, save};
 use crate::sums::{Held, Sums};
 
 pub const FORMAT: u32 = 1;
-const MANIFEST: &str = "manifest.json";
+pub(crate) const MANIFEST: &str = "manifest.json";
 const TREES: &str = "trees";
 const SUMS: &str = "sums";
+const HASHES: &str = "hashes";
 /// The newest list is written whole again once this many changes wait, or more rows than this share of it.
 const MOST_CHANGES: usize = 24;
 const SHARE: usize = 10;
@@ -149,7 +150,7 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    fn read(folder: &Path) -> Result<Option<Manifest>> {
+    pub(crate) fn read(folder: &Path) -> Result<Option<Manifest>> {
         let path = folder.join(MANIFEST);
         match std::fs::read(&path) {
             Ok(text) => Ok(Some(serde_json::from_slice(&text)?)),
@@ -160,6 +161,25 @@ impl Manifest {
 
     fn trees(&self) -> Vec<u64> {
         std::iter::once(self.list).chain(self.changes.iter().copied()).chain(self.past).collect()
+    }
+
+    /// What tells this record from another one of the same drive.
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// The tables this manifest names, below the record's folder.
+    pub(crate) fn tables(&self) -> Vec<PathBuf> {
+        let trees = self.trees();
+        let of_trees = trees.iter().flat_map(|t| TABLES.map(|table| Path::new(TREES).join(t.to_string()).join(format!("{table}.parquet"))));
+        of_trees.chain(self.sums.map(|n| Path::new(SUMS).join(format!("{n}.parquet")))).collect()
+    }
+
+    /// Everything that belongs to the record: its tables, and the fingerprints there are.
+    pub(crate) fn files(&self, folder: &Path) -> Vec<PathBuf> {
+        let hashes = Path::new(HASHES);
+        let of_hashes = std::fs::read_dir(folder.join(hashes)).into_iter().flatten().flatten().map(|e| hashes.join(e.file_name()));
+        self.tables().into_iter().chain(of_hashes.filter(|f| f.extension().is_some_and(|e| e == "parquet"))).collect()
     }
 }
 
@@ -177,11 +197,7 @@ pub fn copy_record(from: &Path, to: &Path) -> Result<Copied> {
     let manifest = Manifest::read(from)?.ok_or(Error::NoIndex)?;
     let before = Manifest::read(to).ok().flatten();
     let is_same = before.is_some_and(|b| b.origin == manifest.origin && b.encrypted == manifest.encrypted);
-    let mut files: Vec<PathBuf> = manifest.trees().iter().flat_map(|t| TABLES.map(|table| Path::new(TREES).join(t.to_string()).join(format!("{table}.parquet")))).collect();
-    files.extend(manifest.sums.map(|n| Path::new(SUMS).join(format!("{n}.parquet"))));
-    let hashes = Path::new("hashes");
-    let of_hashes = std::fs::read_dir(from.join(hashes)).into_iter().flatten().flatten().map(|e| hashes.join(e.file_name()));
-    files.extend(of_hashes.filter(|f| f.extension().is_some_and(|e| e == "parquet")));
+    let files = manifest.files(from);
     let mut out = Copied::default();
     for file in &files {
         let (from, there) = (from.join(file), to.join(file));
@@ -199,7 +215,7 @@ pub fn copy_record(from: &Path, to: &Path) -> Result<Copied> {
     kopialens_index::versions::write(&to.join(MANIFEST), &serde_json::to_vec_pretty(&manifest)?)?;
     let wanted: HashSet<PathBuf> = files.iter().map(|f| to.join(f)).collect();
     let trees = std::fs::read_dir(to.join(TREES)).into_iter().flatten().flatten().map(|e| e.path());
-    for folder in trees.chain([to.join(SUMS), to.join(hashes)]) {
+    for folder in trees.chain([to.join(SUMS), to.join(HASHES)]) {
         let old = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|e| e.path());
         for file in old.filter(|f| f.extension().is_some_and(|e| e == "parquet" || e == "part") && !wanted.contains(f)) {
             let _ = std::fs::remove_file(file);
