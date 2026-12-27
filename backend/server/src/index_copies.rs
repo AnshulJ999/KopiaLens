@@ -1,12 +1,17 @@
-//! Copies of the indexes: earlier versions beside each one, a copy in a folder somebody chose, and the notice when a
-//! damaged index was replaced by one of them.
+//! Copies of what KopiaLens can't do without: earlier versions beside each index, and the folder somebody chose for a copy of
+//! the indexes, the lists of the drives, and the configuration with its key files, from which a new install can go on.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
+use kopialens_disk::record::copy_record;
 use kopialens_index::versions::{self, Recovered};
 use kopialens_state::audit::Entry;
+use kopialens_state::backups::{Files, GROUPS, group_of};
+use kopialens_state::document::read_json;
 use kopialens_state::now;
 use kopialens_state::random;
 use serde_json::{Value, json};
@@ -16,7 +21,17 @@ use crate::help::apart;
 use crate::own::Own;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, sent};
+use crate::{Answer, App, Shared, drives, sent};
+
+const CONFIG: &str = "config";
+const DRIVES: &str = "drives";
+/// Tells whose copy it is. Without the configuration nobody could use the rest, so it stands beside that.
+const ABOUT: &str = "info.json";
+/// Seconds between two copies of a drive's lists, and before one that failed is tried again.
+const GAP: f64 = 20.0 * 3600.0;
+const AGAIN: f64 = 3600.0;
+const OF_ANOTHER: &str = "This folder holds the copy of another KopiaLens install. Take that copy over, or choose another folder.";
+const INSIDE: &str = "the copy folder is inside KopiaLens's own data folder - pick another drive";
 
 /// Notices that are kept, also when they were read.
 const NOTICES: usize = 20;
@@ -25,10 +40,28 @@ fn engine_folder(own: &Own, repo: &str) -> PathBuf {
     own.data.join("engine").join(format!("repo{repo}"))
 }
 
+/// The folder somebody chose for the copy.
+fn chosen(own: &Own) -> Option<PathBuf> {
+    Some(own.settings.text("index_backup_dir")).filter(|c| !c.is_empty()).map(PathBuf::from)
+}
+
 /// Where the copy of a repository's index belongs, if somebody chose a folder for copies.
 pub fn place(own: &Own, repo: &str) -> Option<PathBuf> {
-    let chosen = own.settings.text("index_backup_dir");
-    (!chosen.is_empty()).then(|| Path::new(&chosen).join(format!("repo{repo}")))
+    Some(chosen(own)?.join(format!("repo{repo}")))
+}
+
+fn about(folder: &Path) -> Option<Value> {
+    fs::read(folder.join(CONFIG).join(ABOUT)).ok().and_then(|t| read_json(&t)).filter(Value::is_object)
+}
+
+/// Whether the copy in a folder may be written over. After a drive has died it can be all there is left, so a new install
+/// must never take its place by itself.
+fn may_write(own: &Own, folder: &Path) -> Result<(), String> {
+    if is_within(folder, &own.data) {
+        return Err(INSIDE.into());
+    }
+    let owner = about(folder).and_then(|a| a["install"].as_str().map(str::to_owned)).filter(|o| !o.is_empty());
+    if owner.is_none() || owner == own.install_id() { Ok(()) } else { Err(OF_ANOTHER.into()) }
 }
 
 fn status_file(own: &Own) -> PathBuf {
@@ -64,11 +97,8 @@ pub fn sync(own: &Own, repo: &Repo) -> Value {
         }
         other => other,
     };
-    let done = if is_within(&to, &own.data) {
-        Err("the copy folder is inside KopiaLens's own data folder - pick another drive".to_owned())
-    } else {
-        versions::copy(&folder, &to, &repo.id, repo.record["unique_id"].as_str().unwrap_or_default())
-    };
+    let may = may_write(own, to.parent().unwrap_or(&to));
+    let done = may.and_then(|()| versions::copy(&folder, &to, &repo.id, repo.record["unique_id"].as_str().unwrap_or_default()));
     match done {
         Ok(c) => {
             for (name, value) in [
@@ -93,10 +123,128 @@ pub fn sync(own: &Own, repo: &Repo) -> Value {
 }
 
 fn note(own: &Own, repo: &str, status: &Value) {
-    let file = status_file(own);
-    let mut all = own.vault.read_json(&file).filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let mut all = statuses(own);
     all[repo] = status.clone();
-    own.vault.write_json(&file, &all);
+    own.vault.write_json(&status_file(own), &all);
+}
+
+/// How the last copy of everything went: by repository, `drives` by drive, and `config`.
+fn statuses(own: &Own) -> Value {
+    own.vault.read_json(&status_file(own)).filter(Value::is_object).unwrap_or_else(|| json!({}))
+}
+
+fn sync_drive(app: &App, id: &str) {
+    let Some(folder) = chosen(&app.own) else { return };
+    let to = folder.join(DRIVES).join(id);
+    let done = may_write(&app.own, &folder).and_then(|()| {
+        let _turn = app.drives.lists.hold();
+        copy_record(&drives::folder(app, id), &to).map_err(|e| e.to_string())
+    });
+    let mut all = statuses(&app.own);
+    if !all[DRIVES].is_object() {
+        all[DRIVES] = json!({});
+    }
+    all[DRIVES][id] = match done {
+        Ok(c) => {
+            tracing::info!("the list of drive {id} was copied to {}: {} files, {} new, {} MB", to.display(), c.files, c.new_files, c.bytes / 1_000_000);
+            json!({"at": now(), "path": to, "ok": true, "files": c.files, "copied": c.new_files, "bytes": c.bytes})
+        }
+        Err(why) => {
+            tracing::warn!("the list of drive {id} couldn't be copied to {}: {why}", to.display());
+            json!({"at": now(), "path": to, "ok": false, "error": why.chars().take(300).collect::<String>()})
+        }
+    };
+    app.own.vault.write_json(&status_file(&app.own), &all);
+}
+
+/// How the configuration files were when they were copied last, so that the other drive isn't woken for nothing.
+type Stamps = Vec<(String, SystemTime, u64)>;
+static COPIED: Mutex<Option<(PathBuf, Stamps)>> = Mutex::new(None);
+
+fn stamps(own: &Own) -> Stamps {
+    let all = fs::read_dir(&own.config).into_iter().flatten().flatten();
+    let mut out: Stamps = all
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok().filter(|n| group_of(n).is_some())?;
+            let about = e.metadata().ok()?;
+            Some((name, about.modified().ok()?, about.len()))
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+fn is_config_copied(own: &Own, folder: &Path) -> bool {
+    COPIED.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(f, s)| f == folder && *s == stamps(own))
+}
+
+fn write_config(own: &Own, folder: &Path, files: &Files) -> std::io::Result<()> {
+    use kopialens_state::files::save;
+    let to = folder.join(CONFIG);
+    for (name, content) in files {
+        if fs::read(to.join(name)).ok().as_ref() != Some(content) {
+            save(&to.join(name), content)?;
+        }
+    }
+    // A key file that was replaced has another name than the new one
+    for old in fs::read_dir(&to)?.flatten() {
+        if old.file_name().to_str().is_some_and(|n| group_of(n).is_some() && !files.contains_key(n)) {
+            fs::remove_file(old.path())?;
+        }
+    }
+    let computer = gethostname::gethostname().to_string_lossy().into_owned();
+    let about = json!({"install": own.install_id(), "computer": computer, "at": now(), "app_version": own.backups.version(), "files": files.keys().collect::<Vec<_>>()});
+    save(&to.join(ABOUT), &serde_json::to_vec_pretty(&about)?)
+}
+
+/// Copies settings, repositories, accounts, and key files. The last are locked with the password or the recovery key.
+fn sync_config(own: &Own) {
+    let Some(folder) = chosen(own) else { return };
+    let seen = stamps(own);
+    let groups = GROUPS.map(str::to_owned);
+    let done = may_write(own, &folder)
+        .and_then(|()| own.backups.to_export(&groups).map_err(|e| e.to_string()))
+        .and_then(|files| write_config(own, &folder, &files).map_err(|e| e.to_string()));
+    *COPIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.clone(), seen));
+    let path = folder.join(CONFIG);
+    let status = match done {
+        Ok(()) => json!({"at": now(), "path": path, "ok": true}),
+        Err(why) => {
+            tracing::warn!("the configuration couldn't be copied to {}: {why}", path.display());
+            json!({"at": now(), "path": path, "ok": false, "error": why.chars().take(300).collect::<String>()})
+        }
+    };
+    note(own, CONFIG, &status);
+}
+
+/// The drives whose lists changed since they were copied.
+fn due(app: &App) -> Vec<String> {
+    let all = statuses(&app.own);
+    let is_due = |id: &String| {
+        let (last, made) = (&all[DRIVES][id], drives::manifest(app, id).and_then(|m| m.snapshots.last().map(|s| s.at as f64)));
+        let (at, is_ok) = (last["at"].as_f64().unwrap_or(0.0), last["ok"] == true);
+        let is_elsewhere = chosen(&app.own).is_some_and(|c| last["path"].as_str() != c.join(DRIVES).join(id).to_str());
+        let is_busy = [drives::What::List, drives::What::Take].iter().any(|w| drives::is_at_work(app, id, *w));
+        !is_busy && made.is_some_and(|m| is_elsewhere || m > at || !is_ok) && (is_elsewhere || now() - at > if is_ok { GAP } else { AGAIN })
+    };
+    drives::folders(app).into_iter().filter(is_due).collect()
+}
+
+/// Copies what changed, behind everything else. Called once a minute.
+pub fn tick(app: &Shared) {
+    let Some(folder) = chosen(&app.own).filter(|_| !app.is_demo && app.stand_in.is_none() && !app.own.vault.is_shut()) else { return };
+    let (lists, has_config) = (due(app), !is_config_copied(&app.own, &folder));
+    if lists.is_empty() && !has_config || app.passes.is_copying.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if has_config {
+            sync_config(&app.own);
+        }
+        lists.iter().for_each(|id| sync_drive(&app, id));
+        app.passes.is_copying.store(false, Ordering::Release);
+    });
 }
 
 fn is_being_copied(own: &Own, repo: &str) -> bool {
@@ -195,12 +343,18 @@ pub async fn list(app: Shared, _: Asked) -> Answer {
     let work = move || {
         let repos: Vec<Value> = indexed(&app).iter().map(|r| report(&app.own, r)).collect();
         let copying = app.passes.is_copying.load(Ordering::Acquire) || repos.iter().any(|r| r["copying"] == true);
-        json!({"keep": app.own.settings.count("index_keep_versions", 1).min(3), "dir": app.own.settings.text("index_backup_dir"), "copying": copying, "repos": repos})
+        let all = statuses(&app.own);
+        let of_drive = |id: String| json!({"drive": id, "path": drives::manifest(&app, &id).map(|m| m.top.clone()), "copy": all[DRIVES][&id]});
+        let lists: Vec<Value> = drives::folders(&app).into_iter().map(of_drive).collect();
+        json!({
+            "keep": app.own.settings.count("index_keep_versions", 1).min(3), "dir": app.own.settings.text("index_backup_dir"), "copying": copying, "repos": repos, "drives": lists,
+            "config": all[CONFIG],
+        })
     };
     sent(apart(work).await?)
 }
 
-/// Copies every index now, one after another, behind the answer.
+/// Copies everything now, one after another, behind the answer.
 pub async fn copy_now(app: Shared, _: Asked) -> Answer {
     if app.stand_in.is_some() {
         return Err(Refusal::NotOurs);
@@ -212,10 +366,103 @@ pub async fn copy_now(app: Shared, _: Asked) -> Answer {
         return sent(json!({"started": false}));
     }
     std::thread::spawn(move || {
+        sync_config(&app.own);
         for repo in indexed(&app) {
             sync(&app.own, &repo);
         }
+        drives::folders(&app).iter().for_each(|id| sync_drive(&app, id));
         app.passes.is_copying.store(false, Ordering::Release);
     });
     sent(json!({"started": true}))
+}
+
+// ---- going on from a copy
+
+fn of_copy(folder: &Path) -> Result<(Value, Files), Refusal> {
+    let about = about(folder).ok_or_else(|| Refusal::bad("There is no KopiaLens copy in this folder."))?;
+    let mut files = Files::new();
+    for entry in fs::read_dir(folder.join(CONFIG)).into_iter().flatten().flatten() {
+        if let Some(name) = entry.file_name().into_string().ok().filter(|n| group_of(n).is_some()) {
+            files.insert(name, fs::read(entry.path()).map_err(|e| Refusal::failed(e.to_string()))?);
+        }
+    }
+    Ok((about, files))
+}
+
+fn repositories_in(files: &Files) -> Vec<Value> {
+    let repos = files.get("repos.json").and_then(|t| read_json(t)).map(|mut r| r["repos"].take());
+    repos.and_then(|r| r.as_array().cloned()).unwrap_or_default().into_iter().filter(|r| r["id"].is_string()).collect()
+}
+
+fn lists_in(folder: &Path) -> Vec<String> {
+    let all = fs::read_dir(folder.join(DRIVES)).into_iter().flatten().flatten();
+    all.filter(|e| e.path().join("manifest.json").is_file()).filter_map(|e| e.file_name().into_string().ok()).collect()
+}
+
+/// Whether nothing stands here yet that a copy would mix with.
+fn is_new(app: &App) -> bool {
+    !indexed(app).iter().any(|r| app.indexes.folder(&r.id).join("manifest.json").is_file()) && drives::folders(app).is_empty()
+}
+
+/// What the copy in a folder holds.
+pub async fn look(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let folder = PathBuf::from(q.needed("dir"));
+    q.checked()?;
+    let work = move || {
+        let (about, files) = of_copy(&folder)?;
+        let repos: Vec<Value> = repositories_in(&files)
+            .iter()
+            .map(|r| json!({"id": r["id"], "name": r["name"], "has_index": folder.join(format!("repo{}", r["id"].as_str().unwrap_or_default())).join("manifest.json").is_file()}))
+            .collect();
+        Ok::<_, Refusal>(json!({
+            "at": about["at"], "computer": about["computer"], "app_version": about["app_version"], "repos": repos, "drives": lists_in(&folder).len(),
+            "has_keys": files.keys().any(|n| group_of(n) == Some("keys")), "has_account": files.contains_key("users.json"),
+            "is_ours": about["install"].is_string() && about["install"].as_str().map(str::to_owned) == app.own.install_id(), "may_take_over": is_new(&app),
+        }))
+    };
+    sent(apart(work).await??)
+}
+
+/// Makes this install go on where the one that wrote a copy has ended.
+pub async fn take_over(app: Shared, asked: Asked) -> Answer {
+    if app.stand_in.is_some() {
+        return Err(Refusal::NotOurs);
+    }
+    let mut b = asked.body()?;
+    let folder = PathBuf::from(b.needed("dir"));
+    b.checked()?;
+    let actor = asked.caller().actor;
+    let work = move || {
+        if app.is_demo || !is_new(&app) {
+            return Err(Refusal::bad("This KopiaLens has lists of its own already. Only a new install can take over a copy."));
+        }
+        let failed = |e: &dyn std::fmt::Display| Refusal::failed(format!("The copy couldn't be taken over: {e}"));
+        let (mut about, mut files) = of_copy(&folder)?;
+        // The large files first: as long as the configuration isn't in place, nothing has changed here
+        let (mut indexes, mut lists) = (0, 0);
+        for repo in repositories_in(&files) {
+            let name = format!("repo{}", repo["id"].as_str().unwrap_or_default());
+            let from = folder.join(&name);
+            if from.join("manifest.json").is_file() {
+                indexes += usize::from(versions::recover(&app.own.data.join("engine").join(&name), Some(&from)).map_err(|e| failed(&e))?.is_some());
+            }
+        }
+        for id in lists_in(&folder) {
+            copy_record(&folder.join(DRIVES).join(&id), &drives::folder(&app, &id)).map_err(|e| failed(&e))?;
+            lists += 1;
+        }
+        // The folder can have another letter now
+        if let Some(mut settings) = files.get("settings.json").and_then(|t| read_json(t)).filter(|s| s["kopialens"].is_object()) {
+            settings["kopialens"]["index_backup_dir"] = json!(folder);
+            files.insert("settings.json".into(), serde_json::to_vec_pretty(&settings).unwrap_or_default());
+        }
+        let (restored, _) = app.own.backups.put_back(&files, &GROUPS.map(str::to_owned), "before taking over a copy")?;
+        about["install"] = json!(app.own.install_id());
+        kopialens_state::files::save(&folder.join(CONFIG).join(ABOUT), &serde_json::to_vec_pretty(&about).unwrap_or_default()).map_err(|e| failed(&e))?;
+        let summary = json!({"from": folder, "computer": about["computer"], "files": restored, "indexes": indexes, "drives": lists});
+        app.own.audit.write(&actor, Entry { event: "config", action: "take-over", summary, ..Entry::default() });
+        Ok(json!({"indexes": indexes, "drives": lists, "restored": restored, "restart_needed": true}))
+    };
+    sent(apart(work).await??)
 }

@@ -135,8 +135,9 @@ fn entries(folder: &Path) -> Vec<PathBuf> {
 /// Every small file the highest level covers, and whether it is encrypted as a whole or line by line. The
 /// configuration isn't among them: it is read before anybody can unlock.
 fn covered(app: &App) -> Vec<(PathBuf, bool)> {
-    const PLAIN: [&str; 10] = [
+    const PLAIN: [&str; 11] = [
         "settings.json",
+        "drives.json",
         "repos.json",
         "keystore.json",
         "keystore-2.json",
@@ -204,7 +205,7 @@ pub fn status(app: &App) -> Value {
     json!({
         "configured": vault.is_set_up(), "level": level.name(), "enabled": vault.covers_index(), "unlocked": vault.is_open(),
         "remembered": app.remembering.is_kept.load(Ordering::Acquire), "remember_state": app.remembering.state(), "has_recovery": vault.has_recovery(),
-        "pending": pending, "repos": repos, "backblaze": crate::backblaze::sealing(app),
+        "pending": pending, "repos": repos, "backblaze": crate::backblaze::sealing(app), "drives_pending": crate::drives::unlike(app, is_wanted).len(),
         "files_pending": files, "set_aside": set_aside(app),
     })
 }
@@ -328,6 +329,12 @@ pub fn apply(app: &App, level: Level, say: Say) -> Result<(), String> {
                 }
             }
         }
+        // The lists of the drives hold names as the indexes do
+        match crate::drives::seal(app, &key.0, is_wanted) {
+            Ok((0, 0)) => {}
+            Ok((done, waiting)) => say(&format!("drives: {done} rewritten, {waiting} in use and done later")),
+            Err(e) => failed.push(format!("drives: {e}")),
+        }
         // Backblaze's data is only covered by the highest level
         match crate::backblaze::seal(app, &key, level == Level::Full) {
             Ok(0) => {}
@@ -366,6 +373,11 @@ pub fn catch_up_all(app: &App) {
     }
     for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia") {
         catch_up(app, repo);
+    }
+    if let Some(key) = app.own.vault.key().map(Key)
+        && let Err(e) = crate::drives::seal(app, &key.0, app.own.vault.covers_index())
+    {
+        tracing::error!("the lists of the drives don't stand as the encryption level asks: {e}");
     }
     // Backblaze's too, which only the highest level covers
     if let Some(key) = app.own.vault.key().map(Key).filter(|_| crate::backblaze::is_pending(app, app.own.vault.covers_files()))
@@ -524,6 +536,7 @@ pub async fn lock(app: Shared, _: Asked) -> Answer {
     ours(&app)?;
     app.own.vault.close();
     app.indexes.close_all();
+    app.drives.lists.close_all();
     app.backblaze.forget();
     changed(&app)
 }
@@ -655,6 +668,7 @@ fn plan(app: &App) -> Plan {
         }
     }
     let data = &app.own.data;
+    out.remove.extend(crate::drives::unlike(app, false).into_iter().map(|id| (crate::drives::folder(app, &id), "drives")));
     out.remove.extend(crate::backblaze::encrypted_folders(app).into_iter().map(|p| (p, "backblaze")));
     let caches = [data.clone(), data.join("cache")]
         .iter()
@@ -684,6 +698,7 @@ pub async fn preview_reset(app: Shared, _: Asked) -> Answer {
         json!({
             "configured": app.own.vault.is_set_up(), "bytes": remove.iter().filter_map(|i| i["bytes"].as_u64()).sum::<u64>(), "remove": remove, "trim": trim, "reindex": plan.reindex,
             "backblaze": plan.remove.iter().any(|(_, what)| *what == "backblaze"), "history_lost": lost, "aside_dir": app.shown_folder(&[]),
+            "drives": plan.remove.iter().filter(|(_, what)| *what == "drives").count(),
         })
     };
     sent(apart(work).await?)
@@ -694,6 +709,7 @@ fn start_over(app: &App, actor: &str, with_copy: bool) -> Value {
     app.own.vault.close();
     app.remembering.change(&app.own.vault, false);
     app.indexes.close_all();
+    app.drives.lists.close_all();
     app.backblaze.forget();
     if let Err(e) = choose(app, Level::Off) {
         tracing::error!("the encryption level couldn't be saved: {}", e.sentence());
@@ -757,6 +773,11 @@ pub async fn reset(app: Shared, asked: Asked) -> Answer {
         // A run has its key from the start, and would write an index nobody can open any more
         let _closed = app.passes.keep_out(None).ok_or_else(|| conflict("an index pass is running - start over after it finishes"))?;
         let _held = app.backblaze.hold().ok_or_else(|| conflict("Backblaze's data is being read - start over after it finishes"))?;
+        let _lists = crate::drives::folders(&app)
+            .into_iter()
+            .map(|id| crate::drives::keep_out(&app, &id))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| conflict("A drive is being read - start over after it finishes"))?;
         Ok::<_, Refusal>(start_over(&app, &actor, with_copy))
     };
     sent(apart(work).await??)

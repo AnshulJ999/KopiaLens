@@ -49,6 +49,14 @@ pub struct Lists {
 }
 
 impl Lists {
+    pub fn close_all(&self) {
+        held(&self.loaded).clear();
+    }
+
+    /// Keeps tables from going or changing while this value lives.
+    pub fn hold(&self) -> MutexGuard<'_, ()> {
+        held(&self.reading)
+    }
     /// Whether a drive may be looked at for changes again.
     pub fn may_freshen(&self, id: &str) -> bool {
         let mut looked = held(&self.looked);

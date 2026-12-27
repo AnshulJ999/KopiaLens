@@ -222,6 +222,9 @@ fn changes(app: &App, files: &Files, groups: &[String]) -> Value {
                     items.push(json!({"risky": false, "now": null, "backup": count, "id": "ui_state", "group": "settings", "kind": "file", "label": "Table layouts"}));
                 }
             }
+            "drives.json" if then.is_object() && now != then => {
+                items.push(json!({"risky": false, "now": null, "backup": null, "id": "drives", "group": "settings", "kind": "file", "label": "Drives in Excluded"}));
+            }
             "repos.json" if then.is_object() => repository_changes(&now, &then, &mut items),
             "users.json" => {
                 let is_same = current.as_deref().is_some_and(|c| with_secret_of(c, None) == with_secret_of(content, None));

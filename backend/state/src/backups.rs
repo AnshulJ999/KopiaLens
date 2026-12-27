@@ -35,7 +35,7 @@ pub struct Backups {
 
 pub fn group_of(name: &str) -> Option<&'static str> {
     match name {
-        "settings.json" | "ui_state.json" => Some("settings"),
+        "settings.json" | "ui_state.json" | "drives.json" => Some("settings"),
         "repos.json" => Some("repos"),
         "users.json" => Some("accounts"),
         "keystore.json" | "keystore-2.json" => Some("keys"),

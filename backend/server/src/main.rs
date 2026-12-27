@@ -587,6 +587,8 @@ fn routes() -> Router<Shared> {
         .route("/api/index/log", read(passes::log))
         .route("/api/index/backups", read(index_copies::list))
         .route("/api/index/backups/copy", write(index_copies::copy_now))
+        .route("/api/index/backups/look", read(index_copies::look))
+        .route("/api/index/backups/take-over", write(index_copies::take_over))
         .route("/api/onboarding/start-indexing", write(scheduler::index_new))
         .route("/api/index/notices", read(activity::list_notices))
         .route("/api/index/notices/{notice_id}/dismiss", write(activity::dismiss))

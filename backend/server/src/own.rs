@@ -41,6 +41,8 @@ pub struct Own {
     pub audit: Audit,
     /// Columns, widths, and sorting of every table.
     pub layouts: Document,
+    /// What somebody chose for the lists of the drives.
+    pub drives: Document,
     pub started: Started,
     /// Asked for once a new server's time for setting it up is over. It stands in the log.
     setup_code: String,
@@ -83,6 +85,7 @@ impl Own {
             approvals: Approvals::default(),
             audit: Audit::new(data, vault.clone()),
             layouts: Document::new(config.join("ui_state.json"), None, Value::is_object),
+            drives: Document::new(config.join("drives.json"), Some(backups.clone()), Value::is_object),
             setup_code: format!("{}-{}", &code[..4], &code[4..]),
             tag: OnceLock::new(),
             noting: Mutex::default(),

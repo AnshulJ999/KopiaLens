@@ -28,7 +28,7 @@ use crate::disk::{self, Place};
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::run::{self, Running};
-use crate::{Answer, App, Shared, backblaze, drive_lists, everything, sent};
+use crate::{Answer, App, Shared, backblaze, drive_lists, everything, index_copies, sent};
 
 /// Hours between two lists somebody can choose. 0: only when somebody starts one.
 const EVERY: [f64; 7] = [1.0, 6.0, 12.0, 24.0, 72.0, 168.0, 0.0];
@@ -43,7 +43,6 @@ const AGAIN: f64 = HOUR;
 const BESIDE_INDEX: f64 = 1800.0;
 /// Checks of restored folders that are remembered.
 const CHECKS: usize = 10;
-const LOCKED: &str = "The lists of the drives are encrypted. Unlock KopiaLens first.";
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
@@ -137,7 +136,6 @@ pub fn way_below<'a>(path: &'a str, folder: &str) -> Option<Vec<&'a str>> {
 
 #[derive(Default)]
 pub struct Drives {
-    choice: Mutex<Option<Arc<Choice>>>,
     /// How the last try went, by drive.
     results: Mutex<Option<Value>>,
     manifests: Mutex<HashMap<String, (SystemTime, Arc<Manifest>)>>,
@@ -203,10 +201,6 @@ impl Work {
     }
 }
 
-fn choice_file(app: &App) -> PathBuf {
-    app.own.data.join("drives.json")
-}
-
 fn results_file(app: &App) -> PathBuf {
     app.own.data.join("drives_state.json")
 }
@@ -217,36 +211,25 @@ pub fn folder(app: &App, id: &str) -> PathBuf {
 }
 
 pub fn choice(app: &App) -> Arc<Choice> {
-    let mut kept = held(&app.drives.choice);
-    if let Some(choice) = kept.as_ref() {
-        return choice.clone();
-    }
-    let read = app.own.vault.read_json(&choice_file(app)).and_then(|v| serde_json::from_value::<Choice>(v).ok());
-    let is_known = read.is_some() || !choice_file(app).is_file();
-    let choice = Arc::new(read.unwrap_or_default());
-    // An encrypted file can't be read before somebody gives the password
-    if is_known {
-        *kept = Some(choice.clone());
-    }
-    choice
+    Arc::new(serde_json::from_value(app.own.drives.read().as_ref().clone()).unwrap_or_default())
 }
 
 fn choose(app: &App, change: impl FnOnce(&mut Choice)) -> Result<(), Refusal> {
-    if app.own.vault.is_shut() {
-        return Err(Refusal::Said(StatusCode::LOCKED, LOCKED.into()));
-    }
-    let mut new = choice(app).as_ref().clone();
-    change(&mut new);
-    if !app.own.vault.write_json(&choice_file(app), &json!(new)) {
-        return Err(Refusal::failed("The choice couldn't be saved."));
-    }
-    *held(&app.drives.choice) = Some(Arc::new(new));
+    let saved = app.own.drives.change(|file| {
+        let mut new: Choice = serde_json::from_value(std::mem::take(file)).unwrap_or_default();
+        change(&mut new);
+        *file = json!(new);
+        Ok::<_, kopialens_state::Error>(())
+    });
+    saved.map_err(|e| Refusal::failed(e.to_string()))?;
     app.excluded.forget();
     Ok(())
 }
 
 fn results(app: &App) -> Value {
-    held(&app.drives.results).get_or_insert_with(|| app.own.vault.read_json(&results_file(app)).filter(Value::is_object).unwrap_or_else(|| json!({}))).clone()
+    let read = || app.own.vault.read_json(&results_file(app)).filter(Value::is_object).unwrap_or_else(|| json!({}));
+    // What can't be read before somebody gives the password isn't taken for nothing
+    if app.own.vault.is_shut() { read() } else { held(&app.drives.results).get_or_insert_with(read).clone() }
 }
 
 fn note(app: &App, id: &str, result: Value) {
@@ -281,6 +264,62 @@ pub fn key(app: &App, id: &str) -> Result<Option<Key>, Refusal> {
         None if is_needed => Err(Refusal::Index(kopialens_index::Error::Locked)),
         _ => Ok(None),
     }
+}
+
+// ---- encryption
+
+/// Every drive that has a record here.
+pub fn folders(app: &App) -> Vec<String> {
+    let all = std::fs::read_dir(app.own.data.join("drives")).into_iter().flatten().flatten();
+    all.filter(|e| e.path().join("manifest.json").is_file()).filter_map(|e| e.file_name().into_string().ok()).collect()
+}
+
+/// The drives whose records stand otherwise than wanted.
+pub fn unlike(app: &App, encrypted: bool) -> Vec<String> {
+    folders(app).into_iter().filter(|id| manifest(app, id).is_some_and(|m| m.encrypted != encrypted)).collect()
+}
+
+/// Keeps every process away from a drive's record while this value lives.
+pub struct KeptOut<'a>(&'a App, String);
+
+impl Drop for KeptOut<'_> {
+    fn drop(&mut self) {
+        let (busy, freed) = &self.0.drives.busy;
+        held(busy).retain(|b| b.0 != self.1);
+        freed.notify_all();
+    }
+}
+
+/// `None`: something is on for this drive.
+pub fn keep_out<'a>(app: &'a App, id: &str) -> Option<KeptOut<'a>> {
+    let mut busy = held(&app.drives.busy.0);
+    if busy.iter().any(|b| b.0 == id) {
+        return None;
+    }
+    busy.extend([What::List, What::Take, What::Read, What::Check].map(|what| (id.to_owned(), what)));
+    Some(KeptOut(app, id.to_owned()))
+}
+
+/// Writes the records anew that stand otherwise than wanted: how many were, and how many are in use and come later.
+pub fn seal(app: &App, key: &[u8; 32], encrypted: bool) -> Result<(usize, usize), String> {
+    let (mut done, mut waiting) = (0, 0);
+    for id in unlike(app, encrypted) {
+        let Some(_alone) = keep_out(app, &id) else {
+            waiting += 1;
+            continue;
+        };
+        let _turn = app.drives.lists.hold();
+        let sealed = Record::open(&folder(app, &id), Some(Key(*key))).and_then(|r| {
+            let mut record = r.ok_or(kopialens_index::Error::NoIndex)?;
+            record.reseal(&Key(*key), encrypted)?;
+            record.tidy();
+            Ok(())
+        });
+        sealed.map_err(|e| format!("{id}: {e}"))?;
+        drive_lists::forget(app, &id);
+        done += 1;
+    }
+    Ok((done, waiting))
 }
 
 // ---- work
@@ -320,6 +359,12 @@ fn submit(app: &App, drive: &str, what: What, job: Job, then: impl FnOnce(&Share
         } else {
             json!({"stopped": true})
         };
+        // The level can have changed while it was on
+        if let Some(key) = app.own.vault.key().filter(|_| work.what != What::Check)
+            && let Err(e) = seal(&app, &key, app.own.vault.covers_index())
+        {
+            tracing::error!("the lists of the drives don't stand as the encryption level asks: {e}");
+        }
         then(&app, &end);
         let mut now = held(&work.now);
         now.state = match () {
@@ -535,6 +580,7 @@ fn next(app: &App, choice: &Choice, id: &str) -> Option<f64> {
 /// Makes the lists that are due. Called once a minute.
 pub fn tick(app: &Shared) {
     drive_lists::rest(app);
+    index_copies::tick(app);
     let choice = choice(app);
     if app.is_demo || choice.set_up.is_none() || app.own.vault.is_shut() {
         return;

@@ -112,6 +112,9 @@ impl Keep {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Manifest {
     pub format: u32,
+    /// Made up when the record began, so that a copy of it is told from one of another record for the same drive.
+    #[serde(default)]
+    origin: String,
     /// Grows with every change.
     pub generation: u64,
     pub encrypted: bool,
@@ -143,6 +146,68 @@ pub struct Manifest {
     rows: usize,
     changed_rows: usize,
     pub bytes: u64,
+}
+
+impl Manifest {
+    fn read(folder: &Path) -> Result<Option<Manifest>> {
+        let path = folder.join(MANIFEST);
+        match std::fs::read(&path) {
+            Ok(text) => Ok(Some(serde_json::from_slice(&text)?)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Error::file(&path, e)),
+        }
+    }
+
+    fn trees(&self) -> Vec<u64> {
+        std::iter::once(self.list).chain(self.changes.iter().copied()).chain(self.past).collect()
+    }
+}
+
+/// What copying a record to another folder came to.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Copied {
+    pub files: usize,
+    pub new_files: usize,
+    pub bytes: u64,
+}
+
+/// Brings the copy of a record in another folder up to date. No key is needed, and only files that aren't there yet are
+/// written.
+pub fn copy_record(from: &Path, to: &Path) -> Result<Copied> {
+    let manifest = Manifest::read(from)?.ok_or(Error::NoIndex)?;
+    let before = Manifest::read(to).ok().flatten();
+    let is_same = before.is_some_and(|b| b.origin == manifest.origin && b.encrypted == manifest.encrypted);
+    let mut files: Vec<PathBuf> = manifest.trees().iter().flat_map(|t| TABLES.map(|table| Path::new(TREES).join(t.to_string()).join(format!("{table}.parquet")))).collect();
+    files.extend(manifest.sums.map(|n| Path::new(SUMS).join(format!("{n}.parquet"))));
+    let hashes = Path::new("hashes");
+    let of_hashes = std::fs::read_dir(from.join(hashes)).into_iter().flatten().flatten().map(|e| hashes.join(e.file_name()));
+    files.extend(of_hashes.filter(|f| f.extension().is_some_and(|e| e == "parquet")));
+    let mut out = Copied::default();
+    for file in &files {
+        let (from, there) = (from.join(file), to.join(file));
+        let size = std::fs::metadata(&from).map_err(|e| Error::file(&from, e))?.len();
+        (out.files, out.bytes) = (out.files + 1, out.bytes + size);
+        // Fingerprints are written anew under the same number when their encryption changes, but then it isn't the same
+        if is_same && std::fs::metadata(&there).is_ok_and(|m| m.len() == size) {
+            continue;
+        }
+        let part = there.with_extension("part");
+        let done = std::fs::create_dir_all(there.parent().unwrap_or(to)).and_then(|()| std::fs::copy(&from, &part)).and_then(|_| std::fs::rename(&part, &there));
+        done.map_err(|e| Error::file(&there, e))?;
+        out.new_files += 1;
+    }
+    kopialens_index::versions::write(&to.join(MANIFEST), &serde_json::to_vec_pretty(&manifest)?)?;
+    let wanted: HashSet<PathBuf> = files.iter().map(|f| to.join(f)).collect();
+    let trees = std::fs::read_dir(to.join(TREES)).into_iter().flatten().flatten().map(|e| e.path());
+    for folder in trees.chain([to.join(SUMS), to.join(hashes)]) {
+        let old = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|e| e.path());
+        for file in old.filter(|f| f.extension().is_some_and(|e| e == "parquet" || e == "part") && !wanted.contains(f)) {
+            let _ = std::fs::remove_file(file);
+        }
+        // Only an empty one goes
+        let _ = std::fs::remove_dir(&folder);
+    }
+    Ok(out)
 }
 
 /// Says of each folder of a list whether its earlier files are to go, and what the topmost of these folders hold.
@@ -207,8 +272,10 @@ impl Record {
 
     /// A record of a drive that has none. Nothing is written before its first list.
     pub fn new(folder: &Path, volume: String, top: String, separator: char, fold: bool, key: Option<Key>) -> Record {
+        let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         let manifest = Manifest {
             format: FORMAT,
+            origin: blake3::hash(format!("{start} {} {volume}", std::process::id()).as_bytes()).to_hex()[..16].to_owned(),
             generation: 0,
             encrypted: key.is_some(),
             volume,
@@ -382,13 +449,8 @@ impl Record {
         }
 
         (next.mark, next.fresh) = (mark, at);
-        next.bytes =
-            self.trees(&next).iter().map(|t| size_of(&self.tree(*t))).sum::<u64>() + next.sums.and_then(|n| std::fs::metadata(self.sums_file(n)).ok()).map_or(0, |m| m.len());
+        next.bytes = next.trees().iter().map(|t| size_of(&self.tree(*t))).sum::<u64>() + next.sums.and_then(|n| std::fs::metadata(self.sums_file(n)).ok()).map_or(0, |m| m.len());
         self.publish(next)
-    }
-
-    fn trees(&self, manifest: &Manifest) -> Vec<u64> {
-        std::iter::once(manifest.list).chain(manifest.changes.iter().copied()).chain(manifest.past).collect()
     }
 
     fn publish(&mut self, manifest: Manifest) -> Result<()> {
@@ -407,7 +469,7 @@ impl Record {
 
     /// Removes the trees the manifest doesn't name. Only for when nobody reads an older list any more.
     pub fn tidy(&self) {
-        let named: HashSet<String> = self.trees(&self.manifest).iter().map(u64::to_string).collect();
+        let named: HashSet<String> = self.manifest.trees().iter().map(u64::to_string).collect();
         for old in std::fs::read_dir(self.folder.join(TREES)).into_iter().flatten().flatten() {
             if !named.contains(old.file_name().to_string_lossy().as_ref()) {
                 for table in TABLES {

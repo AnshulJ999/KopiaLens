@@ -80,6 +80,7 @@ pub const WRITES: &[(&str, &str, Rule)] = &[
     ("POST", "/api/engine/pause", Rule::Person),
     ("POST", "/api/engine/source-pause", Rule::Person),
     ("POST", "/api/index/backups/copy", Rule::App),
+    ("POST", "/api/index/backups/take-over", Rule::Person),
     ("POST", "/api/index/build", Rule::App),
     ("POST", "/api/index/build-all", Rule::App),
     ("POST", "/api/index/notices/{notice_id}/dismiss", Rule::App),
