@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
-import type { ServedSettings, Settings } from "@/api/schema.gen";
+import type { ServedSettings, Settings } from "@/api/shapes";
 import { appQuery } from "@/data/app";
 import { appKey } from "@/data/areas";
 import { queryClient } from "@/data/client";

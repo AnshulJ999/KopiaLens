@@ -83,7 +83,7 @@ async function addOnce<B extends object>(send: (body: B) => Promise<Added>, body
   }
 }
 export const attach = (body: Body<"/api/setup/attach", "post">) => addOnce((b) => api.post("/api/setup/attach", b as typeof body), body as object as Record<string, unknown>);
-export const connect = (how: "connect" | "create", body: Record<string, unknown>) => addOnce((b: Record<string, unknown>) => api.post(`/api/setup/${how}` as "/api/setup/connect", b as Body<"/api/setup/connect", "post">), body);
+export const connect = (how: "connect" | "create", body: Record<string, unknown>) => addOnce((b: Record<string, unknown>) => api.post(`/api/setup/${how}` as "/api/setup/connect", b as object as Body<"/api/setup/connect", "post">), body);
 
 export const saveRepo = (repo: string, change: { name?: string; short_name?: string; counts_as_backup?: boolean }): Promise<void> =>
   api.patch("/api/setup/repos/{repo}", change, { path: { repo } }).then(reloadRepos);

@@ -20,7 +20,7 @@ Add `?lang=stretched` in development to see every text a third longer, the way a
 
 | Folder | Holds |
 |---|---|
-| `src/api` | the one way to make a request; `schema.gen.ts` has the backend's types |
+| `src/api` | the one way to make a request; `routes.ts` has every route of the server, `shapes.ts` what they take and answer. Both are written by hand, and `python packaging/api_routes.py` compares them with the server |
 | `src/data` | the kept answers: their keys (`areas.ts`) and what makes them out of date (`stale.ts`) |
 | `src/address` | which repository and tab is open, and the browser's address |
 | `src/state` | saving preferences |

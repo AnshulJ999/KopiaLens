@@ -68,10 +68,10 @@ export const planQuery = (ask: Ask, preview: boolean) => queryOptions({
 export const wholePlan = (ask: Ask) => api.post("/api/restore/plan", { ...ask, items: [...ask.items], options: { ...ask.options }, preview: true, paths_shown: 1_000_000 });
 
 export const startCheck = async (ask: Ask) => (await api.post("/api/restore/check", { ...ask, items: [...ask.items], options: { ...ask.options }, preview: true })).check_id;
-export const stopCheck = (id: string) => api.post("/api/restore/check/{check_id}/stop", undefined, { path: { check_id: id } }).catch(() => { /* it may have finished by itself */ });
+export const stopCheck = (id: string) => api.post("/api/restore/check/{id}/stop", undefined, { path: { id } }).catch(() => { /* it may have finished by itself */ });
 export const checkQuery = (id: string) => queryOptions({
   queryKey: appKey("restore-check", id),
-  queryFn: ({ signal }) => api.get("/api/restore/check/{check_id}", { path: { check_id: id }, signal }),
+  queryFn: ({ signal }) => api.get("/api/restore/check/{id}", { path: { id }, signal }),
   enabled: id !== "",
   staleTime: 0,
   refetchInterval: ({ state }) => (state.data && state.data.state !== "running" ? false : 1000),
