@@ -2030,6 +2030,7 @@ dependencies = [
  "known-folders",
  "kopialens-backblaze",
  "kopialens-cli",
+ "kopialens-disk",
  "kopialens-index",
  "kopialens-state",
  "libc",

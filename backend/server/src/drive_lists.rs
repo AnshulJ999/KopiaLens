@@ -1,0 +1,691 @@
+//! What the lists of drives say: each file beside the backups, a drive as it was at an earlier time, and what changed
+//! between two of them.
+//!
+//! A list is loaded when somebody asks for it and let go a few minutes later, as the indexes are.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
+
+use kopialens_disk::compare::{Compared, Covered, Layer, STATES, Side, State, Sums, compare};
+use kopialens_disk::history::{FOLDER_ROW, STILL, between};
+use kopialens_disk::list::{ELSEWHERE, IN_CLOUD, List, UNREADABLE};
+use kopialens_disk::record::{AsOf, Manifest, Record};
+use kopialens_index::Error;
+use kopialens_index::ignore::Rule;
+use kopialens_index::index::Index;
+use kopialens_index::scope::Scope;
+use kopialens_index::source::separator_of;
+use rayon::prelude::*;
+use serde_json::{Map, Value, json};
+
+use crate::asked::Asked;
+use crate::help::apart;
+use crate::layers::{Book, IgnoreFile, Known};
+use crate::policy::{self, Defined, texts};
+use crate::refusal::Refusal;
+use crate::repos::Repo;
+use crate::{Answer, App, Shared, disk, drives, excluded, policies, sent};
+
+/// How long a list stays in memory after the last question.
+const IDLE: Duration = Duration::from_secs(180);
+/// How long opening a page leaves a list alone after the last look for changes.
+const LOOKED: Duration = Duration::from_secs(300);
+/// Entries of one folder in an answer.
+const MOST: usize = 20_000;
+
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Default)]
+pub struct Lists {
+    loaded: Mutex<HashMap<String, Arc<Loaded>>>,
+    /// One load at a time, and no tables go while somebody reads them.
+    reading: Mutex<()>,
+    looked: Mutex<HashMap<String, Instant>>,
+}
+
+impl Lists {
+    /// Whether a drive may be looked at for changes again.
+    pub fn may_freshen(&self, id: &str) -> bool {
+        let mut looked = held(&self.looked);
+        let may = looked.get(id).is_none_or(|t| t.elapsed() > LOOKED);
+        if may {
+            looked.insert(id.to_owned(), Instant::now());
+        }
+        may
+    }
+}
+
+/// What a comparison was made from: each repository, the number of its index, and where its policies and ignore files
+/// stand in memory.
+type Stamp = Vec<(String, u64, usize, usize)>;
+/// Something that was worked out, and for what.
+type Kept<K, T> = Mutex<Option<(K, Arc<T>)>>;
+/// A drive with a list, and the names that lead from its top to a path.
+type Within<'a> = (Arc<Loaded>, Vec<&'a str>);
+
+/// A drive's newest list in memory, and what was worked out from it.
+pub struct Loaded {
+    pub id: String,
+    pub manifest: Arc<Manifest>,
+    pub list: List,
+    pub top: String,
+    /// The path and the computer it is backed up as, when that isn't this one.
+    elsewhere: Option<(String, String)>,
+    used: Mutex<Instant>,
+    compared: Kept<Stamp, Comparison>,
+    past: Kept<u32, AsOf>,
+    between: Kept<(u32, u32), List>,
+}
+
+/// Every file of a list beside the backups.
+pub struct Comparison {
+    states: Compared,
+    rules: Vec<String>,
+    /// Repositories that couldn't be asked.
+    pub without: Vec<Value>,
+    /// The backed-up folders, for telling why a file was missed.
+    covered: Vec<Limits>,
+    _held: Vec<(Arc<Defined>, Arc<Vec<IgnoreFile>>)>,
+}
+
+/// What a source's policy leaves out besides its rules.
+struct Limits {
+    folder: u32,
+    largest: Option<u64>,
+    skips_caches: bool,
+}
+
+/// The list of a drive as it is now. `None`: it has none.
+pub fn get(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
+    let Some(manifest) = drives::manifest(app, id) else { return Ok(None) };
+    let known = |lists: &Lists| held(&lists.loaded).get(id).filter(|l| l.manifest.generation == manifest.generation).cloned();
+    if let Some(loaded) = known(&app.drives.lists) {
+        *held(&loaded.used) = Instant::now();
+        return Ok(Some(loaded));
+    }
+    let _turn = held(&app.drives.lists.reading);
+    if let Some(loaded) = known(&app.drives.lists) {
+        return Ok(Some(loaded));
+    }
+    let start = Instant::now();
+    let record = Record::open(&drives::folder(app, id), drives::key(app, id)?)?.ok_or(Error::NoIndex)?;
+    let list = record.list()?;
+    let top = drives::choice(app).drive(id).map_or_else(|| record.manifest.top.clone(), |d| d.path.clone());
+    tracing::info!("loaded the list of drive {id} in {} ms, {} files, {} MB", start.elapsed().as_millis(), list.files(), list.bytes() / 1_000_000);
+    let loaded = Arc::new(Loaded {
+        id: id.to_owned(),
+        manifest: Arc::new(record.manifest),
+        list,
+        elsewhere: disk::backed_up_as(app, &top),
+        top,
+        used: Mutex::new(Instant::now()),
+        compared: Mutex::default(),
+        past: Mutex::default(),
+        between: Mutex::default(),
+    });
+    held(&app.drives.lists.loaded).insert(id.to_owned(), loaded.clone());
+    crate::memory::hand_back();
+    Ok(Some(loaded))
+}
+
+/// A new list is there: tables that only the one before needed go.
+pub fn is_new(app: &App, id: &str) {
+    app.excluded.forget();
+    let _turn = held(&app.drives.lists.reading);
+    held(&app.drives.lists.loaded).remove(id);
+    let record = drives::key(app, id).ok().and_then(|key| Record::open(&drives::folder(app, id), key).ok().flatten());
+    if let Some(record) = record {
+        record.tidy();
+        if let Some(s) = record.manifest.snapshots.last().filter(|s| s.is_doubted) {
+            let before = record.manifest.snapshots.iter().rev().find(|b| !b.is_doubted).map_or(0, |b| b.files);
+            tracing::warn!("drive {id} has {} files, and had {before} before: its earlier lists stay", s.files);
+        }
+    }
+}
+
+pub fn has_new_prints(_app: &App, _id: &str) {}
+
+/// Lets go of lists nobody has asked for a while.
+pub fn rest(app: &App) {
+    let mut loaded = held(&app.drives.lists.loaded);
+    let before = loaded.len();
+    loaded.retain(|_, l| held(&l.used).elapsed() < IDLE);
+    if loaded.len() < before {
+        drop(loaded);
+        crate::memory::hand_back();
+    }
+}
+
+/// The drive with a list that a path is on, and the names below its top.
+fn of_path<'a>(app: &App, path: &'a str) -> Result<Option<Within<'a>>, Refusal> {
+    let choice = drives::choice(app);
+    let of = choice.drives.iter().filter(|d| d.on).filter_map(|d| Some((d, drives::way_below(path, &d.path)?)));
+    let Some((drive, way)) = of.max_by_key(|(d, _)| d.path.len()) else { return Ok(None) };
+    Ok(get(app, &drive.id)?.map(|l| (l, way)))
+}
+
+impl Loaded {
+    fn fold(&self) -> bool {
+        self.manifest.fold
+    }
+
+    /// The top as the backups name it.
+    fn in_backups(&self) -> (&str, Option<&str>) {
+        self.elsewhere.as_ref().map_or((self.top.as_str(), None), |(path, computer)| (path.as_str(), Some(computer.as_str())))
+    }
+
+    /// When the list first saw a file, in seconds since 1970. 0 for the first list: it saw all of them at once.
+    fn first_seen(&self) -> impl Fn(usize) -> i64 + Sync + '_ {
+        let (m, list) = (&self.manifest, &self.list);
+        // The time of the snapshot, or of the next one that is still there
+        let times: Vec<i64> = (0..m.last + 2).map(|n| m.snapshots.iter().find(|s| s.number >= n).map_or(m.fresh, |s| s.at)).collect();
+        move |file| {
+            let from = if list.from.is_empty() { 1 } else { list.from.get(file) as usize };
+            if from <= 1 { 0 } else { times.get(from).copied().unwrap_or(0) }
+        }
+    }
+}
+
+// ---- beside the backups
+
+/// One repository, ready to be compared.
+struct Beside {
+    repo: Repo,
+    index: Arc<Index>,
+    book: Book,
+    computer: String,
+}
+
+pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
+    let me = app.me().ok_or(Refusal::NotOurs)?;
+    let (top, computer) = l.in_backups();
+    let (repos, mut without) = excluded::with_index(app);
+    let mut all = vec![];
+    for repo in repos {
+        // One that can't be asked is named, and the others still count
+        let mut lacks = |part: &str, why: &Refusal| without.push(json!({"repo": repo.id, "name": repo.record["name"], "part": part, "why": why.sentence()}));
+        let index = match app.wait(app.indexes.get(&repo.id)) {
+            Ok(index) => index,
+            Err(e @ Refusal::Index(Error::Locked)) => return Err(e),
+            Err(e) => {
+                lacks("index", &e);
+                continue;
+            }
+        };
+        let book = app.wait(policies::book(&me, &repo)).unwrap_or_else(|e| {
+            lacks("rules", &e);
+            Book::new(Arc::default(), &[], Arc::default(), HashMap::new())
+        });
+        let computer = excluded::of_computer(app, &repo, computer);
+        all.push(Beside { repo, index, book, computer });
+    }
+    app.wait(async { app.indexes.asked() });
+    let stamp: Stamp = all.iter().map(|b| (b.repo.id.clone(), b.index.manifest.generation, Arc::as_ptr(&b.book.defined) as usize, Arc::as_ptr(&b.book.files) as usize)).collect();
+    let mut kept = held(&l.compared);
+    if let Some((_, known)) = kept.as_ref().filter(|(of, _)| *of == stamp) {
+        return Ok(known.clone());
+    }
+    let start = Instant::now();
+    let mut rules = Rules::default();
+    let mut limits = vec![];
+    let sides: Vec<Side> = all.iter().map(|b| side(l, b, top, &mut rules, &mut limits)).collect();
+    let mut states = compare(&l.list, &rules.read, &sides, &l.first_seen());
+    for folder in kopialens_disk::groups::repositories(&l.list) {
+        states.mark_repository(l.list.files_below(folder));
+    }
+    tracing::info!("compared drive {} with {} repositories in {} ms", l.id, all.len(), start.elapsed().as_millis());
+    let new = Arc::new(Comparison { states, rules: rules.written, without, covered: limits, _held: all.iter().map(|b| (b.book.defined.clone(), b.book.files.clone())).collect() });
+    *kept = Some((stamp, new.clone()));
+    Ok(new)
+}
+
+/// All rules of all repositories, each text once.
+#[derive(Default)]
+struct Rules {
+    numbers: HashMap<String, Option<u32>>,
+    read: Vec<Arc<Rule>>,
+    written: Vec<String>,
+}
+
+impl Rules {
+    /// `None`: kopia wouldn't take it.
+    fn number(&mut self, text: &str) -> Option<u32> {
+        if let Some(known) = self.numbers.get(text) {
+            return *known;
+        }
+        let number = Rule::new(text).ok().map(|rule| {
+            self.read.push(Arc::new(rule));
+            self.written.push(text.to_owned());
+            self.read.len() as u32 - 1
+        });
+        self.numbers.insert(text.to_owned(), number);
+        number
+    }
+
+    fn all(&mut self, texts: &[String]) -> Vec<u32> {
+        texts.iter().filter_map(|t| self.number(t)).collect()
+    }
+}
+
+fn side<'a>(l: &Loaded, b: &'a Beside, top: &str, rules: &mut Rules, limits: &mut Vec<Limits>) -> Side<'a> {
+    let (index, list) = (b.index.as_ref(), &l.list);
+    let is_ours = |host: &str| b.computer.is_empty() || host == b.computer;
+    let (known, mut covered) = (Known::default(), vec![]);
+    let view = b.book.view(&known);
+    for (s, source) in index.sources.iter().enumerate().filter(|(_, s)| is_ours(&s.host)) {
+        let Some(newest) = index.snapshots.of(s).next().map(|i| index.snapshots.start[i].div_euclid(1_000_000)) else { continue };
+        // The backup begins on this drive, or the drive is shown inside of what is backed up
+        let (folder, above) = match (drives::way_below(&source.root, top), drives::way_below(top, &source.root)) {
+            (Some(way), _) => match list.find(way, l.fold()) {
+                Some(folder) => (folder, vec![]),
+                None => continue,
+            },
+            (None, Some(above)) => (0, above),
+            _ => continue,
+        };
+        let above = above.join("/");
+        let mut layers = vec![];
+        for (below, texts) in view.lists_in(source) {
+            let rules = rules.all(texts);
+            let from = if below.is_empty() { 0 } else { below.chars().count() + 1 };
+            if below.is_empty() || above == below || above.strip_prefix(below.as_str()).is_some_and(|rest| rest.starts_with('/')) {
+                layers.push(Layer { folder, from, rules });
+                continue;
+            }
+            let inside = if above.is_empty() { Some(below.as_str()) } else { below.strip_prefix(above.as_str()).and_then(|rest| rest.strip_prefix('/')) };
+            let way: Option<Vec<&str>> = inside.map(|i| list.way(folder).into_iter().chain(i.split('/')).collect());
+            if let Some(at) = way.and_then(|way| list.find(way, l.fold())) {
+                layers.push(Layer { folder: at, from, rules });
+            }
+        }
+        let out = (!above.is_empty()).then(|| view.rule_against(source, &above)).flatten().and_then(|r| rules.number(r));
+        let way = above.split('/').filter(|n| !n.is_empty()).flat_map(|n| std::iter::once('/').chain(n.chars())).collect();
+        let policy = policy::applied(&b.book.defined, &source.key, None).policy;
+        let largest = policy["files"]["maxFileSize"].as_u64().filter(|m| *m > 0);
+        limits.push(Limits { folder, largest, skips_caches: policy["files"]["ignoreCacheDirs"] != false && !texts(&policy, "files.ignore").iter().any(|r| r == "!CACHEDIR.TAG") });
+        covered.push(Covered { folder, way, out, newest, layers });
+    }
+    Side { index, tops: Scope::folder(index, top).areas.iter().map(|a| a.folders.start).collect(), counts: index.sources.iter().map(|s| is_ours(&s.host)).collect(), covered }
+}
+
+const NAMES: [&str; STATES.len()] = ["backed", "changed", "new", "left_out", "missed", "nowhere", "repository"];
+
+fn name_of(state: State) -> &'static str {
+    NAMES[state as usize]
+}
+
+/// Files and bytes by state, only those there are.
+fn by_state(sums: &Sums) -> Value {
+    let all: Map<String, Value> = NAMES.iter().zip(sums).filter(|(_, s)| s.files > 0).map(|(n, s)| ((*n).to_owned(), json!([s.files, s.bytes]))).collect();
+    Value::Object(all)
+}
+
+/// Files and bytes that are in a backup, and those that should be in one and aren't.
+fn told_apart(sums: &Sums) -> ((u64, u64), (u64, u64)) {
+    let of = |some: &[State]| some.iter().fold((0, 0), |a, s| (a.0 + sums[*s as usize].files, a.1 + sums[*s as usize].bytes));
+    (of(&[State::BackedUp, State::Changed]), of(&[State::New, State::LeftOut, State::Missed, State::Nowhere]))
+}
+
+fn status_of(sums: &Sums) -> &'static str {
+    let files = |s: State| sums[s as usize].files;
+    let (backed, missing) = told_apart(sums);
+    match () {
+        () if sums.iter().all(|s| s.files == 0) => "empty",
+        () if backed.0 + missing.0 == 0 => "repository",
+        () if missing.0 == 0 => "backed",
+        // What came after the last backup is on its way into the next one
+        () if missing.0 == files(State::New) => {
+            if backed.0 > 0 {
+                "backed"
+            } else {
+                "new"
+            }
+        }
+        () if backed.0 == 0 => "excluded",
+        () => "partial",
+    }
+}
+
+fn share(missing: u64, all: u64) -> f64 {
+    if all == 0 { 0.0 } else { (missing as f64 / all as f64 * 1000.0).round() / 10.0 }
+}
+
+fn shown_time(seconds: i64) -> String {
+    let time = if seconds < 0 {
+        SystemTime::UNIX_EPOCH.checked_sub(Duration::from_secs(seconds.unsigned_abs()))
+    } else {
+        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds as u64))
+    };
+    time.map(disk::shown_time).unwrap_or_default()
+}
+
+impl Loaded {
+    /// Why a file that no rule leaves out isn't in the backup, where a policy tells.
+    fn limit(&self, c: &Comparison, folder: u32, size: u64) -> Option<&'static str> {
+        let over = c.covered.iter().filter(|l| l.folder <= folder && folder < self.list.folders.end[l.folder as usize]);
+        let has_mark = || {
+            let mark = self.list.names.find("CACHEDIR.TAG");
+            let mut at = folder;
+            loop {
+                if mark.is_some_and(|m| self.list.name[self.list.files_in(at)].binary_search(&m).is_ok()) {
+                    return true;
+                }
+                match self.list.folders.parent[at as usize] {
+                    kopialens_index::column::NONE => return false,
+                    up => at = up,
+                }
+            }
+        };
+        let mut why = None;
+        for l in over {
+            if l.largest.is_some_and(|most| size > most) {
+                why = Some("too_large");
+            } else if l.skips_caches && has_mark() {
+                why = Some("cache");
+            }
+        }
+        why
+    }
+
+    fn row(&self, c: &Comparison, name: &str, files: Range<usize>, folder: Option<u32>, at: u32) -> Value {
+        let list = &self.list;
+        let sums = c.states.sums(list, files.clone());
+        let (backed, missing) = told_apart(&sums);
+        let all = sums.iter().fold((0, 0), |a, s| (a.0 + s.files, a.1 + s.bytes));
+        let mut out = json!({
+            "name": name, "is_dir": folder.is_some(), "disk_bytes": all.1, "total_size": all.1, "total_files": all.0, "backed_bytes": backed.1, "backed_files": backed.0,
+            "excluded_bytes": missing.1, "excluded_files": missing.0, "pct_excluded": share(missing.1, all.1), "states": by_state(&sums), "last_backed": "", "repo": "", "bz_backed_bytes": 0, "bz_backed_files": 0,
+        });
+        match folder {
+            Some(f) => {
+                out["status"] = json!(match list.folders.state[f as usize] {
+                    ELSEWHERE => "other_disk",
+                    UNREADABLE => "unreadable",
+                    IN_CLOUD => "in_cloud",
+                    _ => status_of(&sums),
+                });
+                out["mtime"] = json!(shown_time(list.folders.changed.get(f as usize)));
+            }
+            None => {
+                let file = files.start;
+                let state = c.states.state(file);
+                out["status"] = json!(match state {
+                    State::BackedUp => "backed",
+                    State::LeftOut | State::Nowhere => "excluded",
+                    other => name_of(other),
+                });
+                out["state"] = json!(name_of(state));
+                out["mtime"] = json!(shown_time(list.changed.get(file)));
+                out["rule"] = json!(c.states.rule(file).map(|r| &c.rules[r as usize]));
+                if state == State::Missed {
+                    out["limit"] = json!(self.limit(c, at, list.size.get(file)));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// What Excluded shows of a folder that lies on a drive with a list. `None`: it doesn't.
+pub fn excluded(app: &App, folder: &str) -> Result<Option<Value>, Refusal> {
+    let Some((l, way)) = of_path(app, folder)? else { return Ok(None) };
+    drives::freshen(app, &l.id);
+    let list = &l.list;
+    let base = json!({
+        "folder": folder, "counting": 0, "not_counted": 0, "counted_at": l.manifest.fresh, "not_indexed": false, "scans": [], "drive": l.id,
+        "backed_up_as": disk::backed_up_as(app, folder).map(|(path, computer)| json!({"path": path, "computer": computer})),
+    });
+    let with = |more: Value| {
+        let mut out = base.clone();
+        more.as_object().into_iter().flatten().for_each(|(k, v)| out[k] = v.clone());
+        out
+    };
+    let Some(at) = list.find(way, l.fold()) else {
+        return Ok(Some(with(
+            json!({"items": [], "count": 0, "total_excluded": 0, "total_backed": 0, "notes": {"unreadable": [], "other_fs": []}, "states": {}, "without": [], "gone": true}),
+        )));
+    };
+    let c = compared(app, &l)?;
+    let mut items: Vec<Value> = list.subfolders(at).map(|f| l.row(&c, list.folder_name(f), list.files_below(f), Some(f), at)).collect();
+    items.extend(list.files_in(at).map(|f| l.row(&c, list.names.get(list.name[f]), f..f + 1, None, at)));
+    items.sort_by_cached_key(|i| (i["is_dir"] != true, std::cmp::Reverse(i["excluded_bytes"].as_u64()), i["name"].as_str().unwrap_or_default().to_lowercase()));
+    let count = items.len();
+    items.truncate(MOST);
+
+    // Which repositories hold it, and since when, stands in the indexes
+    let elsewhere = disk::backed_up_as(app, folder);
+    let (path, computer) = elsewhere.as_ref().map_or((folder, None), |(path, computer)| (path.as_str(), Some(computer.as_str())));
+    let backed = excluded::beside(app, path, computer, elsewhere.is_none())?;
+    let is_folded = separator_of(path) == '\\';
+    for item in &mut items {
+        let name = item["name"].as_str().unwrap_or_default();
+        if let Some(b) = backed.get(&if is_folded { name.to_lowercase() } else { name.to_owned() }) {
+            b.tell(item);
+        }
+    }
+    let sums = c.states.sums(list, list.files_below(at));
+    let (backed, missing) = told_apart(&sums);
+    let f = &list.folders;
+    let below = at as usize..f.end[at as usize] as usize;
+    let shown = |state: u8| -> Vec<String> {
+        let some = below.clone().filter(|i| f.state[*i] == state).take(50);
+        some.map(|i| Path::new(&l.top).join(list.way(i as u32).join(&l.manifest.separator.to_string())).display().to_string()).collect()
+    };
+    Ok(Some(with(json!({
+        "items": items, "count": count, "total_excluded": missing.1, "total_backed": backed.1, "states": by_state(&sums), "without": c.without, "gone": false,
+        "notes": {"unreadable": shown(UNREADABLE), "other_fs": shown(ELSEWHERE)},
+    }))))
+}
+
+/// The same for a whole drive, without its folders. `None`: it has no list.
+pub fn whole(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
+    let Some(l) = get(app, id)? else { return Ok(None) };
+    let c = compared(app, &l)?;
+    let sums = c.states.sums(&l.list, 0..l.list.files());
+    let (backed, missing) = told_apart(&sums);
+    let all = sums.iter().fold((0, 0), |a, s| (a.0 + s.files, a.1 + s.bytes));
+    Ok(Some(json!({
+        "total_size": all.1, "total_files": all.0, "backed_bytes": backed.1, "backed_files": backed.0, "excluded_bytes": missing.1, "excluded_files": missing.0,
+        "states": by_state(&sums), "counted_at": l.manifest.fresh, "state": "counted", "counting": false, "without": c.without,
+    })))
+}
+
+// ---- instead of a search on the disk
+
+/// Whether a folder stands in the list of a drive.
+pub fn has(app: &App, path: &str) -> bool {
+    of_path(app, path).ok().flatten().is_some_and(|(l, way)| l.list.find(way, l.fold()).is_some())
+}
+
+/// Everything below a folder whose name fits, and whether that is all. `None`: no list has this folder.
+pub fn find(app: &App, root: &str, fits: &(dyn Fn(&str) -> bool + Sync), only_folders: bool, most: usize) -> Option<(Vec<disk::Hit>, bool)> {
+    let (l, way) = of_path(app, root).ok().flatten()?;
+    let (list, separator) = (&l.list, l.manifest.separator);
+    let top = list.find(way, l.fold())?;
+    // Each name is looked at once, however many files have it
+    let wanted: Vec<bool> = (0..list.names.len() as u32).into_par_iter().map(|n| fits(list.names.get(n))).collect();
+    let base = l.top.trim_end_matches(separator).to_owned();
+    let path = |folder: u32| list.way(folder).iter().fold(base.clone(), |p, n| p + &separator.to_string() + n);
+    let (mut out, mut is_all) = (vec![], true);
+    for folder in top..list.folders.end[top as usize] {
+        if folder != top && wanted[list.folders.name[folder as usize] as usize] {
+            out.push(disk::Hit { path: path(folder), is_folder: true, size: Some(list.files_below(folder).map(|f| list.size.get(f)).sum()) });
+        }
+        if !only_folders {
+            let here: Vec<usize> = list.files_in(folder).filter(|f| wanted[list.name[*f] as usize]).collect();
+            if !here.is_empty() {
+                let base = path(folder);
+                out.extend(here.into_iter().map(|f| disk::Hit {
+                    path: format!("{base}{separator}{}", list.names.get(list.name[f])),
+                    is_folder: false,
+                    size: Some(list.size.get(f)),
+                }));
+            }
+        }
+        if out.len() >= most {
+            out.truncate(most);
+            is_all = false;
+            break;
+        }
+    }
+    Some((out, is_all))
+}
+
+/// Bytes and files of a whole folder.
+pub fn size(app: &App, path: &str) -> Option<(u64, u64)> {
+    let (l, way) = of_path(app, path).ok().flatten()?;
+    let files = l.list.files_below(l.list.find(way, l.fold())?);
+    Some((files.clone().map(|f| l.list.size.get(f)).sum(), files.len() as u64))
+}
+
+// ---- a drive at another time
+
+fn needed(app: &App, id: &str) -> Result<Arc<Loaded>, Refusal> {
+    get(app, id)?.ok_or_else(|| Refusal::missing("This drive has no list."))
+}
+
+/// What a snapshot held. The last one that was asked for stays at hand.
+fn as_of(app: &App, l: &Loaded, number: u32) -> Result<Arc<AsOf>, Refusal> {
+    if !l.manifest.snapshots.iter().any(|s| s.number == number) {
+        return Err(Refusal::missing("This snapshot of the drive isn't there any more."));
+    }
+    if let Some((_, known)) = held(&l.past).as_ref().filter(|p| p.0 == number) {
+        return Ok(known.clone());
+    }
+    let _turn = held(&app.drives.lists.reading);
+    let record = Record::open(&drives::folder(app, &l.id), drives::key(app, &l.id)?)?.ok_or(Error::NoIndex)?;
+    let new = Arc::new(record.snapshot(number, &l.list)?);
+    *held(&l.past) = Some((number, new.clone()));
+    Ok(new)
+}
+
+/// The snapshots of a drive, the newest first.
+pub async fn snapshots(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let id = q.needed("drive");
+    q.checked()?;
+    let work = move || {
+        let m = drives::manifest(&app, &id).ok_or_else(|| Refusal::missing("This drive has no list."))?;
+        let all: Vec<Value> = m.snapshots.iter().rev().map(|s| json!(s)).collect();
+        Ok::<_, Refusal>(json!({"drive": id, "path": m.top, "snapshots": all}))
+    };
+    sent(apart(work).await??)
+}
+
+fn way_of(path: &str) -> Vec<&str> {
+    path.split('/').filter(|p| !p.is_empty()).collect()
+}
+
+/// A folder of a drive as it was. `path`: the names that lead to it, with `/` between them.
+pub async fn browse(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (id, path, number) = (q.needed("drive"), q.text_or("path", ""), q.whole("snapshot", 0) as u32);
+    q.checked()?;
+    let work = move || {
+        let l = needed(&app, &id)?;
+        let past = if number == 0 { None } else { Some(as_of(&app, &l, number)?) };
+        let (list, held) = past.as_ref().map_or((&l.list, &[][..]), |p| (&p.list, p.held.as_slice()));
+        let at = list.find(way_of(&path), l.fold()).ok_or_else(|| Refusal::missing("This folder wasn't there then."))?;
+        let kept_out = |f: u32| held.binary_search_by_key(&f, |h| h.0).ok().map(|i| held[i]);
+        // What lies below, with folders of which only the sum is known
+        let below = |f: u32| {
+            let files = list.files_below(f);
+            let mut sum = (files.len() as u64, files.map(|i| list.size.get(i)).sum::<u64>());
+            let from = held.partition_point(|h| h.0 < f);
+            for h in held[from..].iter().take_while(|h| h.0 < list.folders.end[f as usize]) {
+                sum = (sum.0 + h.1, sum.1 + h.2);
+            }
+            sum
+        };
+        let mut items: Vec<Value> = list
+            .subfolders(at)
+            .map(|f| {
+                let (files, bytes) = below(f);
+                json!({"name": list.folder_name(f), "is_dir": true, "files": files, "bytes": bytes, "changed": list.folders.changed.get(f as usize), "names_kept": kept_out(f).is_none(), "state": list.folders.state[f as usize]})
+            })
+            .collect();
+        items.extend(list.files_in(at).map(|f| json!({"name": list.names.get(list.name[f]), "is_dir": false, "files": 1, "bytes": list.size.get(f), "changed": list.changed.get(f), "names_kept": true, "state": 0})));
+        let count = items.len();
+        items.truncate(MOST);
+        let (files, bytes) = below(at);
+        Ok::<_, Refusal>(
+            json!({"drive": id, "path": path, "snapshot": number, "files": files, "bytes": bytes, "count": count, "names_kept": kept_out(at).is_none(), "items": items}),
+        )
+    };
+    sent(apart(work).await??)
+}
+
+/// What came, went, and changed between two snapshots of a drive, by what is directly in a folder.
+pub async fn differences(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (id, path, from, to) = (q.needed("drive"), q.text_or("path", ""), q.whole("from", 0) as u32, q.whole("to", 0) as u32);
+    q.checked()?;
+    let work = move || {
+        let l = needed(&app, &id)?;
+        let known = held(&l.between).as_ref().filter(|b| b.0 == (from, to)).map(|b| b.1.clone());
+        let all = match known {
+            Some(all) => all,
+            None => {
+                let old = as_of(&app, &l, from)?;
+                let new = if to == 0 { None } else { Some(as_of(&app, &l, to)?) };
+                let all = Arc::new(between(&old.list, new.as_ref().map_or(&l.list, |n| &n.list)));
+                *held(&l.between) = Some(((from, to), all.clone()));
+                all
+            }
+        };
+        let Some(at) = all.find(way_of(&path), l.fold()) else {
+            return Ok(json!({"drive": id, "path": path, "from": from, "to": to, "items": [], "count": 0, "sum": tally(&all, 0..0)}));
+        };
+        let mut items: Vec<Value> = all
+            .subfolders(at)
+            .map(|f| json!({"name": all.folder_name(f), "is_dir": true, "sum": tally(&all, all.files_below(f))}))
+            .filter(|i| i["sum"] != tally(&all, 0..0))
+            .collect();
+        let here = all.files_in(at);
+        let mut file = here.start;
+        while file < here.end {
+            let end = (file..here.end).find(|f| all.name[*f] != all.name[file]).unwrap_or(here.end);
+            let of = |is_new: bool| (file..end).find(|f| all.attributes.get(*f) & FOLDER_ROW == 0 && (all.until.get(*f) == STILL) == is_new);
+            let about = |f: Option<usize>| f.map(|f| json!({"bytes": all.size.get(f), "changed": all.changed.get(f)}));
+            let (before, after) = (of(false), of(true));
+            if before.is_some() || after.is_some() {
+                items.push(json!({"name": all.names.get(all.name[file]), "is_dir": false, "sum": tally(&all, file..end), "before": about(before), "after": about(after)}));
+            }
+            file = end;
+        }
+        let count = items.len();
+        items.truncate(MOST);
+        Ok::<_, Refusal>(json!({"drive": id, "path": path, "from": from, "to": to, "items": items, "count": count, "sum": tally(&all, all.files_below(at))}))
+    };
+    sent(apart(work).await??)
+}
+
+/// Files and bytes that came, went, and changed among some rows of differences.
+fn tally(all: &List, rows: Range<usize>) -> Value {
+    let (mut came, mut went, mut changed) = ((0u64, 0u64), (0u64, 0u64), (0u64, 0u64));
+    let mut at = rows.start;
+    while at < rows.end {
+        let folder_end = all.folders.first[all.folder_of(at) as usize + 1] as usize;
+        let end = (at..rows.end.min(folder_end)).find(|f| all.name[*f] != all.name[at]).unwrap_or(rows.end.min(folder_end));
+        let of = |is_new: bool| {
+            (at..end)
+                .filter(|f| all.attributes.get(*f) & FOLDER_ROW == 0 && (all.until.get(*f) == STILL) == is_new)
+                .map(|f| all.size.get(f))
+                .fold((0, 0), |a, s| (a.0 + 1, a.1 + s))
+        };
+        let (old, new): ((u64, u64), (u64, u64)) = (of(false), of(true));
+        let to = match (old.0, new.0) {
+            (0, _) => &mut came,
+            (_, 0) => &mut went,
+            _ => &mut changed,
+        };
+        (to.0, to.1) = (to.0 + old.0.max(new.0), to.1 + if new.0 > 0 { new.1 } else { old.1 });
+        at = end;
+    }
+    json!({"came": [came.0, came.1], "went": [went.0, went.1], "changed": [changed.0, changed.1]})
+}

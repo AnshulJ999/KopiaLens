@@ -168,6 +168,11 @@ impl Passes {
         }
     }
 
+    /// Whether a run of this server ended since then.
+    pub fn ended_since(&self, at: f64) -> bool {
+        held(&self.past).values().any(|p| p.started + p.elapsed >= at)
+    }
+
     /// When the last run of this server for a repository began.
     pub fn last_start(&self, repo: &str) -> Option<f64> {
         held(&self.past).get(repo).map(|p| p.started)

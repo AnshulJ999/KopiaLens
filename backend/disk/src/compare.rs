@@ -29,9 +29,13 @@ pub enum State {
     Missed,
     /// No backup covers its folder.
     Nowhere,
+    /// It is part of a kopia repository, which nobody expects in a backup.
+    Repository,
 }
 
-pub const STATES: [State; 6] = [State::BackedUp, State::Changed, State::New, State::LeftOut, State::Missed, State::Nowhere];
+pub const STATES: [State; 7] = [State::BackedUp, State::Changed, State::New, State::LeftOut, State::Missed, State::Nowhere, State::Repository];
+/// Files and bytes in each state, in the order of [`STATES`].
+pub type Sums = [Sum; STATES.len()];
 /// A state and the number of a rule in one value, so that the smaller one is the better one.
 const RULE_BITS: u32 = 24;
 const NO_RULE: u32 = (1 << RULE_BITS) - 1;
@@ -43,6 +47,9 @@ fn packed(state: State, rule: u32) -> u32 {
 /// Rules that hold from a folder on.
 pub struct Layer {
     pub folder: u32,
+    /// For a layer that begins above the list or at the covered folder itself: the letters of the way from the backed-up
+    /// folder to the layer's own.
+    pub from: usize,
     /// Places in the list of all rules.
     pub rules: Vec<u32>,
 }
@@ -50,6 +57,10 @@ pub struct Layer {
 /// A backed-up folder and what its backup leaves out.
 pub struct Covered {
     pub folder: u32,
+    /// The way from the backed-up folder to this one, with `/` before each name, where the backup begins above the list.
+    pub way: Vec<char>,
+    /// The rule that leaves out all of it already.
+    pub out: Option<u32>,
     /// The time of its newest snapshot, in seconds since 1970.
     pub newest: i64,
     /// In the order kopia meets them.
@@ -87,10 +98,14 @@ impl Compared {
         Some(self.states[file] & NO_RULE).filter(|r| *r != NO_RULE)
     }
 
-    /// Files and bytes in each state, in the order of [`STATES`].
-    pub fn sums(&self, list: &List, files: Range<usize>) -> [Sum; 6] {
+    /// Files of a kopia repository. One that a backup holds all the same stays backed up.
+    pub fn mark_repository(&mut self, files: Range<usize>) {
+        self.states[files].par_iter_mut().filter(|s| **s > packed(State::Changed, NO_RULE)).for_each(|s| *s = packed(State::Repository, NO_RULE));
+    }
+
+    pub fn sums(&self, list: &List, files: Range<usize>) -> Sums {
         let one = |range: Range<usize>| {
-            let mut out = [Sum::default(); 6];
+            let mut out = Sums::default();
             for i in range {
                 let sum = &mut out[(self.states[i] >> RULE_BITS) as usize];
                 sum.files += 1;
@@ -113,8 +128,9 @@ impl Compared {
     }
 }
 
-/// `rules`: all rules of all repositories, each text once.
-pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side]) -> Compared {
+/// `rules`: all rules of all repositories, each text once. `first_seen`: when the list first had a file, since one that was
+/// copied from elsewhere can have old dates only.
+pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(dyn Fn(usize) -> i64 + Sync)) -> Compared {
     let states: Vec<AtomicU32> = (0..list.files()).into_par_iter().map(|_| AtomicU32::new(packed(State::Nowhere, NO_RULE))).collect();
     // All that is backed up first: the rules are only asked about the rest
     for side in sides {
@@ -123,9 +139,13 @@ pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side]) -> Compared {
     let by_name = ByName::new(&list.names, rules);
     let covered: Vec<&Covered> = sides.iter().flat_map(|s| &s.covered).collect();
     covered.par_iter().with_max_len(1).for_each(|covered| {
-        let active = covered.layers.iter().enumerate().filter(|(_, l)| l.folder == covered.folder).map(|(i, _)| Active::new(i, 0)).collect();
+        let active = covered.layers.iter().enumerate().filter(|(_, l)| l.folder == covered.folder).map(|(i, l)| Active::new(i, l.from)).collect();
         let layers = covered.layers.iter().map(|l| ReadyLayer::new(l, rules)).collect();
-        Rules { list, rules, by_name: &by_name, covered, layers, states: &states }.enter(covered.folder, &mut vec![], active);
+        let all = Rules { list, rules, by_name: &by_name, covered, layers, states: &states, first_seen };
+        match covered.out {
+            Some(rule) => all.all(list.files_below(covered.folder), packed(State::LeftOut, rule)),
+            None => all.enter(covered.folder, &mut covered.way.clone(), active),
+        }
     });
     Compared { states: states.into_iter().map(AtomicU32::into_inner).collect() }
 }
@@ -353,6 +373,7 @@ struct Rules<'a> {
     covered: &'a Covered,
     layers: Vec<ReadyLayer>,
     states: &'a [AtomicU32],
+    first_seen: &'a (dyn Fn(usize) -> i64 + Sync),
 }
 
 impl Rules<'_> {
@@ -416,7 +437,7 @@ impl Rules<'_> {
             }
             path.truncate(here + 1);
             path.extend(list.names.get(list.name[file]).chars());
-            let is_new = list.changed.get(file).max(list.created.get(file)) > self.covered.newest;
+            let is_new = list.changed.get(file).max(list.created.get(file)).max((self.first_seen)(file)) > self.covered.newest;
             let what = match self.out(&active, path, list.name[file], false) {
                 Some(rule) => packed(State::LeftOut, rule),
                 None => packed(if is_new { State::New } else { State::Missed }, NO_RULE),

@@ -99,6 +99,21 @@ pub fn kept(list: &List, groups: &[String], own: &[(Vec<String>, Setting)], fold
     out
 }
 
+/// The topmost folders that are kopia repositories.
+pub fn repositories(list: &List) -> Vec<u32> {
+    let Some(marker) = list.names.find(OF_REPOSITORY) else { return vec![] };
+    let (mut out, mut folder) = (vec![], 0);
+    while (folder as usize) < list.folders.parent.len() {
+        if list.name[list.files_in(folder)].binary_search(&marker).is_ok() {
+            out.push(folder);
+            folder = list.folders.end[folder as usize];
+        } else {
+            folder += 1;
+        }
+    }
+    out
+}
+
 /// A folder's path below the top as kopia's rules see it.
 fn path(list: &List, folder: u32) -> Vec<char> {
     list.way(folder).into_iter().flat_map(|name| std::iter::once('/').chain(name.chars())).collect()

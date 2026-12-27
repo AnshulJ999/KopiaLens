@@ -227,6 +227,21 @@ fn glob(p: &[char], s: &[char]) -> bool {
     p[pi..].iter().all(|&c| c == '*')
 }
 
+/// Patterns for a file or folder name, read once.
+pub struct Patterns(Vec<Vec<char>>, bool);
+
+impl Patterns {
+    /// `fold`: whatever the case.
+    pub fn new(all: &[&str], fold: bool) -> Patterns {
+        Patterns(all.iter().map(|p| if fold { p.to_lowercase() } else { (*p).to_owned() }.chars().collect()).collect(), fold)
+    }
+
+    pub fn fit(&self, name: &str) -> bool {
+        let chars: Vec<char> = if self.1 { name.to_lowercase().chars().collect() } else { name.chars().collect() };
+        self.0.iter().any(|p| glob(p, &chars))
+    }
+}
+
 fn matches(o: &Opts, name: &str) -> bool {
     let chars: Vec<char> = if o.fold { name.to_lowercase().chars().collect() } else { name.chars().collect() };
     o.patterns.iter().any(|p| glob(p, &chars))

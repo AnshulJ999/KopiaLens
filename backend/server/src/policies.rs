@@ -221,6 +221,8 @@ fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_
         Some(disk::Provider::Scan) => app.own.settings.get("disk_ignore_search") == json!(true),
         None => false,
     };
+    // The lists of drives answer without reading a disk
+    let is_allowed = is_allowed || crate::drives::choice(app).set_up.is_some();
     let here = client_of(app, repo).ok().and_then(|c| c["host"].as_str().map(str::to_lowercase)).filter(|h| !h.is_empty());
     let Some(here) = here.filter(|_| is_allowed && !names.is_empty()) else { return vec![] };
     let there = crate::host::folders_there(index.sources.iter().filter(|s| s.host == here).map(|s| s.root.clone()));
@@ -334,7 +336,7 @@ pub fn check(app: &App, repo: &str) -> Result<Repo, Refusal> {
     }
 }
 
-async fn book(app: &Shared, repo: &Repo) -> Result<Book, Refusal> {
+pub async fn book(app: &Shared, repo: &Repo) -> Result<Book, Refusal> {
     let defined = defined(app, repo)?;
     let files = ignore_files(app, repo, &defined).await?;
     Ok(Book::new(defined, &app.listing(&repo.id)?.keys(), files, app.repos.list().rules.clone()))

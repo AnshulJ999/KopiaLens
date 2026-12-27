@@ -673,7 +673,7 @@ mod tries {
                     let way = source.root.strip_prefix(&drive)?;
                     let folder = list.find(way.split('\\'), true)?;
                     let newest = index.snapshots.start[index.snapshots.of(s).next()?] / 1_000_000;
-                    Some(Covered { folder, newest, layers: vec![Layer { folder, rules: every.clone() }] })
+                    Some(Covered { folder, way: vec![], out: None, newest, layers: vec![Layer { folder, from: 0, rules: every.clone() }] })
                 });
                 Side { index, tops: index.find_parts('\\', &drive).iter().map(|f| f.path).collect(), counts: vec![true; index.sources.len()], covered: covered.collect() }
             })
@@ -682,7 +682,7 @@ mod tries {
         println!("ready in {:.3} s", t.elapsed().as_secs_f64());
         for _ in 0..3 {
             let t = Instant::now();
-            let all = compare(&list, &known, &sides);
+            let all = compare(&list, &known, &sides, &|_| 0);
             let took = t.elapsed();
             let t = Instant::now();
             let sums = all.sums(&list, 0..list.files());
@@ -690,7 +690,7 @@ mod tries {
             STATES.iter().zip(sums).for_each(|(s, n)| print!("  {s:?} {} ({:.1} GB)", n.files, n.bytes as f64 / 1e9));
             println!();
         }
-        literally(&list, &known, &sides, &compare(&list, &known, &sides))
+        literally(&list, &known, &sides, &compare(&list, &known, &sides, &|_| 0))
     }
 
     /// Works some files out one by one, as kopia goes through its rules, and compares.

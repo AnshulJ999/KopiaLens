@@ -325,6 +325,16 @@ impl<'a> View<'a> {
         out
     }
 
+    /// The same as plain lists: each with the way from the source to the folder it begins at, `/` between names.
+    pub fn lists_in(&self, source: &Source) -> Vec<(String, &'a [String])> {
+        self.layers(source).into_iter().map(|l| (l.below, l.rules)).collect()
+    }
+
+    /// The rule that leaves a folder out, as it is written.
+    pub fn rule_against(&self, source: &Source, folder: &str) -> Option<&'a str> {
+        self.why(&self.layers(source), folder, true).map(|((_, rule), _)| rule)
+    }
+
     pub fn rule(&self, text: &str) -> Option<Arc<Rule>> {
         if let Some(known) = self.known.borrow().get(text) {
             return known.clone();

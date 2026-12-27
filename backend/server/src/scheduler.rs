@@ -438,6 +438,7 @@ pub fn begin(app: &Shared) {
                         crate::backblaze::tick(&app);
                     }
                     tick(&app);
+                    crate::drives::tick(&app);
                 }
                 follow(&app);
                 if at >= next_storages && !app.is_demo {

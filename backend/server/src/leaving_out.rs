@@ -11,15 +11,16 @@ use std::path::{MAIN_SEPARATOR, Path};
 use kopialens_index::ignore::{self, Rule, in_order};
 use serde_json::{Map, Value, json};
 
-use crate::App;
 use crate::disk::{self, Hit, Provider};
-use crate::everything;
+use crate::{App, drive_lists, everything};
 
 /// Lists in one question. Which of them a find belongs to is kept in the bits of one number.
 pub const LISTS: usize = 50;
 pub const RULES: usize = 2000;
 /// Finds read from one search, the biggest first.
 const MOST: usize = 20_000;
+/// The same from a drive's list, which needs no search.
+const MOST_LISTED: usize = 2_000_000;
 /// Letters of one search, so that the command line holds it.
 const SEARCH: usize = 8000;
 const EXAMPLES: usize = 40;
@@ -148,6 +149,9 @@ fn together(names: &[&str]) -> Vec<String> {
 
 /// Everything below a folder with a name that one of the rules asks for, and whether that is all.
 fn search(app: &App, root: &str, lists: &[List]) -> (Vec<Hit>, bool) {
+    if drive_lists::has(app, root) {
+        return disk::find(app, root, &once(lists.iter().flat_map(|l| &l.names)), false, MOST_LISTED);
+    }
     if disk::provider(app) != Some(Provider::Everything) {
         return disk::find(app, root, &once(lists.iter().flat_map(|l| &l.names)), false, MOST);
     }
@@ -188,7 +192,10 @@ struct Found {
 /// name, and the biggest. `complete` is false when there was more than one search returns, or a rule that can't be
 /// searched for. `sized` is false where the disk lookup doesn't know how big a folder is.
 pub fn measure(app: &App, path: &str, asked: Vec<(String, Vec<String>)>, is_sample: bool) -> Value {
-    let status = disk::status_for(app, is_sample);
+    let mut status = disk::status_for(app, is_sample);
+    if !is_sample && drive_lists::has(app, path) {
+        (status["provider"], status["available"], status["note"]) = (json!("list"), json!(true), json!(""));
+    }
     let mut lists: Vec<List> = vec![];
     for (id, rules) in asked {
         let new = List::new(id, &rules);

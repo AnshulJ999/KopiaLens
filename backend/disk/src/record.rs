@@ -201,6 +201,7 @@ impl Record {
         if manifest.encrypted && key.is_none() {
             return Err(Error::Locked);
         }
+        let key = key.filter(|_| manifest.encrypted);
         Ok(Some(Record { folder: folder.to_path_buf(), manifest, key }))
     }
 

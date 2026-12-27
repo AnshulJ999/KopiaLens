@@ -18,6 +18,7 @@ use kopialens_index::source::separator_of;
 use kopialens_state::now;
 use serde_json::{Value, json};
 
+use crate::scanner::Patterns;
 use crate::{App, everything, run};
 
 /// An explicit count or one in the background may take this long.
@@ -35,7 +36,7 @@ const REMEMBERED: usize = 50_000;
 /// How long the state of Everything is good for: finding it out starts a program.
 const STATE: Duration = Duration::from_secs(30);
 /// Folders of the system itself, which are never entered.
-const SYSTEM: [&str; 8] = ["/proc", "/sys", "/dev", "/run", "/etc", "/boot", "/snap", "/var/lib/docker"];
+const SYSTEM: [&str; 9] = ["/proc", "/sys", "/dev", "/run", "/etc", "/boot", "/snap", "/var/lib/docker", "/System/Volumes"];
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
@@ -722,6 +723,9 @@ pub fn size_now(app: &App, path: &str) -> Option<u64> {
 
 /// The size and the files of a whole folder, counted now unless that is known.
 pub fn whole(app: &App, path: &str) -> (Option<u64>, Option<u64>) {
+    if let Some((size, files)) = crate::drive_lists::size(app, path) {
+        return (Some(size), Some(files));
+    }
     match provider(app) {
         None => (None, None),
         Some(Provider::Everything) => (everything::size(app, path), everything::count(app, path)),
@@ -745,6 +749,10 @@ pub struct Hit {
 /// Everything below a folder whose name fits one of some patterns, and whether that is all of it.
 pub fn find(app: &App, root: &str, names: &[&str], only_folders: bool, most: usize) -> (Vec<Hit>, bool) {
     let Some((first, more)) = names.split_first() else { return (vec![], true) };
+    let patterns = Patterns::new(names, cfg!(windows));
+    if let Some(found) = crate::drive_lists::find(app, root, &|name| patterns.fit(name), only_folders, most) {
+        return found;
+    }
     match provider(app) {
         None => (vec![], false),
         Some(Provider::Everything) => {
@@ -820,7 +828,13 @@ pub fn backed_up_as(app: &App, folder: &str) -> Option<(String, String)> {
 pub struct Drive {
     pub path: String,
     pub used: u64,
+    pub total: u64,
     pub place: Option<Place>,
+}
+
+/// Whether a disk is quick with many readers at once, as far as that is known.
+pub fn kind(app: &App, path: &str) -> &'static str {
+    held(&app.disk.kinds).entry(disk_of(path)).or_insert_with(|| kind_of(path))
 }
 
 fn used(disk: &sysinfo::Disk) -> u64 {
@@ -855,12 +869,12 @@ pub fn drives(app: &App) -> Vec<Drive> {
     let disks = sysinfo::Disks::new_with_refreshed_list();
     let mut out: Vec<Drive> = vec![];
     if setting(app, "disk_show_local") != false {
-        out.extend(own_drives(app, &disks).into_iter().map(|(path, used, _)| Drive { path, used, place: None }));
+        out.extend(own_drives(app, &disks).into_iter().map(|(path, used, total)| Drive { path, used, total, place: None }));
     }
     for place in places(app) {
         if !out.iter().any(|d| key(&d.path) == key(&place.path)) {
             let of = disks.iter().filter(|d| is_within(&key(&place.path), &key(&d.mount_point().to_string_lossy()))).max_by_key(|d| d.mount_point().as_os_str().len());
-            out.push(Drive { path: place.path.clone(), used: of.map_or(0, used), place: Some(place) });
+            out.push(Drive { path: place.path.clone(), used: of.map_or(0, used), total: of.map_or(0, |d| d.total_space()), place: Some(place) });
         }
     }
     out

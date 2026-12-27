@@ -17,7 +17,7 @@ use crate::asked::Asked;
 use crate::disk::{self, Entry, Provider};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, backblaze, everything, kopia, sent, times};
+use crate::{Answer, App, Shared, backblaze, drive_lists, drives, everything, kopia, sent, times};
 
 /// How long a listing is good for, so that going back and forth is immediate.
 const FRESH: Duration = Duration::from_secs(120);
@@ -48,7 +48,10 @@ fn places_of(rule: &str) -> (Vec<&str>, &str, bool) {
 /// What one rule of a source's list keeps out of it, as it lies on the disk now.
 pub fn left_out_by(app: &App, source: &Source, list: &[String], which: usize, limit: usize) -> Value {
     const LOOKED_AT: usize = 20_000;
-    let state = disk::status(app, false);
+    let mut state = disk::status(app, false);
+    if drive_lists::has(app, &source.root) {
+        (state["provider"], state["available"], state["note"]) = (json!("list"), json!(true), json!(""));
+    }
     let said = |note: &str| json!({"provider": state["provider"], "items": [], "total": 0, "bytes": 0, "capped": false, "note": note});
     if state["available"] != true {
         return said(state["note"].as_str().unwrap_or_default());
@@ -103,12 +106,21 @@ pub fn left_out_by(app: &App, source: &Source, list: &[String], which: usize, li
 
 /// Repositories that count as a backup. One for trying things out must not make a folder look safe.
 fn counting(app: &App) -> Vec<Repo> {
-    app.repos.list().all.iter().filter(|r| r.kind == "kopia" && r.record.get("counts_as_backup").is_none_or(kopialens_state::settings::truth)).cloned().collect()
+    with_index(app).0
+}
+
+/// The same, and those of them that have no index yet, with their names.
+pub fn with_index(app: &App) -> (Vec<Repo>, Vec<Value>) {
+    let list = app.repos.list();
+    let all = list.all.iter().filter(|r| r.kind == "kopia" && r.record.get("counts_as_backup").is_none_or(kopialens_state::settings::truth)).cloned();
+    let (with, without): (Vec<Repo>, Vec<Repo>) = all.partition(|r| app.indexes.folder(&r.id).join("manifest.json").is_file() || app.indexes.waiting(&r.id).is_some());
+    let name = |r: &Repo| json!({"repo": r.id, "name": r.record["name"], "part": "index", "why": null});
+    (with, without.iter().map(name).collect())
 }
 
 /// The sources whose files these are: those of a computer, or all for an empty name. `None`: this computer's, by the
 /// name the repository's snapshots know it under.
-fn of_computer(app: &App, repo: &Repo, computer: Option<&str>) -> String {
+pub fn of_computer(app: &App, repo: &Repo, computer: Option<&str>) -> String {
     match computer {
         Some(name) => name.to_lowercase(),
         None => crate::policies::client_of(app, repo).ok().and_then(|c| c["host"].as_str().map(str::to_lowercase)).unwrap_or_default(),
@@ -125,6 +137,28 @@ pub struct Backed {
     pub repos: BTreeSet<String>,
     /// Bytes and files Backblaze holds. They stand beside kopia's and are never added to them.
     in_backblaze: (u64, u64),
+}
+
+impl Backed {
+    /// Adds to a line which repositories hold it, and since when.
+    pub fn tell(&self, line: &mut Value) {
+        line["repo"] = json!(self.repos.iter().cloned().collect::<Vec<_>>().join("+"));
+        line["last_backed"] = json!(self.last.map(times::iso).unwrap_or_default());
+        (line["bz_backed_bytes"], line["bz_backed_files"]) = (json!(self.in_backblaze.0), json!(self.in_backblaze.1));
+    }
+}
+
+/// What kopia's repositories and Backblaze hold of a folder, by the name of what is directly in it.
+pub fn beside(app: &App, path: &str, computer: Option<&str>, has_backblaze: bool) -> Result<HashMap<String, Backed>, Refusal> {
+    let mut backed = backed_children(app, path, computer)?;
+    if has_backblaze {
+        for (name, files, bytes) in backblaze::backed_children(app, path).unwrap_or_default() {
+            let one = backed.entry(name).or_default();
+            one.repos.insert(backblaze::ID.into());
+            one.in_backblaze = (bytes, files);
+        }
+    }
+    Ok(backed)
 }
 
 /// Every file counts once, however many sources of a repository hold it.
@@ -262,6 +296,9 @@ pub fn count_all_again(app: &App) {
 }
 
 fn listing(app: &App, folder: &str, tolerance: f64) -> Result<Value, Refusal> {
+    if let Some(listed) = drive_lists::excluded(app, folder)? {
+        return Ok(listed);
+    }
     let is_folded = separator_of(folder) == '\\';
     let key = format!("{tolerance} {}", if is_folded { folder.to_lowercase() } else { folder.to_owned() });
     if let Some((at, kept)) = app.excluded.0.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
@@ -273,14 +310,7 @@ fn listing(app: &App, folder: &str, tolerance: f64) -> Result<Value, Refusal> {
     // Another computer's files are compared with that computer's backups, by its own rules for names
     let elsewhere = disk::backed_up_as(app, folder);
     let (path, computer) = elsewhere.as_ref().map_or((folder, None), |(path, computer)| (path.as_str(), Some(computer.as_str())));
-    let mut backed = backed_children(app, path, computer)?;
-    if elsewhere.is_none() {
-        for (name, files, bytes) in backblaze::backed_children(app, path).unwrap_or_default() {
-            let one = backed.entry(name).or_default();
-            one.repos.insert(backblaze::ID.into());
-            one.in_backblaze = (bytes, files);
-        }
-    }
+    let backed = beside(app, path, computer, elsewhere.is_none())?;
     let (newest, is_theirs_folded) = (newest(app)?, separator_of(path) == '\\');
     let name = |e: &Entry| if is_theirs_folded { e.name.to_lowercase() } else { e.name.clone() };
     let mut items: Vec<Value> = entries.iter().map(|e| line(e, backed.get(&name(e)), &newest, tolerance)).collect();
@@ -316,8 +346,26 @@ async fn apart<T: Send + 'static>(app: &Shared, work: impl FnOnce(&App) -> Resul
 }
 
 fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
-    let (size, files, state, at) = disk::drive(app, &d.path);
     let elsewhere = d.place.as_ref().and_then(|_| disk::backed_up_as(app, &d.path));
+    let choice = drives::choice(app);
+    if let Some(chosen) = choice.drives.iter().find(|c| c.on && c.path == d.path)
+        && let Some(mut out) = drive_lists::whole(app, &chosen.id)?
+    {
+        let in_backblaze = if d.place.is_some() { (0, 0) } else { backblaze::backed_drive(app, &d.path) };
+        for (name, value) in [
+            ("path", json!(d.path)),
+            ("used", json!(d.used)),
+            ("drive", json!(chosen.id)),
+            ("place", json!(d.place.is_some())),
+            ("bz_backed_bytes", json!(in_backblaze.1)),
+            ("bz_backed_files", json!(in_backblaze.0)),
+            ("backed_up_as", elsewhere.map_or(Value::Null, |(path, computer)| json!({"path": path, "computer": computer}))),
+        ] {
+            out[name] = value;
+        }
+        return Ok(out);
+    }
+    let (size, files, state, at) = disk::drive(app, &d.path);
     let (backed, backed_files) = match &elsewhere {
         Some((path, computer)) => backed_below(app, path, Some(computer))?,
         None => backed_below(app, &d.path, None)?,
@@ -333,8 +381,11 @@ fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
 /// Every drive with its real numbers.
 pub async fn drives(app: Shared, _: Asked) -> Answer {
     let state = apart(&app, |app| Ok(disk::status(app, false))).await?;
-    let all = if state["available"] == true { apart(&app, |app| disk::drives(app).iter().map(|d| drive(app, d)).collect::<Result<Vec<_>, _>>()).await? } else { vec![] };
-    sent(json!({"drives": all, "everything_ok": state["available"], "disk_lookup": state}))
+    let has_lists = apart(&app, |app| Ok(drives::choice(app).set_up.is_some())).await?;
+    let all =
+        if state["available"] == true || has_lists { apart(&app, |app| disk::drives(app).iter().map(|d| drive(app, d)).collect::<Result<Vec<_>, _>>()).await? } else { vec![] };
+    let without = with_index(&app).1;
+    sent(json!({"drives": all, "everything_ok": state["available"] == true || has_lists, "has_lists": has_lists, "without": without, "disk_lookup": state}))
 }
 
 pub async fn list(app: Shared, asked: Asked) -> Answer {

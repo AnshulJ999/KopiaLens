@@ -20,6 +20,7 @@ jiff = "1"
 ipnet = "2"
 kopialens-backblaze = { path = "../backblaze" }
 kopialens-cli = { path = "../cli" }
+kopialens-disk = { path = "../disk" }
 kopialens-index = { path = "../index" }
 kopialens-state = { path = "../state" }
 libmimalloc-sys = { version = "0.1", features = ["extended"] }

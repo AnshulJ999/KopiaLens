@@ -65,6 +65,9 @@ pub struct ListJob {
     pub snapshot: bool,
     /// All of it is to be read, even if the system could tell what changed.
     pub whole: bool,
+    /// Only what the system tells of is read. Where it can't tell, nothing happens.
+    #[serde(default)]
+    pub only_refresh: bool,
     /// The time to give the list, in seconds since 1970, instead of now.
     #[serde(default)]
     pub at: Option<i64>,
@@ -240,7 +243,7 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
         json!({"files": of(&seen.files), "folders": of(&seen.folders), "bytes": of(&seen.bytes), "before": known})
     };
     let made = watched(say, about, || make(job, before.as_ref(), &record.manifest.mark, may_refresh, &walk))?;
-    let Made { mut list, way, mark } = made;
+    let Some(Made { mut list, way, mark }) = made else { return Ok(json!({"way": null})) };
     list.check()?;
 
     let was = before.as_ref().map(|b| drive.kept(b).is_latest).unwrap_or_default();
@@ -268,8 +271,9 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     }))
 }
 
+/// `None`: only a refresh was wanted, and the system can't tell what changed.
 #[cfg(windows)]
-fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, walk: &Walk) -> Any<Made> {
+fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, walk: &Walk) -> Any<Option<Made>> {
     use crate::file_table;
     use crate::walk::refresh;
     use crate::windows::{Journal, Mark};
@@ -282,7 +286,10 @@ fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, w
         && let Ok(mark) = serde_json::from_value::<Mark>(mark.clone())
         && let Ok(Some((changed, next))) = journal.since(&mark)
     {
-        return Ok(Made { list: refresh(top, before, &changed, walk)?, way: Way::Journal, mark: json!(next) });
+        return Ok(Some(Made { list: refresh(top, before, &changed, walk)?, way: Way::Journal, mark: json!(next) }));
+    }
+    if job.only_refresh {
+        return Ok(None);
     }
     let mark = journal.and_then(|j| j.now().ok()).map_or(Value::Null, |m| json!(m));
     if let (true, true, Some(volume)) = (job.is_slow, job.drive.is_drive, &volume) {
@@ -290,7 +297,7 @@ fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, w
             Ok(list) => {
                 let gone: HashSet<u32> = job.drive.skipped().filter_map(|s| list.find(s.split('/'), true)).collect();
                 let list = if gone.is_empty() { list } else { pruned(&list, |f| if gone.contains(&f) { Stays::Nothing } else { Stays::Whole }) };
-                return Ok(Made { list, way: Way::FileTable, mark });
+                return Ok(Some(Made { list, way: Way::FileTable, mark }));
             }
             // Only an administrator may read it, or it isn't an NTFS drive
             Err(e) => tracing::debug!("no file table of {text}: {e}"),
@@ -299,11 +306,11 @@ fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, w
             n.store(0, Ordering::Relaxed);
         }
     }
-    Ok(Made { list: whole(top, id_of(top)?, before, walk)?, way: Way::Folders, mark })
+    Ok(Some(Made { list: whole(top, id_of(top)?, before, walk)?, way: Way::Folders, mark }))
 }
 
 #[cfg(target_os = "macos")]
-fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, walk: &Walk) -> Any<Made> {
+fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, walk: &Walk) -> Any<Option<Made>> {
     use crate::mac::{Journal, Mark};
     use crate::walk::{numbers_of, refresh};
     let top = &job.drive.top;
@@ -313,16 +320,22 @@ fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, w
         && let Ok(Some((changed, next))) = journal.since(&mark)
     {
         let numbers = numbers_of(before, top, changed.iter().map(|c| (c.0.as_path(), c.1)));
-        return Ok(Made { list: refresh(top, before, &numbers, walk)?, way: Way::Journal, mark: json!(next) });
+        return Ok(Some(Made { list: refresh(top, before, &numbers, walk)?, way: Way::Journal, mark: json!(next) }));
+    }
+    if job.only_refresh {
+        return Ok(None);
     }
     let mark = journal.map_or(Value::Null, |j| json!(j.now()));
-    Ok(Made { list: whole(top, id_of(top)?, before, walk)?, way: Way::Folders, mark })
+    Ok(Some(Made { list: whole(top, id_of(top)?, before, walk)?, way: Way::Folders, mark }))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn make(job: &ListJob, before: Option<&List>, _mark: &Value, _may_refresh: bool, walk: &Walk) -> Any<Made> {
+fn make(job: &ListJob, before: Option<&List>, _mark: &Value, _may_refresh: bool, walk: &Walk) -> Any<Option<Made>> {
+    if job.only_refresh {
+        return Ok(None);
+    }
     let top = &job.drive.top;
-    Ok(Made { list: whole(top, id_of(top)?, before, walk)?, way: Way::Folders, mark: Value::Null })
+    Ok(Some(Made { list: whole(top, id_of(top)?, before, walk)?, way: Way::Folders, mark: Value::Null }))
 }
 
 // ---- fingerprints
@@ -459,11 +472,17 @@ fn hash(job: &HashJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     if let Some(e) = trouble.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(e.into());
     }
-    store.tidy(|| {
+    let tidied = store.tidy(|| {
+        // A new list can have been made while the files were read
+        let now = Record::open(&record.folder, drive.key().ok().flatten())?.ok_or(kopialens_index::Error::NoIndex)?;
         let mut needed: AHashSet<u64> = all.iter().copied().collect();
-        needed.extend(versions(&record.ended()?));
+        needed.extend(versions(&now.list()?));
+        needed.extend(versions(&now.ended()?));
         Ok(needed)
-    })?;
+    });
+    if let Err(e) = tidied {
+        tracing::debug!("the fingerprints weren't put together: {e}");
+    }
     Ok(
         json!({"files": seen.files.load(Ordering::Relaxed), "bytes": seen.bytes.load(Ordering::Relaxed), "failed": failed.load(Ordering::Relaxed), "seconds": start.elapsed().as_secs_f64()}),
     )

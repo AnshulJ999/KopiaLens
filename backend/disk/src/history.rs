@@ -398,12 +398,28 @@ pub fn tidied(mut list: List) -> List {
     fit(list, &names)
 }
 
+/// What is different between two lists: rows that are only in the second have no end, those only in the first have one. A
+/// file that changed stands there twice.
+pub fn between(old: &List, new: &List) -> List {
+    let (all, ..) = compared(old, new, 1, (&[], &[]));
+    // Where only an attribute changed there is one row, and nothing went
+    keep_rows(&all, |_, r| r.until != STILL || r.from == 2)
+}
+
 /// Compares a list with the one before it, gives each row of it the first snapshot that holds its version, and returns
 /// what changed.
 ///
 /// `last`: the number of the newest snapshot. `forgets`: folders, of the old and the new list, whose earlier files aren't
 /// kept.
 pub fn changes(old: &List, new: &mut List, last: u32, forgets: (&[bool], &[bool])) -> List {
+    let (out, from, folders_from) = compared(old, new, last, forgets);
+    new.from = Column::new(from);
+    new.folders.from = Column::new(folders_from);
+    out
+}
+
+/// The rows that changed, and the first snapshot of each file and folder of the new list.
+fn compared(old: &List, new: &List, last: u32, forgets: (&[bool], &[bool])) -> (List, Vec<u32>, Vec<u32>) {
     let joint = Joint::new(&old.names, &new.names);
     let next = last + 1;
     let (mut from, mut folders_from) = (vec![next; new.files()], vec![next; new.folders.parent.len()]);
@@ -462,7 +478,5 @@ pub fn changes(old: &List, new: &mut List, last: u32, forgets: (&[bool], &[bool]
         open.push(None);
         open.extend(below.into_iter().rev());
     }
-    new.from = Column::new(from);
-    new.folders.from = Column::new(folders_from);
-    fit(out.done(Names::default()), &joint.names)
+    (fit(out.done(Names::default()), &joint.names), from, folders_from)
 }

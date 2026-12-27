@@ -22,6 +22,8 @@ mod describing;
 mod diagnostics;
 mod disk;
 mod door;
+mod drive_lists;
+mod drives;
 mod encrypting;
 mod engine;
 mod estimates;
@@ -169,6 +171,7 @@ pub struct App {
     pub watch: coexist::Watch,
     pub upkeep: upkeep::Logs,
     pub disk: disk::Disk,
+    pub drives: drives::Drives,
     pub excluded: excluded::Listings,
     pub licences: licence::Licences,
     pub hidden: free::Hidden,
@@ -654,6 +657,16 @@ fn routes() -> Router<Shared> {
         .route("/api/excluded/drives", read(excluded::drives))
         .route("/api/excluded/list", read(excluded::list))
         .route("/api/excluded/include-cmds", read(excluded::commands))
+        .route("/api/drives", read(drives::show))
+        .route("/api/drives/setup", write(drives::set_up))
+        .route("/api/drives/scan", write(drives::scan))
+        .route("/api/drives/stop", write(drives::stop))
+        .route("/api/drives/pause", write(drives::pause))
+        .route("/api/drives/trust", write(drives::trust))
+        .route("/api/drives/check", get(ours(drives::check_state)).post(ours(drives::check)).fallback(pass_on))
+        .route("/api/drives/snapshots", read(drive_lists::snapshots))
+        .route("/api/drives/browse", read(drive_lists::browse))
+        .route("/api/drives/differences", read(drive_lists::differences))
         .route("/api/disk-lookup", read(excluded::status))
         .route("/api/disk-lookup/count", write(excluded::count))
         .route("/api/disk-lookup/stop", write(excluded::stop))
@@ -766,6 +779,7 @@ fn main() -> std::process::ExitCode {
             scanner::main();
             return std::process::ExitCode::SUCCESS;
         }
+        Some("--drive") => return std::process::ExitCode::from(kopialens_disk::job::main() as u8),
         Some("--reset-password") => return reset::main(),
         Some("--cli") => return kopialens_cli::main(std::env::args_os().skip(2), version::VERSION).into(),
         Some("--version") => {
@@ -893,6 +907,7 @@ async fn serve() -> std::io::Result<()> {
         watch: coexist::Watch::default(),
         upkeep: upkeep::Logs::default(),
         disk: disk::Disk::default(),
+        drives: drives::Drives::default(),
         excluded: excluded::Listings::default(),
         licences,
         hidden: free::Hidden::default(),
