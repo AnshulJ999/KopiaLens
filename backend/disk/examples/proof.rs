@@ -4,6 +4,8 @@
 //!   proof fresh <empty folder> [rounds]                        a list kept fresh by the journal against a new one
 //!   proof history <empty folder> [rounds]                      each earlier snapshot against what was there then
 //!   proof record <empty folder> <another> [days] [locked]      the same with all of it on disk, one snapshot a day
+//!   proof groups <saved list>                                  the folders that keep only their newest files
+//!   proof table <drive> <folder on it>                         the file table against reading that folder
 //!   proof drive <drive> [threads]                              the same on a drive in use
 //!   proof follow <drive> <seconds> [wide]                      updates a list all the time and tells of large losses;
 //!                                                              wide: reads the folders above and some others as well
@@ -396,6 +398,71 @@ mod on_windows {
         if wrong > 0 || !is_same { Err("not the same".into()) } else { Ok(()) }
     }
 
+    fn groups(saved: &Path) -> Any<()> {
+        use kopialens_disk::groups::{GROUPS, Setting, kept};
+        let list = kopialens_disk::store::load(saved, None)?;
+        let all: Vec<String> = GROUPS.iter().map(|g| (*g).to_owned()).collect();
+        let way = |p: &str| p.split('\\').map(str::to_owned).collect::<Vec<_>>();
+        let t = Instant::now();
+        let own = [(way("Windows\\System32\\drivers"), Setting::Full), (way("Users\\Public"), Setting::Latest)];
+        let out = kept(&list, &all, &own, true, true);
+        println!(
+            "{:.3} s; {} topmost folders, {} files of {} keep only their newest version",
+            t.elapsed().as_secs_f64(),
+            out.tops.len(),
+            (0..list.folders.id.len() as u32).filter(|f| out.is_latest[*f as usize]).map(|f| list.files_in(f).len()).sum::<usize>(),
+            list.files()
+        );
+        for group in GROUPS.iter().map(|g| Some(*g)).chain([None]) {
+            let mine: Vec<u32> = out.tops.iter().filter(|t| t.1 == group).map(|t| t.0).collect();
+            let files: usize = mine.iter().map(|f| list.files_below(*f).len()).sum();
+            let mut largest = mine.clone();
+            largest.sort_by_key(|f| std::cmp::Reverse(list.files_below(*f).len()));
+            println!("  {group:?}: {} folders, {files} files: {}", mine.len(), largest.iter().take(5).map(|f| list.way(*f).join("\\")).collect::<Vec<_>>().join(" | "));
+        }
+        let is_latest = |p: &str| list.find(p.split('\\'), true).map(|f| out.is_latest[f as usize]);
+        println!(
+            "  drivers {:?}, System32 {:?}, AppData\\Roaming {:?}, Program Files {:?}",
+            is_latest("Windows\\System32\\drivers"),
+            is_latest("Windows\\System32"),
+            is_latest("Users\\Default\\AppData\\Roaming"),
+            is_latest("Program Files")
+        );
+        Ok(())
+    }
+
+    fn table(top: &Path, folder: &str) -> Any<()> {
+        let (t, seen, stop) = (Instant::now(), Seen::default(), AtomicBool::new(false));
+        let list = kopialens_disk::file_table::read(&volume(top), &Walk { threads: 4, skip: &|_| false, stop: &stop, seen: &seen })?;
+        list.check()?;
+        println!(
+            "table: {:.1} s, {} files, {} folders, {:.3} TB, {:.0} MB",
+            t.elapsed().as_secs_f64(),
+            list.files(),
+            list.folders.id.len(),
+            seen.bytes.load(Ordering::Relaxed) as f64 / 1e12,
+            list.bytes() as f64 / 1e6
+        );
+        for f in list.subfolders(0) {
+            println!("   {} files in {}", list.files_below(f).len(), list.folder_name(f));
+        }
+        for folder in folder.split('|').filter(|f| !f.is_empty()) {
+            let t = Instant::now();
+            let read = scan(&top.join(folder), 2)?.0;
+            let at = list.find(folder.split('\\'), true).ok_or("the table doesn't know this folder")?;
+            let from = list.way(at).join("\\") + "\\";
+            let mine: Vec<String> = lines(&list).into_iter().filter_map(|(k, v)| Some(format!("{}: {v}", k.strip_prefix(&from)?))).collect();
+            let theirs: std::collections::HashSet<String> = lines(&read).into_iter().map(|(k, v)| format!("{}: {v}", k.trim_start_matches('\\'))).collect();
+            let more: Vec<&String> = mine.iter().filter(|l| !theirs.contains(*l)).collect();
+            let own: std::collections::HashSet<&String> = mine.iter().collect();
+            let less: Vec<&String> = theirs.iter().filter(|l| !own.contains(l)).collect();
+            println!("{folder}: {} lines in the table, {} by reading in {:.1} s, {} and {} differ", mine.len(), theirs.len(), t.elapsed().as_secs_f64(), more.len(), less.len());
+            more.iter().take(4).for_each(|l| println!("   table: {l}"));
+            less.iter().take(4).for_each(|l| println!("   read:  {l}"));
+        }
+        Ok(())
+    }
+
     fn drive(top: &Path, threads: usize) -> Any<()> {
         let journal = Journal::open(&volume(top))?;
         let (mark, t) = (journal.now()?, Instant::now());
@@ -602,6 +669,8 @@ mod on_windows {
             Some("fresh") => fresh(Path::new(&given[1]), given.get(2).and_then(|r| r.parse().ok()).unwrap_or(60)),
             Some("history") => history(Path::new(&given[1]), given.get(2).and_then(|r| r.parse().ok()).unwrap_or(40)),
             Some("record") => record(Path::new(&given[1]), Path::new(&given[2]), given.get(3).and_then(|r| r.parse().ok()).unwrap_or(60), given.len() > 4),
+            Some("groups") => groups(Path::new(&given[1])),
+            Some("table") => table(Path::new(&given[1]), given.get(2).map_or("", String::as_str)),
             Some("drive") => drive(Path::new(&given[1]), threads(2)),
             Some("compare") => against(Path::new(&given[1]), &given[2], &given[3..]),
             Some("follow") => follow(Path::new(&given[1]), given.get(2).and_then(|s| s.parse().ok()).unwrap_or(25), given.len() > 3),

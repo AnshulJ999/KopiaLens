@@ -44,7 +44,7 @@ fn u64_at(b: &[u8], at: usize) -> u64 {
 }
 
 /// Windows counts in steps of 100 ns since 1601.
-fn seconds(time: u64) -> i64 {
+pub(crate) fn seconds(time: u64) -> i64 {
     (time / 10_000_000) as i64 - 11_644_473_600
 }
 

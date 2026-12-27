@@ -1,0 +1,47 @@
+{
+  "temp": { "on": true, "rules": {
+    "windows": ["**/AppData/Local/Temp/", "**/AppData/LocalLow/Temp/", "**/AppData/Local/CrashDumps/", "*.tmp", "~$*"],
+    "macos": ["*.tmp", "~$*", ".Trash/", ".DS_Store"],
+    "linux": ["/tmp/", "/var/tmp/", "*.tmp", ".Trash-*/", "**/.local/share/Trash/"]
+  } },
+  "caches": { "on": true, "rules": {
+    "windows": ["Cache/", "Code Cache/", "GPUCache/", "CacheStorage/", "CachedData/", "DawnCache/", "D3DSCache/", "INetCache/", "Package Cache/"],
+    "macos": ["**/Library/Caches/", "Cache/", "Code Cache/", "GPUCache/", "CacheStorage/", "CachedData/"],
+    "linux": [".cache/", "/var/cache/", "Cache/", "Code Cache/", "GPUCache/", "CacheStorage/", "CachedData/"]
+  } },
+  "dev": { "on": true, "rules": {
+    "windows": ["node_modules/", ".venv/", "__pycache__/", "**/.gradle/caches/", "**/.nuget/packages/", "**/.cargo/registry/", "**/.m2/repository/", "**/AppData/Local/npm-cache/"],
+    "macos": ["node_modules/", ".venv/", "__pycache__/", "**/.gradle/caches/", "**/.nuget/packages/", "**/.cargo/registry/", "**/.m2/repository/", "**/AppData/Local/npm-cache/"],
+    "linux": ["node_modules/", ".venv/", "__pycache__/", "**/.gradle/caches/", "**/.nuget/packages/", "**/.cargo/registry/", "**/.m2/repository/", "**/AppData/Local/npm-cache/"]
+  } },
+  "logs": { "on": true, "rules": {
+    "windows": ["*.log"],
+    "macos": ["*.log"],
+    "linux": ["*.log"]
+  } },
+  "vm": { "on": true, "rules": {
+    "windows": ["*.vhdx", "*.vhd", "*.vmdk", "*.vdi", "*.qcow2"],
+    "macos": ["*.vhdx", "*.vhd", "*.vmdk", "*.vdi", "*.qcow2"],
+    "linux": ["*.vhdx", "*.vhd", "*.vmdk", "*.vdi", "*.qcow2"]
+  } },
+  "system": { "on": true, "drive": true, "rules": {
+    "windows": ["/Windows/", "/Windows.old/", "/pagefile.sys", "/hiberfil.sys", "/swapfile.sys", "/$Recycle.Bin/", "/$RECYCLE.BIN/", "/System Volume Information/", "/Recovery/", "/PerfLogs/"],
+    "macos": ["/System/", "/private/var/vm/", "/.Spotlight-V100/", "/.fseventsd/"],
+    "linux": ["/proc/", "/sys/", "/dev/", "/run/", "/lost+found/", "/swapfile", "/swap.img", "/var/lib/docker/overlay2/"]
+  } },
+  "programs": { "on": false, "drive": true, "rules": {
+    "windows": ["/Program Files/", "/Program Files (x86)/"],
+    "macos": ["/Applications/"],
+    "linux": ["/usr/", "/opt/", "/snap/"]
+  } },
+  "games": { "on": false, "rules": {
+    "windows": ["**/steamapps/common/", "**/steamapps/shadercache/"],
+    "macos": ["**/steamapps/common/", "**/steamapps/shadercache/"],
+    "linux": ["**/steamapps/common/", "**/steamapps/shadercache/"]
+  } },
+  "installers": { "on": false, "rules": {
+    "windows": ["*.msi", "*.msix", "*.iso", "*.dmg"],
+    "macos": ["*.msi", "*.msix", "*.iso", "*.dmg"],
+    "linux": ["*.msi", "*.msix", "*.iso", "*.dmg"]
+  } }
+}
