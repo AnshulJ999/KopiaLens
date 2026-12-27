@@ -23,7 +23,7 @@ pub enum State {
     Changed,
     /// It came after the newest snapshot.
     New,
-    /// A rule leaves it out.
+    /// A rule leaves it out, or a limit of the policy.
     LeftOut,
     /// It lies in a backed-up folder, no rule leaves it out, and still it isn't there.
     Missed,
@@ -39,9 +39,28 @@ pub type Sums = [Sum; STATES.len()];
 /// A state and the number of a rule in one value, so that the smaller one is the better one.
 const RULE_BITS: u32 = 24;
 const NO_RULE: u32 = (1 << RULE_BITS) - 1;
+/// In the place of a rule: what a policy leaves out without one.
+const TOO_LARGE: u32 = NO_RULE - 1;
+const CACHE: u32 = NO_RULE - 2;
+/// The file that marks a cache folder, and the size it has at least.
+const CACHE_MARK: (&str, u64) = ("CACHEDIR.TAG", 43);
 
 fn packed(state: State, rule: u32) -> u32 {
     (state as u32) << RULE_BITS | rule.min(NO_RULE)
+}
+
+/// What a policy leaves out besides its rules.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Limits {
+    pub largest: Option<u64>,
+    /// Folders with the mark of a cache are left out.
+    pub skips_caches: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Limit {
+    TooLarge,
+    Cache,
 }
 
 /// Rules that hold from a folder on.
@@ -65,6 +84,8 @@ pub struct Covered {
     pub newest: i64,
     /// In the order kopia meets them.
     pub layers: Vec<Layer>,
+    /// The covered folder's own first, then those of folders below with a policy that says something else.
+    pub limits: Vec<(u32, Limits)>,
 }
 
 /// One repository.
@@ -95,7 +116,16 @@ impl Compared {
 
     /// The rule that leaves it out.
     pub fn rule(&self, file: usize) -> Option<u32> {
-        Some(self.states[file] & NO_RULE).filter(|r| *r != NO_RULE)
+        Some(self.states[file] & NO_RULE).filter(|r| *r < CACHE)
+    }
+
+    /// The limit that leaves it out where no rule does.
+    pub fn limit(&self, file: usize) -> Option<Limit> {
+        match self.states[file] & NO_RULE {
+            TOO_LARGE => Some(Limit::TooLarge),
+            CACHE => Some(Limit::Cache),
+            _ => None,
+        }
     }
 
     /// Files of a kopia repository. One that a backup holds all the same stays backed up.
@@ -138,13 +168,14 @@ pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(d
     }
     let by_name = ByName::new(&list.names, rules);
     let covered: Vec<&Covered> = sides.iter().flat_map(|s| &s.covered).collect();
+    let mark = list.names.find(CACHE_MARK.0);
     covered.par_iter().with_max_len(1).for_each(|covered| {
         let active = covered.layers.iter().enumerate().filter(|(_, l)| l.folder == covered.folder).map(|(i, l)| Active::new(i, l.from)).collect();
         let layers = covered.layers.iter().map(|l| ReadyLayer::new(l, rules)).collect();
-        let all = Rules { list, rules, by_name: &by_name, covered, layers, states: &states, first_seen };
+        let all = Rules { list, rules, by_name: &by_name, covered, layers, states: &states, first_seen, mark };
         match covered.out {
             Some(rule) => all.all(list.files_below(covered.folder), packed(State::LeftOut, rule)),
-            None => all.enter(covered.folder, &mut covered.way.clone(), active),
+            None => all.enter(covered.folder, &mut covered.way.clone(), active, Limits::default()),
         }
     });
     Compared { states: states.into_iter().map(AtomicU32::into_inner).collect() }
@@ -374,9 +405,15 @@ struct Rules<'a> {
     layers: Vec<ReadyLayer>,
     states: &'a [AtomicU32],
     first_seen: &'a (dyn Fn(usize) -> i64 + Sync),
+    mark: Option<u32>,
 }
 
 impl Rules<'_> {
+    fn is_cache(&self, folder: u32) -> bool {
+        let files = self.list.files_in(folder);
+        let at = self.mark.and_then(|m| self.list.name[files.clone()].binary_search(&m).ok());
+        at.is_some_and(|i| self.list.size.get(files.start + i) >= CACHE_MARK.1)
+    }
     /// The rule that leaves something out, asked as kopia does: once it is out, only rules with `!` count, and the
     /// other way round.
     fn out(&self, active: &[Active], path: &[char], name: u32, is_folder: bool) -> Option<u32> {
@@ -415,8 +452,12 @@ impl Rules<'_> {
     }
 
     /// `path`: the way from the backed-up folder, with `/` before each name. `active`: the layers that hold above here.
-    fn enter(&self, folder: u32, path: &mut Vec<char>, mut active: Vec<Active>) {
+    fn enter(&self, folder: u32, path: &mut Vec<char>, mut active: Vec<Active>, limits: Limits) {
         let list = self.list;
+        let limits = self.covered.limits.iter().find(|l| l.0 == folder).map_or(limits, |l| l.1);
+        if limits.skips_caches && self.is_cache(folder) {
+            return self.all(list.files_below(folder), packed(State::LeftOut, CACHE));
+        }
         if folder != self.covered.folder {
             for Active { layer, from, all } in &mut active {
                 for number in self.by_name.of(list.folders.name[folder as usize]) {
@@ -440,6 +481,7 @@ impl Rules<'_> {
             let is_new = list.changed.get(file).max(list.created.get(file)).max((self.first_seen)(file)) > self.covered.newest;
             let what = match self.out(&active, path, list.name[file], false) {
                 Some(rule) => packed(State::LeftOut, rule),
+                None if limits.largest.is_some_and(|most| list.size.get(file) > most) => packed(State::LeftOut, TOO_LARGE),
                 None => packed(if is_new { State::New } else { State::Missed }, NO_RULE),
             };
             state.fetch_min(what, Ordering::Relaxed);
@@ -459,13 +501,13 @@ impl Rules<'_> {
             open.par_iter().for_each(|(sub, _)| {
                 let mut own = path.clone();
                 own.extend(list.folder_name(*sub).chars());
-                self.enter(*sub, &mut own, active.clone());
+                self.enter(*sub, &mut own, active.clone(), limits);
             });
         } else {
             for (sub, _) in open {
                 path.truncate(here + 1);
                 path.extend(list.folder_name(sub).chars());
-                self.enter(sub, path, active.clone());
+                self.enter(sub, path, active.clone(), limits);
             }
         }
         path.truncate(here);

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use kopialens_disk::compare::{Compared, Covered, Layer, STATES, Side, State, Sums, compare};
+use kopialens_disk::compare::{Compared, Covered, Layer, Limit, Limits, STATES, Side, State, Sums, compare};
 use kopialens_disk::history::{FOLDER_ROW, STILL, between};
 use kopialens_disk::list::{ELSEWHERE, IN_CLOUD, List, UNREADABLE};
 use kopialens_disk::record::{AsOf, Manifest, Record};
@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 use crate::asked::Asked;
 use crate::help::apart;
 use crate::layers::{Book, IgnoreFile, Known};
-use crate::policy::{self, Defined, texts};
+use crate::policy::{self, Defined};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::{Answer, App, Shared, disk, drives, excluded, policies, sent};
@@ -88,16 +88,7 @@ pub struct Comparison {
     rules: Vec<String>,
     /// Repositories that couldn't be asked.
     pub without: Vec<Value>,
-    /// The backed-up folders, for telling why a file was missed.
-    covered: Vec<Limits>,
     _held: Vec<(Arc<Defined>, Arc<Vec<IgnoreFile>>)>,
-}
-
-/// What a source's policy leaves out besides its rules.
-struct Limits {
-    folder: u32,
-    largest: Option<u64>,
-    skips_caches: bool,
 }
 
 /// The list of a drive as it is now. `None`: it has none.
@@ -232,14 +223,13 @@ pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
     }
     let start = Instant::now();
     let mut rules = Rules::default();
-    let mut limits = vec![];
-    let sides: Vec<Side> = all.iter().map(|b| side(l, b, top, &mut rules, &mut limits)).collect();
+    let sides: Vec<Side> = all.iter().map(|b| side(l, b, top, &mut rules)).collect();
     let mut states = compare(&l.list, &rules.read, &sides, &l.first_seen());
     for folder in kopialens_disk::groups::repositories(&l.list) {
         states.mark_repository(l.list.files_below(folder));
     }
     tracing::info!("compared drive {} with {} repositories in {} ms", l.id, all.len(), start.elapsed().as_millis());
-    let new = Arc::new(Comparison { states, rules: rules.written, without, covered: limits, _held: all.iter().map(|b| (b.book.defined.clone(), b.book.files.clone())).collect() });
+    let new = Arc::new(Comparison { states, rules: rules.written, without, _held: all.iter().map(|b| (b.book.defined.clone(), b.book.files.clone())).collect() });
     *kept = Some((stamp, new.clone()));
     Ok(new)
 }
@@ -272,7 +262,13 @@ impl Rules {
     }
 }
 
-fn side<'a>(l: &Loaded, b: &'a Beside, top: &str, rules: &mut Rules, limits: &mut Vec<Limits>) -> Side<'a> {
+/// What the policy that holds for a target leaves out besides its rules.
+fn limits_of(defined: &Defined, target: &str) -> Limits {
+    let policy = policy::applied(defined, target, None).policy;
+    Limits { largest: policy["files"]["maxFileSize"].as_u64().filter(|m| *m > 0), skips_caches: policy["files"]["ignoreCacheDirs"] != false }
+}
+
+fn side<'a>(l: &Loaded, b: &'a Beside, top: &str, rules: &mut Rules) -> Side<'a> {
     let (index, list) = (b.index.as_ref(), &l.list);
     let is_ours = |host: &str| b.computer.is_empty() || host == b.computer;
     let (known, mut covered) = (Known::default(), vec![]);
@@ -305,10 +301,17 @@ fn side<'a>(l: &Loaded, b: &'a Beside, top: &str, rules: &mut Rules, limits: &mu
         }
         let out = (!above.is_empty()).then(|| view.rule_against(source, &above)).flatten().and_then(|r| rules.number(r));
         let way = above.split('/').filter(|n| !n.is_empty()).flat_map(|n| std::iter::once('/').chain(n.chars())).collect();
-        let policy = policy::applied(&b.book.defined, &source.key, None).policy;
-        let largest = policy["files"]["maxFileSize"].as_u64().filter(|m| *m > 0);
-        limits.push(Limits { folder, largest, skips_caches: policy["files"]["ignoreCacheDirs"] != false && !texts(&policy, "files.ignore").iter().any(|r| r == "!CACHEDIR.TAG") });
-        covered.push(Covered { folder, way, out, newest, layers });
+        let whose = source.key.strip_suffix(source.root.as_str()).unwrap_or_default();
+        // The list begins inside of what is backed up: the policy that holds at its top counts
+        let own = if above.is_empty() { source.key.clone() } else { format!("{whose}{top}") };
+        let mut limits = vec![(folder, limits_of(&b.book.defined, &own))];
+        for target in b.book.defined.keys() {
+            let below = target.strip_prefix(whose).filter(|_| !whose.is_empty()).and_then(|path| list.find(drives::way_below(path, top)?, l.fold()));
+            if let Some(at) = below.filter(|at| *at > folder && *at < list.folders.end[folder as usize]) {
+                limits.push((at, limits_of(&b.book.defined, target)));
+            }
+        }
+        covered.push(Covered { folder, way, out, newest, layers, limits });
     }
     Side { index, tops: Scope::folder(index, top).areas.iter().map(|a| a.folders.start).collect(), counts: index.sources.iter().map(|s| is_ours(&s.host)).collect(), covered }
 }
@@ -365,34 +368,7 @@ fn shown_time(seconds: i64) -> String {
 }
 
 impl Loaded {
-    /// Why a file that no rule leaves out isn't in the backup, where a policy tells.
-    fn limit(&self, c: &Comparison, folder: u32, size: u64) -> Option<&'static str> {
-        let over = c.covered.iter().filter(|l| l.folder <= folder && folder < self.list.folders.end[l.folder as usize]);
-        let has_mark = || {
-            let mark = self.list.names.find("CACHEDIR.TAG");
-            let mut at = folder;
-            loop {
-                if mark.is_some_and(|m| self.list.name[self.list.files_in(at)].binary_search(&m).is_ok()) {
-                    return true;
-                }
-                match self.list.folders.parent[at as usize] {
-                    kopialens_index::column::NONE => return false,
-                    up => at = up,
-                }
-            }
-        };
-        let mut why = None;
-        for l in over {
-            if l.largest.is_some_and(|most| size > most) {
-                why = Some("too_large");
-            } else if l.skips_caches && has_mark() {
-                why = Some("cache");
-            }
-        }
-        why
-    }
-
-    fn row(&self, c: &Comparison, name: &str, files: Range<usize>, folder: Option<u32>, at: u32) -> Value {
+    fn row(&self, c: &Comparison, name: &str, files: Range<usize>, folder: Option<u32>) -> Value {
         let list = &self.list;
         let sums = c.states.sums(list, files.clone());
         let (backed, missing) = told_apart(&sums);
@@ -422,19 +398,34 @@ impl Loaded {
                 out["state"] = json!(name_of(state));
                 out["mtime"] = json!(shown_time(list.changed.get(file)));
                 out["rule"] = json!(c.states.rule(file).map(|r| &c.rules[r as usize]));
-                if state == State::Missed {
-                    out["limit"] = json!(self.limit(c, at, list.size.get(file)));
-                }
+                out["limit"] = json!(c.states.limit(file).map(|l| match l {
+                    Limit::TooLarge => "too_large",
+                    Limit::Cache => "cache",
+                }));
             }
         }
         out
     }
 }
 
+/// Looks behind an answer for rules that somebody changed in another program. Only where the repository's own files tell
+/// whether anything changed, so that kopia isn't started for nothing.
+fn freshen_rules(app: &App) {
+    let Some(me) = app.me().filter(|a| !a.has_own_clock() && a.drives.lists.may_freshen("rules")) else { return };
+    std::thread::spawn(move || {
+        for repo in excluded::with_index(&me).0.iter().filter(|r| me.kopia.touches.can_tell(r)) {
+            if let Err(e) = policies::keep_current(&me, repo, f64::INFINITY) {
+                tracing::debug!("the rules of repository {} weren't read again: {}", repo.id, e.sentence());
+            }
+        }
+    });
+}
+
 /// What Excluded shows of a folder that lies on a drive with a list. `None`: it doesn't.
 pub fn excluded(app: &App, folder: &str) -> Result<Option<Value>, Refusal> {
     let Some((l, way)) = of_path(app, folder)? else { return Ok(None) };
     drives::freshen(app, &l.id);
+    freshen_rules(app);
     let list = &l.list;
     let base = json!({
         "folder": folder, "counting": 0, "not_counted": 0, "counted_at": l.manifest.fresh, "not_indexed": false, "scans": [], "drive": l.id,
@@ -451,8 +442,8 @@ pub fn excluded(app: &App, folder: &str) -> Result<Option<Value>, Refusal> {
         )));
     };
     let c = compared(app, &l)?;
-    let mut items: Vec<Value> = list.subfolders(at).map(|f| l.row(&c, list.folder_name(f), list.files_below(f), Some(f), at)).collect();
-    items.extend(list.files_in(at).map(|f| l.row(&c, list.names.get(list.name[f]), f..f + 1, None, at)));
+    let mut items: Vec<Value> = list.subfolders(at).map(|f| l.row(&c, list.folder_name(f), list.files_below(f), Some(f))).collect();
+    items.extend(list.files_in(at).map(|f| l.row(&c, list.names.get(list.name[f]), f..f + 1, None)));
     items.sort_by_cached_key(|i| (i["is_dir"] != true, std::cmp::Reverse(i["excluded_bytes"].as_u64()), i["name"].as_str().unwrap_or_default().to_lowercase()));
     let count = items.len();
     items.truncate(MOST);
