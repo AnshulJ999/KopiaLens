@@ -25,7 +25,7 @@ use objc2_core_services::{
 };
 
 use crate::list::{ELSEWHERE, IN_CLOUD};
-use crate::read::{Entry, ONLY_IN_CLOUD, Place, plain};
+use crate::read::{Entry, ONLY_IN_CLOUD, Place, SEVERAL_NAMES, plain, seconds};
 
 const BLOCK: usize = 256 << 10;
 /// From `<sys/attr.h>`, `<sys/vnode.h>`, and `<sys/stat.h>`; `libc` lacks them.
@@ -97,7 +97,7 @@ impl Block {
             commonattr: COMMON,
             volattr: 0,
             dirattr: libc::ATTR_DIR_MOUNTSTATUS,
-            fileattr: libc::ATTR_FILE_DATALENGTH,
+            fileattr: libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_DATALENGTH,
             forkattr: 0,
         };
         let mut is_first = true;
@@ -147,6 +147,7 @@ fn entry(folder: &Path, record: &[u8], each: &mut impl FnMut(Entry)) {
     let flags = v.word(has(libc::ATTR_CMN_FLAGS)).unwrap_or(0);
     let id = v.long(has(libc::ATTR_CMN_FILEID));
     let mounted = v.word(of_folder & libc::ATTR_DIR_MOUNTSTATUS != 0).unwrap_or(0);
+    let names = v.word(of_file & libc::ATTR_FILE_LINKCOUNT != 0).unwrap_or(1);
     let size = v.long(of_file & libc::ATTR_FILE_DATALENGTH != 0);
 
     let from = name_at.wrapping_add(offset.unwrap_or(0) as i32 as usize);
@@ -164,7 +165,7 @@ fn entry(folder: &Path, record: &[u8], each: &mut impl FnMut(Entry)) {
         size: size.unwrap_or(0),
         changed: changed.unwrap_or(0),
         created,
-        attributes: mode & 0xFFFF | if flags & DATALESS != 0 { ONLY_IN_CLOUD } else { 0 },
+        attributes: mode & 0xFFFF | if flags & DATALESS != 0 { ONLY_IN_CLOUD } else { 0 } | if !is_folder && names > 1 { SEVERAL_NAMES } else { 0 },
         closed: match () {
             () if is_folder && mounted & MOUNTED != 0 => ELSEWHERE,
             () if is_folder && flags & DATALESS != 0 => IN_CLOUD,
@@ -239,6 +240,9 @@ pub struct Mark {
     /// The history's own number. Another one means that it began anew.
     pub history: String,
     pub event: u64,
+    /// When that was, in seconds since 1970.
+    #[serde(default)]
+    pub at: i64,
 }
 
 /// The history of what changed below a folder.
@@ -272,10 +276,11 @@ impl Journal {
 
     pub fn now(&self) -> Mark {
         // SAFETY: nothing goes in and a number comes out.
-        Mark { history: self.history.clone(), event: unsafe { FSEventsGetCurrentEventId() } }
+        Mark { history: self.history.clone(), event: unsafe { FSEventsGetCurrentEventId() }, at: seconds(Ok(std::time::SystemTime::now())) }
     }
 
-    /// The folders something changed in since a mark. `None`: the history doesn't tell, and all has to be read.
+    /// The folders something changed in since a mark. `None`: the history doesn't tell, and all has to be read. What happened
+    /// in the last second or so can be missing: the system writes it down a little later, and the next look tells of it.
     pub fn since(&self, mark: &Mark) -> io::Result<Option<(Vec<Changed>, Mark)>> {
         let next = self.now();
         if mark.history != self.history || mark.event > next.event || mark.event == 0 {

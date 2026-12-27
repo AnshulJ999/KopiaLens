@@ -11,7 +11,7 @@ use kopialens_index::text::Texts;
 use rayon::prelude::*;
 
 use crate::list::{List, UNREADABLE};
-use crate::read::{Place, Reader, id_of};
+use crate::read::{Place, Reader, SEVERAL_NAMES, id_of};
 use crate::tree::put_together;
 
 /// How far a walk is, for whoever watches it.
@@ -182,6 +182,24 @@ pub fn numbers_of<'a>(list: &List, top: &Path, paths: impl IntoIterator<Item = (
     }
     // Folders that are never entered have no number
     out.remove(&0);
+    out
+}
+
+/// The numbers of folders to look at again although nothing was told of them, where the system tells of changes by path: those
+/// with files that have several names, and those with files that changed since a time, as one that a program keeps open isn't
+/// told of before it is closed.
+pub fn silent(list: &List, since: i64) -> AHashSet<u64> {
+    /// More folders with such files than this, as in a backup made of hard links, wait for the next look at everything.
+    const MOST: usize = 20_000;
+    let of = |fits: &(dyn Fn(usize) -> bool + Sync)| -> Vec<u64> {
+        let all = 0..list.folders.parent.len() as u32;
+        all.into_par_iter().filter(|f| list.files_in(*f).any(fits)).map(|f| list.folders.id[f as usize]).filter(|id| *id != 0).collect()
+    };
+    let several = of(&|f| list.attributes.get(f) & SEVERAL_NAMES != 0);
+    let mut out: AHashSet<u64> = of(&|f| list.changed.get(f) >= since).into_iter().collect();
+    if several.len() <= MOST {
+        out.extend(several);
+    }
     out
 }
 

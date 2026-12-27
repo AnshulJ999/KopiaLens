@@ -312,14 +312,16 @@ fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, w
 #[cfg(target_os = "macos")]
 fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, walk: &Walk) -> Any<Option<Made>> {
     use crate::mac::{Journal, Mark};
-    use crate::walk::{numbers_of, refresh};
+    use crate::walk::{numbers_of, refresh, silent};
+    const A_DAY: i64 = 86_400;
     let top = &job.drive.top;
     let journal = Journal::open(top).ok();
     if let (Some(journal), Some(before), true) = (&journal, before, may_refresh)
         && let Ok(mark) = serde_json::from_value::<Mark>(mark.clone())
         && let Ok(Some((changed, next))) = journal.since(&mark)
     {
-        let numbers = numbers_of(before, top, changed.iter().map(|c| (c.0.as_path(), c.1)));
+        let mut numbers = numbers_of(before, top, changed.iter().map(|c| (c.0.as_path(), c.1)));
+        numbers.extend(silent(before, mark.at - A_DAY));
         return Ok(Some(Made { list: refresh(top, before, &numbers, walk)?, way: Way::Journal, mark: json!(next) }));
     }
     if job.only_refresh {

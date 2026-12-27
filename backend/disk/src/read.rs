@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 /// Set for a file or folder whose content lies in the cloud only: reading it would download it.
 pub const ONLY_IN_CLOUD: u32 = 0x0040_0000;
+/// Set on a Mac for a file with more than one name: when it is written to, the system tells of one of its folders only.
+pub const SEVERAL_NAMES: u32 = 0x2000_0000;
 
 /// Something in a folder. Links are left out: what they point at is listed where it lies.
 pub struct Entry<'a> {
