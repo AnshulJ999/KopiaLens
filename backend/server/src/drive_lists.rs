@@ -139,8 +139,6 @@ pub fn is_new(app: &App, id: &str) {
     }
 }
 
-pub fn has_new_prints(_app: &App, _id: &str) {}
-
 /// Lets go of lists nobody has asked for a while.
 pub fn rest(app: &App) {
     let mut loaded = held(&app.drives.lists.loaded);

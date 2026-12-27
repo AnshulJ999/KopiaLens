@@ -31,7 +31,7 @@ impl Kind {
     }
 }
 
-const PIECE: usize = 10 << 20;
+pub(crate) const PIECE: usize = 10 << 20;
 const ROOM: usize = 1 << 20;
 
 /// The number of one version of a file. `way`: the names that lead to it.

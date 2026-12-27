@@ -27,6 +27,7 @@ use crate::list::List;
 use crate::read::{ONLY_IN_CLOUD, id_of, seconds};
 use crate::record::{Keep, Record, Update, Way};
 use crate::sums::Held;
+use crate::uploads::{Read as Records, Taker, Wanted as Missing};
 use crate::walk::{Seen, Walk, way_below, whole};
 
 type Any<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -81,6 +82,15 @@ pub struct HashJob {
     pub all: bool,
 }
 
+/// Takes over the fingerprints that Backblaze has.
+#[derive(Serialize, Deserialize)]
+pub struct TakeJob {
+    #[serde(flatten)]
+    pub drive: Drive,
+    /// Backblaze's data folder.
+    pub backblaze: PathBuf,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct CheckJob {
     #[serde(flatten)]
@@ -97,6 +107,7 @@ pub struct CheckJob {
 pub enum Job {
     List(ListJob),
     Hash(HashJob),
+    Take(TakeJob),
     Check(CheckJob),
 }
 
@@ -151,6 +162,7 @@ pub fn run(job: &Job, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     match job {
         Job::List(job) => list(job, say),
         Job::Hash(job) => hash(job, say),
+        Job::Take(job) => take(job, say),
         Job::Check(job) => check(job, say),
     }
 }
@@ -474,7 +486,15 @@ fn hash(job: &HashJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     if let Some(e) = trouble.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(e.into());
     }
-    let tidied = store.tidy(|| {
+    tidy(drive, &record, &all);
+    Ok(
+        json!({"files": seen.files.load(Ordering::Relaxed), "bytes": seen.bytes.load(Ordering::Relaxed), "failed": failed.load(Ordering::Relaxed), "seconds": start.elapsed().as_secs_f64()}),
+    )
+}
+
+/// Lets go of fingerprints whose versions of files are in no list any more.
+fn tidy(drive: &Drive, record: &Record, all: &[u64]) {
+    let tidied = record.hashes().tidy(|| {
         // A new list can have been made while the files were read
         let now = Record::open(&record.folder, drive.key().ok().flatten())?.ok_or(kopialens_index::Error::NoIndex)?;
         let mut needed: AHashSet<u64> = all.iter().copied().collect();
@@ -485,9 +505,48 @@ fn hash(job: &HashJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     if let Err(e) = tidied {
         tracing::debug!("the fingerprints weren't put together: {e}");
     }
-    Ok(
-        json!({"files": seen.files.load(Ordering::Relaxed), "bytes": seen.bytes.load(Ordering::Relaxed), "failed": failed.load(Ordering::Relaxed), "seconds": start.elapsed().as_secs_f64()}),
-    )
+}
+
+/// Goes through Backblaze's records for the files of a list that have no fingerprint yet.
+fn take(job: &TakeJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
+    const WHOLE_AFTER_DAYS: i64 = 30;
+    let (drive, start) = (&job.drive, Instant::now());
+    let record = drive.open()?;
+    let list = record.list()?;
+    let (is_latest, all, store) = (drive.kept(&list).is_latest, versions(&list), record.hashes());
+    let known = store.load()?;
+    let mut wanted = Missing::default();
+    for folder in (0..list.folders.parent.len() as u32).filter(|f| !is_latest[*f as usize]) {
+        let way = list.way(folder);
+        for file in list.files_in(folder).filter(|f| known.get(all[*f]).is_none()) {
+            wanted.add(way.iter().copied().chain([list.names.get(list.name[file])]), list.size.get(file), list.changed.get(file));
+        }
+    }
+    let state = record.folder.join("hashes").join("backblaze.json");
+    let read: Option<Records> = std::fs::read(&state).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let settings = json!(drive.settings);
+    let mut read = read.filter(|r| r.settings == settings && now() - r.whole < WHOLE_AFTER_DAYS * 86_400).unwrap_or_else(|| Records::none(now(), settings));
+    let (records, of_all) = read.open(&job.backblaze)?;
+    read.note(&job.backblaze)?;
+    let (mut taker, seen) = (Taker::new(&drive.top, &wanted), AtomicU64::new(0));
+    let about = || json!({"bytes": seen.load(Ordering::Relaxed), "of_bytes": of_all});
+    watched(say, about, || {
+        records.iter().try_for_each(|record| {
+            taker.read(record, |bytes| {
+                seen.fetch_add(bytes, Ordering::Relaxed);
+            })
+        })
+    })?;
+    let found = std::mem::take(&mut taker.found);
+    let files = found.iter().map(|p| p.version).collect::<AHashSet<_>>().len();
+    store.add(found)?;
+    tidy(drive, &record, &all);
+    // What was read counts only once it is on disk
+    if let Some(folder) = state.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(&state, serde_json::to_vec(&read)?)?;
+    Ok(json!({"files": files, "of_files": wanted.len(), "read": records.len(), "bytes": of_all, "seconds": start.elapsed().as_secs_f64()}))
 }
 
 // ---- a restored folder against the list

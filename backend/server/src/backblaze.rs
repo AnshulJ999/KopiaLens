@@ -140,6 +140,11 @@ fn counts_here(app: &App) -> Option<Place> {
     Some(place(app)).filter(|p| is_there && p.exists() && is_of_this_computer(app, p))
 }
 
+/// Backblaze's data folder where it is this computer's own, whether or not somebody added it to KopiaLens.
+pub fn of_this_drive(app: &App) -> Option<PathBuf> {
+    Some(place(app)).filter(|p| !app.is_demo && p.exists() && is_of_this_computer(app, p)).map(|p| p.0)
+}
+
 /// The computer's name as a part of file names.
 fn safe(computer: &str) -> String {
     let name: String = computer.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();

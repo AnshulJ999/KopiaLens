@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use axum::http::StatusCode;
 use kopialens_disk::groups::{GROUPS, Setting};
-use kopialens_disk::job::{CheckJob, Drive, HashJob, Job, ListJob, Settings};
+use kopialens_disk::job::{CheckJob, Drive, HashJob, Job, ListJob, Settings, TakeJob};
 use kopialens_disk::record::{Keep, Manifest, Record};
 use kopialens_disk::volume;
 use kopialens_index::source::separator_of;
@@ -28,7 +28,7 @@ use crate::disk::{self, Place};
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::run::{self, Running};
-use crate::{Answer, App, Shared, drive_lists, sent};
+use crate::{Answer, App, Shared, backblaze, drive_lists, sent};
 
 /// Hours between two lists somebody can choose. 0: only when somebody starts one.
 const EVERY: [f64; 7] = [1.0, 6.0, 12.0, 24.0, 72.0, 168.0, 0.0];
@@ -150,6 +150,8 @@ pub struct Drives {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum What {
     List,
+    /// Taking over fingerprints that backups have.
+    Take,
     /// Reading files for fingerprints.
     Read,
     /// Comparing a restored folder with a list.
@@ -160,6 +162,7 @@ impl What {
     fn name(self) -> &'static str {
         match self {
             What::List => "list",
+            What::Take => "take",
             What::Read => "read",
             What::Check => "check",
         }
@@ -468,10 +471,30 @@ pub fn make_list(app: &App, id: &str, wish: Wish) -> Result<Option<Arc<Work>>, R
             let last = json!({"tried": began, "error": end["error"], "stopped": end["stopped"] == true, "seconds": end["seconds"], "way": end["way"], "failed": end["failed"]});
             note(app, &id, last);
             if end["way"].is_string() {
-                read_files(app, &id);
+                take_prints(app, &id);
             }
         }
     }))
+}
+
+/// Takes over the fingerprints Backblaze has of a drive's files, and has the rest read, each if somebody wants that.
+fn take_prints(app: &App, id: &str) {
+    let choice = choice(app);
+    let chosen = choice.drive(id).filter(|d| d.on && choice.prints);
+    let there = chosen.and_then(|_| found(app).into_iter().find(|f| f.id == id));
+    let (Some(chosen), Some(there), Some(backblaze)) = (chosen, there, backblaze::of_this_drive(app)) else { return read_files(app, id) };
+    let drive = match job_of(app, &choice, chosen, there.kind, there.place.is_none()) {
+        Ok(drive) => drive,
+        Err(e) => return tracing::warn!("the fingerprints of drive {id} aren't taken over: {}", e.sentence()),
+    };
+    let id = id.to_owned();
+    submit(app, &id.clone(), What::Take, Job::Take(TakeJob { drive, backblaze }), move |app, end| {
+        if let Some(why) = end["error"].as_str() {
+            tracing::warn!("Backblaze's fingerprints for drive {id}: {why}");
+        }
+        note(app, &id, json!({"taken": {"at": now(), "files": end["files"], "of_files": end["of_files"], "error": end["error"]}}));
+        read_files(app, &id);
+    });
 }
 
 /// Reads the files of a drive that have no fingerprint yet, if somebody wants that.
@@ -488,7 +511,6 @@ fn read_files(app: &App, id: &str) {
     submit(app, &id.clone(), What::Read, Job::Hash(HashJob { drive, all: false }), move |app, end| {
         let done = json!({"at": now(), "files": end["files"], "bytes": end["bytes"], "failed": end["failed"], "error": end["error"], "stopped": end["stopped"] == true});
         note(app, &id, json!({"read": done}));
-        drive_lists::has_new_prints(app, &id);
     });
 }
 
@@ -580,7 +602,7 @@ fn state(app: &App) -> Value {
         json!({
             "id": id, "path": path, "kind": f.map(|f| f.kind), "used": f.map(|f| f.used), "total": f.map(|f| f.total), "here": f.is_some(), "place": f.is_some_and(|f| f.place.is_some()),
             "on": chosen.map_or(choice.set_up.is_none(), |c| c.on), "is_new": choice.set_up.is_some() && chosen.is_none(), "folders": folders, "paused": chosen.is_some_and(|c| c.is_paused),
-            "holds_data": way_below(&data, path).is_some(), "list": manifest(app, id).map(|m| list_of(&m)), "error": results[id]["error"], "tried": results[id]["tried"], "read": results[id]["read"],
+            "holds_data": way_below(&data, path).is_some(), "list": manifest(app, id).map(|m| list_of(&m)), "error": results[id]["error"], "tried": results[id]["tried"], "read": results[id]["read"], "taken": results[id]["taken"],
             "next": chosen.filter(|c| c.on && choice.set_up.is_some()).and_then(|_| next(app, &choice, id)),
         })
     };
@@ -659,12 +681,14 @@ pub async fn set_up(app: Shared, asked: Asked) -> Answer {
             });
             if is_changed {
                 make_list(&app, &d.id, Wish::Snapshot)?;
+            } else if new.prints && !old.prints {
+                take_prints(&app, &d.id);
             } else {
                 read_files(&app, &d.id);
             }
         }
         for d in new.drives.iter().filter(|d| !d.on || !new.read_files) {
-            stop_all(&app, &d.id, if d.on { &[What::Read] } else { &[What::Read, What::List] });
+            stop_all(&app, &d.id, if d.on { &[What::Read] } else { &[What::Read, What::Take, What::List] });
         }
         Ok::<_, Refusal>(state(&app))
     };

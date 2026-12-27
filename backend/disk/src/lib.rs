@@ -17,6 +17,7 @@ pub mod record;
 pub mod store;
 pub mod sums;
 pub mod tree;
+pub mod uploads;
 pub mod volume;
 pub mod walk;
 #[cfg(windows)]
