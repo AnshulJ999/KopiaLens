@@ -50,7 +50,7 @@ The **Details** table lists the repository's settings as kopia reports them:
 
 A limit keeps backups from using your whole connection. Next to **Speed limits**, select **Edit…** and enter megabytes per second. An empty field means no limit. An upload limit slows backups. A download limit slows restoring, verifying, and indexing.
 
-kopia keeps the limits in the [connection file](glossary.md#connection-file), so they count for this computer only, and for every app that uses the same file. If KopiaUI shares the connection, restart KopiaUI to apply them there. Backups that KopiaLens runs follow a new limit at once. A backup or restore you started yourself keeps the speed it began with.
+kopia keeps the limits in the [connection file](glossary.md#connection-file), so they count for this computer only, and for every app that uses the same file. If KopiaUI shares the connection, restart KopiaUI to apply them there. Backups that KopiaLens runs follow a new limit at once. A backup or restore you started yourself keeps the speed it began with. Kopia evens the speed out over a minute, so a short backup can still go at full speed.
 
 A repository you reach through a kopia server has its limits on that server.
 
@@ -61,7 +61,8 @@ A repository you reach through a kopia server has its limits on that server.
 - **Nobody can recover the password.** Store the new one somewhere safe, such as a password manager.
 - **Other computers** that use the repository need the new password afterwards. Until then, their backups fail.
 - **Quit KopiaUI first** if it has the repository open. If it shares KopiaLens's connection file, it knows the new password after its next start. With a connection of its own, it needs the new password.
-- KopiaLens doesn't change the password while a backup, an index run, or another job is running on the repository.
+- KopiaLens doesn't change the password while a backup, an index run, or another job is running on the repository, or while a snapshot of it is mounted.
+- **If a change is cut off,** by a crash or a storage that stops answering, KopiaLens puts the old password back, at the latest when it starts again.
 
 It needs **Full Access**, and API tokens can't do it. Repositories created with kopia 0.8 or older can't change their password.
 

@@ -188,6 +188,8 @@ struct Now {
     restoring: Option<Begun>,
     /// Files its commands left unfinished, which are gone again.
     removed_unfinished: usize,
+    /// Files they were replacing, which may be neither the old nor the new ones now.
+    maybe_incomplete: Vec<String>,
     /// Why a restore was ended before it was through.
     broke_off: Option<End>,
     /// What kopia said about the command that runs: that it changed nothing, or that it did.
@@ -231,6 +233,7 @@ impl Default for Now {
             not_restored: NotRestored::default(),
             restoring: None,
             removed_unfinished: 0,
+            maybe_incomplete: vec![],
             broke_off: None,
             says_unchanged: false,
             says_changed: false,
@@ -251,7 +254,8 @@ impl Now {
         let kept_last = (self.kept_last > 0).then(|| ("kept_last", json!(self.kept_last)));
         let kept = (self.not_restored.kept > 0).then(|| ("kept_existing", json!(self.not_restored.kept)));
         let unfinished = (self.removed_unfinished > 0).then(|| ("removed_unfinished", json!(self.removed_unfinished)));
-        [removed_nothing, already_gone, kept_last, kept, unfinished].into_iter().flatten()
+        let incomplete = (!self.maybe_incomplete.is_empty()).then(|| ("maybe_incomplete", json!(self.maybe_incomplete)));
+        [removed_nothing, already_gone, kept_last, kept, unfinished, incomplete].into_iter().flatten()
     }
 }
 
@@ -494,6 +498,8 @@ impl Job {
         add("freed", now.freed.clone());
         add("in_line", now.in_line.map(Value::from));
         add("server_task", now.server_task.clone().map(Value::from));
+        // Unless it is told otherwise, kopia replaces files that differ
+        add("replaces_files", (self.kind.name == "restore" && !self.commands.contains("--no-overwrite-files")).then_some(Value::from(true)));
         add("storage_silent_since", app.silences.since(&self.repo.id).filter(|_| self.is_backup() && now.state == State::Running).map(Value::from));
         add("not_restored", (now.not_restored.count > 0).then(|| now.not_restored.shown(None)));
         now.outcome().for_each(|(name, value)| add(name, Some(value)));
@@ -506,13 +512,23 @@ impl Job {
         self.now().restoring.clone()
     }
 
-    /// Takes away the files a restore had begun when it ended early, and says so.
+    /// Takes away the files a restore had begun when it ended early, and says so. Names those it was replacing.
     pub fn clear_unfinished(&self, app: &Shared, begun: &Begun, is_through: bool, mut say: impl FnMut(&str)) {
-        match unfinished::remove(app, &self.repo.id, begun, is_through) {
-            Ok(0) => {}
-            Ok(count) => {
-                self.now().removed_unfinished += count;
-                say(&format!("{} removed. Restore again to get {} back.", crate::starting::counted(count, "unfinished file"), if count == 1 { "it" } else { "them" }));
+        let kept = self.now().not_restored.kept_paths.clone();
+        match unfinished::remove(app, &self.repo.id, begun, is_through, &kept) {
+            Ok(done) => {
+                let (count, replaced) = (done.removed, done.replaced);
+                if count > 0 {
+                    self.now().removed_unfinished += count;
+                    say(&format!("{} removed. Restore again to get {} back.", crate::starting::counted(count, "unfinished file"), if count == 1 { "it" } else { "them" }));
+                }
+                if !replaced.is_empty() {
+                    let (what, them) =
+                        if replaced.len() == 1 { ("file that was being replaced may be incomplete", "it") } else { ("files that were being replaced may be incomplete", "them") };
+                    let names: Vec<String> = replaced.iter().map(|p| p.display().to_string()).collect();
+                    say(&format!("{} {what}: {}. Restore {them} again with Replace different.", replaced.len(), names.join(", ")));
+                    self.now().maybe_incomplete.extend(names);
+                }
             }
             Err(which) => say(&format!("Files that were being written may be incomplete: {which}")),
         }

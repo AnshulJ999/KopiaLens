@@ -217,12 +217,15 @@ pub fn note(place: &Place, state: &mut State, at: f64) {
     note_log(place, state);
 }
 
-/// One line per file Backblaze has finished: `5`, what happened, ..., the time, ..., the size in hex, and the path. What
-/// happened: `+` uploaded, `=` backed up without an upload since Backblaze had that content already, `-` deleted, `x` left
-/// out from now on. Lines that begin with `#` only fill the file up, or were taken back.
+/// One line per upload Backblaze has finished, 14 fields: `5`, what happened, ..., the time (3), ..., the file's number in
+/// hex (6), the piece (7), ..., the size (12), and the path. What happened: `+` uploaded, `=` backed up without an upload
+/// since Backblaze had that content already, `-` deleted, `x` left out from now on. A small file is one piece, `k0`. A large
+/// one has a line for each of its pieces, and at last one with `!` and its whole size. Lines that begin with `#` only fill the
+/// record up, or were taken back.
 fn read_record(path: &Path) -> Option<Record> {
+    const FIELDS: usize = 14;
     let list = BufReader::with_capacity(1 << 20, File::open(path).ok()?);
-    let (mut out, mut purged) = (Record { is_sorted: true, ..Record::default() }, AHashSet::new());
+    let (mut out, mut purged) = (Record { is_sized: true, ..Record::default() }, AHashSet::new());
     for line in list.split(b'\n').map_while(Result::ok) {
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end_matches('\r');
@@ -235,17 +238,19 @@ fn read_record(path: &Path) -> Option<Record> {
             continue;
         }
         let parts: Vec<&str> = line.split('\t').collect();
-        if parts.len() < 8 || parts[0] != "5" {
+        if parts.len() < FIELDS || parts[0] != "5" {
             continue;
         }
-        let (Some(day), Ok(size)) = (parts[3].get(..8).filter(|d| d.bytes().all(|b| b.is_ascii_digit())), u64::from_str_radix(parts[6], 16)) else { continue };
-        (out.files, out.bytes) = (out.files + 1, out.bytes + size);
+        let (Some(day), Ok(size)) = (parts[3].get(..8).filter(|d| d.bytes().all(|b| b.is_ascii_digit())), parts[12].parse::<u64>()) else { continue };
         // A day of removals only is known as well, with nothing in it
         let day = format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..8]);
         let (sum, new) = (out.days.entry(day.clone()).or_default(), out.uploaded.entry(day).or_default());
-        if matches!(parts[1], "+" | "=") {
+        if parts[1] == "!" || matches!(parts[1], "+" | "=") && parts[7].starts_with("k0") {
             *sum = (sum.0 + 1, sum.1 + size);
-            *new += if parts[1] == "+" { size } else { 0 };
+            (out.files, out.bytes) = (out.files + 1, out.bytes + size);
+        }
+        if parts[1] == "+" {
+            *new += size;
         }
     }
     out.purged = purged.len() as u64;
@@ -254,22 +259,25 @@ fn read_record(path: &Path) -> Option<Record> {
 
 fn note_records(place: &Place, state: &mut State, at: f64) {
     let folder = place.at(&["bzbackup", "bzdatacenter"]);
+    if !std::mem::replace(&mut state.is_sized, true) {
+        state.rollbacks.iter_mut().for_each(|r| r["lost_bytes"] = json!(0));
+    }
     for (name, changed, size) in like(&folder, "bz_done_", ".dat") {
         let before = state.records.get(&name);
-        if before.is_some_and(|b| b.is_sorted && (b.changed - changed).abs() < 1e-3 && b.size == size) {
+        if before.is_some_and(|b| b.is_sized && (b.changed - changed).abs() < 1e-3 && b.size == size) {
             continue;
         }
         let Some(mut now) = read_record(&folder.join(&name)) else { continue };
         (now.changed, now.size) = (changed, size);
         if let Some(before) = before.filter(|b| size < b.size) {
-            let lost = (before.files.saturating_sub(now.files), before.bytes.saturating_sub(now.bytes));
+            let lost = if before.is_sized { (before.files.saturating_sub(now.files), before.bytes.saturating_sub(now.bytes)) } else { (0, 0) };
             tracing::info!("Backblaze's record {name} got smaller: {} -> {size} bytes, {} files no longer listed", before.size, lost.0);
             state.rollbacks.push(json!({"file": name, "at": at, "old_size": before.size, "new_size": size, "lost_bytes": lost.1, "lost_files": lost.0}));
             keep_newest(&mut state.rollbacks);
         }
         // After Backblaze has put a record back to an older state it lists less than was uploaded, so the larger sum counts
-        for (before, (day, sum)) in before.iter().flat_map(|b| b.days.iter().map(move |d| (b, d))) {
-            if now.days.get(day).is_none_or(|n| before.is_sorted && sum.1 > n.1) {
+        for (before, (day, sum)) in before.iter().filter(|b| b.is_sized).flat_map(|b| b.days.iter().map(move |d| (b, d))) {
+            if now.days.get(day).is_none_or(|n| sum.1 > n.1) {
                 now.days.insert(day.clone(), *sum);
                 now.uploaded.insert(day.clone(), before.uploaded.get(day).copied().unwrap_or(sum.1));
             }
@@ -343,7 +351,8 @@ pub fn sessions(place: &Place, state: &State, limit: usize, at: f64) -> Value {
     runs.reverse();
     runs.truncate(limit);
     let mut days: BTreeMap<&str, (u64, u64, u64)> = BTreeMap::new();
-    for (record, (day, sum)) in state.records.values().flat_map(|r| r.days.iter().map(move |d| (r, d))).filter(|(_, (_, sum))| sum.0 > 0) {
+    // One of an earlier version that Backblaze has let go of since can't be read again, and its sizes are wrong
+    for (record, (day, sum)) in state.records.values().filter(|r| r.is_sized).flat_map(|r| r.days.iter().map(move |d| (r, d))).filter(|(_, (_, sum))| sum.0 > 0) {
         let all = days.entry(day).or_default();
         *all = (all.0 + sum.0, all.1 + sum.1, all.2 + record.uploaded.get(day).copied().unwrap_or(sum.1));
     }

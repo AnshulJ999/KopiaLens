@@ -2,16 +2,22 @@
 //!
 //! The password opens two small files in the repository's storage. kopia writes them anew one after the other, and if it
 //! breaks off in between, no password opens the repository any more. So both are kept until the change is whole, and put
-//! back if it isn't.
+//! back if it isn't, also at the next start when KopiaLens or the computer went down meanwhile.
+//!
+//! In a folder they are simply put in place. Any other storage is written by kopia alone: for a quarter of an hour it goes
+//! by the copies in its cache. With the kept ones there it opens the repository as it was, and "changing" the password to the
+//! one it had writes both files anew.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use kopialens_state::audit::Entry;
 use kopialens_state::files;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::asked::Asked;
 use crate::help::apart;
@@ -19,12 +25,15 @@ use crate::jobs::Alone;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::run::{self, Bytes};
-use crate::{Answer, Shared, backups, coexist, connecting, sent, web};
+use crate::{Answer, App, Shared, backups, coexist, connecting, engine, mounts, sent, temporary, web};
 
 /// In the order kopia writes them. A repository without special settings for its storage may lack the first.
 const FILES: [&str; 2] = ["kopia.blobcfg", "kopia.repository"];
 const LIMIT: Duration = Duration::from_secs(300);
 const WRONG: &str = "invalid repository password";
+/// Seconds before each try to put the files back: while somebody waits for the answer, and afterwards or after a start.
+const TRIES: [u64; 2] = [0, 5];
+const LATER_TRIES: [u64; 6] = [0, 20, 60, 120, 300, 600];
 
 type Pair = [Option<Vec<u8>>; 2];
 
@@ -32,11 +41,14 @@ fn conflict(text: impl Into<String>) -> Refusal {
     Refusal::Said(StatusCode::CONFLICT, text.into())
 }
 
-/// Runs kopia with passwords that nobody else can see.
-fn ask(repo: &Repo, words: &[&str], password: &str, new: Option<&str>) -> Result<Bytes, String> {
+/// Runs kopia with passwords that nobody else can see. Without one, kopia takes what it saved.
+fn ask(repo: &Repo, words: &[&str], password: Option<&str>, new: Option<&str>) -> Result<Bytes, String> {
     let args: Vec<String> = repo.start[1..].iter().cloned().chain(words.iter().map(|w| (*w).to_owned())).collect();
     let mut command = run::command(&repo.start[0], &args);
-    command.env("KOPIA_PASSWORD", password).env("KOPIA_CHECK_FOR_UPDATES", "false");
+    command.env("KOPIA_CHECK_FOR_UPDATES", "false");
+    if let Some(password) = password {
+        command.env("KOPIA_PASSWORD", password);
+    }
     if let Some(new) = new {
         command.env("KOPIA_NEW_PASSWORD", new);
     }
@@ -45,7 +57,7 @@ fn ask(repo: &Repo, words: &[&str], password: &str, new: Option<&str>) -> Result
 }
 
 /// Both files as kopia reads them from the storage. Opening the repository for that also tells whether the password fits.
-fn through_kopia(repo: &Repo, password: &str) -> Result<Pair, String> {
+fn through_kopia(repo: &Repo, password: Option<&str>) -> Result<Pair, String> {
     let mut out = Pair::default();
     for (at, name) in FILES.iter().enumerate().rev() {
         out[at] = match ask(repo, &["blob", "show", name], password, None) {
@@ -68,23 +80,51 @@ fn place(folder: &Path, name: &str) -> PathBuf {
     folder.join(format!("{name}.f"))
 }
 
+/// What the two files are called in the repository's storage. Where it has folders, kopia adds an ending.
+fn names_there(repo: &Repo) -> String {
+    let connection = coexist::read_connection(&coexist::connection_file(repo));
+    let has_ending = matches!(connection["storage"]["type"].as_str(), Some("filesystem" | "sftp" | "webdav" | "rclone"));
+    FILES.map(|name| format!("{name}{}", if has_ending { ".f" } else { "" })).join(" and ")
+}
+
+/// Where kopia keeps what it has read of this repository.
+fn cache_of(repo: &Repo) -> Option<PathBuf> {
+    let file = coexist::connection_file(repo);
+    let connection = coexist::read_connection(&file);
+    let cache = connection["caching"]["cacheDirectory"].as_str().filter(|c| !c.is_empty())?;
+    // Written as seen from the connection file's folder
+    Some(file.parent().unwrap_or(Path::new("")).join(cache))
+}
+
 /// Has kopia read both files from the storage again. It keeps them for a quarter of an hour, and would go on with one that
 /// was put back since.
 fn forget_cached(repo: &Repo) {
-    let file = coexist::connection_file(repo);
-    let connection = coexist::read_connection(&file);
-    if let Some(cache) = connection["caching"]["cacheDirectory"].as_str().filter(|c| !c.is_empty()) {
-        // Written as seen from the connection file's folder
-        let cache = file.parent().unwrap_or(Path::new("")).join(cache);
+    if let Some(cache) = cache_of(repo) {
         FILES.iter().for_each(|name| drop(fs::remove_file(cache.join(name))));
     }
+}
+
+/// Writes both files as they were before a change. `true`: the repository opens again with the password it had.
+fn put_back(repo: &Repo, before: &Pair, password: &str) -> bool {
+    let into = |place: &dyn Fn(&str) -> PathBuf| FILES.iter().zip(before).all(|(name, content)| content.as_ref().is_none_or(|c| files::save(&place(name), c).is_ok()));
+    match folder_of(repo) {
+        Some(folder) => drop(into(&|name| place(&folder, name))),
+        None => {
+            if cache_of(repo).is_some_and(|cache| fs::create_dir_all(&cache).is_ok() && into(&|name| cache.join(name))) {
+                // The first file alone can be enough, so what counts is whether it opens afterwards
+                let _ = ask(repo, &["repository", "change-password"], Some(password), Some(password));
+            }
+        }
+    }
+    forget_cached(repo);
+    through_kopia(repo, Some(password)).is_ok()
 }
 
 /// Both files as they are now, by whatever way still works.
 fn now(repo: &Repo, passwords: [&str; 2]) -> Option<Pair> {
     match folder_of(repo) {
         Some(folder) => Some(FILES.map(|name| fs::read(place(&folder, name)).ok())),
-        None => passwords.iter().find_map(|p| through_kopia(repo, p).ok()),
+        None => passwords.iter().find_map(|p| through_kopia(repo, Some(p)).ok()),
     }
 }
 
@@ -105,6 +145,24 @@ impl Kept {
         Ok(kept)
     }
 
+    /// All that are left of a repository.
+    fn left(app: &App, repo: &str) -> Vec<Kept> {
+        let start = format!("repo{repo}-");
+        let folders = fs::read_dir(app.own.data.join("password-change")).into_iter().flatten().flatten();
+        folders.filter(|e| e.file_name().to_string_lossy().starts_with(&start)).map(|e| Kept(e.path())).collect()
+    }
+
+    /// `None`: the one every repository has isn't there.
+    fn read(&self) -> Option<Pair> {
+        let files = FILES.map(|name| fs::read(self.0.join(name)).ok());
+        files[1].is_some().then_some(files)
+    }
+
+    /// What somebody can do with them.
+    fn by_hand(&self, repo: &Repo) -> String {
+        format!("Put the files from {} into the repository's storage as {}, then use the old password.", self.0.display(), names_there(repo))
+    }
+
     fn discard(self) {
         for name in FILES {
             let _ = fs::remove_file(self.0.join(name));
@@ -123,21 +181,20 @@ enum Outcome {
 }
 
 fn mend(repo: &Repo, before: &Pair, current: &str, new: &str) -> Outcome {
-    let Some(files) = now(repo, [current, new]) else { return Outcome::Broken };
-    if files == *before {
-        return Outcome::Unchanged;
+    match now(repo, [current, new]) {
+        Some(files) if files == *before => return Outcome::Unchanged,
+        Some(files) if files[1] != before[1] => return Outcome::Changed,
+        // Only the first file is new. kopia still remembers both as they were for some minutes, so it can go on from there
+        Some(_) if ask(repo, &["repository", "change-password"], Some(current), Some(new)).is_ok() => return Outcome::Changed,
+        _ => {}
     }
-    if files[1] != before[1] {
-        return Outcome::Changed;
+    for pause in TRIES {
+        std::thread::sleep(Duration::from_secs(pause));
+        if put_back(repo, before, current) {
+            return Outcome::Unchanged;
+        }
     }
-    // Only the first file is new. kopia still remembers both as they were for some minutes, so it can go on from there
-    if ask(repo, &["repository", "change-password"], current, Some(new)).is_ok() {
-        return Outcome::Changed;
-    }
-    let Some(folder) = folder_of(repo) else { return Outcome::Broken };
-    let is_back = FILES.iter().zip(before).all(|(name, content)| content.as_ref().is_none_or(|c| files::save(&place(&folder, name), c).is_ok()));
-    forget_cached(repo);
-    if is_back && now(repo, [current, new]).as_ref() == Some(before) { Outcome::Unchanged } else { Outcome::Broken }
+    Outcome::Broken
 }
 
 fn change_it(app: &Shared, actor: &str, repo: &Repo, current: &str, new: &str) -> Result<(), Refusal> {
@@ -146,9 +203,13 @@ fn change_it(app: &Shared, actor: &str, repo: &Repo, current: &str, new: &str) -
     if app.engine.is_backing_up(&repo.id) {
         return Err(conflict("A backup is running or waiting on this repository. Try again when it's done."));
     }
+    // Its kopia would stop reading files with the old password within minutes
+    if mounts::has_any(app, &repo.id) {
+        return Err(conflict("A snapshot of this repository is mounted. Unmount it first, then try again."));
+    }
     // Its server goes on with the old password for a while and would then fail in the middle of something
     app.engine.stand_aside(&repo.id);
-    let before = through_kopia(repo, current).map_err(|e| {
+    let before = through_kopia(repo, Some(current)).map_err(|e| {
         if e.contains(WRONG) {
             Refusal::bad("That isn't the current password.")
         } else {
@@ -156,7 +217,7 @@ fn change_it(app: &Shared, actor: &str, repo: &Repo, current: &str, new: &str) -
         }
     })?;
     let kept = Kept::new(app, repo, &before).map_err(|e| Refusal::failed(format!("Nothing was changed: {e}")))?;
-    let Err(why) = ask(repo, &["repository", "change-password"], current, Some(new)) else {
+    let Err(why) = ask(repo, &["repository", "change-password"], Some(current), Some(new)) else {
         kept.discard();
         return Ok(());
     };
@@ -173,13 +234,125 @@ fn change_it(app: &Shared, actor: &str, repo: &Repo, current: &str, new: &str) -
             connecting::save_password(app, actor, &repo.id, new);
             Ok(())
         }
-        Outcome::Broken => Err(Refusal::Said(
-            StatusCode::BAD_GATEWAY,
-            format!(
-                "kopia broke off while it changed the password ({why}), and the repository may not open now. Your backups are still there. Put the files from {} back into the repository's storage, over the ones with the same names, and use the current password.",
-                kept.0.display()
-            ),
-        )),
+        Outcome::Broken => {
+            let by_hand = kept.by_hand(repo);
+            look_after(app, repo);
+            Err(Refusal::Said(
+                StatusCode::BAD_GATEWAY,
+                format!(
+                    "kopia broke off while it changed the password ({why}), and the repository may not open now. Your backups are still there. KopiaLens keeps trying to put the old password back. If it still doesn't open in half an hour: {by_hand}"
+                ),
+            ))
+        }
+    }
+}
+
+// ---- changes that were cut off
+
+/// Repositories that don't open since a password change was cut off, and what can be done.
+#[derive(Default)]
+pub struct CutOff(Mutex<HashMap<String, String>>);
+
+impl CutOff {
+    fn set(&self, repo: &str, what: Option<String>) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match what {
+            Some(what) => drop(all.insert(repo.to_owned(), what)),
+            None => drop(all.remove(repo)),
+        }
+    }
+
+    /// The same for the list of what is wrong with a repository.
+    pub fn check(&self, repo: &Repo) -> Option<Value> {
+        let what = self.0.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).cloned()?;
+        Some(
+            json!({"id": "password-cut-off", "status": "warn", "title": "The password change was cut off, and the repository doesn't open now", "detail": format!("Your backups are still there. {what}"), "fix_command": null}),
+        )
+    }
+}
+
+/// How a repository is after a change that was cut off.
+enum After {
+    Opens,
+    IsBack,
+    /// Something else goes on there, or its storage doesn't answer.
+    Unknown,
+    Shut(String),
+}
+
+/// Whether kopia opens the first of the two files with the password and not the second: the one state that is put right here.
+/// A password that fits neither file is the user's to enter.
+fn is_cut_off(said: &str) -> bool {
+    !said.contains(WRONG) && said.to_lowercase().contains("blobcfg")
+}
+
+fn try_again(app: &Shared, repo: &Repo) -> After {
+    let Some(_no_index_run) = app.passes.keep_out(Some(&repo.id)) else { return After::Unknown };
+    let Ok(_alone) = Alone::take(app, &repo.id) else { return After::Unknown };
+    let kept = Kept::left(app, &repo.id);
+    let Some(by_hand) = kept.last().map(|k| k.by_hand(repo)) else { return After::Opens };
+    forget_cached(repo);
+    match through_kopia(repo, None) {
+        Ok(_) => {
+            kept.into_iter().for_each(Kept::discard);
+            After::Opens
+        }
+        Err(e) if is_cut_off(&e) => {
+            // With several, nobody can say which one belongs to it
+            let [one] = kept.as_slice() else { return After::Shut(by_hand) };
+            let Some(password) = temporary::saved_password(&coexist::connection_file(repo)) else { return After::Shut(by_hand) };
+            app.engine.stand_aside(&repo.id);
+            if !one.read().is_some_and(|before| put_back(repo, &before, &password)) {
+                return After::Shut(by_hand);
+            }
+            kept.into_iter().for_each(Kept::discard);
+            After::IsBack
+        }
+        Err(e) => {
+            tracing::warn!("repository {}: a password change was cut off, and it doesn't open to look: {}", repo.id, web::last_words(&e));
+            After::Unknown
+        }
+    }
+}
+
+/// Puts a repository right whose password change was cut off, behind everything else, and tells what came of it.
+fn look_after(app: &Shared, repo: &Repo) {
+    let (app, repo) = (app.clone(), repo.clone());
+    std::thread::spawn(move || {
+        let title = format!("The password change of {} was cut off", engine::called(&repo));
+        let mut shut = None;
+        for pause in LATER_TRIES {
+            std::thread::sleep(Duration::from_secs(pause));
+            shut = match try_again(&app, &repo) {
+                After::Opens => return app.passwords.set(&repo.id, None),
+                After::IsBack => {
+                    app.passwords.set(&repo.id, None);
+                    app.engine.forgive(&repo.id);
+                    app.forget_listing(&repo.id);
+                    app.engine.wake();
+                    let summary = json!({"ok": true, "put_back": true});
+                    app.own.audit.write("KopiaLens", Entry { event: "executed", action: "repo-password", repo: Some(&repo.id), summary, code: Some(0), ..Entry::default() });
+                    return engine::alert(&app, Some(&repo.id), "warn", &title, "KopiaLens put the old password back. Your backups are fine.");
+                }
+                After::Unknown => shut,
+                After::Shut(by_hand) => {
+                    app.passwords.set(&repo.id, Some(by_hand.clone()));
+                    Some(by_hand)
+                }
+            };
+        }
+        if let Some(by_hand) = shut {
+            engine::alert(&app, Some(&repo.id), "error", &title, &format!("The repository doesn't open now. Your backups are still there. {by_hand}"));
+        }
+    });
+}
+
+/// At the start: changes that KopiaLens didn't live to see the end of.
+pub fn begin(app: &Shared) {
+    for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia" && !r.demo && !Kept::left(app, &r.id).is_empty()) {
+        if let Ok(repo) = app.repo(&repo.id) {
+            look_after(app, &repo);
+        }
     }
 }
 

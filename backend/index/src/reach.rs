@@ -174,6 +174,35 @@ pub struct SourceFigures {
     pub newest: u64,
 }
 
+impl SourceFigures {
+    /// Counts one content, which stands in the snapshots from the newest to the oldest given.
+    fn add(&mut self, packed: u32, sources: u32, (newest, oldest): (u32, u32)) {
+        let packed = u64::from(packed);
+        self.packed += packed;
+        if newest == 0 {
+            self.newest += packed;
+        }
+        let its = &mut self.snapshots[oldest as usize];
+        its.brought_in += packed;
+        if sources <= 1 {
+            self.alone += packed;
+            if newest == oldest {
+                its.only_here += packed;
+            }
+        }
+    }
+
+    fn join(&mut self, other: &SourceFigures) {
+        self.packed += other.packed;
+        self.alone += other.alone;
+        self.newest += other.newest;
+        for (mine, its) in self.snapshots.iter_mut().zip(&other.snapshots) {
+            mine.brought_in += its.brought_in;
+            mine.only_here += its.only_here;
+        }
+    }
+}
+
 /// Works out figures for one source after another. What all of them need is loaded once.
 pub struct Figuring<'a> {
     index: &'a Index,
@@ -307,31 +336,27 @@ fn figures(work: &Figuring, snapshots: &[usize]) -> SourceFigures {
         }
     }
 
-    let mut add = |packed: u32, sources: u32, (newest, oldest): (u32, u32)| {
-        let packed = packed as u64;
-        out.packed += packed;
-        if newest == 0 {
-            out.newest += packed;
-        }
-        out.snapshots[oldest as usize].brought_in += packed;
-        if sources <= 1 {
-            out.alone += packed;
-            if newest == oldest {
-                out.snapshots[oldest as usize].only_here += packed;
-            }
-        }
-    };
     // Each content counts once, and its span is wiped for the next source while it is read
-    let mut take = |c: u32| {
+    let take = |sum: &mut SourceFigures, c: u32| {
         if let Some(span) = read(spans[c as usize].swap(NEVER, Ordering::Relaxed)) {
-            add(index.contents.packed[c as usize], index.contents.sources.get(c as usize), span);
+            sum.add(index.contents.packed[c as usize], index.contents.sources.get(c as usize), span);
         }
     };
-    order.iter().for_each(|f| work.files_of(*f).iter().for_each(|o| take(*o)));
-    touched.into_iter().for_each(&mut take);
-    for (i, f) in order.iter().enumerate() {
-        add(work.folders.packed[*f as usize], work.folders.sources[*f as usize], folder_spans[i]);
-    }
+    let nothing = || SourceFigures { snapshots: vec![Figures::default(); count], ..Default::default() };
+    // Sources with many snapshots would spend more on the sums than on the files if these were shared out finely
+    let at_least = 1024.max(count);
+    let parts: Vec<SourceFigures> = (0..order.len())
+        .into_par_iter()
+        .with_min_len(at_least)
+        .fold(nothing, |mut sum, i| {
+            let f = order[i];
+            work.files_of(f).iter().for_each(|o| take(&mut sum, *o));
+            sum.add(work.folders.packed[f as usize], work.folders.sources[f as usize], folder_spans[i]);
+            sum
+        })
+        .collect();
+    touched.into_iter().for_each(|c| take(&mut out, c));
+    parts.iter().for_each(|part| out.join(part));
 
     out.snapshots.iter_mut().zip(work.held(&spread, count)).for_each(|(f, packed)| f.packed = packed);
     out

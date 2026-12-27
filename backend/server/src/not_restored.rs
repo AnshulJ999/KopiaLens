@@ -1,6 +1,7 @@
 //! What a restore couldn't restore. Told to go on, kopia ends as if all had worked, and only writes a line for each thing
 //! it left out and their number in its last one.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -8,6 +9,8 @@ use serde_json::{Value, json};
 
 /// Kept in memory, and with a job of the past. The log has them all.
 const IN_MEMORY: usize = 1000;
+/// Of so many files it is known which ones were there already.
+const KEPT: usize = 100_000;
 pub const IN_HISTORY: usize = 200;
 /// How often a destination or a storage is looked for while one thing after another fails.
 const LOOK: Duration = Duration::from_secs(1);
@@ -21,6 +24,8 @@ pub struct NotRestored {
     items: Vec<Value>,
     /// Files that are there already, differ from the backup, and were to stay as they are.
     pub kept: usize,
+    /// Their paths, with the target.
+    pub kept_paths: HashSet<PathBuf>,
     /// kopia's lines about errors since it last gave their number.
     lines: usize,
     /// What kopia's last lines say it wrote or found there already.
@@ -123,6 +128,9 @@ impl NotRestored {
         self.lines += 1;
         if restore.keeps && is_there_already(line) {
             self.kept += 1;
+            if self.kept_paths.len() < KEPT {
+                self.kept_paths.insert(Path::new(target).join(parted(line).1.replace('/', SEPARATOR)));
+            }
             return None;
         }
         let (said, path) = parted(line);

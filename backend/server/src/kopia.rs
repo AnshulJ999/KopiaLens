@@ -1,6 +1,6 @@
 //! kopia: what it answered, and the commands KopiaLens shows for it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
@@ -13,6 +13,7 @@ use crate::programs::Finder;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::run;
+use crate::touched::Touches;
 
 /// Shown in the commands of sample repositories instead of a real file.
 const SAMPLE_CONFIG: &str = if cfg!(windows) { r"C:\Users\demo\AppData\Roaming\kopia\repository.config" } else { "/home/demo/.config/kopia/repository.config" };
@@ -69,6 +70,9 @@ pub struct Kopia {
     programs: Arc<Finder>,
     settings: Arc<Settings>,
     samples: Mutex<HashMap<String, Arc<Answers>>>,
+    pub touches: Touches,
+    /// How often it was asked each question since somebody counted last.
+    asked: Mutex<BTreeMap<String, usize>>,
 }
 
 /// What a connection's file says about the connection itself. The file also holds credentials, which are left alone.
@@ -96,7 +100,14 @@ impl Kopia {
     }
 
     pub fn new(data: &Path, programs: Arc<Finder>, settings: Arc<Settings>) -> Self {
-        Kopia { data: data.to_path_buf(), programs, settings, samples: Mutex::default() }
+        Kopia { data: data.to_path_buf(), programs, settings, samples: Mutex::default(), touches: Touches::default(), asked: Mutex::default() }
+    }
+
+    /// How often it was started to answer each question, the most frequent first. The count begins anew.
+    pub fn count_anew(&self) -> Vec<(String, usize)> {
+        let mut all: Vec<_> = std::mem::take(&mut *self.asked.lock().unwrap_or_else(PoisonError::into_inner)).into_iter().collect();
+        all.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        all
     }
 
     /// How every command for a repository begins: the program, and the file with its connection. A repository of
@@ -130,6 +141,7 @@ impl Kopia {
             return Err(Refusal::failed(format!("REFUSED non-readonly kopia command: {}", words.iter().take(2).copied().collect::<Vec<_>>().join(" "))));
         }
         if !repo.demo {
+            *self.asked.lock().unwrap_or_else(PoisonError::into_inner).entry(words.iter().take(2).copied().collect::<Vec<_>>().join(" ")).or_default() += 1;
             let args = args.iter().map(|a| a.to_string()).chain(["--no-progress".to_owned()]);
             return Ok(answer(&[self.start(repo)?, args.collect()].concat(), limit));
         }

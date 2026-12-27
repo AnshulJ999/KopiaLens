@@ -91,6 +91,7 @@ mod stats;
 mod targets;
 mod temporary;
 mod times;
+mod touched;
 mod tree;
 mod unfinished;
 mod upkeep;
@@ -161,6 +162,7 @@ pub struct App {
     pub jobs: jobs::Jobs,
     pub removals: deletes::Removals,
     pub stats: stats::Stats,
+    pub passwords: password::CutOff,
     pub saved: saved::Saved,
     pub engine: engine::Engine,
     pub silences: silence::Silences,
@@ -240,10 +242,26 @@ impl App {
         self.behind(format!("listing {}", repo.id), repo, |app, repo| app.read_listing(repo));
     }
 
-    /// Asks kopia for its snapshots now. A failure is noted and changes nothing else.
+    /// The same after no change of KopiaLens's own: somebody else may have written to the repository, or nobody.
+    fn look_for_snapshots(&self, repo: &Repo) {
+        self.behind(format!("look {}", repo.id), repo, |app, repo| {
+            app.kopia.touches.settle(repo);
+            app.read_listing(repo);
+        });
+    }
+
+    /// Asks kopia for its snapshots now, unless nothing was written to the repository. A failure is noted and changes nothing
+    /// else.
     pub fn read_listing(&self, repo: &Repo) {
-        if self.listings.read(&self.kopia, repo).is_ok() {
+        if matches!(self.listings.look(&self.kopia, repo), Ok(true)) {
             returned::look(self, repo);
+        }
+    }
+
+    /// Looks for backups another app made, for a page that shows them. `every`: at most once in so many seconds.
+    pub fn follow_others(&self, repo: &Repo, every: f64) {
+        if !repo.demo && self.stand_in.is_none() && self.listings.looked(&repo.id).is_some_and(|at| kopialens_state::now() - at > every) {
+            self.look_for_snapshots(repo);
         }
     }
 
@@ -318,7 +336,7 @@ impl App {
         let repo = self.repo(repo)?;
         let (listing, is_old) = self.listings.get(&self.kopia, &repo)?;
         if is_old {
-            self.refresh_listing(&repo);
+            self.look_for_snapshots(&repo);
         } else if returned::is_due(self, &repo) {
             self.behind(format!("returned {}", repo.id), &repo, |app, repo| returned::look(app, repo));
         }
@@ -332,7 +350,7 @@ impl App {
 
     /// Asks kopia for its maintenance facts again, behind an answer with the last ones.
     pub fn look_again(&self, repo: &Repo) {
-        self.behind(format!("maintenance {}", repo.id), repo, |app, repo| drop(stats::read_maintenance(app, repo)));
+        self.behind(format!("maintenance {}", repo.id), repo, stats::look_at_maintenance);
     }
 
     /// A copy that is made for pictures.
@@ -862,6 +880,7 @@ async fn serve() -> std::io::Result<()> {
         jobs: jobs::Jobs::default(),
         removals: deletes::Removals::default(),
         stats: stats::Stats::default(),
+        passwords: password::CutOff::default(),
         saved,
         engine: engine::Engine::default(),
         silences: silence::Silences::default(),
@@ -887,6 +906,7 @@ async fn serve() -> std::io::Result<()> {
     });
 
     let _ = app.me.set(Arc::downgrade(&app));
+    excluded::count_all_again(&app);
     engine::watch(&app);
     licence::begin(&app);
     checkin::begin(&app);
@@ -911,6 +931,9 @@ async fn serve() -> std::io::Result<()> {
             encrypting::open_at_start(&app);
             backblaze::begin(&app);
             cut_off::take_up(&app);
+            if !app.is_demo && app.stand_in.is_none() {
+                password::begin(&app);
+            }
             let taken = app.indexes.take_over();
             encrypting::catch_up_all(&app);
             scheduler::begin(&app);

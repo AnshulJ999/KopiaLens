@@ -91,8 +91,8 @@ pub struct Record {
     pub days: BTreeMap<String, (u64, u64)>,
     /// How much of a day's size was uploaded: Backblaze doesn't upload what it already has.
     pub uploaded: BTreeMap<String, u64>,
-    /// Its days leave out what was removed. Those of earlier versions don't, so such a record is read once more.
-    pub is_sorted: bool,
+    /// Its sizes are the files'. Earlier versions took their numbers for them, so such a record is read once more.
+    pub is_sized: bool,
 }
 
 /// Everything about one computer's Backblaze that isn't in its list of files.
@@ -120,4 +120,6 @@ pub struct State {
     pub repairs: Vec<Value>,
     pub failed_checks: Vec<Value>,
     pub rollbacks: Vec<Value>,
+    /// The bytes in `rollbacks` are right, as with a record's.
+    pub is_sized: bool,
 }

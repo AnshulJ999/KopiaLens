@@ -476,14 +476,14 @@ fn afterwards(app: &Shared, repo: &Repo) {
         tidy(&app.indexes.folder(&repo.id));
     }
     app.forget_listing(&repo.id);
-    let defined = match policies::read_again(app, &repo) {
+    let (defined, export) = match policies::read_again(app, &repo) {
         Ok(d) => d,
         Err(e) => return tracing::warn!("repository {}: the policies couldn't be read again: {}", repo.id, e.sentence()),
     };
     if let Err(e) = policies::read_new_ignore_files(app, &repo, &defined) {
         tracing::warn!("repository {}: its ignore files weren't read: {}", repo.id, e.sentence());
     }
-    if let Err(e) = policy_copies::make_if_changed(app, &repo) {
+    if let Err(e) = policy_copies::make_if_changed(app, &repo, &export) {
         tracing::error!("repository {}: the policies couldn't be copied: {}", repo.id, e.sentence());
     }
     match app.listing(&repo.id) {

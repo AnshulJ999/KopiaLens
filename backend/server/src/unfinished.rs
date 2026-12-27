@@ -1,8 +1,11 @@
 //! Files a restore had begun and not finished when it ended early. kopia writes straight to the final name: it makes the
 //! file as large as it will be at once, then fills it from its beginning to its end. Left there, such a file looks
 //! complete, and the next restore keeps it as one that was there already. So it is taken away again.
+//!
+//! One that took the place of a file of the user's is only named. It can't be told for sure from a file they work on
+//! themselves, such as a disk image that ends in zeros and is as large as the one in the backup.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -38,11 +41,21 @@ pub struct Begun {
     is_atomic: bool,
 }
 
-/// A file that came since and may lack something.
+/// A file that was written to since and may lack something.
 struct Found {
     path: PathBuf,
     size: u64,
     lacks_end: bool,
+    /// The restore made it. Otherwise one of its name was there before.
+    is_new: bool,
+}
+
+/// What became of the files that weren't finished.
+#[derive(Default)]
+pub struct Cleared {
+    pub removed: usize,
+    /// Files that took another one's place and are still there.
+    pub replaced: Vec<PathBuf>,
 }
 
 /// The name a temporary file is made for.
@@ -86,22 +99,34 @@ impl Begun {
         })
     }
 
-    /// Whether a file was made and written to since. What was there before was made earlier, and whole files mostly have
-    /// the backup's date. Not every file system can say when a file was made.
-    fn is_new(&self, about: &Metadata) -> bool {
-        let since = UNIX_EPOCH + Duration::from_secs_f64(self.at);
-        about.is_file() && about.modified().is_ok_and(|t| t + ROUNDED >= since) && about.created().map_or(self.was_empty, |t| t >= since)
+    fn since(&self) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs_f64(self.at)
     }
 
-    /// The file at a path, if it is new and may be unfinished.
+    /// Whether a file was written to since. Whole ones mostly have the backup's date.
+    fn is_touched(&self, about: &Metadata) -> bool {
+        about.is_file() && about.modified().is_ok_and(|t| t + ROUNDED >= self.since())
+    }
+
+    /// Whether a file was made since. What was there before was made earlier. Not every file system can say when a file was
+    /// made, and Windows gives one that is made anew under a name it has just seen the date of the one before.
+    fn is_new(&self, about: &Metadata) -> bool {
+        about.created().map_or(self.was_empty, |t| t >= self.since())
+    }
+
+    /// The file at a path, if it was written to since and may be unfinished.
     fn look_at(&self, path: PathBuf, about: &Metadata) -> Option<Found> {
-        if !self.is_new(about) {
+        if !self.is_touched(about) {
             return None;
         }
-        let size = about.len();
+        let (size, is_new) = (about.len(), self.is_new(about));
+        // With names given only to whole files, none takes another one's place before it is whole
+        if !is_new && (self.is_atomic || size == 0) {
+            return None;
+        }
         let lacks_end = lacks_its_end(&path, size);
         let is_temporary = || self.is_atomic && path.file_name().is_some_and(|n| made_for(&n.to_string_lossy()).is_some());
-        (lacks_end || is_temporary()).then_some(Found { path, size, lacks_end })
+        (lacks_end || is_temporary()).then_some(Found { path, size, lacks_end, is_new })
     }
 
     fn below_target(&self) -> Vec<Found> {
@@ -135,7 +160,7 @@ impl Begun {
             let names: Vec<_> = below.iter().map(|n| n.to_string_lossy()).collect();
             let mut names: Vec<&str> = names.iter().map(|n| &**n).collect();
             // One that is just made isn't enlarged yet
-            let mut is_unfinished = file.lacks_end && size_of(&names)?.is_some_and(|size| size > 0 && (file.size == size || file.size == 0));
+            let mut is_unfinished = file.lacks_end && size_of(&names)?.is_some_and(|size| size > 0 && (file.size == size || file.size == 0 && file.is_new));
             if !is_unfinished
                 && self.is_atomic
                 && let Some(name) = names.last_mut()
@@ -189,24 +214,31 @@ fn compared(app: &Shared, repo: &str, begun: &Begun, found: Vec<Found>) -> Resul
     }
 }
 
-/// Takes away what a command of a restore left unfinished. `is_through`: it came to its end, though it may have left out
-/// something. How many files that were; or which ones may be incomplete, and why nobody can say.
-pub fn remove(app: &Shared, repo: &str, begun: &Begun, is_through: bool) -> Result<usize, String> {
-    let files = if is_archive(&begun.to.to_string_lossy()) {
+/// Takes away what a command of a restore left unfinished, and finds the files it was replacing. `is_through`: it came to its
+/// end, though it may have left out something. `kept`: files kopia said it left alone. An error says which files may be
+/// incomplete, and why nobody can tell.
+pub fn remove(app: &Shared, repo: &str, begun: &Begun, is_through: bool, kept: &HashSet<PathBuf>) -> Result<Cleared, String> {
+    let (files, mut replaced) = if is_archive(&begun.to.to_string_lossy()) {
         // One that isn't whole can't be opened
-        let is_cut_off = !is_through && fs::metadata(&begun.to).is_ok_and(|about| begun.is_new(&about));
-        if is_cut_off { vec![begun.to.clone()] } else { vec![] }
+        let is_cut_off = !is_through && fs::metadata(&begun.to).is_ok_and(|about| begun.is_touched(&about) && begun.is_new(&about));
+        (if is_cut_off { vec![begun.to.clone()] } else { vec![] }, vec![])
     } else if begun.to.is_dir() {
-        let found = begun.below_target();
+        let mut found = begun.below_target();
+        found.retain(|f| f.is_new || !kept.contains(&f.path));
+        let replaced: HashSet<PathBuf> = found.iter().filter(|f| !f.is_new).map(|f| f.path.clone()).collect();
         let mut named: Vec<String> = found.iter().take(NAMED).map(|f| f.path.display().to_string()).collect();
         if found.len() > NAMED {
             named.push(format!("and {} more", found.len() - NAMED));
         }
-        if found.is_empty() { vec![] } else { compared(app, repo, begun, found).map_err(|why| format!("{} ({})", named.join(", "), why.sentence()))? }
+        let sure = if found.is_empty() { vec![] } else { compared(app, repo, begun, found).map_err(|why| format!("{} ({})", named.join(", "), why.sentence()))? };
+        sure.into_iter().partition(|path| !replaced.contains(path))
     } else if is_gone(&begun.to) {
         return Err("the destination can't be reached".into());
     } else {
-        begun.the_file().into_iter().map(|f| f.path).collect()
+        let (new, others): (Vec<_>, Vec<_>) = begun.the_file().into_iter().partition(|f| f.is_new);
+        let paths = |some: Vec<Found>| some.into_iter().map(|f| f.path).collect::<Vec<_>>();
+        (paths(new), if kept.is_empty() { paths(others) } else { vec![] })
     };
-    Ok(files.iter().filter(|f| fs::remove_file(f).is_ok()).count())
+    replaced.sort_unstable();
+    Ok(Cleared { removed: files.iter().filter(|f| fs::remove_file(f).is_ok()).count(), replaced })
 }

@@ -2,7 +2,9 @@
 //! drives and what else somebody had it index. When it says nothing, nothing is made up.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use kopialens_state::variable;
 use serde_json::{Value, json};
@@ -10,9 +12,26 @@ use serde_json::{Value, json};
 use crate::disk::{Entry, Hit};
 use crate::{App, run};
 
-const LIMIT: Duration = Duration::from_secs(60);
+/// Everything answers one question after another, so another program's long one can hold up all of ours.
+const LIMIT: Duration = Duration::from_secs(20);
+/// For the question whether it answers at all.
+const SHORT: Duration = Duration::from_secs(4);
+/// How long it counts as busy after it didn't answer in time.
+const BUSY: Duration = Duration::from_secs(30);
 /// `es` says so when Everything doesn't run, which is no fault where it isn't installed.
 const NOT_RUNNING: i32 = 8;
+const UNKNOWN_SWITCH: i32 = 6;
+/// Without this, letters that the console's own code page lacks come back as other ones.
+const UTF8: [&str; 2] = ["-cp", "65001"];
+
+/// When it didn't answer in time.
+static LATE: Mutex<Option<Instant>> = Mutex::new(None);
+/// `es` is too old to know the switch.
+static LACKS_UTF8: AtomicBool = AtomicBool::new(false);
+
+fn is_busy() -> bool {
+    LATE.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|at| at.elapsed() < BUSY)
+}
 
 fn program_folders() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|v| variable(v)).map(PathBuf::from).collect();
@@ -34,9 +53,27 @@ fn program(app: &App) -> String {
 }
 
 fn ask(app: &App, args: &[&str]) -> String {
-    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-    match run::finish(run::command(&program(app), &args), Some(LIMIT)) {
-        Ok(said) if said.code == Some(0) => said.out,
+    if is_busy() { String::new() } else { ask_within(app, args, LIMIT) }
+}
+
+fn ask_within(app: &App, args: &[&str], limit: Duration) -> String {
+    let has_utf8 = !LACKS_UTF8.load(Ordering::Relaxed);
+    let all: Vec<String> = UTF8.iter().filter(|_| has_utf8).chain(args).map(|a| (*a).to_owned()).collect();
+    match run::finish(run::command(&program(app), &all), Some(limit)) {
+        Ok(said) if said.code == Some(0) => {
+            *LATE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            said.out
+        }
+        Ok(said) if said.is_late => {
+            if LATE.lock().unwrap_or_else(PoisonError::into_inner).replace(Instant::now()).is_none() {
+                tracing::warn!("Everything didn't answer within {} s: it is busy with another question", limit.as_secs());
+            }
+            String::new()
+        }
+        Ok(said) if said.code == Some(UNKNOWN_SWITCH) && has_utf8 => {
+            LACKS_UTF8.store(true, Ordering::Relaxed);
+            ask_within(app, args, limit)
+        }
         Ok(said) => {
             if said.code != Some(NOT_RUNNING) {
                 tracing::warn!("es: code {:?}: {}", said.code, said.err.trim().chars().take(200).collect::<String>());
@@ -66,7 +103,7 @@ pub fn state(app: &App) -> Value {
     }
     let program = program(app);
     let is_found = Path::new(&program).is_file();
-    let is_running = is_found && !ask(app, &["-n", "1", "-name", "*"]).trim().is_empty();
+    let is_running = is_found && !ask_within(app, &["-n", "1", "-name", "*"], SHORT).trim().is_empty();
     json!({"supported": true, "installed": is_running || is_installed(), "running": is_running, "es_path": program, "es_found": is_found})
 }
 

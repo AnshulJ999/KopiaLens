@@ -114,7 +114,8 @@ fn spellings(file: &Path) -> Vec<String> {
     all
 }
 
-fn saved_password(file: &Path) -> Option<String> {
+/// The password kopia saved for a connection.
+pub fn saved_password(file: &Path) -> Option<String> {
     let beside = fs::read_to_string(format!("{}.kopia-password", file.display())).ok();
     let beside = beside.and_then(|t| String::from_utf8(BASE64_STANDARD.decode(t.trim()).ok()?).ok()).filter(|p| !p.is_empty());
     let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();

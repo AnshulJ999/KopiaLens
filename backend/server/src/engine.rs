@@ -33,6 +33,8 @@ const POLL_EVERY: Duration = Duration::from_secs(5);
 /// Opening a very large repository can take minutes.
 const OPENING: Duration = Duration::from_secs(900);
 const GRACE: Duration = Duration::from_secs(15);
+/// Somebody who asked an index something this recently is still there.
+const IN_USE: Duration = Duration::from_secs(1800);
 const LOG_SIZE: u64 = 5_000_000;
 /// Alerts kept for the screens.
 const ALERTS: usize = 200;
@@ -338,7 +340,7 @@ impl Engine {
         server.is_some()
     }
 
-    fn forgive(&self, repo: &str) {
+    pub fn forgive(&self, repo: &str) {
         held(&self.failures).remove(repo);
     }
 }
@@ -802,7 +804,12 @@ fn poll(app: &Shared, server: &Arc<Server>) -> bool {
     }
     if has_changed {
         if has_backed_up {
-            app.refresh_listing(&server.repo);
+            // With nobody there, the next question asks kopia, once for all the backups until then
+            if app.indexes.since_last_question().is_some_and(|t| t < IN_USE) {
+                app.refresh_listing(&server.repo);
+            } else {
+                app.forget_listing(&server.repo.id);
+            }
         }
         *held(&app.engine.finished).entry(server.repo.id.clone()).or_default() += 1;
     }
@@ -1091,6 +1098,13 @@ pub fn choose(app: &Shared, actor: &str, repo: &Repo, is_ours: bool, moves: bool
 
 /// Everything the screens need to know about one repository's backups.
 pub fn status(app: &App, repo: &Repo) -> Value {
+    let mut out = standing(app, repo);
+    out["evidence"] = if out["choice"] == "external" { crate::dashboard::evidence(app, repo) } else { json!({}) };
+    out
+}
+
+/// How a repository's backups stand. Asked for every few seconds, so it starts nothing.
+pub fn standing(app: &App, repo: &Repo) -> Value {
     let (is_wanted, mut state) = wanted(app, repo);
     let server = app.engine.running(&repo.id);
     let is_connecting = held(&app.engine.servers).get(&repo.id).is_some_and(|s| held(&s.connected).is_none());
@@ -1108,7 +1122,7 @@ pub fn status(app: &App, repo: &Repo) -> Value {
     json!({
         "repo": repo.id, "choice": if view.is_chosen { "kopialens" } else { "external" }, "state": state, "engine": view.engine, "conflict": view.conflict, "until_restart": until_restart,
         "pause": pause_of(app, Some(&repo.id)), "next": next, "paused_sources": paused.len(), "done_seq": held(&app.engine.finished).get(&repo.id).copied().unwrap_or(0),
-        "evidence": if view.is_chosen { json!({}) } else { crate::dashboard::evidence(app, repo) }, "error": failure.as_ref().map_or("", |f| f.error.as_str()),
+        "evidence": {}, "error": failure.as_ref().map_or("", |f| f.error.as_str()),
         "retry_at": failure.as_ref().map(|f| f.next_try), "connecting": is_connecting, "maintenance": crate::upkeep::now(app, repo, &view),
     })
 }

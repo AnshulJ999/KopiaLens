@@ -63,6 +63,13 @@ pub fn settle() {
 /// The most memory this program has had at once, as the system counted it.
 #[allow(unsafe_code)]
 pub fn peak() -> u64 {
+    // What the allocator asks for on Linux can't fall below the peak of the program that started this one
+    #[cfg(target_os = "linux")]
+    if let Some(kilobytes) =
+        std::fs::read_to_string("/proc/self/status").ok().and_then(|about| about.lines().find_map(|l| l.strip_prefix("VmHWM:"))?.trim().trim_end_matches(" kB").parse::<u64>().ok())
+    {
+        return kilobytes << 10;
+    }
     let (nothing, mut peak) = (std::ptr::null_mut(), 0);
     // SAFETY: the call writes to the one place it is given; it leaves out what has none.
     unsafe { libmimalloc_sys::mi_process_info(nothing, nothing, nothing, nothing, &mut peak, nothing, nothing, nothing) };

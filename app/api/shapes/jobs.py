@@ -109,6 +109,10 @@ class Job(TypedDict):
     """Files a restore kept as they are, though they differ from the backup."""
     removed_unfinished: NotRequired[int]
     """Files a restore had begun when it ended early. They were taken away again, so that the next one brings them back."""
+    maybe_incomplete: NotRequired[list[str]]
+    """Files a restore was replacing when it ended early. They may be neither the old nor the new ones."""
+    replaces_files: NotRequired[bool]
+    """A restore that replaces files which differ from the backup."""
     storage_silent_since: NotRequired[float]
     """Only while a backup runs whose storage doesn't answer: since when."""
     level: NotRequired[dict[str, Any]]

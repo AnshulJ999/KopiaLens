@@ -95,16 +95,17 @@ pub fn make(app: &App, repo: &Repo, reason: &str) -> Result<Value, Refusal> {
     keep(app, repo, reason, &export(app, repo)?)
 }
 
-/// The nightly copy: only when something changed since the last one, or the older ones would soon all be the same.
-pub fn make_if_changed(app: &App, repo: &Repo) -> Result<(), Refusal> {
+/// The nightly copy of what kopia has just exported: only when something changed since the last one, or the older ones would
+/// soon all be the same.
+pub fn make_if_changed(app: &App, repo: &Repo, content: &str) -> Result<(), Refusal> {
     const REASON: &str = "nightly";
-    let (content, folder) = (export(app, repo)?, folder(app, repo));
+    let folder = folder(app, repo);
     let names = fs::read_dir(&folder).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
     let newest = names.filter(|n| read_name(n).is_some_and(|(_, r)| r == REASON)).max();
     if newest.and_then(|n| app.own.vault.read(&folder.join(n))).is_some_and(|before| before == content.as_bytes()) {
         return Ok(());
     }
-    keep(app, repo, REASON, &content).map(drop)
+    keep(app, repo, REASON, content).map(drop)
 }
 
 fn keep(app: &App, repo: &Repo, reason: &str, content: &str) -> Result<Value, Refusal> {

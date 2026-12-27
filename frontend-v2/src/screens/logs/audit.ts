@@ -128,7 +128,7 @@ const LINES: Partial<Record<string, (s: Facts, done: "done" | "would") => string
   "engine-resume-source": (s) => folderOf(text(s.source ?? "?")),
   "client-scripts": (s) => t(s.enable ? "audit.scripts.on" : "audit.scripts.off"),
   "repo-limits": (s) => limitsInWords({ upload: number(s.upload), download: number(s.download) }),
-  "repo-password": () => "",
+  "repo-password": (s) => (s.put_back ? t("audit.passwordPutBack") : ""),
   "notification-profile": (s) => text(s.profile ?? "?"),
   "notification-profile-delete": (s) => text(s.profile ?? "?"),
   "repo-connect": (s) => text(s.config ?? "?"),
@@ -208,6 +208,7 @@ export function lineOf(r: AuditRecord): string {
     ...(number(s.kept_last) ? [t("audit.keptLast", { count: number(s.kept_last) })] : []),
     ...(number(s.kept_existing) ? [t("audit.keptExisting", { count: number(s.kept_existing) })] : []),
     ...(number(s.removed_unfinished) ? [t("audit.removedUnfinished", { count: number(s.removed_unfinished) })] : []),
+    ...(Array.isArray(s.maybe_incomplete) && s.maybe_incomplete.length ? [t("audit.maybeIncomplete", { count: s.maybe_incomplete.length })] : []),
     ...(number(s.errors) ? [t("audit.errors", { count: number(s.errors) })] : []),
     ...(s.stopped ? [t("audit.stopped")] : []),
   ].join(" · ");

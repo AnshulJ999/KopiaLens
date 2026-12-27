@@ -248,6 +248,19 @@ fn counts(app: &App, folder: &str, lines: &[Value], entries: &[Entry]) -> Vec<Op
     out.into_iter().map(|c| c.into_inner().unwrap_or_else(PoisonError::into_inner)).collect()
 }
 
+/// Only a developer's copy still offers to leave a repository out. In any other, nobody who once did could take it back.
+pub fn count_all_again(app: &App) {
+    if app.is_demo || app.stand_in.is_some() || crate::notes::is_included() {
+        return;
+    }
+    let is_left_out = |r: &&Repo| !r.demo && r.record["sample"] != true && r.record.get("counts_as_backup").is_some_and(|c| !kopialens_state::settings::truth(c));
+    for repo in app.repos.list().all.iter().filter(is_left_out) {
+        if let Err(e) = app.repos.set(&repo.id, vec![("counts_as_backup", json!(true))]) {
+            tracing::warn!("repository {}: it still doesn't count as a backup: {e}", repo.id);
+        }
+    }
+}
+
 fn listing(app: &App, folder: &str, tolerance: f64) -> Result<Value, Refusal> {
     let is_folded = separator_of(folder) == '\\';
     let key = format!("{tolerance} {}", if is_folded { folder.to_lowercase() } else { folder.to_owned() });

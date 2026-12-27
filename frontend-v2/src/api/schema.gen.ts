@@ -7983,6 +7983,10 @@ export interface components {
             kept_existing?: number;
             /** @description Files a restore had begun when it ended early. They were taken away again, so that the next one brings them back. */
             removed_unfinished?: number;
+            /** @description Files a restore was replacing when it ended early. They may be neither the old nor the new ones. */
+            maybe_incomplete?: string[];
+            /** @description A restore that replaces files which differ from the backup. */
+            replaces_files?: boolean;
             /** @description Only while a backup runs whose storage doesn't answer: since when. */
             storage_silent_since?: number;
             level?: {
@@ -8044,6 +8048,8 @@ export interface components {
             kept_last?: number;
             kept_existing?: number;
             removed_unfinished?: number;
+            maybe_incomplete?: string[];
+            replaces_files?: boolean;
             storage_silent_since?: number;
             level?: {
                 [key: string]: unknown;

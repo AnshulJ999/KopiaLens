@@ -30,6 +30,11 @@ fn folder() -> Option<PathBuf> {
     variable("KOPIALENS_DEVNOTES_BUNDLE").map(PathBuf::from).or_else(beside).filter(|d| d.join("BUNDLE.txt").is_file())
 }
 
+/// Whether this copy came with it, as only a developer's does.
+pub fn is_included() -> bool {
+    folder().is_some()
+}
+
 fn file(app: &App) -> PathBuf {
     app.own.data.join("devnotes.json")
 }

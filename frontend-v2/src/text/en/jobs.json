@@ -40,6 +40,8 @@
   "keptLast_other": "{{shown}} snapshots were kept, because no newer copies of them are left.",
   "removedUnfinished_one": "{{shown}} unfinished file was removed. Restore again to get it back.",
   "removedUnfinished_other": "{{shown}} unfinished files were removed. Restore again to get them back.",
+  "incomplete_one": "{{shown}} file that was being replaced may be incomplete. Restore it again with Replace different.",
+  "incomplete_other": "{{shown}} files that were being replaced may be incomplete. Restore them again with Replace different.",
   "failed": "Failed",
   "elapsed": "elapsed {{time}}",
   "storageSilent": "The storage hasn't answered since {{time}}. Kopia keeps trying.",
@@ -102,6 +104,7 @@
     "restore": {
       "title": "Stop this restore?",
       "callout": "Files already restored stay where they are. Unfinished ones are removed; restore again to get them back.",
+      "replacing": "Files already restored stay where they are. New files that aren't finished are removed. A file that is being replaced right now may be left incomplete.",
       "confirm": "Stop restore"
     }
   }

@@ -38,6 +38,8 @@ export interface Job {
   kept_existing?: number;
   /** Files a restore had begun when it ended early, which it took away again. */
   removed_unfinished?: number;
+  /** Files a restore was replacing when it ended early: neither the old nor the new ones, perhaps. */
+  maybe_incomplete?: string[];
   created?: number;
   /** Null while it waits for indexing or for another change of the same repository. */
   started?: number | null;
@@ -100,6 +102,8 @@ export interface JobStatus extends Job {
 
 /** A job with all the output read so far, but for the `early` lines that were let go. */
 export interface FollowedJob extends JobStatus {
+  /** A restore that replaces files which differ from the backup. */
+  replaces_files?: boolean;
   lines: string[];
   early: number;
 }

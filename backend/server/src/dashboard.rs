@@ -24,6 +24,11 @@ use crate::{Answer, App, Shared, sent, times};
 
 /// A missed backup counts as overdue after this many microseconds.
 const GRACE: i64 = 15 * 60 * 1_000_000;
+/// Seconds between two looks for backups another app made, while a page shows them: where the repository's files tell, and
+/// where only kopia can.
+const LOOKS: (f64, f64) = (300.0, 1800.0);
+/// And before it is said that one is late.
+const LOOK_WHEN_LATE: f64 = 60.0;
 /// Below this many bytes a ratio says nothing.
 const TINY: u64 = 1_000_000;
 
@@ -94,16 +99,21 @@ struct Plans<'a> {
     /// The newest snapshot of each user and computer.
     newest: HashMap<&'a str, i64>,
     now: DateTime,
+    /// The same in microseconds since 1970.
+    moment: i64,
 }
 
 impl<'a> Plans<'a> {
-    fn new(app: &'a App, listing: &'a Listing, policies: &'a HashMap<String, Value>, now: DateTime) -> Self {
+    /// `at`: the moment they are worked out for, in seconds since 1970.
+    fn new(app: &'a App, listing: &'a Listing, policies: &'a HashMap<String, Value>, at: f64) -> Option<Self> {
+        let moment = (at * 1e6) as i64;
+        let now = local_time(app, Some(moment))?;
         let mut newest: HashMap<&str, i64> = HashMap::new();
         for (key, snapshots) in &listing.sources {
             let at = newest.entry(who(key)).or_insert(i64::MIN);
             *at = (*at).max(last_moment(snapshots).unwrap_or(i64::MIN));
         }
-        Plans { app, policies, newest, now }
+        Some(Plans { app, policies, newest, now, moment })
     }
 
     fn due(&self, key: &str, snapshots: &[Snapshot]) -> Due {
@@ -114,21 +124,26 @@ impl<'a> Plans<'a> {
         let slot = slot.and_then(|s| Some((s, as_moment(s)?)));
         let missed = slot.filter(|(_, at)| last_moment(snapshots).is_none_or(|l| l < *at) && next_backup(schedule, now, now).is_some());
         let is_quiet = missed.is_some_and(|(_, at)| self.newest.get(who(key)).is_some_and(|n| *n >= at));
-        let moment = (self.app.now() * 1e6) as i64;
-        Due { next, missed: missed.map(|m| m.0), is_quiet, is_overdue: !is_quiet && missed.is_some_and(|(_, at)| at < moment - GRACE) }
+        Due { next, missed: missed.map(|m| m.0), is_quiet, is_overdue: !is_quiet && missed.is_some_and(|(_, at)| at < self.moment - GRACE) }
     }
 }
 
-/// What the list of snapshots tells about backups another app runs: the newest, who made it, and whether one is
-/// overdue. Only from memory, as this is asked for all the time.
+/// What the list of snapshots tells about backups another app runs: the newest, who made it, and whether one is overdue.
+/// From memory, as pages ask for this all the time. A list that grows old is read again behind the answer.
 pub fn evidence(app: &App, repo: &Repo) -> Value {
     let Some(listing) = app.known_listing(&repo.id) else { return json!({}) };
     let newest = listing.sources.iter().filter_map(|(key, s)| Some((ended(s.last()?), who(key)))).max();
-    let policies = crate::policies::applied_to_all(app, &repo.id).unwrap_or_default();
-    let is_overdue = local_time(app, None).is_some_and(|now| {
-        let plans = Plans::new(app, &listing, &policies, now);
-        listing.sources.iter().any(|(key, snapshots)| plans.due(key, snapshots).is_overdue)
-    });
+    let policies = crate::policies::known_to_apply(app, repo, &listing);
+    let is_late = |at: f64| Plans::new(app, &listing, &policies, at).is_some_and(|plans| listing.sources.iter().any(|(key, snapshots)| plans.due(key, snapshots).is_overdue));
+    // As of the last look: a backup that was made since isn't in the list yet
+    let looked = if app.has_own_clock() { None } else { app.listings.looked(&repo.id) };
+    let is_overdue = is_late(looked.unwrap_or_else(|| app.now()));
+    let every = match () {
+        () if !is_overdue && is_late(app.now()) => LOOK_WHEN_LATE,
+        () if app.kopia.touches.can_tell(repo) => LOOKS.0,
+        () => LOOKS.1,
+    };
+    app.follow_others(repo, every);
     json!({"known": true, "last_snapshot": newest.map(|n| n.0), "by": newest.map_or("", |n| n.1), "overdue": is_overdue})
 }
 
@@ -141,7 +156,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
     let start = Instant::now();
     let listing = app.listing(&repo)?;
     let policies = crate::policies::applied_to_all(&app, &repo)?;
-    let now = local_time(&app, None).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
+
     let asks = listing.clone();
     let (by_source, everything) = app
         .ask(&repo, move |index, _| {
@@ -151,7 +166,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
         .await?;
 
     let ended = |s: &Snapshot| if s.end.is_empty() { s.start.clone() } else { s.end.clone() };
-    let plans = Plans::new(&app, &listing, &policies, now);
+    let plans = Plans::new(&app, &listing, &policies, app.now()).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
     let ratio = |a: u64, b: u64, ok: bool| if ok { json!(a as f64 / b as f64) } else { json!(0) };
     let shown = |t: Option<DateTime>| t.map(times::clock);
 

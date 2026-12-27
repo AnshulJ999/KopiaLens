@@ -18,10 +18,13 @@ use crate::coexist::{self, identity_check};
 use crate::deletes::with_commas;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
+use crate::touched::Question;
 use crate::{Answer, App, Shared, kopia, sent};
 
 /// Seconds an answer is good for. An older one is still shown, while a new one is fetched.
 const FRESH: f64 = 3600.0;
+/// And where nothing was written to the repository since: free space on its drive can have changed all the same.
+const FRESH_WHEN_SAME: f64 = 22.0 * 3600.0;
 /// Sizes are noted once an hour, for 90 days.
 const SAMPLE: f64 = 3600.0;
 const SAMPLES: usize = 24 * 90;
@@ -63,10 +66,25 @@ pub fn status(app: &App, repo: &Repo) -> Option<Value> {
 
 /// Reads kopia's maintenance facts now, and keeps them for the screens that only show them.
 pub fn read_maintenance(app: &App, repo: &Repo) -> Value {
+    let before = app.kopia.touches.before(repo, Question::Maintenance);
     let reply = app.kopia.read_within(repo, &["maintenance", "info", "--json"], Some(MAINTENANCE_LIMIT));
-    let info = reply.ok().filter(|r| r.rc == 0).and_then(|r| serde_json::from_str(&r.out).ok()).unwrap_or(json!({}));
+    let info = reply.ok().filter(|r| r.rc == 0).and_then(|r| serde_json::from_str(&r.out).ok());
+    app.kopia.touches.keep(repo, Question::Maintenance, before.filter(|_| info.is_some()));
+    let info = info.unwrap_or(json!({}));
     app.saved.put(&format!("maintenance_repo{}", repo.id), &info);
     info
+}
+
+/// Reads them again if they can have changed.
+pub fn look_at_maintenance(app: &Shared, repo: &Repo) {
+    let name = format!("maintenance_repo{}", repo.id);
+    // One that counts as old by itself was given before a maintenance run
+    let ago = app.saved.get(&name).filter(|(at, _)| *at > 0.0).map(|(at, _)| app.now() - at);
+    if ago.is_some_and(|ago| app.kopia.touches.is_same(repo, Question::Maintenance, ago)) {
+        app.saved.renew(&name);
+    } else {
+        read_maintenance(app, repo);
+    }
 }
 
 /// `1.5 TB` in bytes, or a plain number of them.
@@ -302,6 +320,7 @@ fn details(status: &Value) -> Value {
 
 /// Asks kopia for everything and keeps the answer.
 pub fn compute(app: &App, repo: &Repo) -> Value {
+    let before = app.kopia.touches.before(repo, Question::Facts);
     let status = status(app, repo).filter(Value::is_object);
     let info = read_maintenance(app, repo);
     let has_info = info.as_object().is_some_and(|i| !i.is_empty());
@@ -371,6 +390,7 @@ pub fn compute(app: &App, repo: &Repo) -> Value {
     out["parsed"] = Value::Object(parsed);
     out["health"] = json!(health);
     out["audit_size"] = json!(fs::metadata(app.own.data.join("audit.jsonl")).map_or(0, |m| m.len()));
+    app.kopia.touches.keep(repo, Question::Facts, before.filter(|_| status.is_some()));
     app.saved.put(&name(repo), &out);
     out
 }
@@ -386,12 +406,18 @@ pub fn age(app: &App, repo: &Repo) -> Option<f64> {
 
 /// Asks kopia again in the background, unless that is under way.
 pub fn refresh(app: &Shared, repo: &Repo) {
+    refresh_if(app, repo, |_, _| true);
+}
+
+fn refresh_if(app: &Shared, repo: &Repo, is_needed: fn(&App, &Repo) -> bool) {
     if !app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone()) {
         return;
     }
     let (app, repo) = (app.clone(), repo.clone());
     std::thread::spawn(move || {
-        compute(&app, &repo);
+        if is_needed(&app, &repo) {
+            compute(&app, &repo);
+        }
         app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
     });
 }
@@ -410,7 +436,11 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
         }
     };
     if app.now() - at > FRESH {
-        refresh(&app, &repo);
+        refresh_if(&app, &repo, |app, repo| age(app, repo).is_none_or(|age| age > FRESH_WHEN_SAME || !app.kopia.touches.is_same(repo, Question::Facts, age)));
+    }
+    if let Some(cut_off) = app.passwords.check(&repo) {
+        let others = out["health"].take();
+        out["health"] = std::iter::once(cut_off).chain(others.as_array().cloned().unwrap_or_default()).collect();
     }
     if let Some(details) = out.get_mut("parsed").and_then(|p| p.get_mut("details")).and_then(Value::as_object_mut) {
         // Any app can change these, and the file is quickly read

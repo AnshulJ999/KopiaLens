@@ -137,7 +137,7 @@ function Tools({ job, repoName }: { job: FollowedJob; repoName: string }) {
     const kind = job.in_line ? undefined : ASKED_BEFORE_STOP.find((k) => k === job.kind);
     if (kind) {
       const yes = await ask({
-        title: t(`stop.${kind}.title`), callout: t(`stop.${kind}.callout`), confirm: t(`stop.${kind}.confirm`), danger: true,
+        title: t(`stop.${kind}.title`), callout: t(job.replaces_files ? "stop.restore.replacing" : `stop.${kind}.callout`), confirm: t(`stop.${kind}.confirm`), danger: true,
         facts: [[t("repo"), repoName], ...(kind === "restore" && job.target ? [[t("restoringTo"), job.target] as const] : []), [t("running"), format.elapsed(job.elapsed)]],
       });
       if (!yes) return;
@@ -167,6 +167,16 @@ function useAbout(job: FollowedJob | undefined): string {
   return job.kind === "policy_write" ? t("about.policy") : "";
 }
 
+const Incomplete = ({ files }: { files: string[] }) => {
+  const { t } = useTranslation("jobs");
+  return (
+    <Callout data-testid="job-incomplete">
+      <p>{t("incomplete", { count: files.length, shown: format.count(files.length) })}</p>
+      <ul className="mt-1 font-mono text-xs break-all">{files.map((path) => <li key={path} translate="no">{path}</li>)}</ul>
+    </Callout>
+  );
+};
+
 function Body({ job }: { job: FollowedJob }) {
   const { t } = useTranslation(["jobs", "repository"]);
   const words = useWords(job);
@@ -187,6 +197,7 @@ function Body({ job }: { job: FollowedJob }) {
         {job.freed && <p className="text-xs font-medium text-ok">{t("jobs:freed", { size: format.size(job.freed.freed), now: format.size(job.freed.after) })}</p>}
         {words.verified && <p className="text-xs font-medium text-ok">{words.verified}</p>}
         {!!job.removed_unfinished && <Note>{t("jobs:removedUnfinished", { count: job.removed_unfinished, shown: format.count(job.removed_unfinished) })}</Note>}
+        {!!job.maybe_incomplete?.length && <Incomplete files={job.maybe_incomplete} />}
         {!!job.kept_last && <Note>{t("jobs:keptLast", { count: job.kept_last, shown: format.count(job.kept_last) })}</Note>}
         {job.removed_nothing && !job.kept_last && <Note>{t("jobs:nothingRemovedWhy")}</Note>}
         {deletes(job) && !job.dry && job.state === "interrupted" && <Note>{t("jobs:interruptedDelete")}</Note>}

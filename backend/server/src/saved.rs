@@ -48,6 +48,13 @@ impl Saved {
         let _ = std::fs::remove_file(self.file(name));
     }
 
+    /// The answer would still be the same now.
+    pub fn renew(&self, name: &str) {
+        if let Some(known) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get_mut(name) {
+            known.0 = now();
+        }
+    }
+
     /// Makes an answer count as old, so that the next one who needs it asks again.
     pub fn age(&self, name: &str) {
         if let Some((_, answer)) = self.get(name) {

@@ -31,6 +31,7 @@ use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::retention::kept;
 use crate::targets::{Shape, Wanted, targets, variants};
+use crate::touched::Question;
 use crate::{Answer, App, Shared, disk, sent, times};
 
 /// Rules priced in one request that a person waits for.
@@ -78,24 +79,37 @@ impl Policies {
     fn defined(&self, app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
         if let Some((at, known)) = self.defined.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id) {
             if !repo.demo && app.now() - at > FRESH {
-                app.behind(format!("policies {}", repo.id), repo, |app, repo| drop(app.policies.read(app, repo)));
+                app.behind(format!("policies {}", repo.id), repo, |app, repo| {
+                    app.kopia.touches.settle(repo);
+                    let _ = keep_current(app, repo, 0.0);
+                });
             }
             return Ok(known.clone());
         }
-        if !repo.demo
-            && let Some((at, kept)) = app.saved.get(&saved_name(repo))
-            && let Ok(all) = serde_json::from_value::<Defined>(kept)
-        {
-            let all = Arc::new(all);
-            self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (at, all.clone()));
-            return Ok(all);
+        match self.saved(app, repo) {
+            Some((_, all)) => Ok(all),
+            None => self.read(app, repo).map(|(all, _)| all),
         }
-        self.read(app, repo)
     }
 
-    /// Asks kopia. What it can't export now doesn't replace what is known.
-    fn read(&self, app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+    /// What was read before the last start, and when.
+    fn saved(&self, app: &App, repo: &Repo) -> Option<(f64, Arc<Defined>)> {
+        let (at, kept) = app.saved.get(&saved_name(repo)).filter(|_| !repo.demo)?;
+        let all = Arc::new(serde_json::from_value::<Defined>(kept).ok()?);
+        self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (at, all.clone()));
+        Some((at, all))
+    }
+
+    /// What is known, however old it is, and when it was read. Never starts kopia.
+    fn known(&self, app: &App, repo: &Repo) -> Option<(f64, Arc<Defined>)> {
+        let known = self.defined.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).cloned();
+        known.or_else(|| self.saved(app, repo))
+    }
+
+    /// Asks kopia. What it can't export now doesn't replace what is known. With the export as kopia wrote it.
+    fn read(&self, app: &App, repo: &Repo) -> Result<(Arc<Defined>, String), Refusal> {
         let before = self.changes.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).copied();
+        let mark = app.kopia.touches.before(repo, Question::Policies);
         let reply = app.kopia.read(repo, &["policy", "export"])?;
         if reply.rc != 0 && !repo.demo {
             return Err(Refusal::failed(format!("kopia couldn't export the policies: {}", crate::web::last_words(&reply.err))));
@@ -108,9 +122,26 @@ impl Policies {
                 app.saved.put(&saved_name(repo), &json!(*all));
             }
             self.defined.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), (app.now(), all.clone()));
+            app.kopia.touches.keep(repo, Question::Policies, mark);
         }
-        Ok(all)
+        Ok((all, reply.out))
     }
+}
+
+/// Reads the policies again if they can have changed. `every`: where only kopia can tell, not more often than after so many
+/// seconds.
+pub fn keep_current(app: &App, repo: &Repo, every: f64) -> Result<(), Refusal> {
+    let known = app.policies.known(app, repo);
+    if known.as_ref().is_some_and(|(at, _)| app.kopia.touches.is_same(repo, Question::Policies, app.now() - at)) {
+        if let Some(known) = app.policies.defined.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&repo.id) {
+            known.0 = app.now();
+        }
+        return Ok(());
+    }
+    if known.is_some_and(|(at, _)| app.now() - at < every) && !app.kopia.touches.can_tell(repo) {
+        return Ok(());
+    }
+    app.policies.read(app, repo).map(drop)
 }
 
 fn saved_name(repo: &Repo) -> String {
@@ -121,8 +152,8 @@ pub fn defined(app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
     app.policies.defined(app, repo)
 }
 
-/// The same from kopia, whatever is known already.
-pub fn read_again(app: &App, repo: &Repo) -> Result<Arc<Defined>, Refusal> {
+/// The same from kopia, whatever is known already, and its export as it wrote it.
+pub fn read_again(app: &App, repo: &Repo) -> Result<(Arc<Defined>, String), Refusal> {
     app.policies.read(app, repo)
 }
 
@@ -166,7 +197,7 @@ pub fn read_new_ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Re
 /// The same for indexes of an earlier version that were taken over, since no run follows them soon.
 pub fn read_ignore_files_of(app: &Shared, taken: &[String]) {
     for repo in taken.iter().filter_map(|id| app.repo(id).ok()).filter(|r| !r.demo) {
-        if let Err(e) = read_again(app, &repo).and_then(|defined| read_new_ignore_files(app, &repo, &defined)) {
+        if let Err(e) = read_again(app, &repo).and_then(|(defined, _)| read_new_ignore_files(app, &repo, &defined)) {
             tracing::warn!("repository {}: its ignore files weren't read: {}", repo.id, e.sentence());
         }
     }
@@ -804,6 +835,12 @@ pub async fn of_folder(app: Shared, asked: Asked) -> Answer {
 pub fn applied_to_all(app: &App, repo: &str) -> Result<HashMap<String, Value>, Refusal> {
     let defined = defined(app, &app.repo(repo)?)?;
     Ok(app.listing(repo)?.keys().into_iter().map(|k| (k.to_owned(), applied(&defined, k, None).policy)).collect())
+}
+
+/// The same for the sources of a list, from what is known. Never starts kopia.
+pub fn known_to_apply(app: &App, repo: &Repo, listing: &Listing) -> HashMap<String, Value> {
+    let Some((_, defined)) = app.policies.known(app, repo) else { return HashMap::new() };
+    listing.keys().into_iter().map(|k| (k.to_owned(), applied(&defined, k, None).policy)).collect()
 }
 
 /// Every source's policy in short.

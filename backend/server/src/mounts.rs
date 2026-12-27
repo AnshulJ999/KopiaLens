@@ -282,6 +282,11 @@ fn active(app: &App) -> Vec<Value> {
     out
 }
 
+/// Whether a snapshot of a repository is mounted.
+pub fn has_any(app: &App, repo: &str) -> bool {
+    active(app).iter().any(|m| m["repo"] == repo)
+}
+
 fn end(app: &App, id: u32) -> bool {
     let mut kept = held(app);
     let Some(mount) = kept.all.get(&id).cloned() else { return false };

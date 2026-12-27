@@ -13,8 +13,11 @@ use crate::kopia::Kopia;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
 use crate::times;
+use crate::touched::Question;
 
 const FRESH: Duration = Duration::from_secs(45);
+/// The same where the repository's files tell whether kopia has to be asked, since looking at them takes next to nothing.
+const FRESH_WITHOUT_KOPIA: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -121,6 +124,8 @@ pub struct Listings {
     newest: Mutex<HashMap<String, u64>>,
     changes: AtomicU64,
     failed: Mutex<HashMap<String, String>>,
+    /// When kopia was asked last or needn't be, in seconds since 1970.
+    looked: Mutex<HashMap<String, f64>>,
     /// Snapshots by ids that kopia's list doesn't have any more, while a page can still show them.
     former: Mutex<HashMap<String, HashMap<String, Moment>>>,
 }
@@ -178,6 +183,15 @@ impl Listings {
         self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|k| k.list.clone())
     }
 
+    /// When somebody looked for new snapshots last, whatever came of it.
+    pub fn looked(&self, repo: &str) -> Option<f64> {
+        self.looked.lock().unwrap_or_else(PoisonError::into_inner).get(repo).copied()
+    }
+
+    fn note_look(&self, repo: &str) {
+        self.looked.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), kopialens_state::now());
+    }
+
     /// What went wrong when kopia was asked last.
     pub fn failure(&self, repo: &str) -> Option<String> {
         self.failed.lock().unwrap_or_else(PoisonError::into_inner).get(repo).cloned()
@@ -190,7 +204,8 @@ impl Listings {
     /// What is known, and whether kopia should be asked again behind it.
     pub fn get(&self, kopia: &Kopia, repo: &Repo) -> Result<(Arc<Listing>, bool), Refusal> {
         let has_changed = || self.change(&repo.id).is_some();
-        let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| (k.list.clone(), !repo.demo && k.at.elapsed() >= FRESH));
+        let fresh = if kopia.touches.can_tell(repo) { FRESH_WITHOUT_KOPIA } else { FRESH };
+        let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| (k.list.clone(), !repo.demo && k.at.elapsed() >= fresh));
         if let Some(found) = known().filter(|_| !has_changed()) {
             return Ok(found);
         }
@@ -201,7 +216,8 @@ impl Listings {
             if let Some(found) = known().filter(|_| !has_changed()) {
                 return Ok(found);
             }
-            match self.read_in_turn(kopia, repo) {
+            // Somebody waits for it, so the repository's files aren't looked at as well
+            match self.read_in_turn(kopia, repo, None) {
                 Ok(listing) => Ok((listing, false)),
                 // An old list that is true is better than none
                 Err(e) => known().map(|(l, _)| (l, false)).ok_or(e),
@@ -214,10 +230,27 @@ impl Listings {
     pub fn read(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
         let turn = self.turn(&repo.id);
         let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
-        self.read_in_turn(kopia, repo)
+        self.read_in_turn(kopia, repo, None)
     }
 
-    fn read_in_turn(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
+    /// The same, unless nothing was written to the repository since: then kopia isn't asked, and the answer is `false`.
+    pub fn look(&self, kopia: &Kopia, repo: &Repo) -> Result<bool, Refusal> {
+        let turn = self.turn(&repo.id);
+        let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let ago = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| k.at.elapsed().as_secs_f64());
+        if self.change(&repo.id).is_none() && ago.is_some_and(|ago| kopia.touches.is_same(repo, Question::Snapshots, ago)) {
+            if let Some(known) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&repo.id) {
+                known.at = Instant::now();
+            }
+            self.note_look(&repo.id);
+            return Ok(false);
+        }
+        self.read_in_turn(kopia, repo, kopia.touches.before(repo, Question::Snapshots)).map(|_| true)
+    }
+
+    /// `before`: what the repository was like just before.
+    fn read_in_turn(&self, kopia: &Kopia, repo: &Repo, before: Option<u64>) -> Result<Arc<Listing>, Refusal> {
+        self.note_look(&repo.id);
         let (change, number) = (self.change(&repo.id), self.changes.fetch_add(1, Ordering::Relaxed));
         let read = || {
             let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
@@ -233,10 +266,11 @@ impl Listings {
         let out = match answer {
             Ok(listing) => {
                 failed.remove(&repo.id);
+                kopia.touches.keep(repo, Question::Snapshots, before);
                 let listing = Arc::new(listing);
-                let before = self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Known { at: Instant::now(), list: listing.clone(), number });
-                if let Some(before) = before {
-                    self.keep_former(&repo.id, &before.list, &listing);
+                let old = self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Known { at: Instant::now(), list: listing.clone(), number });
+                if let Some(old) = old {
+                    self.keep_former(&repo.id, &old.list, &listing);
                 }
                 Ok(listing)
             }

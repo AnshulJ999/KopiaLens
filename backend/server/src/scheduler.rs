@@ -18,6 +18,7 @@ use crate::help::apart;
 use crate::passes::{self, Trigger};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
+use crate::touched::Question;
 use crate::{Answer, App, Shared, backblaze, policies, sent, stats};
 
 const TICK: Duration = Duration::from_secs(60);
@@ -25,6 +26,8 @@ const TICK: Duration = Duration::from_secs(60);
 const QUEUE: Duration = Duration::from_secs(10);
 /// Seconds after which what kopia says about a repository is asked for again.
 const DETAILS: f64 = 22.0 * 3600.0;
+/// Starts of kopia in a day, for each repository, that are more than KopiaLens should need.
+const MANY: usize = 100;
 const STORAGES: Duration = Duration::from_secs(24 * 3600);
 /// Logs of jobs that always stay, however old.
 const NEWEST_LOGS: usize = 100;
@@ -250,13 +253,20 @@ fn follow(app: &Shared) {
         if app.jobs.holds_index(&repo.id).is_some() || !rules.looks(last, last_look, was_opened, now()) {
             continue;
         }
-        let names = names_now(app, &repo);
+        let is_same = app.kopia.touches.is_same(&repo, Question::NewBackups, f64::INFINITY);
+        let before = if is_same { None } else { app.kopia.touches.before(&repo, Question::NewBackups) };
+        let names = if is_same { None } else { names_now(app, &repo) };
         {
             let mut looks = app.passes.waiting.looks();
             looks.last.insert(repo.id.clone(), now());
             looks.opened.remove(&repo.id);
         }
-        if names.is_none_or(|n| kept["followed"][&repo.id] == n.as_str()) {
+        if is_same {
+            continue;
+        }
+        let is_known = names.as_ref().is_some_and(|n| kept["followed"][&repo.id] == n.as_str());
+        app.kopia.touches.keep(&repo, Question::NewBackups, before.filter(|_| is_known));
+        if is_known || names.is_none() {
             continue;
         }
         if passes::start(app, &repo.id, false, Trigger::New(now()))["started"] == true {
@@ -363,7 +373,7 @@ fn light(app: &Shared, every: f64) {
         if may_ask {
             // So that the next look at the times of the next backups is a current one
             app.read_listing(&repo);
-            if let Err(e) = policies::read_again(app, &repo) {
+            if let Err(e) = policies::keep_current(app, &repo, DETAILS) {
                 tracing::debug!("repository {}: the policies couldn't be read again: {}", repo.id, e.sentence());
             }
         }
@@ -372,6 +382,18 @@ fn light(app: &Shared, every: f64) {
         }
     }
     crate::memory::hand_back();
+}
+
+/// Says in the log how often kopia was started, so that nobody has to count when it becomes too much.
+fn count_starts(app: &App) {
+    let all = app.kopia.count_anew();
+    let sum: usize = all.iter().map(|(_, n)| n).sum();
+    let line = format!("kopia was asked {sum} times in the last day: {}", all.iter().map(|(what, n)| format!("{what} {n}")).collect::<Vec<_>>().join(", "));
+    if sum > MANY * scheduled(app).len().max(1) {
+        tracing::warn!("{line}");
+    } else if sum > 0 {
+        tracing::info!("{line}");
+    }
 }
 
 /// Begins to look after everything that goes on by itself. Not while another server does.
@@ -420,6 +442,7 @@ pub fn begin(app: &Shared) {
                 follow(&app);
                 if at >= next_storages && !app.is_demo {
                     next_storages = at + STORAGES;
+                    count_starts(&app);
                     crate::connecting::look_at_storages(&app);
                 }
             }));

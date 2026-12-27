@@ -68,7 +68,7 @@ fn state_of(app: &Shared) -> Value {
     });
     let mut backups = Map::new();
     for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia" && !r.demo) {
-        let status = engine::status(app, repo);
+        let status = engine::standing(app, repo);
         let next = status["next"].as_str().and_then(|t| t.parse::<jiff::Timestamp>().ok()).map(|t| t.as_microsecond() as f64 / 1e6);
         backups.insert(
             repo.id.clone(),
