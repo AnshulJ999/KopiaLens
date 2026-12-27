@@ -230,6 +230,15 @@ impl Rule {
         self.says(path, last_name(path), is_folder)
     }
 
+    pub fn is_for_folders(&self) -> bool {
+        self.folders_only
+    }
+
+    /// Whether the rule's text fits a path (`/a/b`), whatever kind of thing it is.
+    pub fn fits_path(&self, path: &[char]) -> bool {
+        self.fits(path, last_name(path))
+    }
+
     /// Rules that only make sense in their order, or in a way only the full matching gets right.
     fn needs_order(&self) -> bool {
         let has_class = |t: &Token| matches!(t, Token::Set { items, .. } if items.is_empty() || items.iter().any(|i| matches!(i, Item::Class(_))));
@@ -244,22 +253,48 @@ impl Rule {
         }
     }
 
-    /// The text everything the rule fits begins with, and whether that is all there is to it.
-    fn beginning(&self) -> (Vec<char>, bool) {
+    /// Of a rule for everything below some folders (`x/**`) the part that is about these folders.
+    fn folder_part(&self) -> Option<&[Token]> {
+        self.tokens.strip_suffix(&[Token::Separator, Token::Star { spans: true }])
+    }
+
+    /// The part of the rule that the last name of a path has to fit, or the folder's name for a rule about what is below
+    /// it. `None` where that can't be told.
+    fn name_part(&self) -> Option<&[Token]> {
+        let tokens = self.folder_part().unwrap_or(&self.tokens);
+        let from = self.by_name.or_else(|| tokens.iter().rposition(|t| *t == Token::Separator).map(|i| i + 1))?;
+        Some(&tokens[from..]).filter(|part| !part.is_empty() && part.iter().all(stays_in_name))
+    }
+
+    pub fn needs(&self) -> Needs {
+        match () {
+            () if self.by_name.is_some() => Needs::Name,
+            () if self.name_part().is_none() => Needs::Path,
+            () if self.folder_part().is_some() => Needs::FolderAbove,
+            () => Needs::NameAndPath,
+        }
+    }
+
+    /// For [`Needs::FolderAbove`]: whether the rule fits everything below a folder.
+    pub fn fits_all_below(&self, folder: &[char]) -> bool {
+        self.folder_part().is_some_and(|part| run(part, folder) == Outcome::Yes)
+    }
+
+    /// The text everything these parts of a rule fit begins with, and whether that is all there is to them.
+    fn beginning(tokens: &[Token]) -> (Vec<char>, bool) {
         let plain = |t: &Token| match t {
             Token::Char(c) => Some(*c),
             Token::Separator => Some('/'),
             _ => None,
         };
-        let tokens = &self.tokens[self.by_name.unwrap_or(0)..];
         let text: Vec<char> = tokens.iter().map_while(plain).collect();
         let is_all = text.len() == tokens.len();
         (text, is_all)
     }
 
-    /// The character everything the rule fits ends with, when it is always the same.
-    fn end(&self) -> Option<char> {
-        match self.tokens.last() {
+    /// The character everything these parts fit ends with, when it is always the same.
+    fn end(tokens: &[Token]) -> Option<char> {
+        match tokens.last() {
             Some(Token::Char(c)) => Some(*c),
             _ => None,
         }
@@ -501,6 +536,91 @@ enum Names {
     Each,
 }
 
+/// A rule that has to be tried on names: its place, its part about the name, and the characters that begins and ends with.
+type Tried<'r> = (usize, &'r [Token], Option<char>, Option<char>);
+
+/// Per name the place of its set of rules, and the sets, `words` numbers each. The first set is empty.
+/// `about_names`: the rules to look at.
+fn look_at_names<'r>(names: &crate::text::Names, rule: &(dyn Fn(usize) -> &'r Rule + Sync), about_names: &[usize], words: usize) -> (Vec<u32>, Vec<u64>) {
+    let mut found: ahash::HashMap<u32, Vec<u64>> = Default::default();
+    let mut open: Vec<Tried> = vec![];
+    for (i, part) in about_names.iter().filter_map(|i| Some((i, rule(*i).name_part()?))) {
+        let (text, is_all) = Rule::beginning(part);
+        if !is_all {
+            open.push((*i, part, text.first().copied(), Rule::end(part)));
+        } else if let Some(name) = names.find(&text.into_iter().collect::<String>()) {
+            set_bit(found.entry(name).or_insert_with(|| vec![0; words]), *i);
+        }
+    }
+    if !open.is_empty() {
+        let more: Vec<(u32, usize)> = (0..names.len() as u32)
+            .into_par_iter()
+            .with_min_len(16_384)
+            .fold(
+                || (vec![], vec![]),
+                |(mut out, mut text): (Vec<(u32, usize)>, Vec<char>), name| {
+                    text.clear();
+                    text.extend(names.get(name).chars());
+                    let fits = |end: &Option<char>, c: Option<&char>| end.is_none() || end.as_ref() == c;
+                    out.extend(open.iter().filter(|(_, part, a, z)| fits(a, text.first()) && fits(z, text.last()) && run(part, &text) == Outcome::Yes).map(|o| (name, o.0)));
+                    (out, text)
+                },
+            )
+            .map(|(out, _)| out)
+            .reduce(Vec::new, |mut a, mut b| {
+                a.append(&mut b);
+                a
+            });
+        for (name, i) in more {
+            set_bit(found.entry(name).or_insert_with(|| vec![0; words]), i);
+        }
+    }
+    let (mut of_name, mut sets) = (vec![0u32; names.len()], vec![0u64; words]);
+    let mut place: ahash::HashMap<Vec<u64>, u32> = Default::default();
+    for (name, bits) in found {
+        of_name[name as usize] = *place.entry(bits).or_insert_with_key(|bits| {
+            sets.extend(bits);
+            (sets.len() / words - 1) as u32
+        });
+    }
+    (of_name, sets)
+}
+
+/// What has to be looked at to tell whether a rule fits, the cheapest first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Needs {
+    /// The name, which [`ByName`] knows.
+    Name,
+    /// The name, and where that fits the path as well.
+    NameAndPath,
+    /// The name and the path of the folders above: the rule is about everything below a folder.
+    FolderAbove,
+    /// The path, always.
+    Path,
+}
+
+/// Which of many rules fit which name. A rule about a path is here where its last part fits, one about everything below a
+/// folder where that folder's name does.
+pub struct ByName {
+    of_name: Vec<u32>,
+    sets: Vec<Vec<u32>>,
+}
+
+impl ByName {
+    pub fn new(names: &crate::text::Names, rules: &[std::sync::Arc<Rule>]) -> ByName {
+        let words = rules.len().div_ceil(64).max(1);
+        let all: Vec<usize> = (0..rules.len()).collect();
+        let (of_name, sets) = look_at_names(names, &|i| &rules[i], &all, words);
+        ByName { of_name, sets: sets.chunks(words).map(|bits| each_bit(bits).map(|i| i as u32).collect()).collect() }
+    }
+
+    /// The places of the rules that fit, in order.
+    #[inline]
+    pub fn of(&self, name: u32) -> &[u32] {
+        &self.sets[self.of_name[name as usize] as usize]
+    }
+}
+
 /// A rule about more than a name, in its parts between the `/`, so that it can be followed down the folders.
 struct PathRule {
     rule: usize,
@@ -637,48 +757,7 @@ impl<'a> Matcher<'a> {
     }
 
     fn look_at_names(&self) -> Names {
-        let names = &self.index.names;
-        let mut found: ahash::HashMap<u32, Vec<u64>> = Default::default();
-        let mut open: Vec<(usize, Option<char>, Option<char>)> = vec![];
-        for i in &self.about_names {
-            let (text, is_all) = self.rules[*i].beginning();
-            if !is_all {
-                open.push((*i, text.first().copied(), self.rules[*i].end()));
-            } else if let Some(name) = names.find(&text.into_iter().collect::<String>()) {
-                set_bit(found.entry(name).or_insert_with(|| vec![0; self.words]), *i);
-            }
-        }
-        if !open.is_empty() {
-            let more: Vec<(u32, usize)> = (0..names.len() as u32)
-                .into_par_iter()
-                .with_min_len(16_384)
-                .fold(
-                    || (vec![], vec![]),
-                    |(mut out, mut text): (Vec<(u32, usize)>, Vec<char>), name| {
-                        text.clear();
-                        text.extend(names.get(name).chars());
-                        let fits = |end: &Option<char>, c: Option<&char>| end.is_none() || end.as_ref() == c;
-                        out.extend(open.iter().filter(|(i, a, z)| fits(a, text.first()) && fits(z, text.last()) && self.rules[*i].fits(&[], &text)).map(|(i, _, _)| (name, *i)));
-                        (out, text)
-                    },
-                )
-                .map(|(out, _)| out)
-                .reduce(Vec::new, |mut a, mut b| {
-                    a.append(&mut b);
-                    a
-                });
-            for (name, i) in more {
-                set_bit(found.entry(name).or_insert_with(|| vec![0; self.words]), i);
-            }
-        }
-        let (mut of_name, mut sets) = (vec![0u32; names.len()], vec![0u64; self.words]);
-        let mut place: ahash::HashMap<Vec<u64>, u32> = Default::default();
-        for (name, bits) in found {
-            of_name[name as usize] = *place.entry(bits).or_insert_with_key(|bits| {
-                sets.extend(bits);
-                (sets.len() / self.words - 1) as u32
-            });
-        }
+        let (of_name, sets) = look_at_names(&self.index.names, &|i| &self.rules[i], &self.about_names, self.words);
         Names::Known { of_name, sets }
     }
 

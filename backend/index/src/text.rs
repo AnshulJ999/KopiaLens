@@ -64,6 +64,17 @@ impl Texts {
         self.ends.extend(other.ends.iter().map(|e| e + base));
     }
 
+    /// Takes over some texts of another list that stand side by side.
+    pub fn push_some(&mut self, other: &Texts, some: std::ops::Range<usize>) {
+        if some.is_empty() {
+            return;
+        }
+        let from = if some.start == 0 { 0 } else { other.ends[some.start - 1] as usize };
+        let base = self.text.len();
+        self.text.push_str(&other.text[from..other.ends[some.end - 1] as usize]);
+        self.ends.extend(other.ends[some].iter().map(|e| (*e as usize - from + base) as u32));
+    }
+
     pub fn text_bytes(&self) -> usize {
         self.text.len()
     }
@@ -118,6 +129,34 @@ impl Names {
         self.written_ids.extend(other.written_ids.iter().map(|i| i + base));
     }
 
+    /// The same names with some new ones among them, and the number each new one got. `new` is sorted, and none of it
+    /// is there yet.
+    pub fn with(&self, new: &[&str]) -> (Names, Vec<u32>) {
+        let more: usize = new.iter().map(|n| n.len()).sum();
+        let mut out = Names {
+            folded: Texts::with_capacity(self.len() + new.len(), self.folded.text_bytes() + more),
+            written: Texts::with_capacity(self.written.len(), self.written.text_bytes()),
+            written_ids: Vec::with_capacity(self.written_ids.len()),
+        };
+        let mut places = Vec::with_capacity(new.len());
+        let (mut done, mut written) = (0usize, 0usize);
+        let mut keep_up_to = |out: &mut Names, end: usize| {
+            let moved = (out.len() - done) as u32;
+            out.folded.push_some(&self.folded, done..end);
+            let last = written + self.written_ids[written..].partition_point(|i| (*i as usize) < end);
+            out.written.push_some(&self.written, written..last);
+            out.written_ids.extend(self.written_ids[written..last].iter().map(|i| i + moved));
+            (done, written) = (end, last);
+        };
+        for name in new {
+            keep_up_to(&mut out, self.place_for(name) as usize);
+            places.push(out.len() as u32);
+            out.push(name);
+        }
+        keep_up_to(&mut out, self.len());
+        (out, places)
+    }
+
     pub fn len(&self) -> usize {
         self.folded.len()
     }
@@ -139,6 +178,12 @@ impl Names {
 
     /// The number of a name, exactly as written.
     pub fn find(&self, name: &str) -> Option<u32> {
+        let at = self.place_for(name);
+        (at < self.len() as u32 && self.get(at) == name).then_some(at)
+    }
+
+    /// How many names come before this one.
+    pub fn place_for(&self, name: &str) -> u32 {
         let (mut low, mut high) = (0u32, self.len() as u32);
         while low < high {
             let middle = low + (high - low) / 2;
@@ -148,7 +193,7 @@ impl Names {
                 high = middle;
             }
         }
-        (low < self.len() as u32 && self.get(low) == name).then_some(low)
+        low
     }
 
     pub fn bytes(&self) -> usize {
