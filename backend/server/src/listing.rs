@@ -108,6 +108,8 @@ const FORMER: usize = 20_000;
 
 struct Known {
     at: Instant,
+    /// The moment the list is true for, in seconds since 1970.
+    true_at: f64,
     list: Arc<Listing>,
     /// Larger than those of all lists and changes KopiaLens knew of when it asked kopia for it.
     number: u64,
@@ -183,6 +185,11 @@ impl Listings {
         self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|k| k.list.clone())
     }
 
+    /// The same with the moment it is true for.
+    pub fn dated(&self, repo: &str) -> Option<(Arc<Listing>, f64)> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|k| (k.list.clone(), k.true_at))
+    }
+
     /// When somebody looked for new snapshots last, whatever came of it.
     pub fn looked(&self, repo: &str) -> Option<f64> {
         self.looked.lock().unwrap_or_else(PoisonError::into_inner).get(repo).copied()
@@ -237,10 +244,11 @@ impl Listings {
     pub fn look(&self, kopia: &Kopia, repo: &Repo) -> Result<bool, Refusal> {
         let turn = self.turn(&repo.id);
         let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let began = kopialens_state::now();
         let ago = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| k.at.elapsed().as_secs_f64());
         if self.change(&repo.id).is_none() && ago.is_some_and(|ago| kopia.touches.is_same(repo, Question::Snapshots, ago)) {
             if let Some(known) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&repo.id) {
-                known.at = Instant::now();
+                (known.at, known.true_at) = (Instant::now(), began);
             }
             self.note_look(&repo.id);
             return Ok(false);
@@ -251,6 +259,7 @@ impl Listings {
     /// `before`: what the repository was like just before.
     fn read_in_turn(&self, kopia: &Kopia, repo: &Repo, before: Option<u64>) -> Result<Arc<Listing>, Refusal> {
         self.note_look(&repo.id);
+        let began = kopialens_state::now();
         let (change, number) = (self.change(&repo.id), self.changes.fetch_add(1, Ordering::Relaxed));
         let read = || {
             let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
@@ -268,7 +277,8 @@ impl Listings {
                 failed.remove(&repo.id);
                 kopia.touches.keep(repo, Question::Snapshots, before);
                 let listing = Arc::new(listing);
-                let old = self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Known { at: Instant::now(), list: listing.clone(), number });
+                let old =
+                    self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Known { at: Instant::now(), true_at: began, list: listing.clone(), number });
                 if let Some(old) = old {
                     self.keep_former(&repo.id, &old.list, &listing);
                 }

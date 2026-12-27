@@ -131,13 +131,11 @@ impl<'a> Plans<'a> {
 /// What the list of snapshots tells about backups another app runs: the newest, who made it, and whether one is overdue.
 /// From memory, as pages ask for this all the time. A list that grows old is read again behind the answer.
 pub fn evidence(app: &App, repo: &Repo) -> Value {
-    let Some(listing) = app.known_listing(&repo.id) else { return json!({}) };
+    let Some((listing, true_at)) = app.dated_listing(repo) else { return json!({}) };
     let newest = listing.sources.iter().filter_map(|(key, s)| Some((ended(s.last()?), who(key)))).max();
     let policies = crate::policies::known_to_apply(app, repo, &listing);
     let is_late = |at: f64| Plans::new(app, &listing, &policies, at).is_some_and(|plans| listing.sources.iter().any(|(key, snapshots)| plans.due(key, snapshots).is_overdue));
-    // As of the last look: a backup that was made since isn't in the list yet
-    let looked = if app.has_own_clock() { None } else { app.listings.looked(&repo.id) };
-    let is_overdue = is_late(looked.unwrap_or_else(|| app.now()));
+    let is_overdue = is_late(true_at);
     let every = match () {
         () if !is_overdue && is_late(app.now()) => LOOK_WHEN_LATE,
         () if app.kopia.touches.can_tell(repo) => LOOKS.0,
@@ -154,7 +152,8 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
     q.checked()?;
     check_kopia(&app, &repo)?;
     let start = Instant::now();
-    let listing = app.listing(&repo)?;
+    app.listing(&repo)?;
+    let (listing, true_at) = app.dated_listing(&app.repo(&repo)?).ok_or_else(|| Refusal::failed("the snapshots aren't known"))?;
     let policies = crate::policies::applied_to_all(&app, &repo)?;
 
     let asks = listing.clone();
@@ -166,7 +165,10 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
         .await?;
 
     let ended = |s: &Snapshot| if s.end.is_empty() { s.start.clone() } else { s.end.clone() };
-    let plans = Plans::new(&app, &listing, &policies, app.now()).ok_or_else(|| Refusal::failed("the clock can't be read"))?;
+    let plans = |at: f64| Plans::new(&app, &listing, &policies, at).ok_or_else(|| Refusal::failed("the clock can't be read"));
+    let (now, known) = (plans(app.now())?, plans(true_at)?);
+    // A backup that seems late now can have been made since the list was read. The page asks again until that is known
+    let is_open = listing.sources.iter().any(|(key, snapshots)| now.due(key, snapshots).is_overdue && !known.due(key, snapshots).is_overdue);
     let ratio = |a: u64, b: u64, ok: bool| if ok { json!(a as f64 / b as f64) } else { json!(0) };
     let shown = |t: Option<DateTime>| t.map(times::clock);
 
@@ -179,7 +181,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
         .map(|(rank, (key, snapshots, (packed, alone, latest, files_now, files_ever)))| {
             let sum: u64 = snapshots.iter().map(|s| s.size).sum();
             let days: Vec<&str> = snapshots.iter().filter(|s| !s.start.is_empty()).map(|s| s.start.get(..10).unwrap_or(&s.start)).collect();
-            let due = plans.due(key, snapshots);
+            let (next, due) = (now.due(key, snapshots).next, known.due(key, snapshots));
             json!({
                 "rank": rank,
                 "source": key,
@@ -197,7 +199,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
                 "last": days.last().unwrap_or(&"?"),
                 "first_time": snapshots.first().map(|s| s.start.as_str()).unwrap_or_default(),
                 "last_time": snapshots.last().map(ended).unwrap_or_default(),
-                "next_snapshot": shown(due.next),
+                "next_snapshot": shown(next),
                 "status": null,
                 "files_latest": files_now,
                 "files_distinct": files_ever,
@@ -211,12 +213,16 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
     let mut mark = app.disguise.build_hasher();
     listing.sources.iter().flat_map(|(_, s)| s).for_each(|s| mark.write(s.id.as_bytes()));
     let mark: u64 = <RandomState as BuildHasher>::Hasher::finish(&mark);
-    sent(json!({
+    let mut out = json!({
         "rows": rows,
         "elapsed": start.elapsed().as_secs_f64(),
         "union_total": everything,
         "cached": false,
         "hash": format!("{mark:016x}"),
         "computed_at": app.now(),
-    }))
+    });
+    if is_open {
+        out["stale"] = json!(true);
+    }
+    sent(out)
 }

@@ -39,7 +39,10 @@ const ask = (repo: string, refresh: boolean, signal?: AbortSignal) =>
   api.get("/api/dashboard", { query: { repo, refresh }, signal }) as Promise<DashboardData>;
 
 const SOON = 2000;
-const TRIES = 10;
+/** kopia can need most of a minute to see another program's backup, so after the first tries it is asked less often. */
+const LATER = 5000;
+const QUICK_TRIES = 5;
+const TRIES = 20;
 /** After this long without a try, waiting for new figures starts over. */
 const OVER = 60_000;
 /** How soon a repository that couldn't be read is tried again. */
@@ -55,9 +58,10 @@ function untilNew(repo: string, { data, dataUpdateCount }: Loads): number | fals
   const now = Date.now();
   const before = waits.get(repo);
   const from = before && now - before.last < OVER ? before.from : dataUpdateCount;
-  if (dataUpdateCount - from >= TRIES) return false;
+  const tries = dataUpdateCount - from;
+  if (tries >= TRIES) return false;
   waits.set(repo, { from, last: now });
-  return SOON;
+  return tries < QUICK_TRIES ? SOON : LATER;
 }
 
 /** `every`: how often an open Dashboard looks for new figures, in seconds; 0 never. */

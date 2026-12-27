@@ -343,6 +343,12 @@ impl App {
         Ok(listing)
     }
 
+    /// The list in memory with the moment it is true for, in seconds since 1970: later backups aren't in it. Never
+    /// starts kopia.
+    pub fn dated_listing(&self, repo: &Repo) -> Option<(Arc<Listing>, f64)> {
+        self.listings.dated(&repo.id).map(|(list, at)| (list, if self.has_own_clock() { self.now() } else { at }))
+    }
+
     /// The same if it is in memory. Never starts kopia.
     pub fn known_listing(&self, repo: &str) -> Option<Arc<Listing>> {
         self.listings.known(repo)
