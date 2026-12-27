@@ -25,6 +25,8 @@ use windows_sys::Win32::System::Ioctl::{FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_UNPR
 use crate::read::{Entry, Place, plain};
 
 const FOLDER: u32 = 0x10;
+/// Says that a file has no other attribute.
+pub(crate) const NOTHING_SPECIAL: u32 = 0x80;
 const REPARSE: u32 = 0x400;
 /// Set in the tag of every reparse point that stands for another place: links, junctions, mounted drives.
 const STANDS_FOR_ANOTHER: u32 = 0x2000_0000;
@@ -49,7 +51,7 @@ pub(crate) fn seconds(time: u64) -> i64 {
 }
 
 /// The path in the form that has no limit on its length.
-fn long(path: &Path) -> PathBuf {
+pub(crate) fn long(path: &Path) -> PathBuf {
     let text: Vec<u16> = path.as_os_str().encode_wide().map(|c| if c == b'/' as u16 { b'\\' as u16 } else { c }).collect();
     let starts = |with: &str| text.len() >= with.len() && with.encode_utf16().zip(&text).all(|(a, b)| a == *b);
     if starts(r"\\?\") || starts(r"\\.\") {
@@ -149,7 +151,8 @@ impl Block {
                         size: u64_at(e, 40),
                         changed: seconds(u64_at(e, 24)),
                         created: seconds(u64_at(e, 8)),
-                        attributes,
+                        attributes: attributes & !NOTHING_SPECIAL,
+                        closed: 0,
                     });
                 }
                 match u32_at(e, 0) as usize {
@@ -199,6 +202,34 @@ fn ask(volume: &File, code: u32, question: &[u8], room: &mut [u64]) -> io::Resul
 fn bytes(room: &[u64], count: usize) -> &[u8] {
     // SAFETY: any bytes are good bytes, and no more than the block has are taken.
     unsafe { std::slice::from_raw_parts(room.as_ptr().cast::<u8>(), count.min(size_of_val(room))) }
+}
+
+/// The first cluster of an open file, for reading many of them in the order they have on the disk. 0 for one so small that
+/// it stands in the file table.
+pub(crate) fn place_of(file: &File) -> u64 {
+    use windows_sys::Win32::System::Ioctl::FSCTL_GET_RETRIEVAL_POINTERS;
+    let mut room = [0u64; 4];
+    // More pieces than fit are an error, but the first one is there
+    let _ = ask(file, FSCTL_GET_RETRIEVAL_POINTERS, &[0; 8], &mut room);
+    room[3]
+}
+
+/// Reads and writes of this thread stand back behind those of other programs.
+pub(crate) fn stand_back() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+    // SAFETY: the handle stands for this very thread.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+}
+
+/// The number a drive got when it was formatted.
+pub(crate) fn serial_of(top: &Path) -> Option<u32> {
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let wide: Vec<u16> = top.as_os_str().encode_wide().chain([0]).collect();
+    let mut serial = 0;
+    let none = std::ptr::null_mut();
+    // SAFETY: the path ends with a zero, and only the number is asked for.
+    let ok = unsafe { GetVolumeInformationW(wide.as_ptr(), none, 0, &mut serial, none.cast(), none.cast(), none, 0) };
+    (ok != 0).then_some(serial)
 }
 
 fn note_open(open: &mut HashMap<u64, u64>, file: u64, folder: u64, reason: u32, is_folder: bool) {

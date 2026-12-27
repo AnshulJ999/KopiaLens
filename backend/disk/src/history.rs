@@ -16,8 +16,8 @@ use crate::list::{Folders, List, Times};
 
 /// A row that is about a folder: that it was there, and its date. Its size is the folder's own number.
 pub const FOLDER_ROW: u32 = 1 << 31;
-/// Of such a row: the folder couldn't be read.
-const UNREADABLE_ROW: u32 = 1 << 30;
+/// Where such a row has the folder's state.
+const STATE: u32 = 28;
 /// Stands for the last snapshot of a row that is still there.
 pub const STILL: u32 = u32::MAX;
 /// Stands for the last snapshot of a row that was in none.
@@ -79,7 +79,7 @@ impl Row {
     /// The row that tells of a folder.
     fn of_folder(list: &List, numbers: &[u32], folder: u32) -> Row {
         let (f, i) = (&list.folders, folder as usize);
-        let state = if f.state[i] == 0 { 0 } else { UNREADABLE_ROW };
+        let state = u32::from(f.state[i] & 7) << STATE;
         Row { name: numbers[f.name[i] as usize], size: f.id[i], changed: f.changed.get(i), created: 0, attributes: FOLDER_ROW | state, from: at_or(&f.from, i, 1), until: STILL }
     }
 
@@ -127,7 +127,7 @@ impl Growing {
             f.end.push(number + 1);
             f.first.push(self.rows.len() as u32);
             f.id.push(row.size);
-            f.state.push(u8::from(row.attributes & UNREADABLE_ROW != 0));
+            f.state.push((row.attributes >> STATE & 7) as u8);
             self.dates.push(row.changed);
             self.from.push(row.from);
             self.open[i].1 = Some(number);
@@ -299,7 +299,7 @@ pub fn at(list: &List, past: &List, snapshot: u32) -> List {
 
 /// The past with what some changes ended.
 pub fn with_ended(past: &List, changes: &List) -> List {
-    let ended = keep_rows(changes, |r| r.until != STILL && r.until != NEVER);
+    let ended = keep_rows(changes, |_, r| r.until != STILL && r.until != NEVER);
     if past.folders.parent.is_empty() { ended } else { merge(past, &ended, For::All) }
 }
 
@@ -307,11 +307,60 @@ pub fn with_ended(past: &List, changes: &List) -> List {
 pub fn thinned(past: &List, kept: &[u32]) -> List {
     let mut kept = kept.to_vec();
     kept.sort_unstable();
-    keep_rows(past, |r| kept.get(kept.partition_point(|k| *k < r.from)).is_some_and(|k| *k <= r.until))
+    keep_rows(past, |_, r| kept.get(kept.partition_point(|k| *k < r.from)).is_some_and(|k| *k <= r.until))
+}
+
+/// The past without what lay in some of its folders.
+pub fn forgotten(past: &List, folders: &[bool]) -> List {
+    if past.folders.parent.is_empty() { List::default() } else { keep_rows(past, |folder, _| !folders[folder as usize]) }
+}
+
+/// What stays of a folder.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Stays {
+    Whole,
+    /// Only the folder itself.
+    Empty,
+    Nothing,
+}
+
+/// A list with less in it.
+pub fn pruned(list: &List, stays: impl Fn(u32) -> Stays) -> List {
+    let same: Vec<u32> = (0..list.names.len() as u32).collect();
+    let (mut out, mut end, mut folder) = (Growing::default(), vec![], 0);
+    while (folder as usize) < list.folders.parent.len() {
+        while end.last().is_some_and(|e| *e <= folder) {
+            end.pop();
+            out.leave();
+        }
+        let what = if folder == 0 { Stays::Whole } else { stays(folder) };
+        let after = list.folders.end[folder as usize];
+        if what != Stays::Nothing {
+            out.enter(Row::of_folder(list, &same, folder), false);
+        }
+        match what {
+            Stays::Whole => {
+                list.files_in(folder).for_each(|i| out.row(Row::of(list, &same, i)));
+                end.push(after);
+                folder += 1;
+            }
+            Stays::Empty => {
+                out.leave();
+                folder = after;
+            }
+            Stays::Nothing => folder = after,
+        }
+    }
+    end.iter().for_each(|_| out.leave());
+    let mut out = fit(out.done(Names::default()), &list.names);
+    if list.until.is_empty() {
+        out.until = Column::default();
+    }
+    out
 }
 
 /// A tree with some of its rows, and only the names and folders these need.
-fn keep_rows(tree: &List, keep: impl Fn(&Row) -> bool) -> List {
+fn keep_rows(tree: &List, keep: impl Fn(u32, &Row) -> bool) -> List {
     let same: Vec<u32> = (0..tree.names.len() as u32).collect();
     let mut out = Growing::default();
     let mut end = vec![];
@@ -322,7 +371,7 @@ fn keep_rows(tree: &List, keep: impl Fn(&Row) -> bool) -> List {
         }
         end.push(tree.folders.end[folder as usize]);
         out.enter(Row::of_folder(tree, &same, folder), folder != 0);
-        tree.files_in(folder).map(|i| Row::of(tree, &same, i)).filter(|r| keep(r)).for_each(|r| out.row(r));
+        tree.files_in(folder).map(|i| Row::of(tree, &same, i)).filter(|r| keep(folder, r)).for_each(|r| out.row(r));
     }
     end.iter().for_each(|_| out.leave());
     fit(out.done(Names::default()), &tree.names)

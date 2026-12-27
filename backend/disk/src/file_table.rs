@@ -13,7 +13,7 @@ use kopialens_index::text::Texts;
 use crate::list::List;
 use crate::tree::put_together;
 use crate::walk::{Content, Met, Part, Walk};
-use crate::windows::seconds;
+use crate::windows::{NOTHING_SPECIAL, seconds};
 
 /// The part of a file's number that is its place in the table.
 const PLACE: u64 = 0xFFFF_FFFF_FFFF;
@@ -367,7 +367,7 @@ fn make(mut parts: Vec<Found>, records: usize, walk: &Walk) -> Result<List> {
         out.size.push(about.size.unwrap_or(0));
         out.changed.push(about.changed);
         out.created.push(about.created);
-        out.attributes.push(about.attributes);
+        out.attributes.push(about.attributes & !NOTHING_SPECIAL);
     }
     for (number, parent, place, p, n) in &folders {
         let (about, (first, files)) = (&abouts[*place as usize], first[*number as usize]);

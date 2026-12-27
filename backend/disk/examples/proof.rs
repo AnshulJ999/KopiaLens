@@ -12,23 +12,21 @@
 //!   proof twice <drive> <saved list>                           reads the folders again whose number stands for several
 //!   proof memory <saved list>                                  stops for a line of input at each step
 //!   proof compare <saved list, named after its drive> <rules file or -> <index folder>...
+//!   proof job                                                  does what the first line on stdin says, see `job.rs`
+//!   proof closed <folder> [threads]                            the folders that weren't entered, and why
+//!   proof show <record> <snapshot or 0> <key or ->             a snapshot, or the newest list, as JSON
 
-#[cfg(not(windows))]
-fn main() {}
-
-#[cfg(windows)]
 fn main() {
-    if let Err(e) = on_windows::main() {
+    if let Err(e) = tries::main() {
         eprintln!("{e}");
         std::process::exit(1);
     }
 }
 
-#[cfg(windows)]
-mod on_windows {
+mod tries {
     use std::collections::{BTreeMap, HashMap};
     use std::error::Error;
-    use std::ffi::OsString;
+
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -37,24 +35,88 @@ mod on_windows {
 
     use kopialens_disk::compare::{Covered, Layer, STATES, Side, compare};
     use kopialens_disk::list::List;
+    use kopialens_disk::read::id_of;
     use kopialens_disk::walk::{Seen, Walk, refresh, whole};
-    use kopialens_disk::windows::{Journal, id_of};
     use kopialens_index::ignore::Rule;
     use kopialens_index::index::Index;
     use kopialens_index::store::Store;
 
     type Any<T> = Result<T, Box<dyn Error>>;
+    type Numbers = ahash::AHashSet<u64>;
+
+    #[cfg(windows)]
+    mod changes {
+        use super::*;
+        pub use kopialens_disk::windows::{Journal, Mark};
+
+        pub fn open(top: &Path) -> Any<Journal> {
+            Ok(Journal::open(&volume(top))?)
+        }
+        pub fn now(journal: &Journal) -> Any<Mark> {
+            Ok(journal.now()?)
+        }
+        pub fn since(journal: &Journal, mark: &Mark, _top: &Path, _list: &List) -> Any<(Numbers, Mark)> {
+            Ok(journal.since(mark)?.ok_or("the journal was too short")?)
+        }
+        pub fn volume(path: &Path) -> std::ffi::OsString {
+            let letter = path.to_string_lossy().chars().next().unwrap_or('C');
+            format!(r"\\.\{letter}:").into()
+        }
+        pub fn open_files(mark: &Mark) -> usize {
+            mark.open.len()
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod changes {
+        use super::*;
+        pub use kopialens_disk::mac::{Journal, Mark};
+
+        pub fn open(top: &Path) -> Any<Journal> {
+            Ok(Journal::open(top)?)
+        }
+        pub fn now(journal: &Journal) -> Any<Mark> {
+            Ok(journal.now())
+        }
+        pub fn since(journal: &Journal, mark: &Mark, top: &Path, list: &List) -> Any<(Numbers, Mark)> {
+            let (changed, next) = journal.since(mark)?.ok_or("the history doesn't tell")?;
+            Ok((kopialens_disk::walk::numbers_of(list, top, changed.iter().map(|c| (c.0.as_path(), c.1))), next))
+        }
+        pub fn open_files(_mark: &Mark) -> usize {
+            0
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    mod changes {
+        use super::*;
+        pub struct Journal;
+        pub struct Mark;
+
+        pub fn open(_top: &Path) -> Any<Journal> {
+            Err("this system keeps no history of changes".into())
+        }
+        pub fn now(_journal: &Journal) -> Any<Mark> {
+            Ok(Mark)
+        }
+        pub fn since(_journal: &Journal, _mark: &Mark, _top: &Path, _list: &List) -> Any<(Numbers, Mark)> {
+            Ok((Numbers::new(), Mark))
+        }
+        pub fn open_files(_mark: &Mark) -> usize {
+            0
+        }
+    }
 
     fn scan(top: &Path, threads: usize) -> Any<(List, Seen)> {
         let (seen, stop) = (Seen::default(), AtomicBool::new(false));
-        let list = whole(top, id_of(top)?, &Walk { threads, skip: &|_| false, stop: &stop, seen: &seen })?;
+        let list = whole(top, id_of(top)?, None, &Walk { threads, skip: &|_| false, stop: &stop, seen: &seen, knows_moved: cfg!(windows) })?;
         list.check()?;
         Ok((list, seen))
     }
 
     fn kept_fresh(top: &Path, old: &List, changed: &ahash::AHashSet<u64>, threads: usize) -> Any<(List, u64)> {
         let (seen, stop) = (Seen::default(), AtomicBool::new(false));
-        let list = refresh(top, old, changed, &Walk { threads, skip: &|_| false, stop: &stop, seen: &seen })?;
+        let list = refresh(top, old, changed, &Walk { threads, skip: &|_| false, stop: &stop, seen: &seen, knows_moved: cfg!(windows) })?;
         list.check()?;
         Ok((list, seen.folders.load(Ordering::Relaxed)))
     }
@@ -79,11 +141,6 @@ mod on_windows {
         let mut out: Vec<String> = a.iter().filter(|(k, v)| b.get(*k) != Some(v)).map(|(k, v)| format!("{k}: kept fresh {v}; new {}", b.get(k).map_or("nothing", |v| v))).collect();
         out.extend(b.iter().filter(|(k, _)| !a.contains_key(*k)).map(|(k, v)| format!("{k}: kept fresh nothing; new {v}")));
         out
-    }
-
-    fn volume(path: &Path) -> OsString {
-        let letter = path.to_string_lossy().chars().next().unwrap_or('C');
-        format!(r"\\.\{letter}:").into()
     }
 
     /// Numbers that look random and are the same every time.
@@ -115,7 +172,7 @@ mod on_windows {
 
     fn fresh(top: &Path, rounds: usize) -> Any<()> {
         let (inside, outside) = (top.join("inside"), top.join("outside"));
-        let journal = Journal::open(&volume(top))?;
+        let journal = changes::open(&inside.canonicalize().unwrap_or(inside.clone())).or_else(|_| changes::open(top))?;
         for (place, n) in [(&inside, 40), (&outside, 6)] {
             for a in 0..n {
                 let folder = place.join(format!("Folder {a}")).join("deep").join(format!("er {}", a % 7));
@@ -126,7 +183,7 @@ mod on_windows {
                 }
             }
         }
-        let mut mark = journal.now()?;
+        let mut mark = changes::now(&journal)?;
         let mut list = scan(&inside, 8)?.0;
         let (mut dice, mut kinds, mut bad, mut read) = (Dice(0x9E37_79B9_7F4A_7C15), BTreeMap::<&str, usize>::new(), 0, 0);
         for round in 0..rounds {
@@ -194,7 +251,7 @@ mod on_windows {
                 done.map_err(|e| format!("{what}: {e}"))?;
                 *kinds.entry(what).or_default() += 1;
             }
-            let Some((changed, next)) = journal.since(&mark)? else { return Err("the journal was too short".into()) };
+            let (changed, next) = changes::since(&journal, &mark, &inside, &list)?;
             let (now, folders) = kept_fresh(&inside, &list, &changed, 8)?;
             let new = scan(&inside, 8)?.0;
             let wrong = differences(&now, &new);
@@ -350,8 +407,12 @@ mod on_windows {
             let update = Update {
                 before: before.as_ref(),
                 forgets: (&[], &[]),
+                held: vec![],
+                forget: None,
+                settings: serde_json::Value::Null,
                 mark: serde_json::json!(day),
                 at: start + day * 86_400,
+                is_whole: true,
                 snapshot: is_snapshot.then_some(Way::Folders),
                 list: &mut list,
             };
@@ -369,7 +430,7 @@ mod on_windows {
             let loaded = record.list()?;
             let is_same = plain_lines(&loaded) == plain_lines(&list);
             let bad: Vec<u32> =
-                record.manifest.snapshots.iter().map(|s| s.number).filter(|n| record.snapshot(*n, &loaded).is_ok_and(|s| Some(&plain_lines(&s)) != truth.get(n))).collect();
+                record.manifest.snapshots.iter().map(|s| s.number).filter(|n| record.snapshot(*n, &loaded).is_ok_and(|s| Some(&plain_lines(&s.list)) != truth.get(n))).collect();
             most = most.max(record.manifest.bytes);
             if !is_same || !bad.is_empty() {
                 wrong += 1;
@@ -388,7 +449,7 @@ mod on_windows {
         let first = fs::read_dir(at.join("trees"))?.flatten().next().map(|t| fs::read(t.path().join("names.parquet"))).transpose()?.unwrap_or_default();
         let other = Record::open(at, (!is_locked).then_some(Key([7; 32])))?.ok_or("nothing is left")?;
         let is_same = plain_lines(&other.list()?) == plain_lines(&was)
-            && other.manifest.snapshots.iter().all(|s| other.snapshot(s.number, &was).is_ok_and(|l| Some(&plain_lines(&l)) == truth.get(&s.number)));
+            && other.manifest.snapshots.iter().all(|s| other.snapshot(s.number, &was).is_ok_and(|l| Some(&plain_lines(&l.list)) == truth.get(&s.number)));
         println!(
             "{days} days, {wrong} wrong; {} KB at most; turned round: {turned}, begins with {:?}, still the same: {is_same}; without the key: {}",
             most >> 10,
@@ -396,6 +457,26 @@ mod on_windows {
             Record::open(at, None).map_or_else(|e| e.to_string(), |_| "opens".into())
         );
         if wrong > 0 || !is_same { Err("not the same".into()) } else { Ok(()) }
+    }
+
+    fn show(record: &Path, snapshot: u32, key: &str) -> Any<()> {
+        use kopialens_disk::record::Record;
+        let key = (key != "-").then_some(kopialens_index::table::Key([7; 32]));
+        let record = Record::open(record, key)?.ok_or("nothing is there")?;
+        let newest = record.list()?;
+        let (list, held) = if snapshot == 0 { (newest, vec![]) } else { record.snapshot(snapshot, &newest).map(|s| (s.list, s.held))? };
+        let way = |f: u32, name: &str| list.way(f).into_iter().chain([name]).filter(|n| !n.is_empty()).collect::<Vec<_>>().join("/");
+        let (mut files, mut folders) = (serde_json::Map::new(), vec![]);
+        for folder in 0..list.folders.parent.len() as u32 {
+            list.files_in(folder).for_each(|f| {
+                files.insert(way(folder, list.names.get(list.name[f])), serde_json::json!([list.size.get(f), list.changed.get(f)]));
+            });
+            folders.extend((folder > 0).then(|| way(folder, "")));
+        }
+        let held: Vec<_> = held.iter().map(|h| (way(h.0, ""), h.1, h.2)).collect();
+        let snapshots: Vec<u32> = record.manifest.snapshots.iter().map(|s| s.number).collect();
+        println!("{}", serde_json::json!({"files": files, "folders": folders, "held": held, "snapshots": snapshots}));
+        Ok(())
     }
 
     fn groups(saved: &Path) -> Any<()> {
@@ -431,9 +512,10 @@ mod on_windows {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn table(top: &Path, folder: &str) -> Any<()> {
         let (t, seen, stop) = (Instant::now(), Seen::default(), AtomicBool::new(false));
-        let list = kopialens_disk::file_table::read(&volume(top), &Walk { threads: 4, skip: &|_| false, stop: &stop, seen: &seen })?;
+        let list = kopialens_disk::file_table::read(&changes::volume(top), &Walk { threads: 4, skip: &|_| false, stop: &stop, seen: &seen, knows_moved: true })?;
         list.check()?;
         println!(
             "table: {:.1} s, {} files, {} folders, {:.3} TB, {:.0} MB",
@@ -464,8 +546,8 @@ mod on_windows {
     }
 
     fn drive(top: &Path, threads: usize) -> Any<()> {
-        let journal = Journal::open(&volume(top))?;
-        let (mark, t) = (journal.now()?, Instant::now());
+        let journal = changes::open(top)?;
+        let (mark, t) = (changes::now(&journal)?, Instant::now());
         let old = scan(top, threads)?.0;
         println!("first {:.2} s, {} files, {} folders", t.elapsed().as_secs_f64(), old.files(), old.folders.parent.len());
         std::thread::sleep(std::time::Duration::from_secs(8));
@@ -473,7 +555,7 @@ mod on_windows {
         let mut mark = mark;
         for _ in 0..2 {
             let t = Instant::now();
-            let (changed, next) = journal.since(&mark)?.ok_or("the journal was too short")?;
+            let (changed, next) = changes::since(&journal, &mark, top, &now)?;
             let asked = t.elapsed();
             let (list, folders) = kept_fresh(top, &now, &changed, threads)?;
             println!("fresh in {:.3} s, {:.3} s of it for the journal; {} folders changed, {folders} read", t.elapsed().as_secs_f64(), asked.as_secs_f64(), changed.len());
@@ -483,8 +565,8 @@ mod on_windows {
         }
         let new = scan(top, threads)?.0;
         // What changed while the drive was read again belongs to neither list
-        println!("{} files open for writing", mark.open.len());
-        let (changed, _) = journal.since(&mark)?.ok_or("the journal was too short")?;
+        println!("{} files open for writing", changes::open_files(&mark));
+        let (changed, _) = changes::since(&journal, &mark, top, &now)?;
         let busy: std::collections::HashSet<String> = [&now, &new]
             .iter()
             .flat_map(|l| (0..l.folders.id.len()).filter(|i| changed.contains(&l.folders.id[*i])).map(|i| format!("{}\\", l.way(i as u32).join("\\"))).collect::<Vec<_>>())
@@ -503,14 +585,14 @@ mod on_windows {
 
     fn follow(top: &Path, seconds: u64, is_wide: bool) -> Any<()> {
         let mut dice = Dice(0x2545_F491_4F6C_DD1D);
-        let journal = Journal::open(&volume(top))?;
-        let mut mark = journal.now()?;
+        let journal = changes::open(top)?;
+        let mut mark = changes::now(&journal)?;
         let mut now = scan(top, 16)?.0;
         println!("{} files, {} folders", now.files(), now.folders.id.len());
         let (start, mut rounds, mut losses, mut slowest, mut failed) = (Instant::now(), 0, 0, 0.0f64, 0);
         while start.elapsed().as_secs() < seconds {
             let t = Instant::now();
-            let (mut changed, next) = journal.since(&mark)?.ok_or("the journal was too short")?;
+            let (mut changed, next) = changes::since(&journal, &mark, top, &now)?;
             if is_wide {
                 let f = &now.folders;
                 changed.extend((0..200).map(|_| f.id[dice.below(f.id.len())]));
@@ -537,7 +619,11 @@ mod on_windows {
             (now, mark) = (list, next);
             std::thread::sleep(std::time::Duration::from_millis(400));
         }
-        println!("{rounds} updates, the slowest {slowest:.3} s, {losses} large losses, {failed} folders that couldn't be read; {} files, {} open", now.files(), mark.open.len());
+        println!(
+            "{rounds} updates, the slowest {slowest:.3} s, {losses} large losses, {failed} folders that couldn't be read; {} files, {} open",
+            now.files(),
+            changes::open_files(&mark)
+        );
         Ok(())
     }
 
@@ -670,6 +756,15 @@ mod on_windows {
             Some("history") => history(Path::new(&given[1]), given.get(2).and_then(|r| r.parse().ok()).unwrap_or(40)),
             Some("record") => record(Path::new(&given[1]), Path::new(&given[2]), given.get(3).and_then(|r| r.parse().ok()).unwrap_or(60), given.len() > 4),
             Some("groups") => groups(Path::new(&given[1])),
+            Some("closed") => {
+                let list = scan(Path::new(&given[1]), threads(2))?.0;
+                let f = &list.folders;
+                (0..f.id.len()).filter(|i| f.state[*i] != 0).for_each(|i| println!("{} /{}", f.state[i], list.way(i as u32).join("/")));
+                Ok(())
+            }
+            Some("job") => std::process::exit(kopialens_disk::job::main()),
+            Some("show") => show(Path::new(&given[1]), given[2].parse()?, &given[3]),
+            #[cfg(windows)]
             Some("table") => table(Path::new(&given[1]), given.get(2).map_or("", String::as_str)),
             Some("drive") => drive(Path::new(&given[1]), threads(2)),
             Some("compare") => against(Path::new(&given[1]), &given[2], &given[3..]),

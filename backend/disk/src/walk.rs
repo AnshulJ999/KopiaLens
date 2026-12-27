@@ -1,7 +1,7 @@
 //! Goes through folders on several threads: through all of them, or only through those that changed since a list was made.
 
 use std::io;
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 
@@ -11,7 +11,7 @@ use kopialens_index::text::Texts;
 use rayon::prelude::*;
 
 use crate::list::{List, UNREADABLE};
-use crate::read::{Place, Reader};
+use crate::read::{Place, Reader, id_of};
 use crate::tree::put_together;
 
 /// How far a walk is, for whoever watches it.
@@ -21,6 +21,8 @@ pub struct Seen {
     pub folders: AtomicU64,
     pub bytes: AtomicU64,
     pub unreadable: AtomicU64,
+    /// Folders the disk itself failed to read.
+    pub failed: AtomicU64,
 }
 
 pub struct Walk<'a> {
@@ -29,6 +31,9 @@ pub struct Walk<'a> {
     pub skip: &'a (dyn Fn(&Path) -> bool + Sync),
     pub stop: &'a AtomicBool,
     pub seen: &'a Seen,
+    /// Whether changes are told by the number of a folder, so that one that was moved can be known by it. Where they are
+    /// told by path, what changed in it on the way could be missed.
+    pub knows_moved: bool,
 }
 
 /// What a folder of the new list is made of.
@@ -88,14 +93,15 @@ struct Before<'a> {
     by_id: Vec<(u64, u32)>,
     /// Folders with a changed one in them, or that changed themselves.
     touched: Vec<bool>,
+    knows_moved: bool,
 }
 
 impl<'a> Before<'a> {
-    fn new(list: &'a List, changed: &'a AHashSet<u64>) -> Self {
+    fn new(list: &'a List, changed: &'a AHashSet<u64>, knows_moved: bool) -> Self {
         let f = &list.folders;
         let mut by_id: Vec<(u64, u32)> = f.id.iter().enumerate().map(|(i, id)| (*id, i as u32)).collect();
         by_id.par_sort_unstable();
-        let mut out = Before { list, changed, by_id, touched: vec![] };
+        let mut out = Before { list, changed, by_id, touched: vec![], knows_moved };
         let mut touched = vec![false; f.parent.len()];
         for (_, folder) in changed.iter().flat_map(|id| out.with_id(*id)) {
             let mut at = *folder;
@@ -120,7 +126,7 @@ impl<'a> Before<'a> {
         let found = self.with_id(id);
         let (parent, names) = (&self.list.folders.parent, |f: u32| self.list.folder_name(f) == name);
         let here = found.iter().map(|f| f.1).find(|f| Some(parent[*f as usize]) == above && names(*f));
-        here.or(if let [(_, one)] = found { Some(*one) } else { None }).filter(|_| id != 0)
+        here.or(if let ([(_, one)], true) = (found, self.knows_moved) { Some(*one) } else { None }).filter(|_| id != 0)
     }
 }
 
@@ -133,6 +139,9 @@ struct Queue {
 
 struct Shared<'a> {
     walk: &'a Walk<'a>,
+    top: &'a Path,
+    /// An older list, for what the disk fails to read now.
+    known: Option<&'a List>,
     before: Option<Before<'a>>,
     queue: Mutex<Queue>,
     wake: Condvar,
@@ -141,17 +150,42 @@ struct Shared<'a> {
     failed: Mutex<Option<io::Error>>,
 }
 
-/// Reads everything below a folder.
-pub fn whole(top: &Path, id: u64, walk: &Walk) -> io::Result<List> {
-    run(top, id, None, walk)
+/// Reads everything below a folder. `known`: an older list, whose files stay where the disk fails to read a folder.
+pub fn whole(top: &Path, id: u64, known: Option<&List>, walk: &Walk) -> io::Result<List> {
+    run(top, id, known, None, walk)
 }
 
 /// The list as it is now, when something changed in the folders with these numbers and nowhere else.
 pub fn refresh(top: &Path, old: &List, changed: &AHashSet<u64>, walk: &Walk) -> io::Result<List> {
-    run(top, old.folders.id[0], Some(Before::new(old, changed)), walk)
+    run(top, old.folders.id[0], Some(old), Some(Before::new(old, changed, walk.knows_moved)), walk)
 }
 
-fn run(top: &Path, id: u64, before: Option<Before>, walk: &Walk) -> io::Result<List> {
+/// The names that lead from one folder to another below it.
+pub fn way_below<'a>(path: &'a Path, top: &Path) -> Option<Vec<&'a str>> {
+    path.strip_prefix(top).ok()?.components().filter(|c| !matches!(c, Component::CurDir)).map(|c| c.as_os_str().to_str()).collect()
+}
+
+/// The numbers of folders that are given by their paths, for [`refresh`]. For one that isn't in the list, the nearest above
+/// it counts. The second value of a pair says that everything below it counts as well.
+pub fn numbers_of<'a>(list: &List, top: &Path, paths: impl IntoIterator<Item = (&'a Path, bool)>) -> AHashSet<u64> {
+    let mut out = AHashSet::new();
+    for (path, all_below) in paths {
+        let Some(way) = way_below(path, top) else { continue };
+        let mut at = 0;
+        for part in way {
+            let Some(name) = list.names.find(part) else { break };
+            let Some(next) = list.subfolders(at).find(|f| list.folders.name[*f as usize] == name) else { break };
+            at = next;
+        }
+        let end = if all_below { list.folders.end[at as usize] } else { at + 1 };
+        out.extend(&list.folders.id[at as usize..end as usize]);
+    }
+    // Folders that are never entered have no number
+    out.remove(&0);
+    out
+}
+
+fn run(top: &Path, id: u64, known: Option<&List>, before: Option<Before>, walk: &Walk) -> io::Result<List> {
     let is_read_anew = before.as_ref().is_none_or(|b| b.changed.contains(&id));
     let first = Task {
         place: Place { path: top.to_path_buf(), id, is_odd: false },
@@ -164,6 +198,8 @@ fn run(top: &Path, id: u64, before: Option<Before>, walk: &Walk) -> io::Result<L
     };
     let shared = Shared {
         walk,
+        top,
+        known,
         before,
         queue: Mutex::new(Queue { tasks: vec![first], ..Default::default() }),
         wake: Condvar::new(),
@@ -184,8 +220,17 @@ fn run(top: &Path, id: u64, before: Option<Before>, walk: &Walk) -> io::Result<L
     if parts.len() != walk.threads.max(1) {
         return Err(io::Error::other("a thread that read folders broke off"));
     }
+    // A drive that went away on the way looks as if its folders were empty
+    if id != 0 && id_of(top)? != id {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "the drive went away while it was read"));
+    }
     let folders = shared.next.load(Ordering::Relaxed) as usize;
-    Ok(put_together(&parts, folders, shared.before.as_ref().map(|b| b.list)))
+    Ok(put_together(&parts, folders, known))
+}
+
+/// Whether the disk failed, rather than a folder being gone or not for everybody.
+fn is_failure(e: &io::Error) -> bool {
+    !matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound)
 }
 
 impl Shared<'_> {
@@ -248,6 +293,7 @@ impl Shared<'_> {
 
     fn visit(&self, task: Task, part: &mut Part, reader: &mut Reader, mine: &mut Vec<Task>) {
         let Task { place, number, parent, name, changed, old, is_read_anew } = task;
+        let part_number = number;
         if let (false, Some(before), Some(old)) = (is_read_anew, &self.before, old) {
             let list = before.list;
             part.met.push(Met { number, parent, id: place.id, changed, state: list.folders.state[old as usize], content: Content::Files(old), first: 0, files: 0 });
@@ -266,7 +312,8 @@ impl Shared<'_> {
                 let is_odd = place.is_odd || e.exact.is_some();
                 let path = place.path.join(e.exact.as_deref().unwrap_or(e.name.as_ref()));
                 if !(self.walk.skip)(&path) {
-                    subs.push((Place { path, id: e.id, is_odd }, e.name.to_owned(), e.changed));
+                    let id = if e.closed == 0 { e.id } else { 0 };
+                    subs.push((Place { path, id, is_odd }, e.name.to_owned(), e.changed, e.closed));
                 }
                 return;
             }
@@ -289,14 +336,35 @@ impl Shared<'_> {
                 self.walk.stop.store(true, Ordering::Relaxed);
                 return;
             }
-            Err(_) => {
+            Err(e) => {
                 seen.unreadable.fetch_add(1, Ordering::Relaxed);
+                if is_failure(&e) {
+                    seen.failed.fetch_add(1, Ordering::Relaxed);
+                    let was = self.known.and_then(|k| k.find(way_below(&place.path, self.top)?, false));
+                    if let Some(was) = was {
+                        // What was read of it before it failed goes
+                        part.names.truncate(first);
+                        part.changed.truncate(first);
+                        part.created.truncate(first);
+                        part.size.truncate(first);
+                        part.attributes.truncate(first);
+                        part.met.push(Met { number, parent, id: place.id, changed, state: UNREADABLE, content: Content::All(was), first, files: 0 });
+                        part.folder_names.push(&name);
+                        return;
+                    }
+                }
                 (changed, UNREADABLE)
             }
         };
         part.met.push(Met { number, parent, id: place.id, changed: own, state, content: Content::Read, first, files });
         part.folder_names.push(&name);
-        for (place, name, changed) in subs {
+        for (place, name, changed, closed) in subs {
+            if closed != 0 {
+                let number = self.next.fetch_add(1, Ordering::Relaxed);
+                part.met.push(Met { number, parent: part_number, id: 0, changed, state: closed, content: Content::Read, first: 0, files: 0 });
+                part.folder_names.push(&name);
+                continue;
+            }
             let known = self.before.as_ref().and_then(|b| b.same(old, &name, place.id));
             self.plan(number, place, &name, changed, known, part, mine);
         }

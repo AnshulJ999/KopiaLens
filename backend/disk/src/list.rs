@@ -36,6 +36,10 @@ impl Times {
 
 /// The folder's files and folders couldn't be read.
 pub const UNREADABLE: u8 = 1;
+/// Another disk is shown there. It has a list of its own.
+pub const ELSEWHERE: u8 = 2;
+/// Its files are only in the cloud, and looking for them would download them.
+pub const IN_CLOUD: u8 = 3;
 
 /// A folder's own number comes before those of everything in it, and `end` is the first number after them.
 #[derive(Default)]
@@ -48,6 +52,7 @@ pub struct Folders {
     /// The number the file system knows it by.
     pub id: Vec<u64>,
     pub changed: Times,
+    /// 0, or why nothing is known of what is in it: [`UNREADABLE`], [`ELSEWHERE`], [`IN_CLOUD`].
     pub state: Vec<u8>,
     /// Like [`List::from`].
     pub from: Column,

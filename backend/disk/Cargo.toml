@@ -9,15 +9,26 @@ publish.workspace = true
 [dependencies]
 ahash.workspace = true
 arrow-array = "60"
+blake3 = "1"
 jiff = "1"
 kopialens-index = { path = "../index" }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha1 = "0.10"
 tracing = "0.1"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
+libc = "0.2"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFString", "CFUUID", "std"] }
+objc2-core-services = { version = "0.3", default-features = false, features = ["FSEvents", "dispatch2", "libc", "std"] }
+
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
+windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading"] }
 
 [lints]
 workspace = true
