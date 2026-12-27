@@ -87,6 +87,7 @@ pub struct Loaded {
     used: Mutex<Instant>,
     compared: Kept<Stamp, Comparison>,
     past: Kept<u32, AsOf>,
+    past_compared: Kept<(u32, Stamp), Comparison>,
     between: Kept<(u32, u32), List>,
 }
 
@@ -125,6 +126,7 @@ pub fn get(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
         used: Mutex::new(Instant::now()),
         compared: Mutex::default(),
         past: Mutex::default(),
+        past_compared: Mutex::default(),
         between: Mutex::default(),
     });
     held(&app.drives.lists.loaded).insert(id.to_owned(), loaded.clone());
@@ -165,7 +167,7 @@ pub fn rest(app: &App) {
 }
 
 /// The drive with a list that a path is on, and the names below its top.
-fn of_path<'a>(app: &App, path: &'a str) -> Result<Option<Within<'a>>, Refusal> {
+pub fn of_path<'a>(app: &App, path: &'a str) -> Result<Option<Within<'a>>, Refusal> {
     let choice = drives::choice(app);
     let of = choice.drives.iter().filter(|d| d.on).filter_map(|d| Some((d, drives::way_below(path, &d.path)?)));
     let Some((drive, way)) = of.max_by_key(|(d, _)| d.path.len()) else { return Ok(None) };
@@ -180,6 +182,14 @@ impl Loaded {
     /// The top as the backups name it.
     fn in_backups(&self) -> (&str, Option<&str>) {
         self.elsewhere.as_ref().map_or((self.top.as_str(), None), |(path, computer)| (path.as_str(), Some(computer.as_str())))
+    }
+
+    /// A folder of the drive as the backups name it.
+    pub fn inside_backups(&self, path: &str) -> String {
+        let (top, _) = self.in_backups();
+        let separator = separator_of(top);
+        let way = drives::way_below(path, &self.top).unwrap_or_default();
+        if way.is_empty() { top.to_owned() } else { format!("{}{separator}{}", top.trim_end_matches(separator), way.join(&separator.to_string())) }
     }
 
     /// When the list first saw a file, in seconds since 1970. 0 for the first list: it saw all of them at once.
@@ -204,7 +214,74 @@ struct Beside {
     computer: String,
 }
 
-pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
+/// Everything a list can be compared with, and the repositories that can't be asked.
+pub struct Sides {
+    all: Vec<Beside>,
+    top: String,
+    pub without: Vec<Value>,
+}
+
+impl Sides {
+    fn stamp(&self) -> Stamp {
+        self.all.iter().map(|b| (b.repo.id.clone(), b.index.manifest.generation, Arc::as_ptr(&b.book.defined) as usize, Arc::as_ptr(&b.book.files) as usize)).collect()
+    }
+
+    /// For a path as the backups name it: the backed-up folders of each repository that it lies in, and the rule that leaves it
+    /// out there.
+    pub fn why(&self, path: &str, is_folder: bool) -> Vec<Value> {
+        let of_repo = |b: &Beside| {
+            let known = Known::default();
+            let view = b.book.view(&known);
+            let ours = b.index.sources.iter().filter(|s| b.computer.is_empty() || s.host == b.computer);
+            let sources: Vec<Value> = ours
+                .filter_map(|s| Some((s, crate::layers::below(path, &s.root, s.separator, !s.case_sensitive)?)))
+                .map(|(s, below)| json!({"source": s.key, "why": if below.is_empty() { None } else { view.why_left_out(&s.key, &below, is_folder) }}))
+                .collect();
+            json!({"repo": b.repo.id, "name": b.repo.record["name"], "sources": sources})
+        };
+        self.all.iter().map(of_repo).collect()
+    }
+
+    /// Asks something of each repository by itself, without its rules.
+    pub fn each<T>(&self, mut ask: impl FnMut(&str, &Side) -> T) -> impl Iterator<Item = T> {
+        self.all.iter().map(move |b| {
+            let counts = b.index.sources.iter().map(|s| b.computer.is_empty() || s.host == b.computer).collect();
+            let tops = Scope::folder(&b.index, &self.top).areas.iter().map(|a| a.folders.start).collect();
+            ask(&b.repo.id, &Side { index: &b.index, tops, counts, covered: vec![], any_snapshot: false })
+        })
+    }
+}
+
+/// The list of a snapshot, or the newest one.
+pub enum Which {
+    Newest,
+    Past(Arc<AsOf>),
+}
+
+impl Which {
+    pub fn list<'a>(&'a self, l: &'a Loaded) -> &'a List {
+        match self {
+            Which::Newest => &l.list,
+            Which::Past(past) => &past.list,
+        }
+    }
+}
+
+/// A drive as it was at a snapshot (0: now) beside every snapshot of every repository, not only the newest.
+pub fn against_all(app: &App, l: &Loaded, number: u32) -> Result<(Which, Arc<Comparison>), Refusal> {
+    let which = if number == 0 { Which::Newest } else { Which::Past(as_of(app, l, number)?) };
+    let sides = sides(app, l)?;
+    let mut kept = held(&l.past_compared);
+    let of = (number, sides.stamp());
+    if let Some((_, known)) = kept.as_ref().filter(|(k, _)| *k == of) {
+        return Ok((which, known.clone()));
+    }
+    let new = Arc::new(work_out(l, which.list(l), sides, true));
+    *kept = Some((of, new.clone()));
+    Ok((which, new))
+}
+
+pub fn sides(app: &App, l: &Loaded) -> Result<Sides, Refusal> {
     let me = app.me().ok_or(Refusal::NotOurs)?;
     let (top, computer) = l.in_backups();
     let (repos, mut without) = excluded::with_index(app);
@@ -228,22 +305,43 @@ pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
         all.push(Beside { repo, index, book, computer });
     }
     app.wait(async { app.indexes.asked() });
-    let stamp: Stamp = all.iter().map(|b| (b.repo.id.clone(), b.index.manifest.generation, Arc::as_ptr(&b.book.defined) as usize, Arc::as_ptr(&b.book.files) as usize)).collect();
+    Ok(Sides { all, top: top.to_owned(), without })
+}
+
+pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
+    let sides = sides(app, l)?;
+    let stamp = sides.stamp();
     let mut kept = held(&l.compared);
     if let Some((_, known)) = kept.as_ref().filter(|(of, _)| *of == stamp) {
         return Ok(known.clone());
     }
-    let start = Instant::now();
-    let mut rules = Rules::default();
-    let sides: Vec<Side> = all.iter().map(|b| side(l, b, top, &mut rules)).collect();
-    let mut states = compare(&l.list, &rules.read, &sides, &l.first_seen());
-    for folder in kopialens_disk::groups::repositories(&l.list) {
-        states.mark_repository(l.list.files_below(folder));
-    }
-    tracing::info!("compared drive {} with {} repositories in {} ms", l.id, all.len(), start.elapsed().as_millis());
-    let new = Arc::new(Comparison { states, rules: rules.written, without, _held: all.iter().map(|b| (b.book.defined.clone(), b.book.files.clone())).collect() });
+    let new = Arc::new(work_out(l, &l.list, sides, false));
     *kept = Some((stamp, new.clone()));
     Ok(new)
+}
+
+fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Comparison {
+    let start = Instant::now();
+    let mut rules = Rules::default();
+    let mut sides = vec![];
+    for b in &beside.all {
+        sides.push(Side { any_snapshot, ..side(l, list, b, &beside.top, &mut rules) });
+    }
+    let is_newest = std::ptr::eq(list, &l.list);
+    let first_seen = l.first_seen();
+    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 });
+    for folder in kopialens_disk::groups::repositories(list) {
+        states.mark_repository(list.files_below(folder));
+    }
+    tracing::info!("compared drive {} with {} repositories in {} ms", l.id, beside.all.len(), start.elapsed().as_millis());
+    let held = beside.all.iter().map(|b| (b.book.defined.clone(), b.book.files.clone())).collect();
+    Comparison { states, rules: rules.written, without: beside.without, _held: held }
+}
+
+impl Comparison {
+    pub fn state(&self, file: usize) -> State {
+        self.states.state(file)
+    }
 }
 
 /// All rules of all repositories, each text once.
@@ -280,8 +378,8 @@ fn limits_of(defined: &Defined, target: &str) -> Limits {
     Limits { largest: policy["files"]["maxFileSize"].as_u64().filter(|m| *m > 0), skips_caches: policy["files"]["ignoreCacheDirs"] != false }
 }
 
-fn side<'a>(l: &Loaded, b: &'a Beside, top: &str, rules: &mut Rules) -> Side<'a> {
-    let (index, list) = (b.index.as_ref(), &l.list);
+fn side<'a>(l: &Loaded, list: &List, b: &'a Beside, top: &str, rules: &mut Rules) -> Side<'a> {
+    let index = b.index.as_ref();
     let is_ours = |host: &str| b.computer.is_empty() || host == b.computer;
     let (known, mut covered) = (Known::default(), vec![]);
     let view = b.book.view(&known);
@@ -325,7 +423,13 @@ fn side<'a>(l: &Loaded, b: &'a Beside, top: &str, rules: &mut Rules) -> Side<'a>
         }
         covered.push(Covered { folder, way, out, newest, layers, limits });
     }
-    Side { index, tops: Scope::folder(index, top).areas.iter().map(|a| a.folders.start).collect(), counts: index.sources.iter().map(|s| is_ours(&s.host)).collect(), covered }
+    Side {
+        index,
+        tops: Scope::folder(index, top).areas.iter().map(|a| a.folders.start).collect(),
+        counts: index.sources.iter().map(|s| is_ours(&s.host)).collect(),
+        covered,
+        any_snapshot: false,
+    }
 }
 
 const NAMES: [&str; STATES.len()] = ["backed", "changed", "new", "left_out", "missed", "nowhere", "repository"];

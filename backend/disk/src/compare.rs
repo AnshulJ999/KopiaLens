@@ -96,6 +96,8 @@ pub struct Side<'a> {
     /// Which of the index's sources count, by their numbers.
     pub counts: Vec<bool>,
     pub covered: Vec<Covered>,
+    /// A file that only an earlier snapshot holds counts as well, as when somebody wants to know what can be restored.
+    pub any_snapshot: bool,
 }
 
 /// The answer for every file of a list.
@@ -326,7 +328,7 @@ impl<'a> Backed<'a> {
         }
         let mut by_text: AHashMap<&str, Vec<usize>> = AHashMap::with_capacity(others.len());
         others.iter().for_each(|f| by_text.entry(list.names.folded(list.name[*f])).or_default().push(*f));
-        for row in rows.filter(|r| index.rows.latest[*r] != 0) {
+        for row in rows.filter(|r| self.side.any_snapshot || index.rows.latest[*r] != 0) {
             for file in by_text.get(index.names.folded(index.rows.name[row])).into_iter().flatten() {
                 self.meet(*file, row, states);
             }
@@ -337,13 +339,45 @@ impl<'a> Backed<'a> {
     fn meet(&self, file: usize, row: usize, states: &[AtomicU32]) -> bool {
         let index = self.side.index;
         let newest = self.newest[index.rows.source.get(row) as usize];
-        if index.rows.latest[row] == 0 || newest == i64::MIN {
+        if index.rows.latest[row] == 0 && !self.side.any_snapshot || newest == i64::MIN {
             return false;
         }
         let is_same = index.size(row) == self.list.size.get(file) && self.list.changed.get(file) <= newest;
         states[file].fetch_min(packed(if is_same { State::BackedUp } else { State::Changed }, NO_RULE), Ordering::Relaxed);
         true
     }
+}
+
+/// The rows of files that the newest snapshots hold and the list doesn't, in order. What lies in a folder that couldn't be
+/// read, or in one of `skipped` (lower-case ways with `/` between the names), isn't known to be gone.
+pub fn gone(list: &List, side: &Side, skipped: &[String]) -> Vec<u32> {
+    let (index, fold) = (side.index, side.index.sources.iter().any(|s| !s.case_sensitive));
+    let is_held = |row: usize| index.rows.latest[row] != 0 && side.counts.get(index.rows.source.get(row) as usize).is_some_and(|c| *c);
+    let text = |list: &Names, n: u32| if fold { list.folded(n).to_owned() } else { list.get(n).to_owned() };
+    let mut out = vec![];
+    // Each folder of the index beside the same one of the list
+    let mut open: Vec<(u32, Option<u32>, String)> = side.tops.iter().map(|t| (*t, Some(0), String::new())).collect();
+    while let Some((path, folder, way)) = open.pop() {
+        let Some(folder) = folder else {
+            out.extend(index.files_under(path).filter(|r| is_held(*r)).map(|r| r as u32));
+            continue;
+        };
+        if list.folders.state[folder as usize] != 0 {
+            continue;
+        }
+        let files: AHashMap<String, ()> = list.files_in(folder).map(|f| (text(&list.names, list.name[f]), ())).collect();
+        out.extend(index.files_in(path).filter(|r| is_held(*r) && !files.contains_key(&text(&index.names, index.rows.name[*r]))).map(|r| r as u32));
+        let folders: AHashMap<String, u32> = list.subfolders(folder).map(|f| (text(&list.names, list.folders.name[f as usize]), f)).collect();
+        for sub in index.subfolders(path) {
+            let name = index.paths.name[sub as usize];
+            let below = if way.is_empty() { index.names.folded(name).to_owned() } else { format!("{way}/{}", index.names.folded(name)) };
+            if !skipped.contains(&below) {
+                open.push((sub, folders.get(&text(&index.names, name)).copied(), below));
+            }
+        }
+    }
+    out.sort_unstable();
+    out
 }
 
 /// Folders in parts with about as many files each.

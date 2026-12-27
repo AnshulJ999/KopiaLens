@@ -23,6 +23,7 @@ mod diagnostics;
 mod disk;
 mod door;
 mod drive_lists;
+mod drive_questions;
 mod drives;
 mod encrypting;
 mod engine;
@@ -666,6 +667,11 @@ fn routes() -> Router<Shared> {
         .route("/api/drives/pause", write(drives::pause))
         .route("/api/drives/trust", write(drives::trust))
         .route("/api/drives/check", get(ours(drives::check_state)).post(ours(drives::check)).fallback(pass_on))
+        .route("/api/drives/lost", read(drive_questions::lost))
+        .route("/api/excluded/why", read(drive_questions::why))
+        .route("/api/drives/only-backed-up", read(drive_questions::only_backed_up))
+        .route("/api/drives/beside-backblaze", read(drive_questions::beside_backblaze))
+        .route("/api/drives/presence", write(drive_questions::presence))
         .route("/api/drives/snapshots", read(drive_lists::snapshots))
         .route("/api/drives/browse", read(drive_lists::browse))
         .route("/api/drives/differences", read(drive_lists::differences))

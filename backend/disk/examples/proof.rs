@@ -688,7 +688,13 @@ mod tries {
                     let newest = index.snapshots.start[index.snapshots.of(s).next()?] / 1_000_000;
                     Some(Covered { folder, way: vec![], out: None, newest, layers: vec![Layer { folder, from: 0, rules: every.clone() }], limits: vec![] })
                 });
-                Side { index, tops: index.find_parts('\\', &drive).iter().map(|f| f.path).collect(), counts: vec![true; index.sources.len()], covered: covered.collect() }
+                Side {
+                    index,
+                    tops: index.find_parts('\\', &drive).iter().map(|f| f.path).collect(),
+                    counts: vec![true; index.sources.len()],
+                    covered: covered.collect(),
+                    any_snapshot: false,
+                }
             })
             .collect();
         sides.iter().for_each(|s| println!("{} rows, {} sources on this drive, {} rules", s.index.rows.name.len(), s.covered.len(), known.len()));

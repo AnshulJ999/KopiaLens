@@ -25,6 +25,7 @@ kopialens-index = { path = "../index" }
 kopialens-state = { path = "../state" }
 libmimalloc-sys = { version = "0.1", features = ["extended"] }
 mimalloc = { version = "0.1", default-features = false }
+ahash.workspace = true
 rayon.workspace = true
 rcgen = "0.14"
 regex-lite = "0.1"

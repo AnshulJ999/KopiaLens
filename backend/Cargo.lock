@@ -2016,6 +2016,7 @@ dependencies = [
 name = "kopialens-server"
 version = "0.0.0"
 dependencies = [
+ "ahash",
  "axum",
  "base64 0.22.1",
  "fancy-regex",

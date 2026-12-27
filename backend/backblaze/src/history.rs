@@ -74,6 +74,9 @@ pub struct Seen {
     pub changed: f64,
     pub size: u64,
     pub mark: String,
+    /// What Backblaze leaves out was added from KopiaLens's own list of the drive.
+    #[serde(default)]
+    pub has_left_out: bool,
 }
 
 /// One of Backblaze's records of finished uploads.

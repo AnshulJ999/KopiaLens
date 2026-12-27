@@ -97,6 +97,20 @@ fn read_block(block: &[u8], volume: &Volume, rules: &Rules) -> Part {
     out
 }
 
+/// For the names in a folder the number of the rule that leaves each out, 0 for none.
+pub fn left_out<'a>(rules: &'a Rules, volume: &'a Volume, folder: &str) -> impl FnMut(&str) -> u32 + 'a {
+    let (mut folded, mount) = (lower(folder), lower(&volume.mount));
+    if !folded.ends_with(volume.separator()) {
+        folded.push(volume.separator());
+    }
+    let keep = folded.len();
+    move |name| {
+        folded.truncate(keep);
+        folded.push_str(&lower(name));
+        rules.of(&folded, &folded[keep..], &mount)
+    }
+}
+
 /// Puts the files of all drives together.
 pub struct Builder {
     words: Words,
@@ -202,6 +216,18 @@ impl Builder {
             tell(done);
         }
         Ok(())
+    }
+
+    /// Adds the files of a folder that a rule leaves out, as long as Backblaze's list doesn't have them. Newer versions of
+    /// Backblaze only write down what they back up. `files`: each with its size and the number from [`left_out`].
+    pub fn add<'a>(&mut self, volume: &Volume, folder: &str, files: impl Iterator<Item = (&'a str, u64, u32)>) {
+        let Some(drive) = self.drives.iter().position(|d| *d == volume.key) else { return };
+        let (root, mut at) = (volume.root(), None);
+        let top = root.trim_end_matches(self.separator).to_owned();
+        for (name, size, rule) in files.filter(|f| f.2 != 0) {
+            let folder = *at.get_or_insert_with(|| self.folder(folder.trim_end_matches(self.separator), &top, drive as u32));
+            self.file(folder, name, size, rule);
+        }
     }
 
     /// Takes a drive over from an index, as when its list hasn't changed or can't be used.

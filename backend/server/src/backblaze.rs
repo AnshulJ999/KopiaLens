@@ -8,14 +8,15 @@ use std::time::{Duration, Instant, SystemTime};
 
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
-use kopialens_backblaze::build::{Builder, is_cut_short, mark};
+use kopialens_backblaze::build::{Builder, is_cut_short, left_out, mark};
 use kopialens_backblaze::files::{self, Drive, Files, Manifest};
 use kopialens_backblaze::history::{Days, Seen, State, day_number};
-use kopialens_backblaze::place::{Access, BLOCKED_ON_A_MAC, Place, Volumes, usual};
+use kopialens_backblaze::place::{Access, BLOCKED_ON_A_MAC, Place, Volume, Volumes, usual};
 use kopialens_backblaze::questions::{Entry, Filter, Sort};
 use kopialens_backblaze::read;
 use kopialens_backblaze::rules::{Rules, made};
 use kopialens_backblaze::{reports, takeover};
+use kopialens_disk::list::List;
 use kopialens_index::table::Key;
 use kopialens_state::schedule::number;
 use kopialens_state::vault::{Sealing, Vault};
@@ -25,7 +26,7 @@ use crate::asked::{Asked, Query};
 use crate::help::apart;
 use crate::memory::hand_back;
 use crate::refusal::Refusal;
-use crate::{Answer, App, Shared, excluded, exports, sent};
+use crate::{Answer, App, Shared, drive_questions, excluded, exports, sent};
 
 pub const ID: &str = "bz";
 /// How long the list of files stays in memory after the last question.
@@ -322,6 +323,32 @@ fn has_changed(place: &Place, state: &mut State) -> bool {
 }
 
 /// Reads everything that is new and puts the list of files together again.
+/// Newer versions of Backblaze don't write down any more what they leave out, but their rules can still be read.
+fn add_left_out(builder: &mut Builder, volume: &Volume, rules: &Rules, list: &List) {
+    use rayon::prelude::*;
+    let separator = volume.separator().to_string();
+    let path = |folder: u32| volume.root() + &list.way(folder).join(&separator);
+    let of_folder = |folder: u32| {
+        let mut rule = left_out(rules, volume, &path(folder));
+        list.files_in(folder).map(|f| rule(list.names.get(list.name[f]))).collect::<Vec<u32>>()
+    };
+    let all: Vec<Vec<u32>> = (0..list.folders.parent.len() as u32).into_par_iter().map(of_folder).collect();
+    for (folder, numbers) in all.iter().enumerate().filter(|(_, n)| n.iter().any(|n| *n != 0)) {
+        let files = list.files_in(folder as u32).zip(numbers).map(|(f, rule)| (list.names.get(list.name[f]), list.size.get(f), *rule));
+        builder.add(volume, &path(folder as u32), files);
+    }
+}
+
+/// Backblaze's files, where it backs up this computer.
+pub fn files_here(app: &App) -> Option<Arc<Files>> {
+    let place = counts_here(app)?;
+    let files = app.backblaze.files(app, &place).ok();
+    if let Some(app) = app.me() {
+        Backblaze::watch(&app);
+    }
+    files.filter(|f| !f.name.is_empty())
+}
+
 fn build(app: &App, is_forced: bool) -> Result<(), String> {
     let (me, place) = (&app.backblaze, place(app));
     match place.access() {
@@ -357,10 +384,11 @@ fn build(app: &App, is_forced: bool) -> Result<(), String> {
             Some(k) if (k.changed, k.size) == (changed, size) => k.mark.clone(),
             _ => mark(&v.list).unwrap_or_default(),
         };
-        if known.is_none_or(|k| k.mark != marked || marked.is_empty()) {
+        let is_listed = is_of_this_computer(app, &place) && drive_questions::for_backblaze(app, &v.mount).is_some();
+        if known.is_none_or(|k| k.mark != marked || marked.is_empty() || is_listed && !k.has_left_out) {
             read_again.push(v);
         }
-        seen.insert(v.key.clone(), Seen { changed, size, mark: marked });
+        seen.insert(v.key.clone(), Seen { changed, size, mark: marked, has_left_out: is_listed });
     }
     if !read_again.is_empty() || before.is_none() {
         let sizes: Vec<u64> = read_again.iter().map(|v| seen[&v.key].size).collect();
@@ -373,6 +401,9 @@ fn build(app: &App, is_forced: bool) -> Result<(), String> {
         for (i, v) in read_again.iter().enumerate() {
             tell(i, 0);
             builder.read(v, &rules, |bytes| tell(i, bytes)).map_err(|e| e.to_string())?;
+            if let Some(l) = drive_questions::for_backblaze(app, &v.mount).filter(|_| seen[&v.key].has_left_out) {
+                add_left_out(&mut builder, v, &rules, &l.list);
+            }
         }
         locked(&me.work).progress = json!({"drive": null, "at": null, "of": null, "share": 1.0});
         // A drive whose list is the same, was cut short, or is gone keeps what is known
