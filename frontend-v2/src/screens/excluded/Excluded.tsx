@@ -139,6 +139,7 @@ function Comparison({ repo }: { repo: string }) {
       {phone && path}
       {lists && state && <ListsStatus state={state} without={answer?.without ?? top.data?.without ?? []} />}
       {answer?.gone && <p className="shrink-0 px-1 text-sm">{t("drives:gone")}</p>}
+      {answer?.is_repository && <p data-testid="in-repository" className="shrink-0 px-1 text-sm">{t("excluded:inRepository")}</p>}
       {!canRead && disk && <NoDisk disk={disk} />}
       {answer?.not_indexed && <div data-testid="not-indexed" className="flex shrink-0 flex-wrap items-center gap-3 rounded border border-bd p-3 text-sm"><p>{t("excluded:notIndexed")}</p><DiskSettings /></div>}
       {scans.map((scan) => <Counting key={scan.id} repo={repo} scan={scan} />)}

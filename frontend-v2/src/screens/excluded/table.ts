@@ -75,7 +75,7 @@ export const driveRow = (d: Drive): Row => ({
 });
 export const entryRow = (folder: string, as: BackedUpAs | null, drive: string, computer: string | null) => (e: Entry): Row => ({
   drive, computer, states: e.states, why: whyOf(e), state: e.state ?? null, limit: e.limit ?? null, listed: null,
-  path: join(folder, e.name), backupPath: join(as?.path ?? folder, e.name), name: e.name, folder: e.is_dir, status: e.status, unknown: unknownOf(e.status), used: 0, as: null,
+  path: join(folder, e.name), backupPath: join(as?.path ?? folder, e.name), name: e.name, folder: e.is_dir, status: e.status, unknown: e.is_uncounted ? "not_counted" : unknownOf(e.status), used: 0, as: null,
   total: e.total_size, backed: e.backed_bytes, excluded: e.excluded_bytes, share: e.pct_excluded, files: e.total_files, backedFiles: e.backed_files, excludedFiles: e.excluded_files,
   lastBacked: e.last_backed || null, repos: e.repo, backblaze: e.bz_backed_bytes, modified: e.mtime,
 });

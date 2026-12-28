@@ -16,8 +16,8 @@ use rayon::prelude::*;
 use windows_sys::Wdk::Storage::FileSystem::{FileHardLinkInformation, NtQueryInformationFile};
 use windows_sys::Win32::Foundation::{ERROR_HANDLE_EOF, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_TRAVERSE,
-    FileIdBothDirectoryInfo, FileIdType, GetFileInformationByHandleEx, OpenFileById, SYNCHRONIZE,
+    FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_TRAVERSE,
+    FILE_WRITE_ATTRIBUTES, FileBasicInfo, FileIdBothDirectoryInfo, FileIdType, GetFileInformationByHandleEx, OpenFileById, SYNCHRONIZE, SetFileInformationByHandle,
 };
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 use windows_sys::Win32::System::Ioctl::{FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_UNPRIVILEGED_USN_JOURNAL, IOCTL_STORAGE_GET_DEVICE_NUMBER, USN_REASON_CLOSE};
@@ -63,8 +63,38 @@ pub(crate) fn long(path: &Path) -> PathBuf {
     out.into()
 }
 
+/// Whether Windows notes when something was last read. These notes are writes: on a hard disk, those for all of its folders
+/// keep it busy for longer than reading them.
+fn notes_reading() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    static NOTES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NOTES.get_or_init(|| {
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (key, name) = (wide(r"SYSTEM\CurrentControlSet\Control\FileSystem"), wide("NtfsDisableLastAccessUpdate"));
+        let (mut value, mut size) = (0u32, 4u32);
+        // SAFETY: both texts end with a zero, and the answer has the size it is said to have.
+        let failed = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut value).cast(), &mut size) };
+        failed != 0 || value & 1 == 0
+    })
+}
+
+/// Opens something for reading so that Windows doesn't note it, where that is allowed. `open` gets the access that takes.
+pub(crate) fn unnoted(open: impl Fn(u32) -> io::Result<File>) -> io::Result<File> {
+    if notes_reading()
+        && let Ok(file) = open(FILE_WRITE_ATTRIBUTES)
+    {
+        // 0 leaves a date as it is, and -1 keeps this handle from ever changing it
+        let about = FILE_BASIC_INFO { LastAccessTime: -1, ..Default::default() };
+        // SAFETY: the handle is open, and the block has the size it is said to have.
+        unsafe { SetFileInformationByHandle(file.as_raw_handle(), FileBasicInfo, (&raw const about).cast(), size_of::<FILE_BASIC_INFO>() as u32) };
+        return Ok(file);
+    }
+    open(0)
+}
+
 fn open_folder(path: &Path) -> io::Result<File> {
-    OpenOptions::new().access_mode(FILE_LIST_DIRECTORY | SYNCHRONIZE).share_mode(SHARE_ALL).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(long(path))
+    let path = long(path);
+    unnoted(|more| OpenOptions::new().access_mode(FILE_LIST_DIRECTORY | SYNCHRONIZE | more).share_mode(SHARE_ALL).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(&path))
 }
 
 fn open_by_id(near: &File, id: u64, access: u32) -> io::Result<File> {
@@ -105,7 +135,7 @@ impl Block {
     pub fn read(&mut self, place: &Place, mut each: impl FnMut(Entry)) -> io::Result<Option<i64>> {
         let folder = if place.is_odd {
             let drive = open_folder(place.path.ancestors().last().unwrap_or(&place.path))?;
-            open_by_id(&drive, place.id, FILE_LIST_DIRECTORY)?
+            unnoted(|more| open_by_id(&drive, place.id, FILE_LIST_DIRECTORY | more))?
         } else {
             open_folder(&place.path)?
         };

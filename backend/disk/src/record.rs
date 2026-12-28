@@ -140,6 +140,9 @@ pub struct Manifest {
     pub read_whole: i64,
     /// What somebody chose when the list was made: another choice needs a new look at all of it.
     pub settings: serde_json::Value,
+    /// Files and bytes of the kopia repositories that weren't gone into, as far as something else knew them.
+    #[serde(default)]
+    pub repositories: Vec<Held>,
     /// The oldest first.
     pub snapshots: Vec<Snapshot>,
     /// Counts on when snapshots go, so that a number never stands for two.
@@ -247,6 +250,8 @@ pub struct Update<'a> {
     /// Which folders of the past nobody wants any more, when another choice was made for some.
     pub forget: Option<Forget<'a>>,
     pub settings: serde_json::Value,
+    /// See [`Manifest::repositories`].
+    pub repositories: Vec<Held>,
     pub mark: serde_json::Value,
     pub at: i64,
     /// All of the drive was read.
@@ -308,6 +313,7 @@ impl Record {
             fresh: 0,
             read_whole: 0,
             settings: serde_json::Value::Null,
+            repositories: vec![],
             snapshots: vec![],
             last: 0,
             list: 0,
@@ -412,12 +418,12 @@ impl Record {
 
     /// Takes a new list over and writes what changed. Older lists that nobody needs any more stay until [`Record::tidy`].
     pub fn update(&mut self, update: Update, keep: Keep) -> Result<()> {
-        let Update { list, before, forgets, held, forget, settings, mark, at, is_whole: all_was_read, snapshot } = update;
+        let Update { list, before, forgets, held, forget, settings, repositories, mark, at, is_whole: all_was_read, snapshot } = update;
         let mut next = self.manifest.clone();
         next.generation += 1;
         // Who leaves a large folder out has fewer files on purpose
         let is_same_choice = next.settings == settings;
-        next.settings = settings;
+        (next.settings, next.repositories) = (settings, repositories);
         if all_was_read {
             next.read_whole = at;
         }
@@ -430,11 +436,13 @@ impl Record {
         if let Some(way) = snapshot {
             let (bytes, unreadable) = weighed(list);
             let sure = next.snapshots.iter().rfind(|s| !s.is_doubted);
-            let files = list.files() as u64;
+            // Files of a repository that was gone into before aren't gone
+            let of_repository = |f: u32| before.and_then(|b| Some(b.files_below(b.find(list.way(f), false)?).len())).unwrap_or(0);
+            let files = (list.files() + list.closed_repositories().map(of_repository).sum::<usize>()) as u64;
             let is_doubted = is_same_choice && sure.is_some_and(|s| s.files >= FEW && (files as f64) < s.files as f64 * MUCH_LESS);
             sums = sums.after(held, next.last, next.last + 1);
             next.last += 1;
-            next.snapshots.push(Snapshot { number: next.last, at, way, files, folders: list.folders.parent.len() as u64, bytes, unreadable, is_doubted });
+            next.snapshots.push(Snapshot { number: next.last, at, way, files: list.files() as u64, folders: list.folders.parent.len() as u64, bytes, unreadable, is_doubted });
         }
         // Rows only snapshots needed that went stay in the past until it is written whole. Nobody sees them
         let kept = keep.choose(&next.snapshots);

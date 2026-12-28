@@ -1,6 +1,6 @@
 //! Tries lists out on real folders and real indexes.
 //!
-//!   proof scan <folder> [threads] [folder to save it in]       time, files, memory
+//!   proof scan <folder> [threads] [folder to save it in]       time, files, memory; PROOF_WALK=order,calm,closed as on hard disks
 //!   proof fresh <empty folder> [rounds]                        a list kept fresh by the journal against a new one
 //!   proof history <empty folder> [rounds]                      each earlier snapshot against what was there then
 //!   proof record <empty folder> <another> [days] [locked]      the same with all of it on disk, one snapshot a day
@@ -111,16 +111,30 @@ mod tries {
         }
     }
 
+    fn walk<'a>(threads: usize, stop: &'a AtomicBool, seen: &'a Seen) -> Walk<'a> {
+        let way = std::env::var("PROOF_WALK").unwrap_or_default();
+        Walk {
+            threads,
+            in_order: way.contains("order"),
+            is_calm: way.contains("calm"),
+            skip: &|_| false,
+            closes: if way.contains("closed") { &|_| true } else { &|_| false },
+            stop,
+            seen,
+            knows_moved: cfg!(windows),
+        }
+    }
+
     fn scan(top: &Path, threads: usize) -> Any<(List, Seen)> {
         let (seen, stop) = (Seen::default(), AtomicBool::new(false));
-        let list = whole(top, id_of(top)?, None, &Walk { threads, skip: &|_| false, stop: &stop, seen: &seen, knows_moved: cfg!(windows) })?;
+        let list = whole(top, id_of(top)?, None, &walk(threads, &stop, &seen))?;
         list.check()?;
         Ok((list, seen))
     }
 
     fn kept_fresh(top: &Path, old: &List, changed: &ahash::AHashSet<u64>, threads: usize) -> Any<(List, u64)> {
         let (seen, stop) = (Seen::default(), AtomicBool::new(false));
-        let list = refresh(top, old, changed, &Walk { threads, skip: &|_| false, stop: &stop, seen: &seen, knows_moved: cfg!(windows) })?;
+        let list = refresh(top, old, changed, &walk(threads, &stop, &seen))?;
         list.check()?;
         Ok((list, seen.folders.load(Ordering::Relaxed)))
     }
@@ -301,6 +315,11 @@ mod tries {
                 match done {
                     // A file system without hard links
                     Err(e) if what.contains("link") && matches!(e.raw_os_error(), Some(1 | 45 | 95)) => continue,
+                    // macOS sometimes lists a file on exFAT that it then can't open by that name
+                    Err(e) if cfg!(target_os = "macos") && e.kind() == std::io::ErrorKind::NotFound => {
+                        println!("round {round}, {what}: {} was listed and can't be found", file.display());
+                        continue;
+                    }
                     other => other.map_err(|e| format!("{what}: {e}"))?,
                 }
                 *kinds.entry(what).or_default() += 1;
@@ -472,6 +491,7 @@ mod tries {
                 held: vec![],
                 forget: None,
                 settings: serde_json::Value::Null,
+                repositories: vec![],
                 mark: serde_json::json!(day),
                 at: start + day * 86_400,
                 is_whole: true,
@@ -577,7 +597,7 @@ mod tries {
     #[cfg(windows)]
     fn table(top: &Path, folder: &str) -> Any<()> {
         let (t, seen, stop) = (Instant::now(), Seen::default(), AtomicBool::new(false));
-        let list = kopialens_disk::file_table::read(&changes::volume(top), &Walk { threads: 4, skip: &|_| false, stop: &stop, seen: &seen, knows_moved: true })?;
+        let list = kopialens_disk::file_table::read(&changes::volume(top), &walk(4, &stop, &seen))?;
         list.check()?;
         println!(
             "table: {:.1} s, {} files, {} folders, {:.3} TB, {:.0} MB",

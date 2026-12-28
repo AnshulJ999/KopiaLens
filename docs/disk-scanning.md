@@ -30,7 +30,13 @@ Each scan makes a snapshot, and older ones are thinned out: 48 hourly, 7 daily, 
 
 ### Folders that change all the time
 
-Temporary files, caches, developer packages, the system's own folder and kopia repositories are kept as **Latest only**, so they don't fill the history. Untick a group to keep its full history.
+Temporary files, caches, developer packages and the system's own folder are kept as **Latest only**, so they don't fill the history. Untick a group to keep its full history.
+
+### Kopia repositories
+
+A folder with a kopia repository shows as one line with its size. KopiaLens doesn't go into it: a repository can have hundreds of thousands of folders, and going through them keeps a hard disk busy for a long time. The size comes from Everything, or from KopiaLens itself if the repository is connected. Otherwise it shows **Not counted**.
+
+To list one all the same, select **Folders** beside its drive and choose **Latest only** or **Full history** for that folder.
 
 ### Fingerprints
 

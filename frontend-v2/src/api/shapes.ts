@@ -1262,6 +1262,8 @@ export interface ExcludedEntry {
   mtime: string | null;
   /** Folders only. */
   counted_at?: number | null;
+  /** A kopia repository whose size nobody knows. */
+  is_uncounted?: boolean;
   /** On a drive with a list: files and bytes by what they are to the backups, only the states there are. */
   states?: Partial<Record<FileState, FilesAndBytes>>;
   /** Files only: what it is, the rule that leaves it out, or the limit of the policy that does. */
@@ -1291,6 +1293,8 @@ export interface ExcludedList {
   without?: NotCompared[];
   /** The folder isn't on the drive any more. */
   gone?: boolean;
+  /** The folder is a kopia repository, or lies in one, so its folders aren't listed. */
+  is_repository?: boolean;
 }
 
 export interface ExclusionCover {

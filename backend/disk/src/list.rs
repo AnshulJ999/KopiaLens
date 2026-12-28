@@ -40,6 +40,8 @@ pub const UNREADABLE: u8 = 1;
 pub const ELSEWHERE: u8 = 2;
 /// Its files are only in the cloud, and looking for them would download them.
 pub const IN_CLOUD: u8 = 3;
+/// It is a kopia repository. Its folders aren't read: there are hundreds of thousands, and their names say nothing.
+pub const REPOSITORY: u8 = 4;
 
 /// A folder's own number comes before those of everything in it, and `end` is the first number after them.
 #[derive(Default)]
@@ -52,7 +54,7 @@ pub struct Folders {
     /// The number the file system knows it by.
     pub id: Vec<u64>,
     pub changed: Times,
-    /// 0, or why nothing is known of what is in it: [`UNREADABLE`], [`ELSEWHERE`], [`IN_CLOUD`].
+    /// 0, or why nothing is known of what is in it: [`UNREADABLE`], [`ELSEWHERE`], [`IN_CLOUD`], [`REPOSITORY`].
     pub state: Vec<u8>,
     /// Like [`List::from`].
     pub from: Column,
@@ -116,6 +118,11 @@ impl List {
             let exact = self.subfolders(at).find(|f| self.folder_name(*f) == part);
             exact.or_else(|| self.subfolders(at).find(|f| fold && self.names.folded(self.folders.name[*f as usize]) == folded))
         })
+    }
+
+    /// Kopia repositories that weren't gone into.
+    pub fn closed_repositories(&self) -> impl Iterator<Item = u32> + '_ {
+        self.folders.state.iter().enumerate().filter(|(_, s)| **s == REPOSITORY).map(|(i, _)| i as u32)
     }
 
     pub fn folder_of(&self, file: usize) -> u32 {

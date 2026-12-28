@@ -1,5 +1,6 @@
 //! Goes through folders on several threads: through all of them, or only through those that changed since a list was made.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -10,7 +11,9 @@ use kopialens_index::column::NONE;
 use kopialens_index::text::Texts;
 use rayon::prelude::*;
 
-use crate::list::{List, UNREADABLE};
+use crate::groups::OF_REPOSITORY;
+use crate::job::stand_back;
+use crate::list::{List, REPOSITORY, UNREADABLE};
 use crate::read::{Place, Reader, SEVERAL_NAMES, id_of};
 use crate::tree::put_together;
 
@@ -27,8 +30,14 @@ pub struct Seen {
 
 pub struct Walk<'a> {
     pub threads: usize,
+    /// Folders are read by their numbers, which is about the order they have on the disk, so that a hard disk moves less.
+    pub in_order: bool,
+    /// Reading stands back behind other programs.
+    pub is_calm: bool,
     /// Folders that are never entered or named.
     pub skip: &'a (dyn Fn(&Path) -> bool + Sync),
+    /// Kopia repositories whose folders aren't read.
+    pub closes: &'a (dyn Fn(&Path) -> bool + Sync),
     pub stop: &'a AtomicBool,
     pub seen: &'a Seen,
     /// Whether changes are told by the number of a folder, so that one that was moved can be known by it. Where they are
@@ -133,8 +142,26 @@ impl<'a> Before<'a> {
 #[derive(Default)]
 struct Queue {
     tasks: Vec<Task>,
+    /// The same for a walk in order: by the place on the disk, and the folder's number in the list to tell equal ones apart.
+    sorted: BTreeMap<(u64, u32), Task>,
+    /// The place that was read last.
+    at: u64,
     idle: usize,
     is_done: bool,
+}
+
+/// About where a folder lies. Windows counts in the upper bits how often the number was used.
+fn on_disk(id: u64) -> u64 {
+    if cfg!(windows) { id & 0xFFFF_FFFF_FFFF } else { id }
+}
+
+impl Queue {
+    /// The next folder from where the disk is now, and from the front again after the last one.
+    fn next_on_disk(&mut self) -> Option<Task> {
+        let next = self.sorted.range((self.at, 0)..).next().or_else(|| self.sorted.iter().next()).map(|t| *t.0)?;
+        self.at = next.0;
+        self.sorted.remove(&next)
+    }
 }
 
 struct Shared<'a> {
@@ -253,6 +280,9 @@ fn is_failure(e: &io::Error) -> bool {
 
 impl Shared<'_> {
     fn work(&self) -> Part {
+        if self.walk.is_calm {
+            stand_back();
+        }
         let (mut part, mut reader, mut mine) = (Part::default(), Reader::default(), vec![]);
         while let Some(task) = mine.pop().or_else(|| self.wait(&mut mine)) {
             if self.walk.stop.load(Ordering::Relaxed) {
@@ -260,6 +290,14 @@ impl Shared<'_> {
                 continue;
             }
             self.visit(task, &mut part, &mut reader, &mut mine);
+            if self.walk.in_order {
+                if !mine.is_empty() {
+                    let found = mine.drain(..).map(|t| ((on_disk(t.place.id), t.number), t));
+                    self.queue.lock().unwrap_or_else(PoisonError::into_inner).sorted.extend(found);
+                    self.wake.notify_all();
+                }
+                continue;
+            }
             if mine.len() > 1 && self.hungry.load(Ordering::Relaxed) > 0 {
                 // The ones met first stand highest, so they are the largest shares
                 let some = mine.drain(..mine.len().div_ceil(2)).collect::<Vec<_>>();
@@ -275,6 +313,11 @@ impl Shared<'_> {
         queue.idle += 1;
         self.hungry.fetch_add(1, Ordering::Relaxed);
         loop {
+            if let Some(task) = queue.next_on_disk() {
+                queue.idle -= 1;
+                self.hungry.fetch_sub(1, Ordering::Relaxed);
+                return Some(task);
+            }
             if !queue.tasks.is_empty() {
                 let keep = queue.tasks.len() - queue.tasks.len().div_ceil(queue.idle.max(1));
                 *mine = queue.tasks.split_off(keep);
@@ -324,7 +367,7 @@ impl Shared<'_> {
             }
             return;
         }
-        let (first, mut bytes, mut subs) = (part.size.len(), 0u64, vec![]);
+        let (first, mut bytes, mut subs, mut is_repository) = (part.size.len(), 0u64, vec![], false);
         let read = reader.read(&place, |e| {
             if e.is_folder {
                 let is_odd = place.is_odd || e.exact.is_some();
@@ -336,6 +379,7 @@ impl Shared<'_> {
                 return;
             }
             bytes += e.size;
+            is_repository |= e.name == OF_REPOSITORY;
             part.names.push(e.name);
             part.size.push(e.size);
             part.changed.push(e.changed);
@@ -348,6 +392,10 @@ impl Shared<'_> {
         seen.files.fetch_add(files as u64, Ordering::Relaxed);
         seen.bytes.fetch_add(bytes, Ordering::Relaxed);
         let (own, state) = match read {
+            Ok(own) if is_repository && (self.walk.closes)(&place.path) => {
+                subs.clear();
+                (own.unwrap_or(changed), REPOSITORY)
+            }
             Ok(own) => (own.unwrap_or(changed), 0),
             Err(e) if number == 0 => {
                 self.failed.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(e);

@@ -81,6 +81,35 @@ fn ask(es: &Path, drive: &str, kind: &str, each: &mut dyn FnMut(&str)) -> io::Re
     })
 }
 
+/// Files below a folder and their bytes. `None`: it doesn't answer, or knows nothing of the folder.
+pub fn weigh(es: &Path, folder: &Path) -> Option<(u64, u64)> {
+    let number = |what: &str| {
+        let mut child = Command::new(es)
+            .arg("-path")
+            .arg(folder)
+            .args(["file:", what])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(NO_WINDOW)
+            .spawn()
+            .ok()?;
+        let start = Instant::now();
+        while child.try_wait().ok()?.is_none() {
+            if start.elapsed() > PATIENCE {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let said = child.wait_with_output().ok().filter(|o| o.status.success())?;
+        String::from_utf8_lossy(&said.stdout).lines().rev().map(str::trim).find(|l| !l.is_empty())?.parse::<u64>().ok()
+    };
+    let bytes = number("-get-total-size").filter(|n| *n > 0)?;
+    Some((number("-get-result-count")?, bytes))
+}
+
 /// Waits for `es` to end, and ends it when nothing comes from it. The other side can still wait for it to open the pipe, so
 /// this one opens it once itself.
 fn watch(child: &mut Child, name: &str, is_heard: &AtomicBool) -> Option<i32> {

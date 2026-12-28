@@ -237,13 +237,16 @@ unsafe extern "C" {
     fn setiopolicy_np(kind: i32, scope: i32, policy: i32) -> i32;
 }
 
-/// Files that lie only in the cloud are never downloaded by what this program does.
-pub fn never_download() {
+/// What this program does never downloads files that lie only in the cloud, and leaves no note of when something was last read.
+pub fn leave_all_as_it_is() {
+    const ATIME_UPDATES: i32 = 2;
     const MATERIALIZE_DATALESS_FILES: i32 = 3;
     const WHOLE_PROCESS: i32 = 0;
     const OFF: i32 = 1;
-    // SAFETY: three numbers go in and one comes out.
-    unsafe { setiopolicy_np(MATERIALIZE_DATALESS_FILES, WHOLE_PROCESS, OFF) };
+    for what in [ATIME_UPDATES, MATERIALIZE_DATALESS_FILES] {
+        // SAFETY: three numbers go in and one comes out.
+        unsafe { setiopolicy_np(what, WHOLE_PROCESS, OFF) };
+    }
 }
 
 /// A place in the history of changes that the system keeps for each volume.

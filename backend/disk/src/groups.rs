@@ -26,7 +26,7 @@ pub const GROUPS: [&str; 5] = ["temp", "caches", "dev", "system", REPOSITORIES];
 /// Folders that are kopia repositories. No rule names them: a file in them does.
 pub const REPOSITORIES: &str = "repositories";
 /// It stands at the top of every kopia repository in a folder.
-const OF_REPOSITORY: &str = "kopia.repository.f";
+pub(crate) const OF_REPOSITORY: &str = "kopia.repository.f";
 
 #[derive(Deserialize)]
 struct Ready {

@@ -83,6 +83,8 @@ pub struct Loaded {
     pub id: String,
     pub manifest: Arc<Manifest>,
     pub list: List,
+    /// Kopia repositories that weren't gone into: the folder, its files, and their bytes. 0 for what nobody knows.
+    repositories: Vec<(u32, u64, u64)>,
     pub top: String,
     /// The path and the computer it is backed up as, when that isn't this one.
     elsewhere: Option<(String, String)>,
@@ -139,7 +141,12 @@ fn load(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
     let top = choice.drive(id).map_or_else(|| record.manifest.top.clone(), |d| d.path.clone());
     let computer = choice.computer(id).cloned();
     tracing::info!("loaded the list of drive {id} in {} ms, {} files, {} MB", start.elapsed().as_millis(), list.files(), list.bytes() / 1_000_000);
+    let weight = |f: u32| {
+        let way = list.way(f).join("/");
+        record.manifest.repositories.iter().find(|r| r.0 == way).map_or((f, 0, 0), |r| (f, r.1, r.2))
+    };
     let loaded = Arc::new(Loaded {
+        repositories: list.closed_repositories().map(weight).collect(),
         id: id.to_owned(),
         manifest: Arc::new(record.manifest),
         list,
@@ -213,6 +220,34 @@ impl Loaded {
         let separator = self.manifest.separator;
         let way = self.list.way(folder);
         if way.is_empty() { self.top.clone() } else { format!("{}{separator}{}", self.top.trim_end_matches(separator), way.join(&separator.to_string())) }
+    }
+
+    /// What the list doesn't have of the repositories in some folders. The files at the top of each are in it already.
+    fn unlisted(&self, folders: Range<u32>) -> impl Iterator<Item = (u32, u64, u64)> + '_ {
+        let here = self.repositories.iter().filter(move |r| folders.contains(&r.0));
+        here.map(|(f, files, bytes)| {
+            let listed = self.list.files_in(*f);
+            (*f, files.saturating_sub(listed.len() as u64), bytes.saturating_sub(listed.map(|i| self.list.size.get(i)).sum()))
+        })
+    }
+
+    /// Files and bytes by state of everything below a folder.
+    fn sums(&self, c: &Comparison, folder: u32) -> Sums {
+        let mut sums = c.states.sums(&self.list, self.list.files_below(folder));
+        let of_repositories = &mut sums[State::Repository as usize];
+        for (_, files, bytes) in self.unlisted(folder..self.list.folders.end[folder as usize]) {
+            (of_repositories.files, of_repositories.bytes) = (of_repositories.files + files, of_repositories.bytes + bytes);
+        }
+        sums
+    }
+
+    /// Whether these names lead into a repository that wasn't gone into.
+    fn is_in_repository(&self, way: &[&str]) -> bool {
+        self.repositories.iter().any(|r| {
+            let own = self.list.way(r.0);
+            let is_same = |(a, b): (&&str, &&str)| if self.fold() { a.to_lowercase() == b.to_lowercase() } else { a == b };
+            way.len() >= own.len() && own.iter().zip(way).all(is_same)
+        })
     }
 
     /// The top as the backups name it.
@@ -522,7 +557,7 @@ fn shown_time(seconds: i64) -> String {
 impl Loaded {
     fn row(&self, c: &Comparison, name: &str, files: Range<usize>, folder: Option<u32>) -> Value {
         let list = &self.list;
-        let sums = c.states.sums(list, files.clone());
+        let sums = folder.map_or_else(|| c.states.sums(list, files.clone()), |f| self.sums(c, f));
         let (backed, missing) = told_apart(&sums);
         let all = sums.iter().fold((0, 0), |a, s| (a.0 + s.files, a.1 + s.bytes));
         let mut out = json!({
@@ -537,6 +572,7 @@ impl Loaded {
                     IN_CLOUD => "in_cloud",
                     _ => status_of(&sums),
                 });
+                out["is_uncounted"] = json!(self.repositories.iter().any(|r| r.0 == f && r.2 == 0));
                 out["mtime"] = json!(shown_time(list.folders.changed.get(f as usize)));
             }
             None => {
@@ -582,6 +618,7 @@ pub fn excluded(app: &App, folder: &str, drive: Option<&str>) -> Result<Option<V
     let base = json!({
         "folder": folder, "counting": 0, "not_counted": 0, "counted_at": l.manifest.fresh, "not_indexed": false, "scans": [], "drive": l.id,
         "backed_up_as": l.elsewhere.as_ref().map(|(_, computer)| json!({"path": l.inside_backups(folder), "computer": computer})), "computer": l.computer,
+        "is_repository": l.is_in_repository(&way),
     });
     let with = |more: Value| {
         let mut out = base.clone();
@@ -589,8 +626,9 @@ pub fn excluded(app: &App, folder: &str, drive: Option<&str>) -> Result<Option<V
         out
     };
     let Some(at) = list.find(way, l.fold()) else {
+        let is_gone = base["is_repository"] != true;
         return Ok(Some(with(
-            json!({"items": [], "count": 0, "total_excluded": 0, "total_backed": 0, "notes": {"unreadable": [], "other_fs": []}, "states": {}, "without": [], "gone": true}),
+            json!({"items": [], "count": 0, "total_excluded": 0, "total_backed": 0, "notes": {"unreadable": [], "other_fs": []}, "states": {}, "without": [], "gone": is_gone}),
         )));
     };
     let c = compared(app, &l)?;
@@ -610,7 +648,7 @@ pub fn excluded(app: &App, folder: &str, drive: Option<&str>) -> Result<Option<V
             b.tell(item);
         }
     }
-    let sums = c.states.sums(list, list.files_below(at));
+    let sums = l.sums(&c, at);
     let (backed, missing) = told_apart(&sums);
     let f = &list.folders;
     let below = at as usize..f.end[at as usize] as usize;
@@ -628,7 +666,7 @@ pub fn excluded(app: &App, folder: &str, drive: Option<&str>) -> Result<Option<V
 pub fn whole(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
     let Some(l) = get(app, id)? else { return Ok(None) };
     let c = compared(app, &l)?;
-    let sums = c.states.sums(&l.list, 0..l.list.files());
+    let sums = l.sums(&c, 0);
     let (backed, missing) = told_apart(&sums);
     let all = sums.iter().fold((0, 0), |a, s| (a.0 + s.files, a.1 + s.bytes));
     Ok(Some(json!({
@@ -656,7 +694,8 @@ pub fn find(app: &App, root: &str, fits: &(dyn Fn(&str) -> bool + Sync), only_fo
     let (mut out, mut is_all) = (vec![], true);
     for folder in top..list.folders.end[top as usize] {
         if folder != top && wanted[list.folders.name[folder as usize] as usize] {
-            out.push(disk::Hit { path: path(folder), is_folder: true, size: Some(list.files_below(folder).map(|f| list.size.get(f)).sum()) });
+            let unlisted: u64 = l.unlisted(folder..list.folders.end[folder as usize]).map(|r| r.2).sum();
+            out.push(disk::Hit { path: path(folder), is_folder: true, size: Some(unlisted + list.files_below(folder).map(|f| list.size.get(f)).sum::<u64>()) });
         }
         if !only_folders {
             let here: Vec<usize> = list.files_in(folder).filter(|f| wanted[list.name[*f] as usize]).collect();
@@ -678,11 +717,16 @@ pub fn find(app: &App, root: &str, fits: &(dyn Fn(&str) -> bool + Sync), only_fo
     Some((out, is_all))
 }
 
-/// Bytes and files of a whole folder.
+/// Bytes and files of a whole folder. `None`: no list has it, or it holds a repository whose size isn't known.
 pub fn size(app: &App, path: &str) -> Option<(u64, u64)> {
     let (l, way) = of_path(app, path).ok().flatten()?;
-    let files = l.list.files_below(l.list.find(way, l.fold())?);
-    Some((files.clone().map(|f| l.list.size.get(f)).sum(), files.len() as u64))
+    let at = l.list.find(way, l.fold())?;
+    let (files, folders) = (l.list.files_below(at), at..l.list.folders.end[at as usize]);
+    if l.repositories.iter().any(|r| folders.contains(&r.0) && r.2 == 0) {
+        return None;
+    }
+    let listed = (files.clone().map(|f| l.list.size.get(f)).sum::<u64>(), files.len() as u64);
+    Some(l.unlisted(folders).fold(listed, |a, r| (a.0 + r.2, a.1 + r.1)))
 }
 
 // ---- a drive at another time
@@ -731,7 +775,7 @@ pub async fn browse(app: Shared, asked: Asked) -> Answer {
     let work = move || {
         let l = needed(&app, &id)?;
         let past = if number == 0 { None } else { Some(as_of(&app, &l, number)?) };
-        let (list, held) = past.as_ref().map_or((&l.list, &[][..]), |p| (&p.list, p.held.as_slice()));
+        let (list, held) = past.as_ref().map_or((&l.list, l.repositories.as_slice()), |p| (&p.list, p.held.as_slice()));
         let at = list.find(way_of(&path), l.fold()).ok_or_else(|| Refusal::missing("This folder wasn't there then."))?;
         let kept_out = |f: u32| held.binary_search_by_key(&f, |h| h.0).ok().map(|i| held[i]);
         // What lies below, with folders of which only the sum is known

@@ -67,16 +67,20 @@ pub fn of_sha1(whole: &[u8; 20]) -> Value {
     short(whole)
 }
 
-/// Opens a file for reading all of it, and never downloads it.
+/// Opens a file for reading all of it, and never downloads it. Where the system lets us, it doesn't note that the file was read.
 pub fn open(path: &Path) -> io::Result<File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         const ONE_AFTER_ANOTHER: u32 = 0x0800_0000;
         const DONT_DOWNLOAD: u32 = 0x0010_0000;
-        std::fs::OpenOptions::new().read(true).share_mode(7).custom_flags(ONE_AFTER_ANOTHER | DONT_DOWNLOAD).open(crate::windows::long(path))
+        const READ: u32 = 0x8000_0000;
+        let path = crate::windows::long(path);
+        crate::windows::unnoted(|more| std::fs::OpenOptions::new().access_mode(READ | more).share_mode(7).custom_flags(ONE_AFTER_ANOTHER | DONT_DOWNLOAD).open(&path))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return crate::linux::unnoted(path);
+    #[cfg(not(any(windows, target_os = "linux")))]
     File::open(path)
 }
 

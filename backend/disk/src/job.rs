@@ -19,9 +19,9 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::groups::{Kept, Setting, kept};
+use crate::groups::{Kept, Setting, kept, repositories};
 use crate::hashes::{self, Kind, Print, version};
-use crate::list::List;
+use crate::list::{List, REPOSITORY};
 use crate::read::{ONLY_IN_CLOUD, id_of, seconds};
 use crate::record::{Keep, Record, Update, Way};
 use crate::sums::Held;
@@ -41,6 +41,9 @@ pub struct Drive {
     /// The top of the list is the top of a drive.
     pub is_drive: bool,
     pub threads: usize,
+    /// Its disk has to move for each folder.
+    #[serde(default)]
+    pub is_slow: bool,
     pub settings: Settings,
 }
 
@@ -68,6 +71,12 @@ pub struct ListJob {
     /// The program that asks Everything, for a list that stands until the first one is made. Only on Windows.
     #[serde(default)]
     pub everything: Option<PathBuf>,
+    /// The same program, for the size of kopia repositories.
+    #[serde(default)]
+    pub weighs: Option<PathBuf>,
+    /// Bytes of repositories that somebody else knows, by the names that lead to each.
+    #[serde(default)]
+    pub sizes: Vec<(String, u64)>,
     /// The time to give the list, in seconds since 1970, instead of now.
     #[serde(default)]
     pub at: Option<i64>,
@@ -158,7 +167,7 @@ pub fn main() -> i32 {
         std::process::exit(3);
     });
     #[cfg(target_os = "macos")]
-    crate::mac::never_download();
+    crate::mac::leave_all_as_it_is();
     let done = serde_json::from_str::<Job>(&line).map_err(Into::into).and_then(|job| run(&job, &say));
     match done {
         Ok(mut end) => {
@@ -262,12 +271,26 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     }
     let before = if record.manifest.generation > 0 { Some(record.list()?) } else { None };
     let is_same_choice = record.manifest.settings == settings;
-    let may_refresh = !job.whole && is_same_choice && at - record.manifest.read_whole < WHOLE_AFTER_DAYS * 86_400;
+    // Who chose something for a repository's own folder wants to see into it
+    let wanted: HashSet<String> = drive.settings.folders.iter().filter(|f| f.1 != Setting::Skip).map(|f| folded(&f.0)).collect();
+    let is_closed = |path: &Path| way_below(path, &drive.top).is_none_or(|way| !wanted.contains(&folded(&way.join("/"))));
+    // An earlier version went into all of them
+    let is_open = |list: &List| repositories(list).iter().any(|f| list.folders.state[*f as usize] == 0 && !wanted.contains(&folded(&list.way(*f).join("/"))));
+    let may_refresh = !job.whole && is_same_choice && at - record.manifest.read_whole < WHOLE_AFTER_DAYS * 86_400 && !before.as_ref().is_some_and(is_open);
 
     let skipped: HashSet<String> = drive.skipped().map(folded).collect();
     let is_skipped = |path: &Path| !skipped.is_empty() && way_below(path, &drive.top).is_some_and(|way| skipped.contains(&folded(&way.join("/"))));
     let (seen, stop) = (Seen::default(), AtomicBool::new(false));
-    let walk = Walk { threads: drive.threads, skip: &is_skipped, stop: &stop, seen: &seen, knows_moved: cfg!(windows) };
+    let walk = Walk {
+        threads: drive.threads,
+        in_order: drive.is_slow,
+        is_calm: drive.is_slow,
+        skip: &is_skipped,
+        closes: &is_closed,
+        stop: &stop,
+        seen: &seen,
+        knows_moved: cfg!(windows),
+    };
     let known = before.as_ref().map_or(0, List::files);
     let about = || {
         let of = |n: &AtomicU64| n.load(Ordering::Relaxed);
@@ -278,7 +301,17 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     list.check()?;
 
     let was = before.as_ref().map(|b| drive.kept(b).is_latest).unwrap_or_default();
-    let (is, held) = drive.latest(&list);
+    let (is, mut held) = drive.latest(&list);
+    let weights = weights(job, &record.manifest.repositories, &list);
+    for (way, files, bytes) in &weights {
+        for h in &mut held {
+            if h.0 == *way {
+                (h.1, h.2) = (*files, *bytes);
+            } else if way.strip_prefix(h.0.as_str()).is_some_and(|rest| rest.starts_with('/')) {
+                (h.1, h.2) = (h.1 + files, h.2 + bytes);
+            }
+        }
+    }
     let forget = |past: &List| drive.latest(past);
     record.update(
         Update {
@@ -287,6 +320,7 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
             held,
             forget: (!is_same_choice && before.is_some()).then_some(&forget),
             settings,
+            repositories: weights,
             mark,
             at,
             is_whole: way != Way::Journal,
@@ -300,6 +334,27 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
         "way": way, "files": list.files(), "folders": list.folders.parent.len(), "generation": record.manifest.generation, "bytes": record.manifest.bytes,
         "read": of(&seen.folders), "unreadable": of(&seen.unreadable), "failed": of(&seen.failed), "seconds": start.elapsed().as_secs_f64(),
     }))
+}
+
+/// Files and bytes of the repositories the list doesn't go into: what Everything says now, else what somebody else knows, else
+/// what was known before.
+fn weights(job: &ListJob, before: &[Held], list: &List) -> Vec<Held> {
+    let one = |folder: u32| {
+        let names = list.way(folder);
+        let way = names.join("/");
+        let old = before.iter().find(|h| h.0 == way);
+        // Looking behind an open page asks nobody
+        if let Some(old) = old.filter(|_| !job.snapshot) {
+            return Some(old.clone());
+        }
+        #[cfg(windows)]
+        if let Some((files, bytes)) = job.weighs.as_ref().and_then(|es| crate::everything::weigh(es, &names.iter().fold(job.drive.top.clone(), |p, n| p.join(n)))) {
+            return Some((way, files, bytes));
+        }
+        let known = job.sizes.iter().find(|s| folded(&s.0) == folded(&way));
+        known.map(|s| (way, old.map_or(0, |o| o.1), s.1)).or_else(|| old.cloned())
+    };
+    list.closed_repositories().filter_map(one).collect()
 }
 
 /// Everything answers one question after another, so the drives take turns, and patience with it begins with each one's own.
@@ -334,8 +389,19 @@ fn for_now(job: &ListJob, record: &mut Record, settings: &Value, at: i64, say: &
     let made = read.map_err(|e| e.to_string()).and_then(|mut list| {
         let forgets: (&[bool], &[bool]) = (&[], &[]);
         let files = list.files();
-        let update =
-            Update { list: &mut list, before: None, forgets, held: vec![], forget: None, settings: settings.clone(), mark: Value::Null, at, is_whole: false, snapshot: None };
+        let update = Update {
+            list: &mut list,
+            before: None,
+            forgets,
+            held: vec![],
+            forget: None,
+            settings: settings.clone(),
+            repositories: vec![],
+            mark: Value::Null,
+            at,
+            is_whole: false,
+            snapshot: None,
+        };
         record.update(update, job.keep).map_err(|e| e.to_string())?;
         Ok(files)
     });
@@ -418,11 +484,13 @@ struct Reading {
     bytes: AtomicU64,
 }
 
-fn stand_back() {
+pub(crate) fn stand_back() {
     #[cfg(windows)]
     crate::windows::stand_back();
     #[cfg(target_os = "macos")]
     crate::mac::stand_back();
+    #[cfg(target_os = "linux")]
+    crate::linux::stand_back();
 }
 
 fn place_of(file: &std::fs::File) -> u64 {
@@ -662,7 +730,7 @@ fn check(job: &CheckJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     };
     let top = list.find(job.from.split('/'), cfg!(windows)).ok_or("the list doesn't have this folder")?;
     let (walked, stop) = (Seen::default(), AtomicBool::new(false));
-    let walk = Walk { threads: drive.threads, skip: &|_| false, stop: &stop, seen: &walked, knows_moved: false };
+    let walk = Walk { threads: drive.threads, in_order: drive.is_slow, is_calm: false, skip: &|_| false, closes: &|_| false, stop: &stop, seen: &walked, knows_moved: false };
     let about = || json!({"looked": walked.files.load(Ordering::Relaxed)});
     let there = watched(say, about, || whole(&job.restored, id_of(&job.restored)?, None, &walk))?;
 
@@ -679,7 +747,7 @@ fn check(job: &CheckJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
             list.files_in(folder).for_each(|f| missing.add(named(folder, f)));
             continue;
         };
-        if held.binary_search_by_key(&folder, |h| h.0).is_ok() {
+        if list.folders.state[folder as usize] == REPOSITORY || held.binary_search_by_key(&folder, |h| h.0).is_ok() {
             unknown += there.files_below(other).len() as u64;
             continue;
         }

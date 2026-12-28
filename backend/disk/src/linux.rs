@@ -1,6 +1,8 @@
 //! Folders as Linux hands them over. What is known of the files is asked for in the order of their numbers, which on most
 //! file systems is the order on the disk.
 
+#![allow(unsafe_code)]
+
 use std::ffi::{CStr, OsStr};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -23,13 +25,30 @@ fn wanted() -> StatxFlags {
     StatxFlags::BASIC_STATS | StatxFlags::BTIME
 }
 
+/// Opens a file for reading, without a note of when it was last read where that is allowed: only its owner may ask for it.
+pub(crate) fn unnoted(path: &std::path::Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let quiet = std::fs::OpenOptions::new().read(true).custom_flags(OFlags::NOATIME.bits() as i32).open(path);
+    quiet.or_else(|_| std::fs::File::open(path))
+}
+
+/// Reads and writes of this thread stand back behind those of other programs, where the disk's scheduler knows ranks.
+pub(crate) fn stand_back() {
+    const THIS_THREAD: libc::c_int = 1;
+    /// The last place among ordinary programs.
+    const LAST: libc::c_int = 2 << 13 | 7;
+    // SAFETY: three numbers go in and one comes out.
+    unsafe { libc::syscall(libc::SYS_ioprio_set, THIS_THREAD, 0, LAST) };
+}
+
 fn device(about: &Statx) -> (u32, u32) {
     (about.stx_dev_major, about.stx_dev_minor)
 }
 
 impl Block {
     pub fn read(&mut self, place: &Place, mut each: impl FnMut(Entry)) -> io::Result<Option<i64>> {
-        let folder = open(&place.path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let folder = open(&place.path, flags | OFlags::NOATIME, Mode::empty()).or_else(|_| open(&place.path, flags, Mode::empty()))?;
         let own = match statx(&folder, c"", AtFlags::EMPTY_PATH, wanted()) {
             Ok(own) => own,
             // Old kernels, and containers that don't let the question through

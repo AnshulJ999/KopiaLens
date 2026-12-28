@@ -31,16 +31,16 @@ use crate::disk::{self, Place};
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::run::{self, Running};
-use crate::{Answer, App, Shared, backblaze, computers, drive_lists, engine, everything, helper, index_copies, sent};
+use crate::{Answer, App, Shared, backblaze, computers, drive_lists, engine, everything, helper, index_copies, overview, sent, stats};
 
 /// Hours between two lists somebody can choose. 0: only when somebody starts one.
 const EVERY: [f64; 7] = [1.0, 6.0, 12.0, 24.0, 72.0, 168.0, 0.0];
 const HOUR: f64 = 3600.0;
 /// Drives that are read at the same time.
 const AT_ONCE: usize = 3;
-/// A process whose numbers stand still for this long is ended.
-const STALL: Duration = Duration::from_secs(300);
-/// Seconds before a drive whose list couldn't be made is tried again by itself.
+/// A process whose numbers stand still for this long is ended. A hard disk that others keep busy can take minutes for one folder.
+const STALL: Duration = Duration::from_secs(900);
+/// Seconds before a drive whose list couldn't be made is tried again by itself. They double each time it fails again, up to a day.
 const AGAIN: f64 = HOUR;
 /// The same when a page meets a list that can't be read.
 const MEND_AGAIN: Duration = Duration::from_secs(600);
@@ -699,12 +699,23 @@ fn settings_of(app: &App, choice: &Choice, chosen: &Chosen) -> Settings {
     Settings { groups: choice.groups.clone(), folders }
 }
 
+/// The sizes of the repositories on a drive that KopiaLens knows, by the names that lead to each.
+fn sizes_on(app: &App, drive: &str) -> Vec<(String, u64)> {
+    let one = |repo: &crate::repos::Repo| {
+        let storage = overview::storage_of(app, repo);
+        let path = storage["config"]["path"].as_str().filter(|_| storage["type"] == "filesystem")?;
+        Some((way_below(path, drive)?.join("/"), stats::last_size(app, repo)?))
+    };
+    app.repos.list().all.iter().filter(|r| r.kind == "kopia").filter_map(one).collect()
+}
+
 /// What every process needs to know of a drive.
 fn job_of(app: &App, choice: &Choice, chosen: &Chosen, kind: &str, is_drive: bool) -> Result<Drive, Refusal> {
     // Said right away when it is locked. The process gets the key when it starts
     key(app, &chosen.id)?;
-    let threads = if kind == "ssd" { std::thread::available_parallelism().map_or(4, |n| n.get().min(16)) } else { 2 };
-    Ok(Drive { record: folder(app, &chosen.id), key: None, top: PathBuf::from(&chosen.path), is_drive, threads, settings: settings_of(app, choice, chosen) })
+    let is_slow = kind != "ssd";
+    let threads = if is_slow { 2 } else { std::thread::available_parallelism().map_or(4, |n| n.get().min(16)) };
+    Ok(Drive { record: folder(app, &chosen.id), key: None, top: PathBuf::from(&chosen.path), is_drive, threads, is_slow, settings: settings_of(app, choice, chosen) })
 }
 
 /// How a drive's list is to be made.
@@ -746,6 +757,8 @@ pub fn make_list(app: &App, id: &str, wish: Wish) -> Result<Option<Arc<Work>>, R
         whole: wish == Wish::Whole,
         only_refresh: wish == Wish::Refresh,
         everything: if choice.everything && manifest(app, id).is_none() { everything::asker(app) } else { None },
+        weighs: everything::asker(app).filter(|_| wish != Wish::Refresh),
+        sizes: sizes_on(app, &there.path),
         at: app.has_own_clock().then(|| app.now() as i64),
     };
     let id = id.to_owned();
@@ -759,7 +772,11 @@ pub fn make_list(app: &App, id: &str, wish: Wish) -> Result<Option<Arc<Work>>, R
             drive_lists::is_new(app, &id);
         }
         if !is_refresh {
-            let last = json!({"tried": began, "error": end["error"], "stopped": end["stopped"] == true, "seconds": end["seconds"], "way": end["way"], "failed": end["failed"]});
+            let failures = if end["error"].is_string() { results(app)[&id]["failures"].as_u64().unwrap_or(0) + 1 } else { 0 };
+            let last = json!({
+                "tried": began, "ended": now(), "failures": failures, "error": end["error"], "stopped": end["stopped"] == true, "seconds": end["seconds"], "way": end["way"],
+                "failed": end["failed"],
+            });
             note(app, &id, last);
             if end["way"].is_string() {
                 take_prints(app, &id);
@@ -807,15 +824,23 @@ fn read_files(app: &App, id: &str) {
 
 // ---- the schedule
 
-/// When a drive's next list is due, in seconds since 1970. `None`: only when somebody starts it.
-fn next(app: &App, choice: &Choice, id: &str) -> Option<f64> {
+/// Until when a drive is left alone after a try that came to nothing, counted from the end of that try.
+fn rests_until(result: &Value, every_hours: f64) -> f64 {
+    let of = |name: &str| result[name].as_f64().unwrap_or(0.0);
+    let pause = if result["stopped"] == true { every_hours * HOUR } else { (AGAIN * 2f64.powf((of("failures") - 1.0).clamp(0.0, 10.0))).min(24.0 * HOUR) };
+    of("ended").max(of("tried")) + pause
+}
+
+/// When a drive's next list is due, in seconds since 1970. `None`: only when somebody starts it. `early`: how much sooner one
+/// may come that isn't a second try.
+fn next(app: &App, choice: &Choice, id: &str, early: f64) -> Option<f64> {
     if choice.every_hours <= 0.0 {
         return None;
     }
     let last = manifest(app, id).and_then(|m| m.snapshots.last().map(|s| s.at as f64)).unwrap_or(0.0);
-    let results = results(app);
-    let tried = results[id]["tried"].as_f64().filter(|t| *t > last).map_or(0.0, |t| t + AGAIN);
-    Some((last + choice.every_hours * HOUR).max(tried))
+    let result = &results(app)[id];
+    let rest = if result["tried"].as_f64().is_some_and(|t| t > last) { rests_until(result, choice.every_hours) } else { 0.0 };
+    Some((last + choice.every_hours * HOUR - early).max(rest))
 }
 
 /// Whether another choice was made for a drive after its list was begun. A try that came to nothing since then is left alone for
@@ -824,7 +849,7 @@ fn is_chosen_anew(app: &App, choice: &Choice, chosen: &Chosen) -> bool {
     let Some(m) = manifest(app, &chosen.id) else { return false };
     let result = &results(app)[&chosen.id];
     let tried = result["tried"].as_f64().unwrap_or(0.0);
-    let is_resting = tried.floor() > m.snapshots.last().map_or(0.0, |s| s.at as f64) && (result["stopped"] == true || now() - tried < AGAIN);
+    let is_resting = tried.floor() > m.snapshots.last().map_or(0.0, |s| s.at as f64) && (result["stopped"] == true || now() < rests_until(result, choice.every_hours));
     !is_resting && m.settings != json!(settings_of(app, choice, chosen))
 }
 
@@ -850,7 +875,7 @@ pub fn tick(app: &Shared) {
     let at = now();
     let is_beside = choice.every_hours >= 24.0 && app.passes.running().is_none() && app.passes.ended_since(at - BESIDE_INDEX);
     let early = if is_beside { choice.every_hours * HOUR / 4.0 } else { 0.0 };
-    let is_due = |id: &str| next(app, &choice, id).is_some_and(|t| t - early <= at);
+    let is_due = |id: &str| next(app, &choice, id, early).is_some_and(|t| t <= at);
     for chosen in quick_first(app, choice.ours().filter(|d| is_due(&d.id) || is_chosen_anew(app, &choice, d))) {
         if is_at_work(app, &chosen.id, What::List) || app.is_helper && manifest(app, &chosen.id).is_none() && !app.drives.is_gone_for_good() {
             continue;
@@ -858,7 +883,7 @@ pub fn tick(app: &Shared) {
         match make_list(app, &chosen.id, Wish::Snapshot) {
             Ok(Some(_)) => {}
             // One that is away is looked for again later, and the lists it has stay
-            Ok(None) => note(app, &chosen.id, json!({"tried": at, "is_away": true})),
+            Ok(None) => note(app, &chosen.id, json!({"tried": at, "failures": 0, "is_away": true})),
             Err(e) => tracing::debug!("the list of drive {}: {}", chosen.id, e.sentence()),
         }
     }
@@ -950,7 +975,7 @@ pub fn state(app: &App) -> Value {
         let about = json!({
             "kind": f.map(|f| f.kind), "used": f.map(|f| f.used), "total": f.map(|f| f.total), "here": f.is_some(), "place": f.is_some_and(|f| f.place.is_some()),
             "holds_data": way_below(&data, path).is_some(), "error": result["error"], "tried": result["tried"], "read": result["read"], "taken": result["taken"],
-            "next": choice.drive(id).filter(|c| c.on && choice.set_up.is_some()).and_then(|_| next(app, &choice, id)),
+            "next": choice.drive(id).filter(|c| c.on && choice.set_up.is_some()).and_then(|_| next(app, &choice, id, 0.0)),
         });
         shown(app, &choice, id, path, &about)
     };

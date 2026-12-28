@@ -305,6 +305,12 @@ fn growth(app: &App, repo: &Repo, packed: u64, is_exact: bool) -> Vec<(f64, f64,
     samples.iter().map(|s| (s[0].as_f64().unwrap_or(0.0), s[1].as_f64().unwrap_or(0.0), s[2] == 1)).collect()
 }
 
+/// The size that was noted last.
+pub fn last_size(app: &App, repo: &Repo) -> Option<u64> {
+    let all = app.own.vault.read_json(&app.own.data.join("repo_size_history.json"))?;
+    all[&repo.id].as_array()?.last()?[1].as_f64().map(|b| b as u64)
+}
+
 /// The repository's settings one by one.
 fn details(status: &Value) -> Value {
     let (client, content) = (&status["clientOptions"], &status["contentFormat"]);

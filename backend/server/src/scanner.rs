@@ -19,6 +19,8 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kopialens_disk::list::{ELSEWHERE, IN_CLOUD};
+use kopialens_disk::read::{Place, Reader};
 use serde_json::{Value, json};
 
 /// How many entries of one folder are read between two checks of the time limit.
@@ -305,90 +307,104 @@ fn time_up(sh: &Shared) -> bool {
     sh.stop.load(Ordering::Relaxed)
 }
 
-/// Reads one folder: adds its files to every folder in its chain and returns its subfolders.
-fn visit(sh: &Shared, o: &Opts, t: &Task) -> Vec<Task> {
-    let rd = match fs::read_dir(&t.path) {
-        Ok(rd) => rd,
-        Err(_) => {
-            sh.errors.fetch_add(1, Ordering::Relaxed);
-            note(&sh.unreadable, &t.path);
-            return Vec::new();
-        }
-    };
-    sh.seen_dirs.fetch_add(1, Ordering::Relaxed);
-    let (mut size, mut files, mut read) = (0u64, 0u64, 0u64);
-    let mut cut = false;
-    let mut subdirs: Vec<(PathBuf, String)> = Vec::new();
-    for ent in rd {
-        read += 1;
-        if read % CHECK_EVERY == 0 && time_up(sh) {
-            cut = true;
-            break;
-        }
-        let Ok(ent) = ent else {
+/// Something in a folder.
+struct Item {
+    path: PathBuf,
+    name: String,
+    is_folder: bool,
+    /// `None`: it couldn't be asked for.
+    size: Option<u64>,
+    is_on_other_fs: bool,
+}
+
+/// Hands over what is in a folder, with what its links lead to. `false`: it couldn't be read. `each` says whether to go on.
+fn with_links(sh: &Shared, o: &Opts, folder: &Path, each: &mut dyn FnMut(Item) -> bool) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else { return false };
+    for entry in entries {
+        let Ok((entry, kind)) = entry.and_then(|e| e.file_type().map(|k| (e, k))) else {
             sh.errors.fetch_add(1, Ordering::Relaxed);
             continue;
         };
-        let Ok(ft) = ent.file_type() else {
-            sh.errors.fetch_add(1, Ordering::Relaxed);
-            continue;
-        };
-        let name = ent.file_name().to_string_lossy().into_owned();
-        let path = ent.path();
-        let (is_dir, is_file, linked_meta) = if ft.is_symlink() {
-            if !o.follow {
-                continue;
-            }
+        let path = entry.path();
+        let about = if kind.is_symlink() {
             match link_target(sh, &path) {
-                Some((m, dir)) => (dir, m.is_file(), Some(m)),
+                Some((about, _)) => Some(about),
                 None => continue,
             }
         } else {
-            (ft.is_dir(), ft.is_file(), None)
+            entry.metadata().ok()
         };
-        if is_dir {
+        let is_folder = about.as_ref().map_or(kind.is_dir(), fs::Metadata::is_dir);
+        if !is_folder && !about.as_ref().map_or(kind.is_file(), fs::Metadata::is_file) {
+            continue;
+        }
+        let is_on_other_fs = o.one_fs && is_folder && about.as_ref().is_some_and(|m| other_fs(sh, m));
+        if !each(Item { path, name: entry.file_name().to_string_lossy().into_owned(), is_folder, size: about.map(|m| m.len()), is_on_other_fs }) {
+            break;
+        }
+    }
+    true
+}
+
+/// The same without links, and without the system noting that the folder was read.
+fn plainly(o: &Opts, reader: &mut Reader, folder: &Path, each: &mut dyn FnMut(Item) -> bool) -> bool {
+    let mut goes_on = true;
+    let read = reader.read(&Place { path: folder.to_path_buf(), id: 0, is_odd: false }, |e| {
+        // Looking into a folder that is only in the cloud would download it
+        if goes_on && e.closed != IN_CLOUD {
+            let path = folder.join(e.exact.as_deref().unwrap_or(e.name.as_ref()));
+            goes_on = each(Item { path, name: e.name.to_owned(), is_folder: e.is_folder, size: Some(e.size), is_on_other_fs: o.one_fs && e.closed == ELSEWHERE });
+        }
+    });
+    read.is_ok()
+}
+
+/// Reads one folder: adds its files to every folder in its chain and returns its subfolders.
+fn visit(sh: &Shared, o: &Opts, t: &Task, reader: &mut Reader) -> Vec<Task> {
+    let (mut size, mut files, mut read) = (0u64, 0u64, 0u64);
+    let mut cut = false;
+    let mut subdirs: Vec<(PathBuf, String)> = Vec::new();
+    let mut each = |item: Item| {
+        read += 1;
+        if read % CHECK_EVERY == 0 && time_up(sh) {
+            cut = true;
+            return false;
+        }
+        let Item { path, name, is_folder, size: len, is_on_other_fs } = item;
+        if is_folder {
             if !o.skip.is_empty() && o.skip.contains(&path_key(&path)) {
-                continue;
+                return true;
             }
-            if o.one_fs {
-                let m = match &linked_meta {
-                    Some(m) => Some(m.clone()),
-                    None => ent.metadata().ok(),
-                };
-                if m.is_some_and(|m| other_fs(sh, &m)) {
-                    note(&sh.other_fs, &path);
-                    continue;
-                }
+            if is_on_other_fs {
+                note(&sh.other_fs, &path);
+                return true;
             }
             if o.mode == Mode::Find && matches(o, &name) {
                 add_hit(sh, o, json!({"path": path.to_string_lossy(), "dir": true}));
             }
             subdirs.push((path, name));
-        } else if is_file {
-            let wanted = o.mode == Mode::Totals || (!o.dirs_only && matches(o, &name));
-            if !wanted {
-                continue;
-            }
-            let len = match &linked_meta {
-                Some(m) => Some(m.len()),
-                // On Windows the listing already carries the size; elsewhere this is one lstat.
-                None => ent.metadata().map(|m| m.len()).ok(),
-            };
-            if o.mode == Mode::Totals {
-                match len {
-                    Some(n) => size += n,
-                    None => {
-                        sh.errors.fetch_add(1, Ordering::Relaxed);
-                    }
+        } else if o.mode == Mode::Totals {
+            match len {
+                Some(n) => size += n,
+                None => {
+                    sh.errors.fetch_add(1, Ordering::Relaxed);
                 }
-                files += 1;
-                sh.seen_files.fetch_add(1, Ordering::Relaxed);
-                sh.seen_bytes.fetch_add(len.unwrap_or(0), Ordering::Relaxed);
-            } else {
-                add_hit(sh, o, json!({"path": path.to_string_lossy(), "dir": false, "size": len}));
             }
+            files += 1;
+            sh.seen_files.fetch_add(1, Ordering::Relaxed);
+            sh.seen_bytes.fetch_add(len.unwrap_or(0), Ordering::Relaxed);
+        } else if !o.dirs_only && matches(o, &name) {
+            add_hit(sh, o, json!({"path": path.to_string_lossy(), "dir": false, "size": len}));
         }
+        true
+    };
+    let is_read = if o.follow { with_links(sh, o, &t.path, &mut each) } else { plainly(o, reader, &t.path, &mut each) };
+    if !is_read {
+        sh.errors.fetch_add(1, Ordering::Relaxed);
+        note(&sh.unreadable, &t.path);
+        return Vec::new();
     }
+    sh.seen_dirs.fetch_add(1, Ordering::Relaxed);
     if o.mode == Mode::Find {
         if cut {
             return Vec::new();
@@ -434,6 +450,7 @@ fn cut(sh: &Shared, t: &Task) {
 }
 
 fn worker(sh: &Shared, o: &Opts) {
+    let mut reader = Reader::default();
     loop {
         let task = {
             let mut q = sh.queue.lock().unwrap_or_else(PoisonError::into_inner);
@@ -457,7 +474,7 @@ fn worker(sh: &Shared, o: &Opts) {
             cut(sh, &task);
             Vec::new()
         } else {
-            visit(sh, o, &task)
+            visit(sh, o, &task, &mut reader)
         };
         let mut q = sh.queue.lock().unwrap_or_else(PoisonError::into_inner);
         q.active -= 1;
@@ -520,6 +537,8 @@ pub fn main() {
     if o.watch_stdin {
         watch_stdin();
     }
+    #[cfg(target_os = "macos")]
+    kopialens_disk::mac::leave_all_as_it_is();
     let started = Instant::now();
     let root_meta = fs::metadata(&o.root);
     let sh = Shared {

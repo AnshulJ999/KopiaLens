@@ -80,7 +80,7 @@
   "latest": {
     "lead": "For these, only the newest snapshot has every file. Older ones keep each folder's size and number of files, but not the names.",
     "repositories": "Kopia repositories",
-    "repositoriesAbout": "Always this way. Their files mean nothing by themselves"
+    "repositoriesAbout": "Only their total size, always. Their files mean nothing by themselves"
   },
   "prints": {
     "lead": "A fingerprint proves that a restored file is exactly what it was.",
