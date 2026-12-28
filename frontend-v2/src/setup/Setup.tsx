@@ -12,6 +12,7 @@ import { showDocs } from "@/panels/help/openDocs";
 import { showReport } from "@/panels/help/Report";
 import { foundBackblazeQuery, providersQuery } from "@/data/repoAdmin";
 import { Connect, removeAdded } from "@/panels/repository/Connect";
+import { showTakeOver } from "@/panels/settings/TakeOver";
 import { useChoices } from "@/screens/newbackup/choices";
 import { placesQuery } from "@/screens/newbackup/facts";
 import { Logo } from "@/shell/Logo";
@@ -70,6 +71,7 @@ function Welcome({ onSkip }: { onSkip: () => void }) {
         <h2 className="mb-1 font-medium">{t("welcome.next")}</h2>
         <ol className="list-decimal space-y-0.5 pl-5"><li>{t(used === "backblaze" ? "welcome.backblazeStep" : used === "no" ? "welcome.place" : "welcome.connect")}</li><li>{t("welcome.protect")} <span className="text-xs text-muted">({t("optional")})</span></li><li>{t(used === "no" ? "welcome.first" : "welcome.index")}</li><li>{t("welcome.summary")}</li></ol>
       </div>
+      <Note>{t("welcome.copy")} <button type="button" className="tap text-fg underline underline-offset-2" data-testid="setup-take-over" onClick={showTakeOver}>{t("welcome.copyGo")}</button></Note>
       <Problem of={go.error} />
     </Page>
   );

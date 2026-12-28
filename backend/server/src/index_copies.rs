@@ -3,9 +3,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use kopialens_disk::record::copy_record;
 use kopialens_index::versions::{self, Recovered};
@@ -21,10 +21,17 @@ use crate::help::apart;
 use crate::own::Own;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, drives, sent};
+use crate::{Answer, App, Shared, coexist, connecting, drives, sent, temporary};
 
 const CONFIG: &str = "config";
 const DRIVES: &str = "drives";
+/// How each repository is reached, with its password: only there while KopiaLens encrypts its own data, and locked like that.
+const CONNECTIONS: &str = "connections.json";
+/// Connections from a copy that aren't made again yet, in the data folder.
+const WAITING: &str = "connections-waiting.json";
+/// Seconds between two tries, as a drive may not be plugged in yet, and until nobody tries any more.
+const TRY_AGAIN: f64 = 3600.0;
+const GIVE_UP: f64 = 30.0 * 86400.0;
 /// Tells whose copy it is. Without the configuration nobody could use the rest, so it stands beside that.
 const ABOUT: &str = "info.json";
 /// Seconds between two copies of a drive's lists, and before one that failed is tried again.
@@ -161,21 +168,54 @@ fn sync_drive(app: &App, id: &str) {
 type Stamps = Vec<(String, SystemTime, u64)>;
 static COPIED: Mutex<Option<(PathBuf, Stamps)>> = Mutex::new(None);
 
-fn stamps(own: &Own) -> Stamps {
+fn stamps(app: &App) -> Stamps {
+    let own = &app.own;
     let all = fs::read_dir(&own.config).into_iter().flatten().flatten();
-    let mut out: Stamps = all
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok().filter(|n| group_of(n).is_some())?;
-            let about = e.metadata().ok()?;
-            Some((name, about.modified().ok()?, about.len()))
-        })
-        .collect();
+    let of = |name: String, path: &Path| {
+        let about = fs::metadata(path).ok()?;
+        Some((name, about.modified().ok()?, about.len()))
+    };
+    let mut out: Stamps = all.filter_map(|e| of(e.file_name().into_string().ok().filter(|n| group_of(n).is_some())?, &e.path())).collect();
+    out.extend(indexed(app).iter().filter_map(|r| of(format!("connection of {}", r.id), &coexist::connection_file(r))));
+    // A password can change without any of these files, so all is looked at once a day anyway
+    let day = Duration::from_secs((now() / 86400.0) as u64 * 86400);
+    out.push(("day".into(), SystemTime::UNIX_EPOCH + day, u64::from(own.vault.covers_index()) + u64::from(own.vault.is_open())));
     out.sort_unstable();
     out
 }
 
-fn is_config_copied(own: &Own, folder: &Path) -> bool {
-    COPIED.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(f, s)| f == folder && *s == stamps(own))
+fn is_config_copied(app: &App, folder: &Path) -> bool {
+    COPIED.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(f, s)| f == folder && *s == stamps(app))
+}
+
+/// Copies how the repositories are reached, where KopiaLens encrypts its own data. How many, and of how many the password
+/// isn't known. `None`: they are left out.
+fn write_connections(app: &App, folder: &Path) -> std::io::Result<Option<(usize, usize)>> {
+    let (vault, to) = (&app.own.vault, folder.join(CONFIG).join(CONNECTIONS));
+    if !vault.covers_index() {
+        return if to.exists() { fs::remove_file(&to).map(|()| None) } else { Ok(None) };
+    }
+    if !vault.is_open() {
+        return Ok(None);
+    }
+    let (mut all, mut unknown) = (serde_json::Map::new(), 0);
+    for repo in indexed(app) {
+        let file = coexist::connection_file(&repo);
+        let connection = coexist::read_connection(&file);
+        if connection.as_object().is_none_or(|c| c.is_empty()) {
+            continue;
+        }
+        let password = temporary::saved_password(&file);
+        unknown += usize::from(password.is_none());
+        all.insert(repo.id.clone(), json!({"connection": connection, "password": password}));
+    }
+    let count = all.len();
+    let text = serde_json::to_vec(&Value::Object(all))?;
+    // Encrypted anew it never looks the same, so its content decides whether it is written
+    if vault.read(&to).as_ref() != Some(&text) && !vault.write_with_index(&to, &text) {
+        return Err(std::io::Error::other("the connections to the repositories couldn't be encrypted"));
+    }
+    Ok(Some((count, unknown)))
 }
 
 fn write_config(own: &Own, folder: &Path, files: &Files) -> std::io::Result<()> {
@@ -198,17 +238,19 @@ fn write_config(own: &Own, folder: &Path, files: &Files) -> std::io::Result<()> 
 }
 
 /// Copies settings, repositories, accounts, and key files. The last are locked with the password or the recovery key.
-fn sync_config(own: &Own) {
+fn sync_config(app: &App) {
+    let own = &app.own;
     let Some(folder) = chosen(own) else { return };
-    let seen = stamps(own);
+    let seen = stamps(app);
     let groups = GROUPS.map(str::to_owned);
     let done = may_write(own, &folder)
         .and_then(|()| own.backups.to_export(&groups).map_err(|e| e.to_string()))
-        .and_then(|files| write_config(own, &folder, &files).map_err(|e| e.to_string()));
+        .and_then(|files| write_config(own, &folder, &files).map_err(|e| e.to_string()))
+        .and_then(|()| write_connections(app, &folder).map_err(|e| e.to_string()));
     *COPIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.clone(), seen));
     let path = folder.join(CONFIG);
     let status = match done {
-        Ok(()) => json!({"at": now(), "path": path, "ok": true}),
+        Ok(connections) => json!({"at": now(), "path": path, "ok": true, "connections": connections.map(|c| c.0), "without_password": connections.map_or(0, |c| c.1)}),
         Err(why) => {
             tracing::warn!("the configuration couldn't be copied to {}: {why}", path.display());
             json!({"at": now(), "path": path, "ok": false, "error": why.chars().take(300).collect::<String>()})
@@ -230,17 +272,77 @@ fn due(app: &App) -> Vec<String> {
     drives::folders(app).into_iter().filter(is_due).collect()
 }
 
+fn waiting_file(own: &Own) -> PathBuf {
+    own.data.join(WAITING)
+}
+
+/// Connections from a copy that aren't made again yet, by repository.
+fn waiting(own: &Own) -> Option<Value> {
+    let file = waiting_file(own);
+    if file.is_file() { own.vault.read_json(&file).filter(Value::is_object) } else { None }
+}
+
+/// Makes the connections again that came with a copy, as soon as the password or the recovery key has opened it.
+pub fn reconnect(app: &Shared) {
+    static IS_BUSY: AtomicBool = AtomicBool::new(false);
+    static TRIED: Mutex<f64> = Mutex::new(0.0);
+    let file = waiting_file(&app.own);
+    if !file.is_file() || app.stand_in.is_some() {
+        return;
+    }
+    let age = fs::metadata(&file).and_then(|m| m.created()).ok().and_then(|t| t.elapsed().ok()).map_or(0.0, |a| a.as_secs_f64());
+    if !app.own.vault.is_set_up() || age > GIVE_UP {
+        let _ = fs::remove_file(&file);
+        return;
+    }
+    let mut tried = TRIED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !app.own.vault.is_open() || now() - *tried < TRY_AGAIN || IS_BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    *tried = now();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut left = waiting(&app.own).and_then(|w| w.as_object().cloned()).unwrap_or_default();
+        let ids: Vec<String> = left.keys().cloned().collect();
+        for id in ids {
+            // Without its password somebody has to connect it again, which the page offers
+            let Some(password) = left[&id]["password"].as_str().map(str::to_owned) else {
+                left.shift_remove(&id);
+                continue;
+            };
+            match connecting::put_back(&app, &id, &left[&id]["connection"], &password) {
+                Ok(()) => drop(left.shift_remove(&id)),
+                Err(_) if app.repos.list().get(&id).is_none() => drop(left.shift_remove(&id)),
+                Err(why) => {
+                    tracing::warn!("repository {id} couldn't be connected with what the copy holds: {why}");
+                    left[&id]["error"] = json!(why.chars().take(300).collect::<String>());
+                }
+            }
+        }
+        if left.is_empty() {
+            let _ = fs::remove_file(waiting_file(&app.own));
+        } else {
+            let text = serde_json::to_vec(&Value::Object(left)).unwrap_or_default();
+            if app.own.vault.covers_index() {
+                app.own.vault.write_with_index(&waiting_file(&app.own), &text);
+            }
+        }
+        IS_BUSY.store(false, Ordering::Release);
+    });
+}
+
 /// Copies what changed, behind everything else. Called once a minute.
 pub fn tick(app: &Shared) {
+    reconnect(app);
     let Some(folder) = chosen(&app.own).filter(|_| !app.is_demo && app.stand_in.is_none() && !app.own.vault.is_shut()) else { return };
-    let (lists, has_config) = (due(app), !is_config_copied(&app.own, &folder));
+    let (lists, has_config) = (due(app), !is_config_copied(app, &folder));
     if lists.is_empty() && !has_config || app.passes.is_copying.swap(true, Ordering::AcqRel) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
         if has_config {
-            sync_config(&app.own);
+            sync_config(&app);
         }
         lists.iter().for_each(|id| sync_drive(&app, id));
         app.passes.is_copying.store(false, Ordering::Release);
@@ -349,6 +451,7 @@ pub async fn list(app: Shared, _: Asked) -> Answer {
         json!({
             "keep": app.own.settings.count("index_keep_versions", 1).min(3), "dir": app.own.settings.text("index_backup_dir"), "copying": copying, "repos": repos, "drives": lists,
             "config": all[CONFIG],
+            "waiting": waiting(&app.own).and_then(|w| w.as_object().cloned()).unwrap_or_default().iter().map(|(id, w)| json!({"repo": id, "error": w["error"]})).collect::<Vec<_>>(),
         })
     };
     sent(apart(work).await?)
@@ -366,7 +469,7 @@ pub async fn copy_now(app: Shared, _: Asked) -> Answer {
         return sent(json!({"started": false}));
     }
     std::thread::spawn(move || {
-        sync_config(&app.own);
+        sync_config(&app);
         for repo in indexed(&app) {
             sync(&app.own, &repo);
         }
@@ -418,6 +521,7 @@ pub async fn look(app: Shared, asked: Asked) -> Answer {
         Ok::<_, Refusal>(json!({
             "at": about["at"], "computer": about["computer"], "app_version": about["app_version"], "repos": repos, "drives": lists_in(&folder).len(),
             "has_keys": files.keys().any(|n| group_of(n) == Some("keys")), "has_account": files.contains_key("users.json"),
+            "has_connections": folder.join(CONFIG).join(CONNECTIONS).is_file(),
             "is_ours": about["install"].is_string() && about["install"].as_str().map(str::to_owned) == app.own.install_id(), "may_take_over": is_new(&app),
         }))
     };
@@ -452,6 +556,12 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
             copy_record(&folder.join(DRIVES).join(&id), &drives::folder(&app, &id)).map_err(|e| failed(&e))?;
             lists += 1;
         }
+        // Still locked: they are made again once the password or the recovery key was given
+        let connections = folder.join(CONFIG).join(CONNECTIONS);
+        let has_connections = connections.is_file();
+        if has_connections {
+            fs::read(&connections).and_then(|c| kopialens_state::files::save(&waiting_file(&app.own), &c)).map_err(|e| failed(&e))?;
+        }
         // The folder can have another letter now
         if let Some(mut settings) = files.get("settings.json").and_then(|t| read_json(t)).filter(|s| s["kopialens"].is_object()) {
             settings["kopialens"]["index_backup_dir"] = json!(folder);
@@ -462,7 +572,7 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
         kopialens_state::files::save(&folder.join(CONFIG).join(ABOUT), &serde_json::to_vec_pretty(&about).unwrap_or_default()).map_err(|e| failed(&e))?;
         let summary = json!({"from": folder, "computer": about["computer"], "files": restored, "indexes": indexes, "drives": lists});
         app.own.audit.write(&actor, Entry { event: "config", action: "take-over", summary, ..Entry::default() });
-        Ok(json!({"indexes": indexes, "drives": lists, "restored": restored, "restart_needed": true}))
+        Ok(json!({"indexes": indexes, "drives": lists, "restored": restored, "has_connections": has_connections, "restart_needed": true}))
     };
     sent(apart(work).await??)
 }

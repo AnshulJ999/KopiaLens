@@ -9,6 +9,31 @@
   "notADrive": "Open a folder first. A whole drive can't be excluded.",
   "as": "backed up as {{path}}",
   "asOn": "backed up as {{path}} on {{computer}}",
+  "on": "on {{computer}}",
+  "part": {
+    "left_out": "left out {{size}}",
+    "missed": "missing {{size}}",
+    "nowhere": "in no backup {{size}}",
+    "new": "new {{size}}",
+    "changed": "changed {{size}}"
+  },
+  "why": {
+    "left_out": "Left out by a rule",
+    "missed": "Should be in the last backup",
+    "nowhere": "In no backup",
+    "new": "Newer than the last backup",
+    "changed": "Changed since the last backup",
+    "repository": "Part of a kopia repository",
+    "too_large": "Larger than the policy allows",
+    "cache": "In a folder marked as a cache",
+    "title": "Why",
+    "failed": "Couldn't look up the reason: {{reason}}",
+    "none": "No repository backs up this folder.",
+    "noneFile": "No repository backs up the folder this file is in.",
+    "noRule": "No rule leaves it out",
+    "openPolicy": "Open policy",
+    "missedAbout": "It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then."
+  },
   "show": {
     "label": "Show",
     "excluded": "Not backed up",
@@ -45,6 +70,11 @@
     "excluded": "NOT backed up",
     "partial": "partial",
     "new": "new (not yet)",
+    "changed": "changed since",
+    "missed": "missing",
+    "repository": "kopia repository",
+    "unreadable": "couldn't be read",
+    "in_cloud": "only in the cloud",
     "drive": "drive",
     "counting": "counting…",
     "not_counted": "not counted",
@@ -75,7 +105,9 @@
     "lastBacked": "Last backed",
     "repo": "Repo",
     "backblaze": "Also in BZ",
-    "modified": "Modified"
+    "modified": "Modified",
+    "why": "Why",
+    "listed": "Listed"
   },
   "tips": {
     "total": "Size on disk",
@@ -84,7 +116,9 @@
     "share": "Share of its size that isn't backed up",
     "lastBacked": "When it was last backed up",
     "repo": "The repositories that hold it",
-    "backblaze": "What Backblaze holds of it"
+    "backblaze": "What Backblaze holds of it",
+    "why": "Why it isn't in a backup, or not as it is now",
+    "listed": "When KopiaLens last read this drive"
   },
   "actions": {
     "count": "Count size",
@@ -96,6 +130,18 @@
     "note": "Each command makes a first snapshot in that repository. Its schedule and rules then come from the repository's Global policy."
   },
   "details": {
+    "parts": "What it is made of",
+    "partOf_one": "{{files}} file, {{size}}",
+    "partOf_other": "{{files}} files, {{size}}",
+    "state": {
+      "backed": "Backed up",
+      "changed": "Changed since the last backup",
+      "new": "Newer than the last backup",
+      "left_out": "Left out by a rule or limit",
+      "missed": "Missing from the last backup",
+      "nowhere": "In no backup",
+      "repository": "Kopia repository"
+    },
     "backed": "Backed up",
     "share": "% Excluded",
     "files": "Files (total / excluded)",

@@ -20,7 +20,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileIdBothDirectoryInfo, FileIdType, GetFileInformationByHandleEx, OpenFileById, SYNCHRONIZE,
 };
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
-use windows_sys::Win32::System::Ioctl::{FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_UNPRIVILEGED_USN_JOURNAL, USN_REASON_CLOSE};
+use windows_sys::Win32::System::Ioctl::{FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_UNPRIVILEGED_USN_JOURNAL, IOCTL_STORAGE_GET_DEVICE_NUMBER, USN_REASON_CLOSE};
 
 use crate::read::{Entry, Place, plain};
 
@@ -230,6 +230,16 @@ pub(crate) fn serial_of(top: &Path) -> Option<u32> {
     // SAFETY: the path ends with a zero, and only the number is asked for.
     let ok = unsafe { GetVolumeInformationW(wide.as_ptr(), none, 0, &mut serial, none.cast(), none.cast(), none, 0) };
     (ok != 0).then_some(serial)
+}
+
+/// The number of the disk a drive lies on. `None`: a network drive, or one made of several disks.
+pub(crate) fn disk_of(top: &Path) -> Option<u32> {
+    let letter = top.to_str().map(|t| t.trim_start_matches(r"\\?\")).filter(|t| t.as_bytes().get(1) == Some(&b':'))?.get(..2)?;
+    let volume = OpenOptions::new().access_mode(0).share_mode(SHARE_ALL).open(format!(r"\\.\{letter}")).ok()?;
+    // Its kind, its number, and the number of the partition
+    let mut room = [0u64; 2];
+    let got = ask(&volume, IOCTL_STORAGE_GET_DEVICE_NUMBER, &[], &mut room).ok()?;
+    (got >= 8).then_some((room[0] >> 32) as u32)
 }
 
 fn note_open(open: &mut HashMap<u64, u64>, file: u64, folder: u64, reason: u32, is_folder: bool) {

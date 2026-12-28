@@ -3,10 +3,26 @@ import { useTranslation } from "react-i18next";
 import { useSourceName } from "@/data/owners";
 import { rulesQuery } from "./data";
 
+interface Why { rule: string; kind: string | null; owner: string | null; anchor: string | null; name: string | null; via?: string | null }
+
+/** In a sentence: which rule leaves something out, and where that stands. */
+export function useLeftOutBy(repo: string): (why: Why) => string {
+  const { t } = useTranslation("thing");
+  const sourceName = useSourceName(repo);
+  return (why) => {
+    const where = why.kind === "ignore_file" ? t("rules.inFile", { name: why.name ?? t("rules.anIgnoreFile"), folder: why.anchor ?? "" })
+      : why.kind === "root" && why.owner === "global" ? t("rules.inGlobal")
+        : t("rules.inPolicy", { source: (why.owner && sourceName(why.owner)) || why.anchor || "" });
+    const via = why.via?.split("/").pop();
+    return via ? t("rules.leftOutVia", { rule: why.rule, where, folder: via }) : t("rules.leftOutBy", { rule: why.rule, where });
+  };
+}
+
 /** In a sentence: which rules reach a path, and which one leaves it out. */
 export function useRulesLine(repo: string, source: string, path: string, folder: boolean): string {
   const { t } = useTranslation("thing");
   const sourceName = useSourceName(repo);
+  const leftOutBy = useLeftOutBy(repo);
   const { data, error } = useQuery(rulesQuery(repo, source, path, folder));
   if (error) return t("rules.failed");
   if (!data) return "…";
@@ -15,10 +31,5 @@ export function useRulesLine(repo: string, source: string, path: string, folder:
   const ownerName = (name: string | null) => (name === "global" ? t("rules.global") : name ? sourceName(name) : "");
   const list = origin === "own" ? t("rules.own", { count }) : t("rules.inherited", { count, from: ownerName(owner) });
   if (!excluded) return `${list} · ${t("rules.noneMatch")}`;
-  if (!why) return `${list} · ${t("rules.leftOut")}`;
-  const where = why.kind === "ignore_file" ? t("rules.inFile", { name: why.name ?? t("rules.anIgnoreFile"), folder: why.anchor ?? "" })
-    : why.kind === "root" && owner === "global" ? t("rules.inGlobal")
-      : t("rules.inPolicy", { source: (why.owner && sourceName(why.owner)) || why.anchor || "" });
-  const via = why.via?.split("/").pop();
-  return via ? t("rules.leftOutVia", { rule: why.rule, where, folder: via }) : t("rules.leftOutBy", { rule: why.rule, where });
+  return why ? leftOutBy({ ...why, owner: why.kind === "root" ? owner : why.owner }) : `${list} · ${t("rules.leftOut")}`;
 }

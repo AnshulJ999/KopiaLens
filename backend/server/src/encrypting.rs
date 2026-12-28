@@ -469,6 +469,7 @@ async fn with_vault(app: Shared, work: impl FnOnce(&App) -> Result<(), Refusal> 
 /// After every way the key can come: an index of an older version may have waited for it.
 pub fn look_again(app: &Shared) {
     crate::backblaze::unlocked(app);
+    crate::index_copies::reconnect(app);
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
         crate::cut_off::take_up(&app);

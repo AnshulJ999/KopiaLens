@@ -3,39 +3,47 @@
 import type {
   About, AccessUpdate, Account, AccountChange, AllReposSearchPage, AllSourcesSimulation, AnalysisStart, AnalysisStatus, AnswerRequest, ApiTokens,
   AppLog, AppState, Approval, Approvals, AttachRequest, AuditLog, Autostart, AutostartRequest, BackblazeAddRequest, BackblazeAdded, BackblazeChurn,
-  BackblazeCoverageDrives, BackblazeCoverageList, BackblazeExclusions, BackblazeFolder, BackblazeFolderGroups, BackblazeFolderRequest, BackblazeHealth,
-  BackblazeKopiaCoverage, BackblazeNamingGaps, BackblazeNewRule, BackblazeOverview, BackblazePathStatus, BackblazeQueue, BackblazeRefresh,
-  BackblazeSearchPage, BackblazeSessions, BackblazeSetup, BackblazeStats, BackblazeStatus, BackupBody, BackupComputers, BackupPlaces, BackupsDetail,
-  BatchDetailRequest, ChangePasswordRequest, ChoiceRequest, Churn, CodeRequest, ComputerFolders, ConfigBackup, ConfigBackups, ConnectRequest,
-  ConnectionCheck, ConnectionMove, ConnectionMoved, ConnectionRestored, ContainerFolders, CountRequest, Dashboard, DecideRequest, DeletePlan,
-  DeleteStats, DescriptionChange, DescriptionSaved, DiagnosticsPreview, DiffBody, DiskLookup, DiskScanStart, DiskScanStop, Docs, EditRequest,
+  BackblazeCoverageDrives, BackblazeCoverageList, BackblazeExclusions, BackblazeFolder, BackblazeFolderGroups, BackblazeFolderRequest,
+  BackblazeHealth, BackblazeKopiaCoverage, BackblazeNamingGaps, BackblazeNewRule, BackblazeOverview, BackblazePathStatus, BackblazeQueue,
+  BackblazeRefresh, BackblazeSearchPage, BackblazeSessions, BackblazeSetup, BackblazeStats, BackblazeStatus, BackupBody, BackupComputers,
+  BackupPlaces, BackupsDetail, BatchDetailRequest, BesideBackblaze, ChangePasswordRequest, ChoiceRequest, Churn, CodeRequest, ComputerFolders,
+  ConfigBackup, ConfigBackups, ConnectRequest, ConnectionCheck, ConnectionMove, ConnectionMoved, ConnectionRestored, ContainerFolders, CopyOfAll,
+  CopyTakenOver, CountRequest, Dashboard, DecideRequest, DeletePlan, DeleteStats, DescriptionChange, DescriptionSaved, DiagnosticsPreview, DiffBody,
+  DiskLookup, DiskScanStart, DiskScanStop, Docs, DriveDifferences, DriveFolderThen, DriveSnapshots, DriveWork, DrivesSetup, DrivesState, EditRequest,
   EnabledRequest, EncryptionChange, EncryptionLevelStart, EncryptionReset, EncryptionResetPreview, EncryptionStatus, EngineAlerts, EnginePause,
   EngineSources, EngineStatus, ExcludedDrives, ExcludedList, ExclusionTargets, FeedbackRequest, FileDetail, FileVersions, FilesSpace, FirstIndexStart,
   FolderContents, FolderDetail, FolderDetailRequest, FolderGroups, FolderMeasure, FolderPolicy, FolderSummary, FolderValues, FolderValuesRequest,
-  FolderVersionCounts, FolderVersions, FolderVersionsRequest, FoundConnections, Freshness, GroupsRequest, HelpInfo, HoldersBody, Host, IdentityRequest,
-  IgnoreFiles, ImportApply, IncludeCommands, IndexAllStart, IndexBackups, IndexLog, IndexNotices, IndexRuns, IndexStart, IndexStatus, IndexStop,
-  JobList, JobStartRequest, JobStatus, JobStop, JobStopRequest, JoinRequest, KeyBody, KopiaClient, KopiaCommands, KopiaPathRequest, KopiaProgram,
-  KopiaPrograms, LevelRequest, Licence, LimitsRequest, LimitsSaved, MeasureBody, MixedSearchPage, ModeRequest, MountOpenRequest, Mounts, MultiBody,
-  MultiPolicyPlan, NameFixed, NewApiToken, NewMount, NewPolicyBackup, NewSnapshotCheck, NotificationProfiles, Ok, OpenBody, Opening, PasswordChanged,
-  PathHolders, PathOnDisk, PathRules, PatreonClaim, PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups,
-  PolicyDetail, PolicyDiff, PolicyDraft, PolicyFields, PolicyRestore, PolicyRestoreCommand, PolicySave, PreviewBody, PriceBody, PriceRequest,
-  ProbeRequest, ProfileName, ProfileRequest, Providers, PruneOutliers, PrunePlan, PrunePrice, PurgePlan, QueuedIndexes, ReadonlyRequest,
-  ReconnectRequest, RecoveryKey, RecoveryRequest, ReleaseNotes, RememberRequest, RemoteAccess, RemoveDetail, RemoveList, RemovePlan, RemovePlanRequest,
-  RemoveScript, RepoBackups, RepoEditRequest, RepoRemovePreview, RepoRemoved, RepoRequest, RepoSaved, RepositoryContents, RepositoryStats,
-  ResetPasswordRequest, ResetRequest, ResolveBody, RestartAnswer, RestoreBody, RestoreCheck, RestoreCheckStart, RestorePlan, RestorePlanBody,
+  FolderVersionCounts, FolderVersions, FolderVersionsRequest, FoundConnections, Freshness, GroupsRequest, HelpInfo, HelperCode, HelperHere, Helpers,
+  HoldersBody, Host, IdentityRequest, IgnoreFiles, ImportApply, IncludeCommands, IndexAllStart, IndexBackups, IndexLog, IndexNotices, IndexRuns,
+  IndexStart, IndexStatus, IndexStop, JobList, JobStartRequest, JobStatus, JobStop, JobStopRequest, JoinRequest, KeyBody, KopiaClient, KopiaCommands,
+  KopiaPathRequest, KopiaProgram, KopiaPrograms, LevelRequest, Licence, LimitsRequest, LimitsSaved, LostWithDrive, MeasureBody, MixedSearchPage,
+  ModeRequest, MountOpenRequest, Mounts, MultiBody, MultiPolicyPlan, NameFixed, NewApiToken, NewMount, NewPolicyBackup, NewSnapshotCheck,
+  NotificationProfiles, Ok, OnlyBackedUp, OpenBody, Opening, OtherComputer, PasswordChanged, PathHolders, PathOnDisk, PathRules, PatreonClaim,
+  PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
+  PolicyFields, PolicyRestore, PolicyRestoreCommand, PolicySave, Presence, PreviewBody, PriceBody, PriceRequest, ProbeRequest, ProfileName,
+  ProfileRequest, Providers, PruneOutliers, PrunePlan, PrunePrice, PurgePlan, QueuedIndexes, ReadonlyRequest, ReconnectRequest, RecoveryKey,
+  RecoveryRequest, ReleaseNotes, RememberRequest, RemoteAccess, RemoveDetail, RemoveList, RemovePlan, RemovePlanRequest, RemoveScript, RepoBackups,
+  RepoEditRequest, RepoRemovePreview, RepoRemoved, RepoRequest, RepoSaved, RepositoryContents, RepositoryStats, ResetPasswordRequest, ResetRequest,
+  ResolveBody, RestartAnswer, RestoreBody, RestoreCheck, RestoreCheckStart, RestorePlan, RestorePlanBody, RestoredCheck, RestoredCheckRequest,
   RulePreview, RulePrices, RuleVariants, SampleData, SaveBody, ScriptsChange, ScriptsRequest, SearchPage, SelectionSpace, SessionBody,
   SetReclaimRequest, Settings, SettingsImport, SettingsRestorePlan, SettingsRestored, Setup, SetupBegun, SetupRequest, SimRequest, Simulation,
   SnapshotDeleteCommands, SnapshotDeletePreview, SnapshotDeleteRequest, SnapshotDiff, SnapshotFolder, Snapshots, SnapshotsReclaim, SourceFacts,
   SourcePause, SourcePauseState, SourceRequest, Sources, SplitRequest, StartRequest, Started, StopRequest, StorageBreakdown, StoredRulePrices,
-  TableLayouts, TakeConnectionRequest, TargetsBody, TaskCancel, TaskDetail, TaskStop, Tasks, TextBody, Tree, UnmountRequest, UnmountedAll, UpdateCheck,
-  UsagePreview, UsernameRequest, VariantsBody, VersionsRequest, WriteModes, app__api__account__CreateRequest, app__api__account__PasswordRequest,
-  app__api__appconfig__PauseRequest, app__api__deleteplan__PlanBody, app__api__encryption__UnlockRequest, app__api__engine__DescriptionRequest,
-  app__api__engine__PauseRequest, app__api__help__SkipRequest, app__api__onboarding__SkipRequest, app__api__setup__CreateRequest,
-  app__api__setup__UnlockRequest, app__api__stats__DescriptionRequest, app__api__stats__PasswordRequest, app__api__tokens__CreateRequest,
+  TableLayouts, TakeConnectionRequest, TargetsBody, TaskCancel, TaskDetail, TaskStop, Tasks, TextBody, Tree, UnmountRequest, UnmountedAll,
+  UpdateCheck, UsagePreview, UsernameRequest, VariantsBody, VersionsRequest, WhyNotBackedUp, WriteModes, app__api__account__CreateRequest,
+  app__api__account__PasswordRequest, app__api__appconfig__PauseRequest, app__api__deleteplan__PlanBody, app__api__encryption__UnlockRequest,
+  app__api__engine__DescriptionRequest, app__api__engine__PauseRequest, app__api__help__SkipRequest, app__api__onboarding__SkipRequest,
+  app__api__setup__CreateRequest, app__api__setup__UnlockRequest, app__api__stats__DescriptionRequest, app__api__stats__PasswordRequest,
+  app__api__tokens__CreateRequest,
 } from "./shapes";
 
 export interface Routes {
   "/": { get: object };
+  "/debug/memory": { get: object };
+  "/health": { get: object };
+  "/login": { get: { query: { next?: string } } };
+  "/login/recover": { get: object };
+  "/shell/open": { get: { query: { code?: string; next?: string } } };
   "/api/access": { get: { answer: RemoteAccess }; post: { body: AccessUpdate; answer: RemoteAccess } };
   "/api/account": { get: { answer: Account } };
   "/api/account/create": { post: { body: app__api__account__CreateRequest; answer: AccountChange } };
@@ -113,6 +121,20 @@ export interface Routes {
   "/api/disk-lookup/count": { post: { body: CountRequest; answer: DiskScanStart } };
   "/api/disk-lookup/left": { post: { answer: Ok } };
   "/api/disk-lookup/stop": { post: { body: StopRequest; answer: DiskScanStop } };
+  "/api/drives": { get: { answer: DrivesState } };
+  "/api/drives/beside-backblaze": { get: { query: { path: string }; answer: BesideBackblaze } };
+  "/api/drives/browse": { get: { query: { drive: string; path?: string; snapshot?: number }; answer: DriveFolderThen } };
+  "/api/drives/check": { get: { query: { id: number }; answer: RestoredCheck }; post: { body: RestoredCheckRequest; answer: { id: number } } };
+  "/api/drives/differences": { get: { query: { drive: string; from: number; to?: number; path?: string }; answer: DriveDifferences } };
+  "/api/drives/lost": { get: { query: { drive: string; path?: string; snapshot?: number }; answer: LostWithDrive } };
+  "/api/drives/only-backed-up": { get: { query: { path: string; drive?: string }; answer: OnlyBackedUp } };
+  "/api/drives/pause": { post: { body: { drive: string; paused: boolean }; answer: DrivesState } };
+  "/api/drives/presence": { post: { body: { paths: string[] }; answer: Presence } };
+  "/api/drives/scan": { post: { body: { drives?: string[]; whole?: boolean }; answer: { work: DriveWork[] } } };
+  "/api/drives/setup": { post: { body: DrivesSetup; answer: DrivesState } };
+  "/api/drives/snapshots": { get: { query: { drive: string }; answer: DriveSnapshots } };
+  "/api/drives/stop": { post: { body: { id: number; computer?: string }; answer: { stopped: boolean } } };
+  "/api/drives/trust": { post: { body: { drive: string; snapshot: number }; answer: DrivesState } };
   "/api/encryption/change-password": { post: { body: ChangePasswordRequest; answer: EncryptionChange } };
   "/api/encryption/level": { post: { body: LevelRequest; answer: EncryptionLevelStart } };
   "/api/encryption/lock": { post: { answer: EncryptionChange } };
@@ -140,7 +162,8 @@ export interface Routes {
   "/api/engine/status": { get: { answer: EngineStatus } };
   "/api/excluded/drives": { get: { answer: ExcludedDrives } };
   "/api/excluded/include-cmds": { get: { query: { path?: string }; answer: IncludeCommands } };
-  "/api/excluded/list": { get: { query: { path?: string }; answer: ExcludedList } };
+  "/api/excluded/list": { get: { query: { path?: string; drive?: string }; answer: ExcludedList } };
+  "/api/excluded/why": { get: { query: { path: string; is_folder?: boolean; drive?: string }; answer: WhyNotBackedUp } };
   "/api/folder/contents": { get: { query: { repo: string; prefix?: string; source?: string | null; limit?: number }; answer: FolderContents } };
   "/api/folder/detail": { post: { body: FolderDetailRequest; answer: FolderDetail } };
   "/api/folder/policy": { get: { query: { repo: string; source?: string; prefix?: string }; answer: FolderPolicy } };
@@ -156,8 +179,23 @@ export interface Routes {
   "/api/help/install-update": { post: { answer: Ok } };
   "/api/help/skip-update": { post: { body: app__api__help__SkipRequest; answer: UpdateCheck } };
   "/api/help/usage-preview": { get: { answer: UsagePreview } };
+  "/api/helper/file": { post: object };
+  "/api/helper/hello": { post: object };
+  "/api/helper/join": { post: object };
+  "/api/helper/leave": { post: object };
+  "/api/helper/offer": { post: object };
+  "/api/helper/record": { post: object };
+  "/api/helper/record/file": { get: object };
+  "/api/helpers": { get: { answer: Helpers } };
+  "/api/helpers/code": { post: { answer: HelperCode } };
+  "/api/helpers/edit": { post: { body: { id: string; name?: string; host?: string }; answer: { computers: OtherComputer[] } } };
+  "/api/helpers/join": { post: { body: { address: string; code: string }; answer: HelperHere } };
+  "/api/helpers/leave": { post: { answer: HelperHere } };
+  "/api/helpers/remove": { post: { body: { id: string; lists?: boolean }; answer: { computers: OtherComputer[] } } };
   "/api/index/backups": { get: { answer: IndexBackups } };
   "/api/index/backups/copy": { post: { answer: Started } };
+  "/api/index/backups/look": { get: { query: { dir: string }; answer: CopyOfAll } };
+  "/api/index/backups/take-over": { post: { body: { dir: string }; answer: CopyTakenOver } };
   "/api/index/build": { post: { query: { repo: string; source?: string | null; full?: boolean }; answer: IndexStart } };
   "/api/index/build-all": { post: { answer: IndexAllStart } };
   "/api/index/freshness": { get: { answer: Freshness } };
@@ -292,9 +330,4 @@ export interface Routes {
   "/api/tree/holders": { post: { body: HoldersBody; answer: PathHolders } };
   "/api/validate": { get: { query: { repo: string; source?: string | null } } };
   "/api/write-mode": { get: { answer: WriteModes }; post: { body: ModeRequest; answer: WriteModes } };
-  "/debug/memory": { get: object };
-  "/health": { get: object };
-  "/login": { get: { query: { next?: string } } };
-  "/login/recover": { get: object };
-  "/shell/open": { get: { query: { code?: string; next?: string } } };
 }

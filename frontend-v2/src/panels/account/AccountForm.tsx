@@ -149,6 +149,7 @@ function AccountForm({ form, level: first, onClose }: { form: Form; level: Encry
           <>
             {reset && <Facts rows={[
               [t("startOver.files"), format.size(reset.bytes)], [t("startOver.reindexed"), reset.reindex.map(label).join(", ") || t("none")],
+              ...(reset.drives ? [[t("startOver.drives"), t("startOver.drivesLost", { count: reset.drives })] as const] : []),
               [t("startOver.lost"), reset.history_lost ? t("startOver.lostFiles", { count: reset.history_lost }) : t("none")], [t("startOver.repositories"), t("startOver.untouched")],
             ]} />}
             <Callout>{t("startOver.only")}</Callout>

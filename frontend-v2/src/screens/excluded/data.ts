@@ -17,13 +17,13 @@ export type DiskLookup = Drives["disk_lookup"];
 export type BackedUpAs = NonNullable<Drive["backed_up_as"]>;
 
 /** What the tab's address can say. No folder: the drives, and the places added in Settings. */
-export const EXCLUDED = { folder: "", show: "" };
+export const EXCLUDED = { folder: "", show: "", /** The drive of another computer the folder is on. */ drive: "", /** "setup": which drives have a list. */ page: "" };
 export const SHOWN = ["excluded", "backed", "all"] as const;
 export type Shown = (typeof SHOWN)[number];
 
-export const openLocation = (repo: string, folder: string): void => {
-  const { folder: _before, ...view } = viewNow(repo, "excluded");
-  openTab(repo, "excluded", { ...view, ...(folder && { folder }) });
+export const openLocation = (repo: string, folder: string, drive = ""): void => {
+  const { folder: _folder, drive: _drive, page: _page, ...view } = viewNow(repo, "excluded");
+  openTab(repo, "excluded", { ...view, ...(folder && { folder }), ...(folder && drive && { drive }) });
 };
 
 // While something is counted, the figures come in one by one. Asking again only reads what is there.
@@ -34,9 +34,9 @@ export const drivesQuery = (repo: string) => queryOptions({
   queryFn: ({ signal }) => api.get("/api/excluded/drives", { signal }),
   refetchInterval: ({ state: { data } }) => (data && (data.drives.some((d) => d.counting) || data.disk_lookup.scans.length) ? AGAIN : false),
 });
-export const listQuery = (repo: string, folder: string) => queryOptions({
-  queryKey: repoKey("excluded", repo, "list", folder),
-  queryFn: ({ signal }) => api.get("/api/excluded/list", { query: { path: folder }, signal }),
+export const listQuery = (repo: string, folder: string, drive: string) => queryOptions({
+  queryKey: repoKey("excluded", repo, "list", folder, drive),
+  queryFn: ({ signal }) => api.get("/api/excluded/list", { query: { path: folder, ...(drive && { drive }) }, signal }),
   placeholderData: keepPreviousData,
   refetchInterval: ({ state: { data } }) => (data && (data.counting || data.scans.length) ? AGAIN : false),
 });
@@ -60,10 +60,10 @@ function rootOf(drives: readonly Drive[], folder: string): Drive | undefined {
   return drives.filter(inside).toSorted((a, b) => withoutEnd(b.path).length - withoutEnd(a.path).length)[0];
 }
 
-/** From the drive or place down to a folder. */
-export function crumbsOf(drives: readonly Drive[], folder: string): { id: string; label: string }[] {
+/** From the drive or place down to a folder. `drive`: the one of another computer it is on. */
+export function crumbsOf(drives: readonly Drive[], folder: string, drive: string): { id: string; label: string }[] {
   if (!folder) return [];
-  const root = rootOf(drives, folder);
+  const root = rootOf(drives.filter((d) => (drive ? d.drive === drive : !d.computer)), folder);
   const steps = trail(withoutEnd(folder), root?.path ?? "").map((path) => ({ id: whole(path), label: nameOf(path) || path }));
-  return root ? [{ id: root.path, label: withoutEnd(root.path) }, ...steps] : steps;
+  return root ? [{ id: root.path, label: [...(root.computer ? [root.computer.name] : []), withoutEnd(root.path)].join(" ") }, ...steps] : steps;
 }

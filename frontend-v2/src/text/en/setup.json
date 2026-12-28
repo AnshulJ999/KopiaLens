@@ -52,6 +52,8 @@
     "protect": "Protect KopiaLens",
     "index": "Choose when the index updates",
     "summary": "Check the summary and start",
+    "copy": "Did you use KopiaLens before, with a copy of its data in another folder?",
+    "copyGo": "Go on from the copy",
     "go": "Start setup"
   },
   "skip": {

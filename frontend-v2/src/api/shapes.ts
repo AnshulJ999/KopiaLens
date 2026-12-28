@@ -1135,6 +1135,7 @@ export interface EncryptionResetPreview {
   backblaze: boolean;
   bytes: number;
   history_lost: number;
+  drives: number;
   aside_dir: string;
 }
 
@@ -1150,6 +1151,8 @@ export interface EncryptionStatus {
   repos: RepoEncryption[];
   backblaze: BackblazeEncryption;
   files_pending: number;
+  /** Lists of drives that still have to be written anew. */
+  drives_pending: number;
   set_aside: SetAsideFolder[];
 }
 
@@ -1221,18 +1224,28 @@ export interface ExcludedDrive {
   /** A folder or network place added in Settings, not a drive. */
   place: boolean;
   backed_up_as: BackedUpAs | null;
+  /** The id of its list. */
+  drive?: string;
+  /** Another computer it belongs to, and whether that is connected now. */
+  computer?: { id: string; name: string; host: string };
+  here?: boolean;
+  states?: Partial<Record<FileState, FilesAndBytes>>;
+  without?: NotCompared[];
 }
 
 export interface ExcludedDrives {
   drives: ExcludedDrive[];
   everything_ok: boolean;
+  /** Somebody has set up the lists of the drives. */
+  has_lists: boolean;
+  without: NotCompared[];
   disk_lookup: DiskLookup;
 }
 
 export interface ExcludedEntry {
   name: string;
   is_dir: boolean;
-  status: "backed" | "partial" | "excluded" | "new" | "empty" | "counting" | "not_counted" | "other_disk";
+  status: "backed" | "partial" | "excluded" | "new" | "changed" | "missed" | "repository" | "empty" | "counting" | "not_counted" | "other_disk" | "unreadable" | "in_cloud";
   disk_bytes: number;
   backed_bytes: number;
   excluded_bytes: number;
@@ -1249,6 +1262,12 @@ export interface ExcludedEntry {
   mtime: string | null;
   /** Folders only. */
   counted_at?: number | null;
+  /** On a drive with a list: files and bytes by what they are to the backups, only the states there are. */
+  states?: Partial<Record<FileState, FilesAndBytes>>;
+  /** Files only: what it is, the rule that leaves it out, or the limit of the policy that does. */
+  state?: FileState;
+  rule?: string | null;
+  limit?: "too_large" | "cache" | null;
 }
 
 export interface ExcludedList {
@@ -1265,6 +1284,13 @@ export interface ExcludedList {
   not_indexed: boolean;
   backed_up_as: BackedUpAs | null;
   scans: DiskScan[];
+  /** On a drive with a list: the drive, its computer when that is another one, and what there is by state. */
+  drive?: string;
+  computer?: string | null;
+  states?: Partial<Record<FileState, FilesAndBytes>>;
+  without?: NotCompared[];
+  /** The folder isn't on the drive any more. */
+  gone?: boolean;
 }
 
 export interface ExclusionCover {
@@ -1894,6 +1920,10 @@ export interface IndexBackups {
   dir: string;
   copying: boolean;
   repos: RepoIndexBackups[];
+  drives: { drive: string; path: string | null; copy: Record<string, unknown> | null }[];
+  config: Record<string, unknown> | null;
+  /** Connections that came with a copy and couldn't be made again yet. */
+  waiting: { repo: string; error: string | null }[];
 }
 
 export interface IndexCounts {
@@ -2561,7 +2591,7 @@ export interface LogRecord {
 
 export interface LostFile {
   path: string;
-  what: "keystore" | "index" | "backblaze" | "cache" | "history";
+  what: "keystore" | "index" | "backblaze" | "cache" | "history" | "drives";
   bytes: number;
 }
 
@@ -4990,4 +5020,331 @@ export interface app__api__tokens__CreateRequest {
   mode?: string;
   days?: number;
   password?: string | null;
+}
+
+/** Files and bytes. */
+export type FilesAndBytes = [files: number, bytes: number];
+
+/** What a file is to the backups; a folder is told by those of its files. */
+export type FileState = "backed" | "changed" | "new" | "left_out" | "missed" | "nowhere" | "repository";
+
+/** A repository that isn't compared, and why: it has no index yet, or its index or rules can't be read. */
+export interface NotCompared {
+  repo: string;
+  name: string | null;
+  part: "index" | "rules";
+  why: string | null;
+}
+
+export type FolderSetting = "full" | "latest" | "skip";
+export type LatestGroup = "temp" | "caches" | "dev" | "system";
+
+export interface KeptDriveSnapshots {
+  daily: number;
+  weekly: number;
+  monthly: number;
+  yearly: number;
+}
+
+export interface DriveOptions {
+  /** 0: only when somebody starts one. */
+  every_hours: number;
+  keep: KeptDriveSnapshots;
+  /** Groups of folders that keep only their newest files. */
+  groups: LatestGroup[];
+  /** Fingerprints that backups have of files are taken over. */
+  prints: boolean;
+  /** Every file is read for a fingerprint of its own. */
+  read_files: boolean;
+  everything: boolean;
+}
+
+export interface DriveList {
+  /** What Everything knows stands in for it until the drive itself was read. */
+  for_now: boolean;
+  at: number | null;
+  /** When it was brought up to date last. */
+  fresh: number;
+  files: number;
+  folders: number;
+  bytes: number;
+  unreadable: number;
+  way: DriveSnapshot["way"] | null;
+  snapshots: number;
+  first: number | null;
+  record_bytes: number;
+  /** The newest snapshot, when the drive held so much less than before that something may be wrong. */
+  doubted: number | null;
+}
+
+export interface ListedDrive {
+  id: string;
+  path: string;
+  on: boolean;
+  /** Not chosen yet, though the others are. */
+  is_new: boolean;
+  folders: { path: string; keep: FolderSetting }[];
+  /** Reading its files for fingerprints is put off. */
+  paused: boolean;
+  list: DriveList | null;
+  kind: "ssd" | "hdd" | "network" | "unknown" | null;
+  used: number | null;
+  total: number | null;
+  here: boolean;
+  place: boolean | null;
+  /** KopiaLens's own data lies on it. */
+  holds_data: boolean | null;
+  error: string | null;
+  tried: number | null;
+  read: { at: number; files: number | null; bytes: number | null; failed: number | null; error: string | null; stopped: boolean } | null;
+  taken: { at: number; files: number | null; of_files: number | null; error: string | null } | null;
+  next: number | null;
+}
+
+export interface DriveWork {
+  id: number;
+  drive: string;
+  what: "list" | "take" | "read" | "check";
+  state: "waiting" | "running" | "done" | "failed" | "stopped";
+  seconds: number;
+  files?: number;
+  folders?: number;
+  bytes?: number;
+  /** Files of the list before, as a measure of how far it is. */
+  before?: number;
+  of_files?: number;
+  of_bytes?: number;
+}
+
+/** Another computer that sends the lists of its drives. */
+export interface OtherComputer {
+  id: string;
+  name: string;
+  /** Its name in the backups. */
+  host: string;
+  here: boolean;
+  joined: boolean;
+  heard: number | null;
+  system: "windows" | "macos" | "linux" | null;
+  version: string | null;
+  /** Its version doesn't fit this one. */
+  is_old: boolean;
+  drives: ListedDrive[];
+  work: DriveWork[];
+}
+
+export interface DrivesState {
+  set_up: boolean;
+  available: boolean;
+  locked: boolean;
+  options: DriveOptions;
+  defaults: DriveOptions;
+  drives: ListedDrive[];
+  computers: OtherComputer[];
+  work: DriveWork[];
+  now: number;
+  /** The second copy of KopiaLens's own data. */
+  copy: {
+    dir: string;
+    /** A folder on another disk. `null`: there is none. */
+    suggested: string | null;
+    /** It lies on the disk it is to stand in for. */
+    same_disk: boolean;
+    /** What is in it can't be read without the password. */
+    locked: boolean;
+  };
+  has_everything: boolean;
+}
+
+/** What isn't said stays as it is. */
+export interface DrivesSetup {
+  every_hours?: number;
+  keep?: KeptDriveSnapshots;
+  groups?: LatestGroup[];
+  prints?: boolean;
+  read_files?: boolean;
+  everything?: boolean;
+  drives?: { id: string; on: boolean; folders?: { path: string; keep: FolderSetting }[] }[];
+}
+
+export interface DriveSnapshot {
+  number: number;
+  at: number;
+  way: "everything" | "file_table" | "folders" | "journal" | "sent";
+  files: number;
+  folders: number;
+  bytes: number;
+  unreadable: number;
+  is_doubted: boolean;
+}
+
+export interface DriveSnapshots {
+  drive: string;
+  path: string;
+  /** The newest first. */
+  snapshots: DriveSnapshot[];
+}
+
+export interface DriveFolderThen {
+  drive: string;
+  path: string;
+  /** 0: the newest list. */
+  snapshot: number;
+  files: number;
+  bytes: number;
+  count: number;
+  /** Not for folders that keep only their newest files: of those the sum is known. */
+  names_kept: boolean;
+  items: { name: string; is_dir: boolean; files: number; bytes: number; changed: number; names_kept: boolean; state: number }[];
+}
+
+export interface DriveChanges {
+  came: FilesAndBytes;
+  went: FilesAndBytes;
+  changed: FilesAndBytes;
+}
+
+export interface DriveDifferences {
+  drive: string;
+  path: string;
+  from: number;
+  to: number;
+  count: number;
+  sum: DriveChanges;
+  items: { name: string; is_dir: boolean; sum: DriveChanges; before?: { bytes: number; changed: number } | null; after?: { bytes: number; changed: number } | null }[];
+}
+
+export interface LostWithDrive {
+  drive: string;
+  path: string;
+  snapshot: number;
+  count: number;
+  sums: LostSums;
+  items: { name: string; is_dir: boolean; changed?: number; sums: LostSums }[];
+  without: NotCompared[];
+}
+
+export interface LostSums {
+  all: FilesAndBytes;
+  kopia: FilesAndBytes;
+  /** Only there. */
+  backblaze: FilesAndBytes;
+  nowhere: FilesAndBytes;
+}
+
+export interface OnlyBackedUp {
+  path: string;
+  at: number;
+  repos: { repo: string; files: number; bytes: number; count: number; items: { name: string; is_dir: boolean; files: number; bytes: number }[] }[];
+  without: NotCompared[];
+}
+
+export interface BackblazeSums {
+  backed_up: FilesAndBytes;
+  left_out: FilesAndBytes;
+  not_there: FilesAndBytes;
+}
+
+export interface BesideBackblaze {
+  path: string;
+  at: number;
+  count: number;
+  sums: BackblazeSums;
+  items: { name: string; is_dir: boolean; changed?: number; sums: BackblazeSums }[];
+}
+
+/** `null`: no list covers it. */
+export interface Presence {
+  paths: ({ there: boolean; is_dir?: boolean; bytes?: number; changed?: number; at: number } | null)[];
+}
+
+export interface RestoredCheckRequest {
+  path: string;
+  restored: string;
+  drive?: string;
+  snapshot?: number | null;
+}
+
+interface SomeFiles {
+  files: number;
+  some: string[];
+}
+
+export interface RestoredCheck extends DriveWork {
+  result: {
+    error?: string;
+    stopped?: boolean;
+    same?: number;
+    different?: SomeFiles;
+    missing?: SomeFiles;
+    /** As large as before, but without a fingerprint to compare with. */
+    unproven?: SomeFiles;
+    unreadable?: SomeFiles;
+    extra?: number;
+    /** Files in folders that keep only their newest names. */
+    not_kept?: number;
+  } | null;
+}
+
+/** Why something isn't backed up. Without any source it is in no backup at all. */
+export interface WhyNotBackedUp {
+  path: string;
+  repos: {
+    repo: string;
+    name: string | null;
+    sources: { source: string; why: { rule: string; kind: string; owner: string; anchor: string; name: string | null; path: string | null; via?: string } | null }[];
+  }[];
+  without: NotCompared[];
+}
+
+/** This computer as the helper of another KopiaLens. */
+export interface HelperHere {
+  joined: boolean;
+  address?: string;
+  /** What this computer is called there. */
+  name?: string;
+  since?: number;
+  running?: boolean;
+  /** When the two last spoke, and what went wrong if they couldn't. */
+  at?: number | null;
+  error?: string | null;
+}
+
+export interface Helpers {
+  computers: OtherComputer[];
+  /** A code that is still good. */
+  code: { until: number } | null;
+  this: HelperHere;
+}
+
+export interface HelperCode {
+  code: string;
+  until: number;
+  /** Other computers can open this KopiaLens at all. */
+  reachable: boolean;
+  https: boolean;
+}
+
+export interface CopyOfAll {
+  at: number | null;
+  computer: string | null;
+  app_version: string | null;
+  repos: { id: string; name: string | null; has_index: boolean }[];
+  drives: number;
+  has_keys: boolean;
+  has_account: boolean;
+  /** How the repositories are reached, with their passwords. */
+  has_connections: boolean;
+  is_ours: boolean;
+  /** Only a new install may. */
+  may_take_over: boolean;
+}
+
+export interface CopyTakenOver {
+  indexes: number;
+  drives: number;
+  restored: string[];
+  /** The repositories are connected again as soon as the copy is unlocked. */
+  has_connections: boolean;
+  restart_needed: boolean;
 }

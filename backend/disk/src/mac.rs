@@ -212,6 +212,18 @@ pub(crate) fn volume_of(top: &Path) -> Option<String> {
     (ok == 0 && room[1..] != [0; 4]).then_some(number)
 }
 
+/// The disk a folder lies on, as "disk3" for "/dev/disk3s5". Volumes that share their room share it.
+pub(crate) fn disk_of(top: &Path) -> Option<String> {
+    let path = std::ffi::CString::new(of_user(top).as_os_str().as_bytes()).ok()?;
+    let mut about = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: the path ends with a zero, and the answer is as large as the room for it.
+    let about = unsafe { (libc::statfs(path.as_ptr(), about.as_mut_ptr()) == 0).then(|| about.assume_init())? };
+    // SAFETY: the system ends the name with a zero.
+    let from = unsafe { CStr::from_ptr(about.f_mntfromname.as_ptr()) }.to_str().ok()?;
+    let digits: String = from.strip_prefix("/dev/disk")?.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then(|| format!("disk{digits}"))
+}
+
 /// Reads and writes of this thread stand back behind those of other programs.
 pub(crate) fn stand_back() {
     const DISK: i32 = 0;

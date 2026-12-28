@@ -53,6 +53,7 @@
   "onLocked": "On · locked",
   "pending": "Not yet rewritten at this level: {{what}}.",
   "otherFiles": "settings and history files",
+  "driveLists": "lists of your drives",
   "levels": {
     "off": {
       "name": "Off",
@@ -208,6 +209,9 @@
     "only": "Only if both the password and the recovery key are lost. Encryption is turned off and the index is rebuilt from kopia.",
     "files": "Encrypted files",
     "reindexed": "Re-indexed",
+    "drives": "Lists of drives",
+    "drivesLost_one": "{{count}} with its snapshots, made anew at the next scan",
+    "drivesLost_other": "{{count}} with their snapshots, made anew at the next scan",
     "lost": "History lost",
     "lostFiles_one": "1 encrypted history file",
     "lostFiles_other": "{{count}} encrypted history files",

@@ -69,6 +69,27 @@
     "counts_as_backup": "counts as a backup",
     "kind": "kind"
   },
+  "takeOver": {
+    "title": "Go on from a copy",
+    "lead": "Choose the folder another KopiaLens keeps its copy in. Nothing changes before you confirm.",
+    "folder": "Folder with the copy",
+    "browse": "Browse…",
+    "look": "Look inside",
+    "go": "Go on from this copy",
+    "busy": "Copying…",
+    "from": "Made by",
+    "made": "Last updated",
+    "repos": "Repositories",
+    "drives": "Lists of drives",
+    "notNew": "This KopiaLens already has an index or drive lists of its own. Only a new one can go on from a copy.",
+    "needsKey": "The copy is encrypted. After a restart, KopiaLens asks for the password or recovery key it was made with. Settings and accounts of this KopiaLens are replaced.",
+    "replaces": "Settings and accounts of this KopiaLens are replaced.",
+    "done": "The copy is in place",
+    "next": "Restart KopiaLens to go on with it.",
+    "nextKey": "Restart KopiaLens to go on with it. Then enter the password or recovery key the copy was made with.",
+    "connects": "Your repositories connect again by themselves after that.",
+    "connectYourself": "Repository passwords aren't in this copy. Open each repository under Settings > Repositories and connect it again."
+  },
   "copies": {
     "title": "Backups of these settings",
     "note": "Your settings, repository list, sign-in accounts and encryption key files. Copies are made before changes, weekly and before upgrades. Your kopia backups aren't touched.",

@@ -90,7 +90,7 @@ export function Encryption() {
   if (!e) return <Loading />;
   const on = isEncrypted(e);
   const level = (on ? e.level : "off") as EncryptionLevel;
-  const pending = on ? [...e.pending.map(label), ...(e.files_pending ? [t("otherFiles")] : [])] : [];
+  const pending = on ? [...e.pending.map(label), ...(e.files_pending ? [t("otherFiles")] : []), ...(e.drives_pending ? [t("driveLists")] : [])] : [];
   const aside = e.set_aside ?? [];
   const state = e.remember_state;
   const turnOn = () => showAccountForm(e.configured ? "level" : "encrypt");

@@ -125,13 +125,15 @@ mod tries {
         Ok((list, seen.folders.load(Ordering::Relaxed)))
     }
 
-    /// Every file and folder of a list as text.
+    /// Every file and folder of a list as text. That a file has several names is left out: where the system tells only of the
+    /// folder a new name was made in, the first name's row learns of it at the next whole look.
     fn lines(list: &List) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for folder in 0..list.folders.parent.len() as u32 {
             let way = list.way(folder).join("\\");
             for f in list.files_in(folder) {
-                let about = format!("{} bytes, changed {}, made {}, attributes {:x}", list.size.get(f), list.changed.get(f), list.created.get(f), list.attributes.get(f));
+                let attributes = list.attributes.get(f) & !kopialens_disk::read::SEVERAL_NAMES;
+                let about = format!("{} bytes, changed {}, made {}, attributes {attributes:x}", list.size.get(f), list.changed.get(f), list.created.get(f));
                 out.insert(format!("{way}\\{}", list.names.get(list.name[f])), about);
             }
             let i = folder as usize;
@@ -190,7 +192,11 @@ mod tries {
         let mut mark = changes::now(&journal)?;
         let mut list = scan(&inside, 8)?.0;
         let (mut dice, mut kinds, mut bad, mut read) = (Dice(0x9E37_79B9_7F4A_7C15), BTreeMap::<&str, usize>::new(), 0, 0);
+        let began = Instant::now();
         for round in 0..rounds {
+            if round % 10 == 0 {
+                println!("round {round} after {:.1} s", began.elapsed().as_secs_f64());
+            }
             for step in 0..1 + dice.below(25) {
                 let (folders, files) = all_below(&inside)?;
                 let folder = folders[dice.below(folders.len())].clone();

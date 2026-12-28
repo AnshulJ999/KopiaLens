@@ -739,6 +739,22 @@ pub fn shown(app: &App, choice: &Choice, id: &str, path: &str, about: &Value) ->
     out
 }
 
+/// Where the copy of KopiaLens's data goes, and a place for it on another disk. That is the drive with the most room: this
+/// disk's own failure is what the copy is for.
+fn copy_of(app: &App, there: &[Found]) -> Value {
+    /// Less room than this isn't worth suggesting.
+    const ROOM: u64 = 2 << 30;
+    let dir = app.own.settings.text("index_backup_dir");
+    let ours = volume::disk_of(&app.own.data);
+    let disk = |path: &str| volume::disk_of(Path::new(path));
+    let is_other = |f: &&Found| f.place.is_none() && f.kind != "network" && f.total.saturating_sub(f.used) >= ROOM && disk(&f.path).is_some_and(|d| Some(&d) != ours.as_ref());
+    let best = there.iter().filter(is_other).max_by_key(|f| f.total - f.used).filter(|_| ours.is_some());
+    let suggested = best.map(|f| Path::new(&f.path).join("KopiaLens copy"));
+    // The folder may not exist yet, but what it lies in does
+    let of_dir = Path::new(&dir).ancestors().filter(|a| a.is_dir()).find_map(volume::disk_of);
+    json!({"dir": dir, "suggested": suggested, "same_disk": !dir.is_empty() && of_dir.is_some() && of_dir == ours, "locked": app.own.vault.covers_index()})
+}
+
 /// All that is known of the drives: those that are there, those that have a list but are away, and those of other computers.
 pub fn state(app: &App) -> Value {
     let (choice, results) = (choice(app), results(app));
@@ -759,7 +775,7 @@ pub fn state(app: &App) -> Value {
     drives.extend(choice.drives.iter().filter(is_away).map(|d| one(&d.id, &d.path, None)));
     json!({
         "set_up": choice.set_up.is_some(), "available": !app.is_demo, "locked": is_shut, "options": choice.options(), "defaults": Choice::default().options(), "drives": drives,
-        "computers": computers::shown(app, &choice), "work": at_work(app), "now": now(),
+        "computers": computers::shown(app, &choice), "work": at_work(app), "now": now(), "copy": copy_of(app, &there), "has_everything": everything::asker(app).is_some(),
     })
 }
 

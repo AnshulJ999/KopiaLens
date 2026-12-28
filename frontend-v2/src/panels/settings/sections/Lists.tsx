@@ -2,26 +2,31 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from "react-i18next";
 import { hoursOf, pauseChoices } from "@/actions/backups";
 import { useOpenPlace } from "@/address/place";
+import { openTab } from "@/address/view";
 import { api } from "@/api/client";
 import { appUrl } from "@/boot";
 import { appQuery, repoKind } from "@/data/app";
+import { allDrives, drivesStateQuery } from "@/data/drives";
 import { helpQuery } from "@/data/help";
 import { hostQuery } from "@/data/host";
 import { indexStatusQuery, startAllIndexes } from "@/data/indexStatus";
 import { addBackblaze, foundBackblazeQuery } from "@/data/repoAdmin";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
+import { JoinRow } from "@/panels/excluded/Join";
 import { useUpdateCheck } from "@/panels/help/Update";
 import { say } from "@/text/text";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
+import { useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Note } from "@/ui/parts";
 import { DayTime, Pick, SetButton } from "../controls";
 import { aboutQuery, autostartQuery, copyIndexNow, diskLookupQuery, indexCopiesQuery, pauseIndexing, pauseQuery, resumeIndexing, setAutostart, usagePreviewQuery } from "../data";
 import { fieldOf, type Key } from "../fields";
 import { useNames } from "../names";
 import { Between, Group, Row, Setting } from "../Row";
+import { showTakeOver } from "../TakeOver";
 import { saveSetting, useSaved, useValue } from "../values";
 import { DiskPlaces } from "./DiskPlaces";
 import { NeedsKopia } from "./NeedsKopia";
@@ -108,6 +113,9 @@ function FullRebuild() {
   return <SetButton disabled={!works || !!status?.building || start.isPending} title={works ? t("rebuild.tip", { repo: label(repo) }) : t("rebuild.pick")} onClick={() => start.mutate()}>{t("rebuild.button")}</SetButton>;
 }
 
+/** How the last copy of one thing went. */
+interface Copied { ok?: boolean; at?: number; bytes?: number; error?: string; connections?: number | null; without_password?: number }
+
 function IndexCopies() {
   const { t } = useTranslation("settings");
   const label = useRepoLabel();
@@ -117,15 +125,44 @@ function IndexCopies() {
   const busy = copy.isPending || !!data?.copying;
   const older = (data?.repos ?? []).reduce((sum, r) => sum + r.versions.reduce((n, v) => n + (v.bytes ?? 0), 0), 0);
   const { noteOf } = useNames();
+  const config = data?.config as Copied | null | undefined;
+  const parts = !folder || !data ? [] : [
+    { id: "config", name: t("copies.config"), copied: config },
+    ...data.repos.map(({ repo, copy: c }) => ({ id: `repo${repo}`, name: label(repo), copied: c as Copied | null })),
+    ...data.drives.map(({ drive, path, copy: c }) => ({ id: drive, name: t("copies.drive", { drive: path ?? drive }), copied: c as Copied | null })),
+  ];
+  const passwords = !folder || !config?.ok ? "" : config.connections === null || config.connections === undefined ? t("copies.noPasswords") : config.without_password ? t("copies.unknownPasswords", { count: config.without_password }) : "";
   return (
     <>
       <Row name="index_keep_versions" note={[noteOf("index_keep_versions"), older ? t("copies.older", { size: format.size(older) }) : ""].join(" ")} />
-      <Row name="index_backup_dir" below={data?.repos.flatMap(({ repo, copy }) => { const c = copy as { ok?: boolean; at?: number; bytes?: number; error?: string } | null; return c ? [
-        <Note key={repo} className={cn("mt-0.5", !c.ok && "text-warn")}>{c.ok ? t(c.bytes ? "copies.doneSize" : "copies.done", { repo: label(repo), when: format.moment(c.at ?? 0), size: format.size(c.bytes ?? 0) }) : t("copies.couldnt", { repo: label(repo), reason: c.error ?? "" })}</Note>,
-      ] : []; })}>
+      <Row name="index_backup_dir" below={(
+        <>
+          {parts.flatMap(({ id, name, copied: c }) => (c ? [
+            <Note key={id} className={cn("mt-0.5", !c.ok && "text-warn")}>{c.ok ? t(c.bytes ? "copies.doneSize" : "copies.done", { repo: name, when: format.moment(c.at ?? 0), size: format.size(c.bytes ?? 0) }) : t("copies.couldnt", { repo: name, reason: c.error ?? "" })}</Note>,
+          ] : []))}
+          {passwords && <Note className="mt-0.5">{passwords}</Note>}
+          {data?.waiting.map(({ repo, error }) => <Note key={repo} className="mt-0.5 text-warn">{error ? t("copies.notConnected", { repo: label(repo), reason: error }) : t("copies.connecting", { repo: label(repo) })}</Note>)}
+        </>
+      )}>
         <span className="flex flex-wrap items-center gap-2"><Setting name="index_backup_dir" className="w-64" placeholder={t("empty.index_backup_dir")} /><SetButton disabled={!folder || busy} onClick={() => copy.mutate()}>{t(busy ? "copies.copying" : "copies.now")}</SetButton></span>
       </Row>
+      <Row name="take_over"><SetButton data-testid="take-over" onClick={showTakeOver}>{t("copies.takeOver")}</SetButton></Row>
     </>
+  );
+}
+
+/** The way to the page that sets up the lists of the drives, and what was chosen there. */
+function DriveLists() {
+  const { t } = useTranslation(["settings", "drives"]);
+  const { repo: opened } = useOpenPlace();
+  const { data: repo } = useQuery({ ...appQuery, select: (s) => { const all = s.repos.filter((r) => repoKind(r) === "kopia"); return (all.find((r) => r.id === opened) ?? all[0])?.id; } });
+  const { data: state } = useQuery(drivesStateQuery);
+  const close = useClosePanel();
+  const on = state?.set_up ? allDrives(state).filter((d) => d.on).length : 0;
+  return (
+    <Row name="drive_lists" below={on > 0 && <Note className="mt-1 text-ok">{t("drives:sum.on", { count: on })}</Note>}>
+      <SetButton disabled={!repo || !state?.available} title={repo ? undefined : t("settings:rebuild.pick")} data-testid="open-drives" onClick={() => { close(); if (repo) openTab(repo, "excluded", { page: "setup" }); }}>{t(state?.set_up ? "settings:disk.change" : "settings:disk.setUp")}</SetButton>
+    </Row>
   );
 }
 
@@ -183,6 +220,9 @@ export function DiskScan() {
   return (
     <>
       <Intro>{t("intro.diskscan")}</Intro>
+      <DriveLists />
+      <JoinRow />
+      <Group>{t("groups.withoutList")}</Group>
       <Row name="disk_lookup" note={about.map((line) => <span key={line} className="block">{line}</span>)} below={(
         <>
           {using && <Note className={cn("mt-1", lookup?.available ? "text-ok" : "text-warn")}>{using}</Note>}

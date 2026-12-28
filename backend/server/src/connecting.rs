@@ -920,6 +920,64 @@ fn reconnect(app: &App, actor: &str, id: &str, password: &str, keys: &Map<String
     Ok(json!({"ok": true, "status": probe(app, None, Some(id))?}))
 }
 
+/// Makes a connection anew from the content of one that was lost with another disk, in KopiaLens's own folder, so that the
+/// repository keeps its number and its index. One that is there already stays.
+pub fn put_back(app: &App, id: &str, content: &Value, password: &str) -> Result<(), String> {
+    let said = |e: Failed| match e {
+        Failed::Said(text) => text,
+        _ => NOT_OPENED.into(),
+    };
+    let repo = needed(app, id).map_err(said)?;
+    let there = read_connection(&coexist::connection_file(&repo));
+    if storage_key(&there).is_some_and(|k| Some(k) == storage_key(content)) {
+        return Ok(());
+    }
+    let file = new_file(app, id, "data", "").map_err(said)?;
+    let text = |e: std::io::Error| e.to_string();
+    fs::create_dir_all(own_folder(app)).map_err(text)?;
+    let given = PathBuf::from(format!("{}.reconnect.json", file.display()));
+    let args = match content["apiServer"]["url"].as_str().filter(|u| !u.is_empty()) {
+        Some(url) => {
+            let mut args = words(&["repository", "connect", "server", "--url", url, "--no-check-for-updates"]);
+            if let Some(print) = content["apiServer"]["serverCertFingerprint"].as_str().filter(|p| !p.is_empty()) {
+                args.extend(words(&["--server-cert-fingerprint", print]));
+            }
+            for (flag, name) in [("--override-username", "username"), ("--override-hostname", "hostname")] {
+                if let Some(value) = content[name].as_str().filter(|v| !v.is_empty()) {
+                    args.extend(words(&[flag, value]));
+                }
+            }
+            args
+        }
+        None => {
+            files::save(&given, json!({"storage": content["storage"]}).to_string().as_bytes()).map_err(text)?;
+            words(&["repository", "connect", "from-config", "--file", &given.display().to_string(), "--no-check-for-updates"])
+        }
+    };
+    let done = tell(app, Some(&file), &args, Some(password), &[], None, OPEN);
+    let _ = fs::remove_file(&given);
+    app.own
+        .audit
+        .write("KopiaLens", Entry { event: "executed", action: "repo-reconnect", repo: Some(id), summary: json!({"ok": done.is_ok(), "from": "copy"}), ..Entry::default() });
+    if !done.is_ok() {
+        remove_files(&file);
+        return Err(Some(last_words(&done.err)).filter(|r| !r.is_empty()).unwrap_or_else(|| NOT_OPENED.into()));
+    }
+    let status = status_of(app, Some(&file));
+    let unique = status.as_ref().and_then(|s| s["uniqueIDHex"].as_str()).unwrap_or_default();
+    if repo.record["unique_id"].as_str().is_some_and(|known| !known.is_empty() && !unique.is_empty() && known != unique) {
+        disconnect(app, &file);
+        remove_files(&file);
+        return Err("That storage now holds a different repository.".into());
+    }
+    coexist::carry_over(content, &file);
+    app.repos.set(id, vec![("config_file", json!(file))])?;
+    capture(app, id, status);
+    app.forget_listing(id);
+    tracing::info!("repository {id}: its connection was made again from the copy");
+    Ok(())
+}
+
 /// What moving a connection file into KopiaLens's folder would do, and who else uses it.
 fn move_preview(app: &App, id: &str) -> Done<Value> {
     let repo = needed(app, id).ok().filter(|r| r.kind == "kopia" && !r.demo).ok_or("This repository has no kopia connection file.")?;
