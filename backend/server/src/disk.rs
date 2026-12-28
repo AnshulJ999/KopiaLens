@@ -584,7 +584,10 @@ fn status_now(app: &App, is_new: bool) -> Value {
             };
             let out =
                 json!({"mode": mode, "provider": provider, "available": provider.is_some(), "everything": theirs, "scanner": {"found": true}, "note": note, "scan_budget": limit});
-            *held(&app.disk.state) = Some((Instant::now(), choice, out.clone()));
+            // While it helps with a first list, it is only taken for running
+            if !everything::is_helping() {
+                *held(&app.disk.state) = Some((Instant::now(), choice, out.clone()));
+            }
             out
         },
         |(.., kept)| kept,

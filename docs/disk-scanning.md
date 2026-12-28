@@ -26,7 +26,7 @@ The choice closest to a folder counts. When you change a folder to **Latest only
 
 KopiaLens lists the drives once a day by default. You can choose every 1, 6 or 12 hours, every 3 days, every week, or only when you start it. After the first time, it reads only the folders that changed, on Windows and macOS. Linux doesn't keep such a record, so the drive is read again each time.
 
-Each scan makes a snapshot, and older ones are thinned out: 7 daily, 4 weekly, 12 monthly and 3 yearly by default. An unchanged file is stored once, however many snapshots hold it. If a drive suddenly holds much less than before, KopiaLens tells you and keeps the earlier snapshots until you confirm it.
+Each scan makes a snapshot, and older ones are thinned out: 48 hourly, 7 daily, 4 weekly, 12 monthly and 3 yearly by default. The hourly ones reach back 48 hours, so they only matter if you scan more than once a day. An unchanged file is stored once, however many snapshots hold it. If a drive suddenly holds much less than before, KopiaLens tells you and keeps the earlier snapshots until you confirm it.
 
 ### Folders that change all the time
 

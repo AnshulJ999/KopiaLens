@@ -2,7 +2,7 @@
 //! drives and what else somebody had it index. When it says nothing, nothing is made up.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,29 @@ const UTF8: [&str; 2] = ["-cp", "65001"];
 static LATE: Mutex<Option<Instant>> = Mutex::new(None);
 /// `es` is too old to know the switch.
 static LACKS_UTF8: AtomicBool = AtomicBool::new(false);
+
+/// How many drives wait for a first list from it.
+static HELPING: AtomicUsize = AtomicUsize::new(0);
+
+/// Lives as long as a drive waits for a first list from Everything, which answers nobody else meanwhile.
+pub struct Helping(());
+
+impl Helping {
+    pub fn begin() -> Helping {
+        HELPING.fetch_add(1, Ordering::AcqRel);
+        Helping(())
+    }
+}
+
+impl Drop for Helping {
+    fn drop(&mut self) {
+        HELPING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+pub fn is_helping() -> bool {
+    HELPING.load(Ordering::Acquire) > 0
+}
 
 fn is_busy() -> bool {
     LATE.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|at| at.elapsed() < BUSY)
@@ -108,7 +131,7 @@ pub fn state(app: &App) -> Value {
     }
     let program = program(app);
     let is_found = Path::new(&program).is_file();
-    let is_running = is_found && !ask_within(app, &["-n", "1", "-name", "*"], SHORT).trim().is_empty();
+    let is_running = is_found && (is_helping() || !ask_within(app, &["-n", "1", "-name", "*"], SHORT).trim().is_empty());
     json!({"supported": true, "installed": is_running || is_installed(), "running": is_running, "es_path": program, "es_found": is_found})
 }
 

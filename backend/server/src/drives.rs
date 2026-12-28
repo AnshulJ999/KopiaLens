@@ -22,6 +22,7 @@ use kopialens_index::source::separator_of;
 use kopialens_index::table::Key;
 use kopialens_index::text::lower;
 use kopialens_state::now;
+use kopialens_state::vault::Level;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -164,12 +165,31 @@ pub struct Drives {
     noting: Mutex<()>,
     busy: (Mutex<Vec<(String, What)>>, Condvar),
     ids: AtomicU64,
+    /// Records that went away, counted.
+    losses: AtomicU64,
+    /// For a helper: how many of them had gone when the other side was last asked which records it has.
+    asked: Mutex<Option<u64>>,
     pub lists: drive_lists::Lists,
 }
 
 impl Drives {
     pub fn new_id(&self) -> u64 {
         self.ids.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    pub fn losses(&self) -> u64 {
+        self.losses.load(Ordering::Acquire)
+    }
+
+    /// The other side gave back what it had of the records that were missing at that count.
+    pub fn have_asked(&self, losses: u64) {
+        *held(&self.asked) = Some(losses);
+    }
+
+    /// Whether a record that is missing here is missing on the other side too. Before that is known, a new one would take the
+    /// place of the one there.
+    fn is_gone_for_good(&self) -> bool {
+        *held(&self.asked) == Some(self.losses())
     }
 
     /// A comparison that another computer makes.
@@ -436,12 +456,30 @@ pub fn seal(app: &App, key: &[u8; 32], encrypted: bool) -> Result<(usize, usize)
 /// Takes a record out of the way. `false`: it is in use.
 pub fn let_go(app: &App, id: &str) -> bool {
     let Some(_alone) = keep_out(app, id) else { return false };
+    app.drives.losses.fetch_add(1, Ordering::AcqRel);
     let done = {
         let _turn = app.drives.lists.hold();
         from_elsewhere::set_aside(&folder(app, id))
     };
     drive_lists::forget(app, id);
     done.inspect_err(|e| tracing::error!("the list of drive {id} can't be taken out of the way: {e}")).is_ok()
+}
+
+/// Locks a record with another key. One that none of the keys from before opens is let go of. `false`: it is in use.
+pub fn lock_anew(app: &App, id: &str, before: &[Key], key: &Key) -> bool {
+    let Some(alone) = keep_out(app, id) else { return false };
+    let done = {
+        let _turn = app.drives.lists.hold();
+        from_elsewhere::lock_anew(&folder(app, id), before, key)
+    };
+    drive_lists::forget(app, id);
+    drop(alone);
+    if let Err(e) = done {
+        tracing::warn!("the list of drive {id} was locked with another key and can't be used any more: {e}");
+        return let_go(app, id);
+    }
+    tracing::info!("the list of drive {id} is locked with the new key");
+    true
 }
 
 fn tell(app: &App, id: &str, title: &str, is_from_copy: bool) {
@@ -469,6 +507,7 @@ fn heal(app: &App, id: &str) -> bool {
         done.inspect_err(|e| tracing::warn!("the copy of the list of drive {id} can't be used either: {e}")).unwrap_or(false)
     };
     let is_from_copy = index_copies::list_of(app, id).as_ref().is_some_and(is_good);
+    app.drives.losses.fetch_add(u64::from(!is_from_copy), Ordering::AcqRel);
     let done = {
         let _turn = app.drives.lists.hold();
         if is_from_copy { from_elsewhere::put_back(&place) } else { from_elsewhere::set_aside(&place) }
@@ -493,9 +532,10 @@ pub fn mend(app: &App, id: &str) {
     }
 }
 
-/// Lets go of records that were encrypted with a key nobody has any more.
+/// Lets go of records that were encrypted with a key nobody has any more. As long as KopiaLens is to encrypt its data, somebody
+/// may still bring the key files back.
 fn let_go_of_locked(app: &App) {
-    if app.own.vault.is_set_up() || index_copies::is_taking_over(app) {
+    if app.own.vault.is_set_up() || app.own.vault.level() != Level::Off || index_copies::is_taking_over(app) {
         return;
     }
     for id in unlike(app, false) {
@@ -604,6 +644,8 @@ fn execute(app: &App, work: &Work, job: &mut Job) -> Value {
         let _ = to.write_all(format!("{}\n", json!(job)).as_bytes());
     }
     let (output, child) = (child.stdout.take(), Running::of(child));
+    // The first line comes once Everything is done, however that went
+    let mut helping = matches!(job, Job::List(l) if l.everything.is_some()).then(everything::Helping::begin);
     let (is_read, is_stuck, moved) = (AtomicBool::new(false), AtomicBool::new(false), Mutex::new(Instant::now()));
     let mut last = None;
     std::thread::scope(|threads| {
@@ -619,6 +661,7 @@ fn execute(app: &App, work: &Work, job: &mut Job) -> Value {
         });
         for line in output.map(BufReader::new).into_iter().flat_map(BufRead::lines).map_while(Result::ok) {
             let Ok(row) = serde_json::from_str::<Value>(&line) else { continue };
+            helping = None;
             if row["end"] == true {
                 last = Some(row);
             } else {
@@ -635,7 +678,7 @@ fn execute(app: &App, work: &Work, job: &mut Job) -> Value {
         }
         is_read.store(true, Ordering::Release);
     });
-    drop(input);
+    drop((input, helping));
     match last {
         Some(end) => end,
         None if is_stuck.load(Ordering::Acquire) => failed("The drive stopped answering.".into()),
@@ -644,10 +687,8 @@ fn execute(app: &App, work: &Work, job: &mut Job) -> Value {
     }
 }
 
-/// What every process needs to know of a drive.
-fn job_of(app: &App, choice: &Choice, chosen: &Chosen, kind: &str, is_drive: bool) -> Result<Drive, Refusal> {
-    // Said right away when it is locked. The process gets the key when it starts
-    key(app, &chosen.id)?;
+/// What was chosen for the folders of a drive.
+fn settings_of(app: &App, choice: &Choice, chosen: &Chosen) -> Settings {
     let mut folders = chosen.folders.clone();
     // KopiaLens's own data changes with every list
     if let Some(own) = way_below(&app.own.all_data.display().to_string(), &chosen.path).filter(|w| !w.is_empty()).map(|w| w.join("/"))
@@ -655,8 +696,15 @@ fn job_of(app: &App, choice: &Choice, chosen: &Chosen, kind: &str, is_drive: boo
     {
         folders.push((own, Setting::Latest));
     }
+    Settings { groups: choice.groups.clone(), folders }
+}
+
+/// What every process needs to know of a drive.
+fn job_of(app: &App, choice: &Choice, chosen: &Chosen, kind: &str, is_drive: bool) -> Result<Drive, Refusal> {
+    // Said right away when it is locked. The process gets the key when it starts
+    key(app, &chosen.id)?;
     let threads = if kind == "ssd" { std::thread::available_parallelism().map_or(4, |n| n.get().min(16)) } else { 2 };
-    Ok(Drive { record: folder(app, &chosen.id), key: None, top: PathBuf::from(&chosen.path), is_drive, threads, settings: Settings { groups: choice.groups.clone(), folders } })
+    Ok(Drive { record: folder(app, &chosen.id), key: None, top: PathBuf::from(&chosen.path), is_drive, threads, settings: settings_of(app, choice, chosen) })
 }
 
 /// How a drive's list is to be made.
@@ -770,6 +818,16 @@ fn next(app: &App, choice: &Choice, id: &str) -> Option<f64> {
     Some((last + choice.every_hours * HOUR).max(tried))
 }
 
+/// Whether another choice was made for a drive after its list was begun. A try that came to nothing since then is left alone for
+/// a while, and one that somebody stopped until the next list is due.
+fn is_chosen_anew(app: &App, choice: &Choice, chosen: &Chosen) -> bool {
+    let Some(m) = manifest(app, &chosen.id) else { return false };
+    let result = &results(app)[&chosen.id];
+    let tried = result["tried"].as_f64().unwrap_or(0.0);
+    let is_resting = tried.floor() > m.snapshots.last().map_or(0.0, |s| s.at as f64) && (result["stopped"] == true || now() - tried < AGAIN);
+    !is_resting && m.settings != json!(settings_of(app, choice, chosen))
+}
+
 /// The drives that are read quickly first, so that most of them have something to show at once.
 fn quick_first<'a>(app: &App, all: impl Iterator<Item = &'a Chosen>) -> Vec<&'a Chosen> {
     let mut all: Vec<&Chosen> = all.collect();
@@ -793,8 +851,8 @@ pub fn tick(app: &Shared) {
     let is_beside = choice.every_hours >= 24.0 && app.passes.running().is_none() && app.passes.ended_since(at - BESIDE_INDEX);
     let early = if is_beside { choice.every_hours * HOUR / 4.0 } else { 0.0 };
     let is_due = |id: &str| next(app, &choice, id).is_some_and(|t| t - early <= at);
-    for chosen in quick_first(app, choice.ours().filter(|d| is_due(&d.id))) {
-        if held(&app.drives.work).iter().any(|w| w.drive == chosen.id && w.what == What::List && !w.is_over()) {
+    for chosen in quick_first(app, choice.ours().filter(|d| is_due(&d.id) || is_chosen_anew(app, &choice, d))) {
+        if is_at_work(app, &chosen.id, What::List) || app.is_helper && manifest(app, &chosen.id).is_none() && !app.drives.is_gone_for_good() {
             continue;
         }
         match make_list(app, &chosen.id, Wish::Snapshot) {
@@ -927,7 +985,13 @@ pub async fn set_up(app: Shared, asked: Asked) -> Answer {
     if has(&b, "keep") {
         keep = b.part("keep", false, |k| {
             let mut of = |name: &str, usual: u32| u32::try_from(k.count(name, usual as usize)).unwrap_or(usual).min(1000);
-            Keep { daily: of("daily", keep.daily), weekly: of("weekly", keep.weekly), monthly: of("monthly", keep.monthly), yearly: of("yearly", keep.yearly) }
+            Keep {
+                hourly: of("hourly", keep.hourly),
+                daily: of("daily", keep.daily),
+                weekly: of("weekly", keep.weekly),
+                monthly: of("monthly", keep.monthly),
+                yearly: of("yearly", keep.yearly),
+            }
         });
     }
     type Folders = Vec<(String, String)>;

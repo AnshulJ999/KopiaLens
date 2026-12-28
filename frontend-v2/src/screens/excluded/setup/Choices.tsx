@@ -8,7 +8,7 @@ import { pickFolder } from "@/ui/pickFolder";
 import { type Changes, copyOf, type Group, type Options, optionsOf } from "./draft";
 
 export const EVERY = [1, 6, 12, 24, 72, 168, 0] as const;
-const KEPT = ["daily", "weekly", "monthly", "yearly"] as const;
+const KEPT = ["hourly", "daily", "weekly", "monthly", "yearly"] as const;
 const GROUPS: readonly Group[] = ["temp", "caches", "dev", "system"];
 const MOST = 1000;
 
@@ -16,6 +16,8 @@ export interface PartProps {
   state: DrivesState;
   changes: Changes;
   change: (next: Partial<Changes>) => void;
+  /** Why the folder for the copy can't be used, once the server has said so. */
+  refused: string;
 }
 
 const useOptions = ({ state, changes, change }: PartProps): [Options, (next: Partial<Options>) => void] =>
@@ -95,7 +97,7 @@ export function Prints(props: PartProps) {
 }
 
 /** A copy of all of KopiaLens's own data, for the day this disk fails. */
-export function Copy({ state, changes, change }: PartProps) {
+export function Copy({ state, changes, change, refused }: PartProps) {
   const { t } = useTranslation("drives");
   const copy = copyOf(state, changes);
   const { dir, same_disk: isSameDisk, suggested, locked } = state.copy;
@@ -111,6 +113,7 @@ export function Copy({ state, changes, change }: PartProps) {
           <div className="flex flex-wrap items-center gap-2 px-3 pb-3 pl-9">
             <Input value={copy.dir} aria-label={t("copy.folder")} data-testid="copy-dir" spellCheck={false} onChange={(e) => change({ copy: { on: true, dir: e.target.value } })} className={cn(HIGH, "min-w-52 flex-1 font-mono text-xs")} />
             <Button className={HIGH} onClick={() => void browse()}>{t("copy.browse")}</Button>
+            {refused && <Note role="alert" data-testid="copy-refused" className="w-full text-danger">{refused}</Note>}
           </div>
         )}
       </div>

@@ -4,11 +4,11 @@ import { useTranslation } from "react-i18next";
 import { allDrives, type DrivesState, saveDrives } from "@/data/drives";
 import * as format from "@/format/format";
 import { copyIndexNow } from "@/panels/settings/data";
-import { saveSetting } from "@/panels/settings/values";
+import { storeSetting } from "@/panels/settings/values";
 import { Button, IconButton } from "@/ui/Button";
 import { ask } from "@/ui/confirm/confirm";
 import { Help } from "@/ui/Help";
-import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
+import { notify, notifyFailure } from "@/ui/notice";
 import { Note } from "@/ui/parts";
 import { Copy, EVERY, Latest, type PartProps, Prints, When } from "./Choices";
 import { type Changes, copyOf, driveOf, isChanged, losing, optionsOf, setupOf, UNCHANGED } from "./draft";
@@ -28,7 +28,7 @@ function Part({ id, children }: { id: (typeof PARTS)[number]; children: ReactNod
 }
 
 /** What the choices add up to, and the button that begins it. */
-function Summary({ state, changes, busy, onSave }: { state: DrivesState; changes: Changes; busy: boolean; onSave: () => void }) {
+function Summary({ state, changes, refused, busy, onSave }: { state: DrivesState; changes: Changes; refused: string; busy: boolean; onSave: () => void }) {
   const { t } = useTranslation("drives");
   const options = optionsOf(state, changes);
   const copy = copyOf(state, changes);
@@ -40,7 +40,7 @@ function Summary({ state, changes, busy, onSave }: { state: DrivesState; changes
     [t("sum.reads"), t(options.read_files ? "sum.readsYes" : "sum.readsNo")],
     [t("sum.copy"), copy.on && copy.dir ? <span key="copy" translate="no" className="break-all">{copy.dir}</span> : t("sum.copyNone")],
   ] as const;
-  const problem = !chosen.length && !state.set_up ? t("sum.nothing") : copy.on && !copy.dir.trim() ? t("copy.missing") : "";
+  const problem = !chosen.length && !state.set_up ? t("sum.nothing") : copy.on && !copy.dir.trim() ? t("copy.missing") : refused;
   return (
     <section data-testid="drives-summary" aria-label={t("sum.label")} className="space-y-3 rounded-lg border border-bd bg-surface p-3.5">
       <div>
@@ -61,6 +61,10 @@ export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: 
   const { t } = useTranslation(["drives", "newbackup"]);
   const [changes, setChanges] = useState<Changes>(UNCHANGED);
   const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState({ dir: "", why: "" });
+  const { on: isCopied, dir } = copyOf(state, changes);
+  const folder = isCopied ? dir.trim() : "";
+  const refused = folder && folder === refusal.dir ? refusal.why : "";
   const change = (next: Partial<Changes>) => setChanges((now) => ({ ...now, ...next }));
 
   const leave = async () => {
@@ -73,15 +77,18 @@ export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: 
     if (names.length && !await ask({
       title: t("drives:lose.title"), body: t("drives:lose.body"), facts: [[t("drives:lose.folders"), names.join(", ")]], callout: t("drives:lose.callout"), confirm: t("drives:lose.confirm"), danger: true,
     })) return;
-    const { on, dir } = copyOf(state, changes);
-    const folder = on ? dir.trim() : "";
+    const isOther = folder !== state.copy.dir;
     setBusy(true);
+    // First, so that nothing has begun yet when the folder can't be used
+    const why = isOther ? await storeSetting("index_backup_dir", folder).then(() => "", (error: Error) => error.message) : "";
+    if (why) {
+      setRefusal({ dir: folder, why });
+      setBusy(false);
+      return;
+    }
     try {
       await saveDrives(setupOf(state, changes));
-      if (folder !== state.copy.dir) {
-        if (!await saveSetting("index_backup_dir", folder, true)) notifyWarning(t("drives:copyFailed"));
-        else if (folder) void copyIndexNow().catch(notifyFailure);
-      }
+      if (isOther && folder) void copyIndexNow().catch(notifyFailure);
       notify(t(state.set_up ? "drives:saved" : "drives:started"));
       setChanges(UNCHANGED);
       onDone();
@@ -104,8 +111,8 @@ export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: 
         </header>
         {!state.set_up && <p className="max-w-3xl text-sm text-muted">{t("drives:lead")}</p>}
         <div className="grid items-start gap-3 @4xl:grid-cols-[minmax(0,1fr)_19rem]">
-          <div className="space-y-3">{PARTS.map((id) => { const Body = BODY[id]; return <Part key={id} id={id}><Body state={state} changes={changes} change={change} /></Part>; })}</div>
-          <div className="@4xl:sticky @4xl:top-0"><Summary state={state} changes={changes} busy={busy} onSave={() => void save()} /></div>
+          <div className="space-y-3">{PARTS.map((id) => { const Body = BODY[id]; return <Part key={id} id={id}><Body state={state} changes={changes} change={change} refused={refused} /></Part>; })}</div>
+          <div className="@4xl:sticky @4xl:top-0"><Summary state={state} changes={changes} refused={refused} busy={busy} onSave={() => void save()} /></div>
         </div>
       </div>
     </div>

@@ -213,8 +213,8 @@ const LARGEST_FILE: u64 = 4 << 20;
 const MOST_OF_A_NAME: usize = 1000;
 
 /// Ignore files in this computer's own sources that the backups don't hold. Everything and the lists of drives are always
-/// asked, KopiaLens's own scanner only when somebody chose that, since it goes through every folder. Where a drive doesn't
-/// answer in time, what was known before still counts.
+/// asked, KopiaLens's own scanner only when somebody chose that, since it goes through every folder. Where a drive that is
+/// searched doesn't answer in time, what was known before still counts.
 fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_up: &[IgnoreFile], before: &[IgnoreFile]) -> Vec<IgnoreFile> {
     let is_allowed = match disk::provider(app) {
         Some(disk::Provider::Everything) => true,
@@ -226,7 +226,7 @@ fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_
     let Some(here) = here.filter(|_| !names.is_empty()) else { return vec![] };
     let there = crate::host::folders_there(index.sources.iter().filter(|s| s.host == here).map(|s| s.root.clone()));
     let ours: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && there.get(&s.root) == Some(&true)).collect();
-    let silent: Vec<&String> = index.sources.iter().filter(|s| s.host == here && !there.contains_key(&s.root)).map(|s| &s.key).collect();
+    let silent: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && !there.contains_key(&s.root) && may(&s.root)).collect();
     let holds = |s: &Source, path: &str| is_in(path, &s.root, s.separator, !s.case_sensitive);
     // One inside another is searched with it
     let mut tops: Vec<&Source> = vec![];
@@ -237,7 +237,7 @@ fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_
         }
     }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut out: Vec<IgnoreFile> = before.iter().filter(|f| is_allowed && silent.contains(&&f.source)).cloned().collect();
+    let mut out: Vec<IgnoreFile> = before.iter().filter(|f| silent.iter().any(|s| s.key == f.source)).cloned().collect();
     for top in tops.into_iter().filter(|t| may(&t.root)) {
         let (found, is_all) = disk::find(app, &top.root, &names, false, MOST_OF_A_NAME * names.len());
         if !is_all {

@@ -131,6 +131,9 @@ const TOGETHER: usize = 1000;
 const SPARE: usize = 64;
 /// Tries, a tenth of a second apart, to open a file while the system has no room for one more.
 const PATIENCE: usize = 300;
+/// How long a drive waits for its turn with Everything before it goes on without it.
+#[cfg(windows)]
+const TURN: Duration = Duration::from_secs(60);
 /// Examples of each kind in the answer about a restored folder.
 const MOST_NAMED: usize = 1000;
 
@@ -299,6 +302,22 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
     }))
 }
 
+/// Everything answers one question after another, so the drives take turns, and patience with it begins with each one's own.
+/// `None`: the others took too long.
+#[cfg(windows)]
+fn turn(record: &Path) -> io::Result<Option<std::fs::File>> {
+    let folder = record.parent().unwrap_or(record);
+    std::fs::create_dir_all(folder)?;
+    let (lock, begun) = (std::fs::File::create(folder.join("everything.lock"))?, Instant::now());
+    while begun.elapsed() < TURN {
+        if lock.try_lock().is_ok() {
+            return Ok(Some(lock));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(None)
+}
+
 /// Writes what Everything knows of the drive, and tells of it with a line `"first": true`. No snapshot is made of it, and the
 /// list that is read from the drive takes its place.
 #[cfg(windows)]
@@ -306,7 +325,13 @@ fn for_now(job: &ListJob, record: &mut Record, settings: &Value, at: i64, say: &
     let drive = &job.drive;
     let Some(es) = job.everything.as_ref().filter(|_| drive.is_drive && !job.only_refresh) else { return };
     let skipped: HashSet<String> = drive.skipped().map(folded).collect();
-    let made = crate::everything::read(es, &drive.top.to_string_lossy(), &skipped).map_err(|e| e.to_string()).and_then(|mut list| {
+    let turn = turn(&drive.record);
+    if matches!(turn, Ok(None)) {
+        return tracing::debug!("no first list from Everything: it is busy with other drives");
+    }
+    let read = crate::everything::read(es, &drive.top.to_string_lossy(), &skipped);
+    drop(turn);
+    let made = read.map_err(|e| e.to_string()).and_then(|mut list| {
         let forgets: (&[bool], &[bool]) = (&[], &[]);
         let files = list.files();
         let update =

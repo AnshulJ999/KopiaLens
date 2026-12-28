@@ -43,7 +43,7 @@ const TAKING_TIME: f64 = 86400.0;
 const GAP: f64 = 20.0 * 3600.0;
 const AGAIN: f64 = 3600.0;
 const OF_ANOTHER: &str = "This folder holds the copy of another KopiaLens install. Take that copy over, or choose another folder.";
-const INSIDE: &str = "the copy folder is inside KopiaLens's own data folder - pick another drive";
+const INSIDE: &str = "This folder is inside KopiaLens's own data folder. Choose a folder on another disk.";
 const OF_A_STRANGER: &str = "This folder already has a folder called config that isn't KopiaLens's. Choose another folder.";
 
 /// Notices that are kept, also when they were read.
@@ -79,6 +79,17 @@ fn may_write(own: &Own, folder: &Path) -> Result<(), String> {
     }
     let owner = about.and_then(|a| a["install"].as_str().map(str::to_owned)).filter(|o| !o.is_empty());
     if owner.is_none() || owner == own.install_id() { Ok(()) } else { Err(OF_ANOTHER.into()) }
+}
+
+/// Refuses a folder for the copy right when somebody chooses it. One that doesn't answer is taken, since it can be away now.
+pub async fn check_folder(app: &Shared, folder: &str) -> Result<(), Refusal> {
+    const PATIENCE: Duration = Duration::from_secs(5);
+    let (app, folder) = (app.clone(), PathBuf::from(folder));
+    let look = tokio::task::spawn_blocking(move || may_write(&app.own, &folder));
+    match tokio::time::timeout(PATIENCE, look).await {
+        Ok(Ok(Err(why))) => Err(Refusal::bad(why)),
+        _ => Ok(()),
+    }
 }
 
 fn status_file(own: &Own) -> PathBuf {

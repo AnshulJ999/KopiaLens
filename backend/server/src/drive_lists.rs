@@ -365,7 +365,7 @@ fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Compa
     }
     let is_newest = std::ptr::eq(list, &l.list);
     let first_seen = l.first_seen();
-    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, l.manifest.fresh);
+    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, kopialens_state::now() as i64);
     for folder in kopialens_disk::groups::repositories(list) {
         states.mark_repository(list.files_below(folder));
     }

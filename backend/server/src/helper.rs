@@ -236,7 +236,7 @@ pub fn main(is_with_server: bool) -> ExitCode {
     let app = crate::made(state, repos, None, None, true);
     tracing::info!("helping {}: this computer is called {} there", place.address, place.name);
     {
-        let app = app.clone();
+        let (app, data) = (app.clone(), own.parent().unwrap_or(&own).to_owned());
         keys.settle(&app);
         std::thread::spawn(move || {
             // The other side is asked first: it may have lists that this computer has lost
@@ -244,6 +244,11 @@ pub fn main(is_with_server: bool) -> ExitCode {
             loop {
                 std::thread::sleep(KEYS_EVERY);
                 let is_open = keys.settle(&app);
+                if !is_open && keys.is_waiting_for_ours() && is_server_up(&data) {
+                    // The key is only ever unlocked there, and that one hands it to a helper of its own
+                    tracing::info!("KopiaLens runs on this computer and goes on with the lists itself");
+                    std::process::exit(0);
+                }
                 if last.elapsed() < TICK {
                     continue;
                 }
@@ -323,6 +328,7 @@ impl Talk {
         let app = self.app.clone();
         let is_open = app.own.vault.is_open();
         let is_busy = !drives::at_work(&app).is_empty() || !self.checks.is_empty();
+        let losses = app.drives.losses();
         let checks: Vec<Value> = self.checks.iter().map(|(id, w)| w.told(*id)).collect();
         let over: Vec<u64> = self.checks.iter().filter(|(_, w)| w.is_over()).map(|(id, _)| *id).collect();
         let said = json!({
@@ -353,6 +359,7 @@ impl Talk {
                 self.take_back(link, &drive.id)?;
             }
         }
+        app.drives.have_asked(losses);
         if answer["choice_id"] != self.choice.as_str() {
             if let Err(e) = drives::adopt(&app, choice.clone()) {
                 tracing::warn!("what was chosen for this computer's drives can't be followed: {}", e.sentence());
@@ -520,11 +527,15 @@ pub fn command(asked: HelperAsked) -> Result<Value, String> {
     }
 }
 
+/// Whether the KopiaLens with this data folder runs.
+fn is_server_up(data: &Path) -> bool {
+    let server: Value = fs::read(data.join("server.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+    server["port"].as_u64().is_some_and(|p| crate::door::is_taken(p as u16))
+}
+
 /// Has the helper run from now on, and says how.
 fn begin(data: &Path) -> String {
-    let server: Value = fs::read(data.join("server.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
-    let is_up = server["port"].as_u64().is_some_and(|p| crate::door::is_taken(p as u16));
-    if is_up {
+    if is_server_up(data) {
         return "KopiaLens on this computer sends the lists while it runs. Turn on Start at logon in its tray menu.".into();
     }
     #[cfg(target_os = "linux")]

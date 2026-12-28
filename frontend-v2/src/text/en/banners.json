@@ -41,6 +41,8 @@
   "indexing": {
     "title": "Building the first index…",
     "note": "You can keep using KopiaLens. The pages fill in when it finishes.",
+    "slow": "This is slower than usual because the repository's password isn't saved.",
+    "password": "Enter password…",
     "show": "Show progress"
   },
   "notIndexed": {

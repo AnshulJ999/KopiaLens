@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { hoursOf, pauseChoices } from "@/actions/backups";
 import { useOpenPlace } from "@/address/place";
@@ -21,13 +22,13 @@ import { cn } from "@/ui/cn";
 import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
 import { useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Note } from "@/ui/parts";
-import { DayTime, Pick, SetButton } from "../controls";
+import { DayTime, Pick, SavedInput, SetButton } from "../controls";
 import { aboutQuery, autostartQuery, copyIndexNow, diskLookupQuery, indexCopiesQuery, pauseIndexing, pauseQuery, resumeIndexing, setAutostart, usagePreviewQuery } from "../data";
 import { fieldOf, type Key } from "../fields";
 import { useNames } from "../names";
 import { Between, Group, Row, Setting } from "../Row";
 import { showTakeOver } from "../TakeOver";
-import { saveSetting, useSaved, useValue } from "../values";
+import { saveSetting, storeSetting, useSaved, useValue } from "../values";
 import { DiskPlaces } from "./DiskPlaces";
 import { NeedsKopia } from "./NeedsKopia";
 
@@ -124,7 +125,12 @@ function IndexCopies() {
   const copy = useMutation({ mutationFn: copyIndexNow, onSuccess: () => notify(t("copies.started")), onError: (e) => notifyWarning(t("copies.failed", { reason: e.message })) });
   const busy = copy.isPending || !!data?.copying;
   const older = (data?.repos ?? []).reduce((sum, r) => sum + r.versions.reduce((n, v) => n + (v.bytes ?? 0), 0), 0);
-  const { noteOf } = useNames();
+  const { labelOf, noteOf } = useNames();
+  const [refused, setRefused] = useState("");
+  const choose = (typed: string) => {
+    setRefused("");
+    storeSetting("index_backup_dir", typed).then(() => notify(t("saved.plain")), (error: Error) => setRefused(`${typed}: ${error.message}`));
+  };
   const config = data?.config as Copied | null | undefined;
   const parts = !folder || !data ? [] : [
     { id: "config", name: t("copies.config"), copied: config },
@@ -137,6 +143,7 @@ function IndexCopies() {
       <Row name="index_keep_versions" note={[noteOf("index_keep_versions"), older ? t("copies.older", { size: format.size(older) }) : ""].join(" ")} />
       <Row name="index_backup_dir" below={(
         <>
+          {refused && <Note role="alert" data-testid="copy-refused" className="mt-0.5 break-words text-danger">{refused}</Note>}
           {parts.flatMap(({ id, name, copied: c }) => (c ? [
             <Note key={id} className={cn("mt-0.5", !c.ok && "text-warn")}>{c.ok ? t(c.bytes ? "copies.doneSize" : "copies.done", { repo: name, when: format.moment(c.at ?? 0), size: format.size(c.bytes ?? 0) }) : t("copies.couldnt", { repo: name, reason: c.error ?? "" })}</Note>,
           ] : []))}
@@ -144,7 +151,7 @@ function IndexCopies() {
           {data?.waiting.map(({ repo, error }) => <Note key={repo} className="mt-0.5 text-warn">{error ? t("copies.notConnected", { repo: label(repo), reason: error }) : t("copies.connecting", { repo: label(repo) })}</Note>)}
         </>
       )}>
-        <span className="flex flex-wrap items-center gap-2"><Setting name="index_backup_dir" className="w-64" placeholder={t("empty.index_backup_dir")} /><SetButton disabled={!folder || busy} onClick={() => copy.mutate()}>{t(busy ? "copies.copying" : "copies.now")}</SetButton></span>
+        <span className="flex flex-wrap items-center gap-2"><SavedInput value={String(folder ?? "")} aria-label={labelOf("index_backup_dir")} data-testid="set-index_backup_dir" className="w-64" placeholder={t("empty.index_backup_dir")} onSave={choose} /><SetButton disabled={!folder || busy} onClick={() => copy.mutate()}>{t(busy ? "copies.copying" : "copies.now")}</SetButton></span>
       </Row>
       <Row name="take_over"><SetButton data-testid="take-over" onClick={showTakeOver}>{t("copies.takeOver")}</SetButton></Row>
     </>

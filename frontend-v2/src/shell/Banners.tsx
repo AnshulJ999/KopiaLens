@@ -32,7 +32,14 @@ function NeverIndexed({ repo }: { repo: string }) {
   const { data: kl } = useQuery({ ...appQuery, select: (s) => s.settings.kopialens });
   const isNew = useStartsByItself(repo);
   if (!data?.never_indexed || isNew) return null;
-  if (data.building) return <Banner title={t("indexing.title")} note={t("indexing.note")}><Button data-testid="show-index-progress" onClick={() => showIndexing(repo)}>{t("indexing.show")}</Button></Banner>;
+  if (data.building) {
+    const lacksPassword = data.progress?.slow?.why === "password";
+    return (
+      <Banner title={t("indexing.title")} note={t(lacksPassword ? "indexing.slow" : "indexing.note")}>
+        <Button data-testid="show-index-progress" onClick={() => showIndexing(repo)}>{t(lacksPassword ? "indexing.password" : "indexing.show")}</Button>
+      </Banner>
+    );
+  }
   const mode = kl?.index_mode ?? "daily";
   const note = mode === "off" ? t("notIndexed.off") : mode === "interval" ? t("notIndexed.interval") : t("notIndexed.daily", { time: String(kl?.index_time ?? "23:00") });
   return <Banner title={t("notIndexed.title")} note={note}><Button look="primary" onClick={() => void startIndex(repo).catch(notifyFailure)}>{t("notIndexed.start")}</Button></Banner>;

@@ -52,9 +52,13 @@ const join = (folder: string, name: string) => { const separator = separatorOf(f
 /** What isn't in a backup, or not as it is now, the most telling first. */
 const OPEN = ["missed", "left_out", "nowhere", "new", "changed"] as const;
 
-/** "left out 3.1 GB · new 20 MB" */
+/** "left out 3.1 GB · new 20 MB", and where all the files are empty, how many: "missing 3 files" */
 const openParts = (states: Entry["states"]): string[] =>
-  OPEN.flatMap((state) => { const [files, bytes] = states?.[state] ?? [0, 0]; return files ? [say({ key: `excluded:part.${state}`, values: { size: format.size(bytes) } })] : []; });
+  OPEN.flatMap((state) => {
+    const [files, bytes] = states?.[state] ?? [0, 0];
+    const size = bytes ? format.size(bytes) : say({ key: "files:count", values: { count: files, shown: format.count(files) } });
+    return files ? [say({ key: `excluded:part.${state}`, values: { size } })] : [];
+  });
 
 function whyOf(e: Entry): string | null {
   if (e.is_dir) return openParts(e.states).slice(0, 2).join(" · ") || null;

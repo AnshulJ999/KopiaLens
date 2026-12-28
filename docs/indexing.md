@@ -13,6 +13,7 @@ The first index reads every snapshot in the repository, so it takes the longest.
 - You can keep using KopiaLens while it runs. Closing the indexing panel doesn't stop it.
 - With several repositories, they're indexed one after another.
 - If it stops, for any reason, the next run continues from where it was.
+- If KopiaLens can't find the repository's password on this computer, a notice says so and indexing takes longer. Select **Enter password…**, and the rest of the run speeds up.
 
 First-time setup shows an estimate before it starts ([First-time setup](getting-started.md#3-build-the-index)).
 
@@ -95,7 +96,7 @@ Find these in **Settings → Indexing → Copies of KopiaLens's data**.
 - **Copy to a folder**: a copy of everything KopiaLens needs, in a folder you choose. It holds the indexes, the [lists of your drives](disk-scanning.md#lists-of-your-drives), your settings and accounts, the encryption key files, and how your repositories are reached. Pick a folder on another disk, so the copy survives if the disk holding KopiaLens's data fails. **Copy now** makes the first copy straight away. In Docker, the folder must be on a mounted volume. The setup page of the Excluded tab offers the same folder.
 - **Go on from a copy**: lets a new KopiaLens go on where the old one ended.
 
-Indexes are copied after every index run, lists of drives once a day, and settings within a minute of a change. If the folder can't be reached, KopiaLens tries again every hour. It doesn't use a folder that already holds another program's `config` folder.
+Indexes are copied after every index run, lists of drives once a day, and settings within a minute of a change. If the folder can't be reached, KopiaLens tries again every hour. It refuses a folder that holds another program's `config` folder or the copy of another KopiaLens, and one inside its own data folder.
 
 **Repository passwords** are only in the copy while KopiaLens encrypts its own data ([Encryption](encryption.md)). They are then locked like the rest, and your KopiaLens password or recovery key opens them. Without encryption, they stay out, and you type them again after a failure.
 

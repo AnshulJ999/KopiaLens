@@ -161,13 +161,12 @@ impl Compared {
 }
 
 /// `rules`: all rules of all repositories, each text once. `first_seen`: when the list first had a file, since one that was
-/// copied from elsewhere can have old dates only. `made`: when the list was made. No file can have changed later than that,
-/// whatever its date says.
-pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(dyn Fn(usize) -> i64 + Sync), made: i64) -> Compared {
+/// copied from elsewhere can have old dates only. `now`: no file can have changed later than that, whatever its date says.
+pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(dyn Fn(usize) -> i64 + Sync), now: i64) -> Compared {
     let states: Vec<AtomicU32> = (0..list.files()).into_par_iter().map(|_| AtomicU32::new(packed(State::Nowhere, NO_RULE))).collect();
     // All that is backed up first: the rules are only asked about the rest
     for side in sides {
-        Backed::new(list, side, made).mark(&states);
+        Backed::new(list, side, now).mark(&states);
     }
     let by_name = ByName::new(&list.names, rules);
     let covered: Vec<&Covered> = sides.iter().flat_map(|s| &s.covered).collect();
@@ -215,11 +214,11 @@ struct Backed<'a> {
     newest: Vec<i64>,
     /// Whether some source doesn't tell case apart.
     fold: bool,
-    made: i64,
+    now: i64,
 }
 
 impl<'a> Backed<'a> {
-    fn new(list: &'a List, side: &'a Side<'a>, made: i64) -> Self {
+    fn new(list: &'a List, side: &'a Side<'a>, now: i64) -> Self {
         let index = side.index;
         let name = same_names(&list.names, &index.names);
         let newest = (0..index.sources.len())
@@ -229,7 +228,7 @@ impl<'a> Backed<'a> {
             })
             .collect();
         let fold = index.sources.iter().any(|s| !s.case_sensitive);
-        let mut out = Backed { list, side, name, path: vec![NONE; list.folders.parent.len()], more: AHashMap::new(), newest, fold, made };
+        let mut out = Backed { list, side, name, path: vec![NONE; list.folders.parent.len()], more: AHashMap::new(), newest, fold, now };
         out.pair();
         out
     }
@@ -345,7 +344,7 @@ impl<'a> Backed<'a> {
             return false;
         }
         let changed = self.list.changed.get(file);
-        let is_same = index.size(row) == self.list.size.get(file) && (changed <= newest || changed > self.made);
+        let is_same = index.size(row) == self.list.size.get(file) && (changed <= newest || changed > self.now);
         states[file].fetch_min(packed(if is_same { State::BackedUp } else { State::Changed }, NO_RULE), Ordering::Relaxed);
         true
     }

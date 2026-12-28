@@ -58,7 +58,9 @@ pub struct Snapshot {
 
 /// How many snapshots stay. The newest always does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Keep {
+    pub hourly: u32,
     pub daily: u32,
     pub weekly: u32,
     pub monthly: u32,
@@ -67,25 +69,26 @@ pub struct Keep {
 
 impl Default for Keep {
     fn default() -> Self {
-        Keep { daily: 7, weekly: 4, monthly: 12, yearly: 3 }
+        Keep { hourly: 48, daily: 7, weekly: 4, monthly: 12, yearly: 3 }
     }
 }
 
 impl Keep {
-    /// The numbers of the snapshots that stay: as in kopia, the newest of each of the last days, weeks, months, and years
-    /// that have one.
+    /// The numbers of the snapshots that stay: as in kopia, the newest of each of the last hours, days, weeks, months, and
+    /// years that have one. Hours count back from the newest snapshot, so that a scan a day doesn't stay for as many days.
     pub fn choose(&self, all: &[Snapshot]) -> Vec<u32> {
         let zone = jiff::tz::TimeZone::system();
         let Some(newest) = all.last() else { return vec![] };
         let mut out = vec![newest.number];
-        let day = |s: &Snapshot| zone.to_datetime(jiff::Timestamp::from_second(s.at).unwrap_or_default()).date();
+        let time = |s: &Snapshot| zone.to_datetime(jiff::Timestamp::from_second(s.at).unwrap_or_default());
+        let day = |s: &Snapshot| time(s).date();
         let week = |s: &Snapshot| {
             let week = day(s).iso_week_date();
             (week.year(), week.week())
         };
-        let mut keep = |count: u32, period: &dyn Fn(&Snapshot) -> (i16, i8, i8)| {
+        let mut keep = |count: u32, since: i64, period: &dyn Fn(&Snapshot) -> (i16, i8, i8, i8)| {
             let mut seen = vec![];
-            for s in all.iter().rev().filter(|s| !s.is_doubted) {
+            for s in all.iter().rev().filter(|s| !s.is_doubted && s.at >= since) {
                 if seen.last() == Some(&period(s)) {
                     continue;
                 }
@@ -96,10 +99,12 @@ impl Keep {
                 out.push(s.number);
             }
         };
-        keep(self.daily, &|s| (day(s).year(), day(s).month(), day(s).day()));
-        keep(self.weekly, &|s| (week(s).0, week(s).1, 0));
-        keep(self.monthly, &|s| (day(s).year(), day(s).month(), 0));
-        keep(self.yearly, &|s| (day(s).year(), 0, 0));
+        let last = all.iter().rfind(|s| !s.is_doubted).map_or(newest.at, |s| s.at);
+        keep(self.hourly, last - i64::from(self.hourly) * 3600, &|s| (day(s).year(), day(s).month(), day(s).day(), time(s).hour()));
+        keep(self.daily, i64::MIN, &|s| (day(s).year(), day(s).month(), day(s).day(), 0));
+        keep(self.weekly, i64::MIN, &|s| (week(s).0, week(s).1, 0, 0));
+        keep(self.monthly, i64::MIN, &|s| (day(s).year(), day(s).month(), 0, 0));
+        keep(self.yearly, i64::MIN, &|s| (day(s).year(), 0, 0, 0));
         // Of those that are doubted, the newest of each day stays as long as nothing newer is sure
         let sure = all.iter().rposition(|s| !s.is_doubted);
         let mut doubted: Vec<&Snapshot> = all.iter().skip(sure.map_or(0, |i| i + 1)).rev().collect();

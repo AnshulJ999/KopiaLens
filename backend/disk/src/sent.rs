@@ -276,17 +276,32 @@ fn put(file: &Path, content: Vec<u8>, from: Option<&Key>, to: Option<&Key>) -> R
 /// Writes a record that came from elsewhere once more, encrypted or not, with all its names as they are, so that its maker can
 /// go on sending only what is new. Nobody may read it meanwhile.
 pub fn reseal(folder: &Path, key: &Key, encrypted: bool) -> Result<()> {
+    write_anew(folder, key, encrypted.then_some(key))
+}
+
+/// Locks an encrypted record with another key. `before`: the keys it can be locked with now. Nobody may read it meanwhile.
+pub fn lock_anew(folder: &Path, before: &[Key], key: &Key) -> Result<()> {
+    let first = Manifest::read(folder)?.ok_or(Error::NoIndex)?.tables().into_iter().next().ok_or(Error::NoIndex)?;
+    let opens = |k: &Key| Table::open(&folder.join(&first), Some(k)).is_ok();
+    // One that broke off half-way through several records has done some of them
+    if opens(key) {
+        return Ok(());
+    }
+    write_anew(folder, before.iter().find(|k| opens(k)).ok_or(Error::Locked)?, Some(key))
+}
+
+fn write_anew(folder: &Path, from: &Key, to_key: Option<&Key>) -> Result<()> {
     let mut manifest = Manifest::read(folder)?.ok_or(Error::NoIndex)?;
-    let (new, received) = (beside(folder, NEW), Received::read(folder));
+    let (new, received) = (beside(folder, NEW), is_from_elsewhere(folder).then(|| Received::read(folder)));
     clear(&new)?;
     for file in manifest.files(folder) {
         let to = new.join(&file);
         let parent = to.parent().unwrap_or(&new);
         std::fs::create_dir_all(parent).map_err(|e| Error::file(parent, e))?;
-        copy(&Table::open(&folder.join(&file), Some(key))?, &to, encrypted.then_some(key))?;
+        copy(&Table::open(&folder.join(&file), Some(from))?, &to, to_key)?;
     }
-    manifest.encrypted = encrypted;
-    received.write(&new)?;
+    manifest.encrypted = to_key.is_some();
+    received.map_or(Ok(()), |r| r.write(&new))?;
     kopialens_index::versions::write(&new.join(MANIFEST), &serde_json::to_vec_pretty(&manifest)?)?;
     swap(&new, folder)
 }

@@ -31,6 +31,10 @@ pub async fn save(app: Shared, asked: Asked) -> Answer {
     let Value::Object(given) = body.value else {
         return Err(Refusal::Wrong(vec![json!({"type": "dict_type", "loc": ["body"], "msg": "Input should be a valid dictionary", "input": body.value})]));
     };
+    let copy = given.get("kopialens").and_then(|k| k["index_backup_dir"].as_str()).map(str::trim);
+    if let Some(folder) = copy.filter(|f| !f.is_empty() && *f != app.own.settings.text("index_backup_dir")) {
+        crate::index_copies::check_folder(&app, folder).await?;
+    }
     let (before, settings) = (crate::backblaze::place(&app), app.own.settings.all());
     let all = app.own.settings.save(given)?;
     note_changes(&app, &asked.caller().actor, &settings);

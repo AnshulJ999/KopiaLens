@@ -5040,6 +5040,7 @@ export type FolderSetting = "full" | "latest" | "skip";
 export type LatestGroup = "temp" | "caches" | "dev" | "system";
 
 export interface KeptDriveSnapshots {
+  hourly: number;
   daily: number;
   weekly: number;
   monthly: number;

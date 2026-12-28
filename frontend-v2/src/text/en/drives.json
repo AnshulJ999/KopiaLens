@@ -70,11 +70,12 @@
   },
   "keep": {
     "title": "Snapshots to keep",
+    "hourly": "Hourly",
     "daily": "Daily",
     "weekly": "Weekly",
     "monthly": "Monthly",
     "yearly": "Yearly",
-    "note": "Unchanged files are stored once, so older snapshots take little space."
+    "note": "Unchanged files are stored once, so older snapshots take little space. Hourly only matters if you scan more than once a day."
   },
   "latest": {
     "lead": "For these, only the newest snapshot has every file. Older ones keep each folder's size and number of files, but not the names.",
@@ -108,13 +109,13 @@
     "on_other": "On for {{count}} drives",
     "runs": "Scans",
     "kept": "Kept",
-    "keptOf": "{{daily}} daily, {{weekly}} weekly, {{monthly}} monthly, {{yearly}} yearly",
+    "keptOf": "{{hourly}} hourly, {{daily}} daily, {{weekly}} weekly, {{monthly}} monthly, {{yearly}} yearly",
     "reads": "Reads files",
     "readsYes": "Yes, for fingerprints",
     "readsNo": "No, only their names and sizes",
     "copy": "Copy",
     "copyNone": "None",
-    "first": "The first scan takes seconds for an SSD and several minutes for a hard disk. You can go on using KopiaLens.",
+    "first": "The first scan takes up to a few minutes for an SSD, and longer for a hard disk. You can go on using KopiaLens.",
     "nothing": "Pick at least one drive"
   },
   "start": "Start",
@@ -122,7 +123,6 @@
   "saving": "Saving…",
   "saved": "Changes saved",
   "started": "Scanning your drives",
-  "copyFailed": "Everything else is saved, but not the folder for the copy.",
   "lose": {
     "title": "Drop the earlier files of these folders?",
     "body": "Older snapshots will only keep their size and number of files. What is on the disk doesn't change.",

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kopialens_index::table::Key;
 use kopialens_state::accounts::digest;
 use kopialens_state::document::read_json;
 use kopialens_state::keychain::{Keychain, State};
@@ -116,6 +117,18 @@ impl Keys {
         Word::of(&ours.vault)
     }
 
+    /// Whether the KopiaLens of this computer has to be unlocked first, which only one that runs can be.
+    pub fn is_waiting_for_ours(&self) -> bool {
+        self.ours.as_ref().is_some_and(|o| o.vault.covers_index() && !o.vault.is_open())
+    }
+
+    /// The keys that the lists can be locked with until now, as far as they are known here.
+    fn before(&self, app: &App, kept: &Value) -> Vec<Key> {
+        let in_keychain = if kept["of"] == "keychain" { self.keychain.get(account(&self.folder)) } else { None };
+        let kept = [kept["key"].as_str(), in_keychain.as_deref()].into_iter().flatten().filter_map(bytes_of);
+        app.own.vault.key().into_iter().chain(kept).map(Key).collect()
+    }
+
     /// The helper's own key and where it stands. `None`: the keychain hasn't answered yet.
     fn own(&self, app: &App) -> Option<([u8; 32], &'static str)> {
         let kept = kept(&self.folder);
@@ -157,13 +170,12 @@ impl Keys {
             return true;
         }
         let check = digest(&format!("helper key {}", digits(&key)))[..16].to_owned();
-        if kept(&self.folder)["check"] != check.as_str() {
-            // Nobody can read what another key has locked. The other side has these lists and gives them back
-            for id in drives::unlike(app, false) {
-                if !drives::let_go(app, &id) {
-                    return false;
-                }
-                tracing::warn!("the list of drive {id} was locked with another key");
+        let kept = kept(&self.folder);
+        if kept["check"] != check.as_str() {
+            // Where the key from before isn't known any more, the other side has these lists and gives them back
+            let before = self.before(app, &kept);
+            if !drives::unlike(app, false).iter().all(|id| drives::lock_anew(app, id, &before, &Key(key))) {
+                return false;
             }
             let about = if of == "file" { json!({"of": of, "check": check, "key": digits(&key)}) } else { json!({"of": of, "check": check}) };
             if let Err(e) = helper::save(&self.folder.join(FILE), &about) {

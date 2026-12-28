@@ -206,10 +206,10 @@ impl Named {
     }
 }
 
-/// The newest row of each name in a folder, by the name as the folder's system compares it.
-fn newest_rows(index: &Index, folder: u32, fold: bool) -> AHashMap<String, usize> {
+/// The newest row of each name in a folder, by the name as the folder's system compares it. `fits`: which rows count.
+fn newest_rows(index: &Index, folder: u32, fold: bool, fits: impl Fn(&usize) -> bool) -> AHashMap<String, usize> {
     let mut out: AHashMap<String, usize> = AHashMap::new();
-    for row in index.files_in(folder) {
+    for row in index.files_in(folder).filter(fits) {
         let name = index.names.get(index.rows.name[row]);
         let best = out.entry(if fold { lower(name) } else { name.to_owned() }).or_insert(row);
         let when = |r: usize| (index.rows.latest[r], index.last_seen(r));
@@ -221,9 +221,10 @@ fn newest_rows(index: &Index, folder: u32, fold: bool) -> AHashMap<String, usize
 }
 
 /// A restored folder beside the one it came from, as one repository knows both: files with the same content are one there.
-/// `None`: it doesn't hold both.
-fn restored_beside(index: &Index, path: &str, restored: &str) -> Option<Value> {
-    let folder = |p: &str| index.find_folder(p).into_iter().map(|f| f.path).next();
+/// `None`: it doesn't hold both. `computer`: whose backups count, as another one can have folders of the same names.
+fn restored_beside(index: &Index, path: &str, restored: &str, computer: &str) -> Option<Value> {
+    let is_ours = |row: &usize| computer.is_empty() || index.sources[index.rows.source.get(*row) as usize].host == computer;
+    let folder = |p: &str| index.find_folder(p).into_iter().map(|f| f.path).find(|f| index.files_under(*f).any(|r| is_ours(&r)));
     let mut open = vec![(folder(path)?, Some(folder(restored)?), String::new())];
     let fold = separator_of(path) == '\\';
     let name_of = |f: u32| index.names.get(index.paths.name[f as usize]);
@@ -231,9 +232,9 @@ fn restored_beside(index: &Index, path: &str, restored: &str) -> Option<Value> {
     let (mut same, mut extra, mut at) = (0u64, 0u64, 0i64);
     let (mut older, mut different, mut missing) = (Named::default(), Named::default(), Named::default());
     while let Some((from, to, way)) = open.pop() {
-        let mut there = to.map(|t| newest_rows(index, t, fold)).unwrap_or_default();
+        let mut there = to.map(|t| newest_rows(index, t, fold, is_ours)).unwrap_or_default();
         there.retain(|_, row| index.rows.latest[*row] != 0);
-        for (name, row) in newest_rows(index, from, fold) {
+        for (name, row) in newest_rows(index, from, fold, is_ours) {
             let shown = || format!("{way}{}", index.names.get(index.rows.name[row]));
             match there.remove(&name) {
                 Some(other) => {
@@ -254,7 +255,7 @@ fn restored_beside(index: &Index, path: &str, restored: &str) -> Option<Value> {
         for sub in index.subfolders(from) {
             open.push((sub, subs.remove(&key(name_of(sub))), format!("{way}{}/", name_of(sub))));
         }
-        let is_latest = |f: &u32| index.files_under(*f).filter(|r| index.rows.latest[*r] != 0).count() as u64;
+        let is_latest = |f: &u32| index.files_under(*f).filter(|r| index.rows.latest[*r] != 0 && is_ours(r)).count() as u64;
         extra += subs.values().map(is_latest).sum::<u64>();
     }
     Some(json!({"at": at, "same": same, "older": older.shown(), "different": different.shown(), "missing": missing.shown(), "extra": extra}))
@@ -269,8 +270,8 @@ pub async fn check_by_backup(app: Shared, asked: Asked) -> Answer {
     let work = move || {
         let mut repos = vec![];
         for repo in excluded::with_index(&app).0 {
-            let (a, b) = (path.clone(), restored.clone());
-            let found = app.wait(app.ask(&repo.id, move |index, _| Ok(restored_beside(index, &a, &b))))?;
+            let (a, b, computer) = (path.clone(), restored.clone(), excluded::of_computer(&app, &repo, None));
+            let found = app.wait(app.ask(&repo.id, move |index, _| Ok(restored_beside(index, &a, &b, &computer))))?;
             if let Some(mut found) = found {
                 (found["repo"], found["name"]) = (json!(repo.id), repo.record["name"].clone());
                 repos.push(found);

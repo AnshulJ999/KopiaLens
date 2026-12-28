@@ -383,7 +383,8 @@ fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
             return Ok(out);
         }
     }
-    let (size, files, state, at) = disk::drive(app, &d.path);
+    let is_waiting = everything::is_helping() && disk::provider(app) == Some(Provider::Everything);
+    let (size, files, state, at) = if is_waiting { (None, None, "counting", None) } else { disk::drive(app, &d.path) };
     let (backed, backed_files) = match &elsewhere {
         Some((path, computer)) => backed_below(app, path, Some(computer))?,
         None => backed_below(app, &d.path, None)?,

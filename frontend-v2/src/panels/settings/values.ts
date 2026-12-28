@@ -108,14 +108,13 @@ const withValue = (settings: ServedSettings, key: Key, value: unknown): ServedSe
   return { ...settings, [block]: { ...settings[block], [key]: value } };
 };
 
-/** Saves one setting, and nothing but that one. `quiet`: whoever asked says what happened. */
-export async function saveSetting(key: Key, typed: unknown, quiet = false): Promise<boolean> {
+/** Saves one setting, and nothing but that one. When the server refuses it, all is as before and the reason is thrown. Whether there was anything to save. */
+export async function storeSetting(key: Key, typed: unknown): Promise<boolean> {
   const field = fieldOf(key);
   const value = tidy(field, typed);
-  const before = queryClient.getQueryData(appQuery.queryKey);
-  if (!before) return false;
+  const before = await queryClient.ensureQueryData(appQuery);
   const settings = before.settings as unknown as ServedSettings;
-  if (isSame(valueIn(settings, key), value)) return true;
+  if (isSame(valueIn(settings, key), value)) return false;
   try {
     const own = OWN[key];
     if (own) await own(String(value));
@@ -130,10 +129,21 @@ export async function saveSetting(key: Key, typed: unknown, quiet = false): Prom
     paint(key, valueIn(settings, key));
     queryClient.setQueryData(appQuery.queryKey, before);
     if (FORMATS.has(key)) useStyles.setState(stylesFrom(settings.kopialens));
+    throw error;
+  }
+  reloadWhatFollows(key);
+  return true;
+}
+
+/** The same, and says how it went. `quiet`: whoever asked says that it is saved. */
+export async function saveSetting(key: Key, typed: unknown, quiet = false): Promise<boolean> {
+  const field = fieldOf(key);
+  try {
+    if (!await storeSetting(key, typed)) return true;
+  } catch (error) {
     notifyFailure(error);
     return false;
   }
-  reloadWhatFollows(key);
   if (!quiet && !field.seen) notify(i18next.t(field.restart ? "settings:saved.restart" : field.reload ? "settings:saved.reload" : "settings:saved.plain"));
   return true;
 }
