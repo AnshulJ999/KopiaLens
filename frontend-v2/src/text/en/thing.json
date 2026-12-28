@@ -116,8 +116,9 @@
     "inFile": "{{name}} in {{folder}}",
     "inGlobal": "the Global policy",
     "inPolicy": "the policy of {{source}}",
-    "leftOutBy": "Left out by {{rule}} ({{where}}). Not backed up any more; older snapshots still hold it.",
-    "leftOutVia": "Left out by {{rule}} ({{where}}), which leaves out the folder {{folder}}. Not backed up any more; older snapshots still hold it."
+    "leftOutBy": "Left out by {{rule}} ({{where}}).",
+    "leftOutVia": "Left out by {{rule}} ({{where}}), which leaves out the folder {{folder}}.",
+    "stillHeld": "Not backed up any more; older snapshots still hold it."
   },
   "copies": {
     "title": "Identical copies",

@@ -72,7 +72,7 @@ export function Latest(props: PartProps) {
       <ul className="rounded-md border border-bd [&>li]:border-b [&>li]:border-bd-soft [&>li:last-child]:border-b-0">
         {GROUPS.map((g) => (
           <li key={g}><Tick on={groups.includes(g)} name={t(`newbackup:leave.list.${g}.name`)} about={t(`newbackup:leave.list.${g}.about`)} data-testid={`latest-${g}`}
-            onChange={(on) => choose({ groups: GROUPS.filter((other) => (other === g ? on : groups.includes(other))) })} /></li>
+            onChange={(on) => choose({ groups: on ? [...groups, g] : groups.filter((other) => other !== g) })} /></li>
         ))}
         <li><Tick on off name={t("drives:latest.repositories")} about={t("drives:latest.repositoriesAbout")} /></li>
       </ul>

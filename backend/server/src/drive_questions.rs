@@ -9,6 +9,8 @@ use kopialens_disk::compare::{State, gone};
 use kopialens_disk::groups::Setting;
 use kopialens_disk::list::List;
 use kopialens_index::column::NONE;
+use kopialens_index::index::Index;
+use kopialens_index::source::separator_of;
 use kopialens_index::text::lower;
 use rayon::prelude::*;
 use serde_json::{Value, json};
@@ -17,7 +19,7 @@ use crate::asked::Asked;
 use crate::drive_lists::{self, Loaded};
 use crate::help::apart;
 use crate::refusal::Refusal;
-use crate::{Answer, App, Shared, backblaze, drives, sent};
+use crate::{Answer, App, Shared, backblaze, drives, excluded, sent};
 
 /// Entries of one folder, and paths of one question.
 const MOST: usize = 20_000;
@@ -183,6 +185,98 @@ pub async fn only_backed_up(app: Shared, asked: Asked) -> Answer {
             })
             .collect();
         Ok::<_, Refusal>(json!({"path": path, "at": l.manifest.fresh, "repos": repos, "without": sides.without}))
+    };
+    sent(apart(work).await??)
+}
+
+/// How many files of a kind, and some of them.
+#[derive(Default)]
+struct Named(u64, Vec<String>);
+
+impl Named {
+    fn add(&mut self, path: String) {
+        self.0 += 1;
+        if self.1.len() < 200 {
+            self.1.push(path);
+        }
+    }
+
+    fn shown(&self) -> Value {
+        json!({"files": self.0, "some": self.1})
+    }
+}
+
+/// The newest row of each name in a folder, by the name as the folder's system compares it.
+fn newest_rows(index: &Index, folder: u32, fold: bool) -> AHashMap<String, usize> {
+    let mut out: AHashMap<String, usize> = AHashMap::new();
+    for row in index.files_in(folder) {
+        let name = index.names.get(index.rows.name[row]);
+        let best = out.entry(if fold { lower(name) } else { name.to_owned() }).or_insert(row);
+        let when = |r: usize| (index.rows.latest[r], index.last_seen(r));
+        if when(row) > when(*best) {
+            *best = row;
+        }
+    }
+    out
+}
+
+/// A restored folder beside the one it came from, as one repository knows both: files with the same content are one there.
+/// `None`: it doesn't hold both.
+fn restored_beside(index: &Index, path: &str, restored: &str) -> Option<Value> {
+    let folder = |p: &str| index.find_folder(p).into_iter().map(|f| f.path).next();
+    let mut open = vec![(folder(path)?, Some(folder(restored)?), String::new())];
+    let fold = separator_of(path) == '\\';
+    let name_of = |f: u32| index.names.get(index.paths.name[f as usize]);
+    let key = |n: &str| if fold { lower(n) } else { n.to_owned() };
+    let (mut same, mut extra, mut at) = (0u64, 0u64, 0i64);
+    let (mut older, mut different, mut missing) = (Named::default(), Named::default(), Named::default());
+    while let Some((from, to, way)) = open.pop() {
+        let mut there = to.map(|t| newest_rows(index, t, fold)).unwrap_or_default();
+        there.retain(|_, row| index.rows.latest[*row] != 0);
+        for (name, row) in newest_rows(index, from, fold) {
+            let shown = || format!("{way}{}", index.names.get(index.rows.name[row]));
+            match there.remove(&name) {
+                Some(other) => {
+                    at = at.max(index.last_seen(other));
+                    match index.rows.object[other] {
+                        content if content == index.rows.object[row] => same += 1,
+                        content if index.contents_of(row).contains(&content) => older.add(shown()),
+                        _ => different.add(shown()),
+                    }
+                }
+                // One that was deleted before the last backup isn't missed
+                None if index.rows.latest[row] != 0 => missing.add(shown()),
+                None => {}
+            }
+        }
+        extra += there.len() as u64;
+        let mut subs: AHashMap<String, u32> = to.into_iter().flat_map(|t| index.subfolders(t)).map(|f| (key(name_of(f)), f)).collect();
+        for sub in index.subfolders(from) {
+            open.push((sub, subs.remove(&key(name_of(sub))), format!("{way}{}/", name_of(sub))));
+        }
+        let is_latest = |f: &u32| index.files_under(*f).filter(|r| index.rows.latest[*r] != 0).count() as u64;
+        extra += subs.values().map(is_latest).sum::<u64>();
+    }
+    Some(json!({"at": at, "same": same, "older": older.shown(), "different": different.shown(), "missing": missing.shown(), "extra": extra}))
+}
+
+/// Proves a restore without reading a file: once kopia has backed up the restored folder too, both are compared by the
+/// contents the repository knows. A file as an earlier snapshot had it is told apart from one that is damaged.
+pub async fn check_by_backup(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (path, restored) = (q.needed("path"), q.needed("restored"));
+    q.checked()?;
+    let work = move || {
+        let mut repos = vec![];
+        for repo in excluded::with_index(&app).0 {
+            let (a, b) = (path.clone(), restored.clone());
+            let found = app.wait(app.ask(&repo.id, move |index, _| Ok(restored_beside(index, &a, &b))))?;
+            if let Some(mut found) = found {
+                (found["repo"], found["name"]) = (json!(repo.id), repo.record["name"].clone());
+                repos.push(found);
+            }
+        }
+        Ok::<_, Refusal>(json!({"path": path, "restored": restored, "repos": repos}))
     };
     sent(apart(work).await??)
 }

@@ -25,7 +25,7 @@ Kopia itself also uses memory while KopiaLens reads from it, and while it runs b
 KopiaLens keeps its data in its data folder. What takes the space:
 
 - **The index**: its size depends on how many files and versions your backups hold, not on how big the files are. As a guide, about 8 MB per million file versions.
-- **Index backups**: each older version kept takes up to the size of the index again. One is kept by default ([Index backups](indexing.md#index-backups)).
+- **Index backups**: each older version kept takes up to the size of the index again. One is kept by default ([Copies of KopiaLens's data](indexing.md#copies-of-kopialenss-data)).
 - **Kopia's cache**: kopia keeps a local cache for each repository connection, up to 5000 MB for file data and 5000 MB for metadata by default. Kopia sets these, not KopiaLens.
 - **Logs**: small. Old job logs are cleaned up ([Logs](logs.md)).
 

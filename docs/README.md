@@ -74,7 +74,7 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 - [Tasks](tasks.md): backups, maintenance and jobs, running and finished.
 - [Logs](logs.md): what KopiaLens did, and its own log.
 - [Backblaze](backblaze.md): what Backblaze Personal Backup backs up.
-- [Indexing](indexing.md): when the index updates, the indexing panel, and index backups.
+- [Indexing](indexing.md): when the index updates, the indexing panel, and copies of KopiaLens's data.
 - [Disk scanning](disk-scanning.md): how KopiaLens reads your disks, and checking network shares and other computers.
 - [Settings](settings.md): every section and its defaults.
 - [Tables](tables.md): columns, alignment, widths, times, the keyboard and rows per page in any table.

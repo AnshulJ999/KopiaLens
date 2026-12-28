@@ -25,7 +25,7 @@ import type {
   RecoveryRequest, ReleaseNotes, RememberRequest, RemoteAccess, RemoveDetail, RemoveList, RemovePlan, RemovePlanRequest, RemoveScript, RepoBackups,
   RepoEditRequest, RepoRemovePreview, RepoRemoved, RepoRequest, RepoSaved, RepositoryContents, RepositoryStats, ResetPasswordRequest, ResetRequest,
   ResolveBody, RestartAnswer, RestoreBody, RestoreCheck, RestoreCheckStart, RestorePlan, RestorePlanBody, RestoredCheck, RestoredCheckRequest,
-  RulePreview, RulePrices, RuleVariants, SampleData, SaveBody, ScriptsChange, ScriptsRequest, SearchPage, SelectionSpace, SessionBody,
+  RestoredByBackup, RulePreview, RulePrices, RuleVariants, SampleData, SaveBody, ScriptsChange, ScriptsRequest, SearchPage, SelectionSpace, SessionBody,
   SetReclaimRequest, Settings, SettingsImport, SettingsRestorePlan, SettingsRestored, Setup, SetupBegun, SetupRequest, SimRequest, Simulation,
   SnapshotDeleteCommands, SnapshotDeletePreview, SnapshotDeleteRequest, SnapshotDiff, SnapshotFolder, Snapshots, SnapshotsReclaim, SourceFacts,
   SourcePause, SourcePauseState, SourceRequest, Sources, SplitRequest, StartRequest, Started, StopRequest, StorageBreakdown, StoredRulePrices,
@@ -126,6 +126,7 @@ export interface Routes {
   "/api/drives/browse": { get: { query: { drive: string; path?: string; snapshot?: number }; answer: DriveFolderThen } };
   "/api/drives/check": { get: { query: { id: number }; answer: RestoredCheck }; post: { body: RestoredCheckRequest; answer: { id: number } } };
   "/api/drives/differences": { get: { query: { drive: string; from: number; to?: number; path?: string }; answer: DriveDifferences } };
+  "/api/drives/check-by-backup": { get: { query: { path: string; restored: string }; answer: RestoredByBackup } };
   "/api/drives/lost": { get: { query: { drive: string; path?: string; snapshot?: number }; answer: LostWithDrive } };
   "/api/drives/only-backed-up": { get: { query: { path: string; drive?: string }; answer: OnlyBackedUp } };
   "/api/drives/pause": { post: { body: { drive: string; paused: boolean }; answer: DrivesState } };

@@ -1,5 +1,8 @@
 //! The file table of an NTFS drive, read from one end to the other. On a hard disk that takes a small part of the time that
 //! going from folder to folder does. Windows lets any user do this on some drives, and only administrators on others.
+//!
+//! No list is made this way: before the first read of a volume Windows writes out all it holds of it, and until then the
+//! drive answers no program, which took a minute on a busy disk. It is here to check the other ways against.
 
 use std::fs::File;
 use std::io::{Error, ErrorKind, Result};

@@ -18,22 +18,23 @@ function useDriveName(state: DrivesState): (id: string) => string {
   };
 }
 
+/** What is running now, with a way to stop. */
 function WorkLine({ work, name }: { work: Work; name: string }) {
   const { t } = useTranslation(["drives", "files"]);
-  const { what, state, files = 0, before = 0, bytes = 0, of_files: ofFiles = 0, of_bytes: ofBytes = 0, seconds } = work;
-  const isWaiting = state === "waiting";
-  const said = isWaiting ? t(what === "read" ? "drives:work.waitingRead" : "drives:work.waiting", { drive: name }) : t(`drives:work.${what}`, { drive: name });
-  const done = isWaiting ? [] : [
+  const { what, files = 0, before = 0, bytes = 0, of_files: ofFiles = 0, of_bytes: ofBytes = 0, seconds } = work;
+  const said = t(`drives:work.${what}`, { drive: name });
+  const done = [
     ...(what === "read" && ofFiles ? [t("drives:work.ofFiles", { done: format.count(files), all: format.count(ofFiles) }), t("drives:work.ofBytes", { done: format.size(bytes), all: format.size(ofBytes) })]
-      : before > files && files ? [t("drives:work.ofFiles", { done: format.count(files), all: format.count(before) })]
+      // The list before is only a measure: there can be more files by now
+      : before && files ? [t("drives:work.ofFiles", { done: format.count(Math.min(files, before)), all: format.count(before) })]
         : files ? [t("files:count", { count: files, shown: format.count(files) })] : []),
     format.duration(seconds),
   ];
   const isReading = what === "read" && !work.computer;
   return (
-    <div data-testid={`work-${what}`} className="flex shrink-0 items-center gap-2 px-1 text-xs text-muted">
+    <div data-testid={`work-${what}`} className="flex items-center gap-2">
       <span className="truncate tabular-nums">{[said, ...done].join(" · ")}</span>
-      <Button look="quiet" aria-label={t("drives:work.stopIt", { what: said })} onClick={() => void (isReading ? pauseReading(work.drive, true) : stopWork(work))}>{t(isReading ? "drives:work.pause" : "drives:work.stop")}</Button>
+      <Button look="quiet" className="h-6 phone:h-9" aria-label={t("drives:work.stopIt", { what: said })} onClick={() => void (isReading ? pauseReading(work.drive, true) : stopWork(work))}>{t(isReading ? "drives:work.pause" : "drives:work.stop")}</Button>
     </div>
   );
 }
@@ -53,13 +54,19 @@ export function ListsStatus({ state, without }: { state: DrivesState; without: D
   const all = allDrives(state);
   const namesOf = (part: "index" | "rules") => without.filter((w) => w.part === part).map((w) => w.name ?? w.repo);
   const [noIndex, noRules] = [namesOf("index"), namesOf("rules")];
+  const waiting = [...new Set(work.filter((w) => w.state === "waiting").map((w) => nameOf(w.drive)))];
   return (
     <>
       {all.map(({ id, list }) => {
         const doubted = list?.doubted;
         return typeof doubted === "number" && <Banner key={id} data-testid="drive-doubted" title={t("doubted.title", { drive: nameOf(id) })} note={t("doubted.note")}><Button onClick={() => void trustDrive(id, doubted)}>{t("doubted.confirm")}</Button></Banner>;
       })}
-      {work.map((w) => <WorkLine key={`${w.computer?.id ?? ""} ${w.id}`} work={w} name={nameOf(w.drive)} />)}
+      {work.length > 0 && (
+        <div data-testid="lists-work" className="flex shrink-0 flex-wrap items-center gap-x-6 px-1 text-xs text-muted">
+          {work.filter((w) => w.state !== "waiting").map((w) => <WorkLine key={`${w.computer?.id ?? ""} ${w.id}`} work={w} name={nameOf(w.drive)} />)}
+          {waiting.length > 0 && <span className="leading-6">{t("work.next", { drives: waiting.join(", ") })}</span>}
+        </div>
+      )}
       {state.options.read_files && all.filter((d) => d.paused && d.on).map((d) => (
         <div key={d.id} className="flex shrink-0 items-center gap-2 px-1 text-xs text-muted"><span>{t("paused", { drive: nameOf(d.id) })}</span><Button look="quiet" onClick={() => void pauseReading(d.id, false)}>{t("goOn")}</Button></div>
       ))}

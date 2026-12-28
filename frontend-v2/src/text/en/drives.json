@@ -28,7 +28,7 @@
     "foldersCount_one": "{{count}} folder",
     "foldersCount_other": "{{count}} folders",
     "facts": "{{files}} files · listed {{when}}",
-    "forNow": "{{files}} files, from Everything until the first scan is done",
+    "forNow": "Listed by Everything until the first scan is done",
     "snapshots_one": "{{count}} snapshot",
     "snapshots_other": "{{count}} snapshots",
     "next": "next scan {{when}}",
@@ -37,7 +37,7 @@
     "takes": "takes {{size}}"
   },
   "folder": {
-    "lead": "Every folder keeps its full history unless you choose something else here. The choice closest to a folder counts.",
+    "lead": "Folders keep their full history, except the ones ticked under 3. Choose something else for a folder here, and it counts for everything in it.",
     "add": "Add folder…",
     "typed": "Folder path",
     "addTyped": "Add",
@@ -114,7 +114,7 @@
     "readsNo": "No, only their names and sizes",
     "copy": "Copy",
     "copyNone": "None",
-    "first": "The first scan takes from seconds to a few minutes for each drive. You can go on using KopiaLens.",
+    "first": "The first scan takes seconds for an SSD and several minutes for a hard disk. You can go on using KopiaLens.",
     "nothing": "Pick at least one drive"
   },
   "start": "Start",
@@ -140,8 +140,7 @@
     "take": "Taking over fingerprints for {{drive}}",
     "read": "Reading files on {{drive}} for fingerprints",
     "check": "Checking restored files",
-    "waiting": "{{drive}} is next to be scanned",
-    "waitingRead": "{{drive}} is next to be read",
+    "next": "Next: {{drives}}",
     "stop": "Stop",
     "stopIt": "Stop: {{what}}",
     "pause": "Pause",

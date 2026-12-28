@@ -34,7 +34,6 @@ const FEW: u64 = 200;
 #[serde(rename_all = "snake_case")]
 pub enum Way {
     Everything,
-    FileTable,
     Folders,
     Journal,
     /// Another computer sent it.

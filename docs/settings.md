@@ -88,13 +88,13 @@ These apply to the KopiaLens desktop app and its tray icon.
 | **Kopia indexing** | Once a day at 23:00 | When the index updates: **Once a day, at a set time**, **Once a day, and when I open KopiaLens**, **Every N hours**, or **Off, only when I start it** ([Indexing](indexing.md#when-the-index-updates)) |
 | **Pause indexing** | | Stops automatic index runs for a while |
 | **Full rebuild** | | **Rebuild full index** reads every snapshot again. Rarely needed, and much slower |
-| **Index backups** | | Older versions of the index and a copy in another folder ([Index backups](indexing.md#index-backups)) |
+| **Copies of KopiaLens's data** | | Older versions of the index, a copy of everything KopiaLens needs in another folder, and going on from such a copy ([Copies of KopiaLens's data](indexing.md#copies-of-kopialenss-data)) |
 | **Quick refresh** | 1 hour, while you use KopiaLens | How often next snapshot times are brought up to date. **While you use KopiaLens** skips it when nobody has used KopiaLens in that time; **Off, nightly only** leaves it to the nightly run. Repository details refresh once a day, and when you open them |
 | **Dashboard auto-refresh** | 30 minutes | How often an open Dashboard checks for new numbers |
 
 ## Disk scanning
 
-How KopiaLens reads your disks for the Excluded tab and rule previews, and the network shares and other places it checks. Every setting is on its own page: [Disk scanning](disk-scanning.md#settings).
+The lists KopiaLens keeps of your drives, the drives of other computers, how folders without a list are read, and the network shares and other places it checks. Every setting is on its own page: [Disk scanning](disk-scanning.md#settings).
 
 ## Backblaze
 

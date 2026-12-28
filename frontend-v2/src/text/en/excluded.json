@@ -32,7 +32,7 @@
     "noneFile": "No repository backs up the folder this file is in.",
     "noRule": "No rule leaves it out",
     "openPolicy": "Open policy",
-    "missedAbout": "It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then."
+    "missedAbout": "It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, or it was moved here later and kept its old date."
   },
   "show": {
     "label": "Show",

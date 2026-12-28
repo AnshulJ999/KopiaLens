@@ -38,7 +38,7 @@ The index is a set of files in KopiaLens's data folder, one set per repository. 
 
 Its size depends on how many files and versions your backups hold, not on how big the files are. For example, one repository with about 5.4 million paths and 19.5 million file versions has an index of about 1.35 GB.
 
-You can encrypt the index ([Encryption](encryption.md)), keep older versions of it, and keep a copy on another drive ([Index backups](indexing.md#index-backups)).
+You can encrypt the index ([Encryption](encryption.md)), keep older versions of it, and keep a copy on another drive ([Copies of KopiaLens's data](indexing.md#copies-of-kopialenss-data)).
 
 ## Using KopiaLens while it indexes
 

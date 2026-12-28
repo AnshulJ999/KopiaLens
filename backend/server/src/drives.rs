@@ -578,7 +578,6 @@ pub fn make_list(app: &App, id: &str, wish: Wish) -> Result<Option<Arc<Work>>, R
     let job = ListJob {
         drive: job_of(app, &choice, &chosen, there.kind, there.place.is_none())?,
         volume: id.to_owned(),
-        is_slow: there.kind != "ssd",
         keep: choice.keep,
         snapshot: wish != Wish::Refresh,
         whole: wish == Wish::Whole,

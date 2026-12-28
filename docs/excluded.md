@@ -1,19 +1,25 @@
 # Excluded
 
-The Excluded tab compares what is on your disks with what your backups hold. It shows the folders and files that no backup covers, so you can find what you forgot to back up.
+The Excluded tab compares what is on your disks with what your backups hold. It shows the folders and files that no backup covers and why, so you can find what you forgot to back up.
 
 ![Screenshot: the Excluded tab listing a drive's folders](images/excluded.png)
 
+## Set it up once
+
+The first time you open the tab, it asks which drives to list. Everything is filled in with what suits most people, so you can select **Start** straight away. Nothing is read before you do.
+
+KopiaLens then lists the files on those drives and keeps the lists up to date by itself. Each list is also a snapshot of what was on the drive that day. [Lists of your drives](disk-scanning.md#lists-of-your-drives) explains every choice on the page. To change something later, select **Drives and schedule**.
+
+**Not now** opens the tab without lists. It then reads the disk as chosen in **Settings → Disk scanning** and only compares folder sizes ([Folders without a list](#folders-without-a-list)).
+
 ## What it compares
 
-A file counts as backed up when the latest snapshot of any repository holds it. So a file that only an old snapshot holds counts as not backed up.
+KopiaLens compares file by file with the latest snapshots of every kopia repository. A file in two repositories counts once. The sample data doesn't count, and neither does a file that only an old snapshot holds.
 
-- It checks the disks of the computer running KopiaLens. On Windows, that's the local fixed drives. On Linux, macOS and in Docker, it's the mounted folders a user could back up. System folders such as `/proc` and KopiaLens's own data folder are left out.
-- It also checks the places you add in **Settings → Disk scanning**, such as a network share of another computer ([Check other places](disk-scanning.md#check-other-places)).
-- Every kopia repository counts. The sample data doesn't.
+- It lists the disks of the computer running KopiaLens. On Windows, that's the local fixed drives. On Linux, macOS and in Docker, it's the mounted folders a user could back up. System folders such as `/proc` are left out.
+- It also lists the places you add in **Settings → Disk scanning** ([Check other places](disk-scanning.md#check-other-places)), and the drives of other computers that joined this KopiaLens ([Add another computer](disk-scanning.md#add-another-computer)).
 - Backblaze Personal Backup doesn't count, but the **Also in BZ** column shows what it holds of each folder. It only shows when Backblaze's data comes from this computer.
-
-To read the disk, KopiaLens uses the **Read the disk with** setting in **Settings → Disk scanning**. On Windows, it uses Everything (a free file index by voidtools), which answers at once. The KopiaLens scanner is off until you choose it there. It counts the folder you open for up to the **Scan time limit** (15 seconds by default), and a subfolder that needs longer shows **Not counted**. Right-click it and select **Count size** to count it to the end ([Disk scanning](disk-scanning.md)).
+- A repository that isn't indexed yet is named above the table. Its backups don't count until it is.
 
 ## Browse
 
@@ -25,12 +31,15 @@ The buttons at the top filter the list:
 - **Backed up**: folders and files that are, fully or in part.
 - **All**.
 
+**Scan now** lists the open drive again, or all of them on **Locations**. On Windows and macOS, opening the tab also brings the list up to date, because the system can tell what changed. That runs behind the page and makes no snapshot.
+
 ## What it shows
 
 | Column | What it means |
 |---|---|
 | **Name** | The folder or file |
-| **Status** | **backed up**, **NOT backed up**, **partial** (part of the folder is excluded), **new (not yet)**: changed after the latest snapshot, so the next snapshot will hold it, **counting…**: being counted now, **not counted**: select **Count size** to count it, **other disk**: another disk mounted there (Linux and macOS), or **empty**: nothing on disk, shown only under **All** |
+| **Status** | See the table below |
+| **Why** | For a file, the rule that leaves it out, or another reason. For a folder, how much is in it for each reason |
 | **Total** | Its size on disk |
 | **Backed Up**, **Excluded** | How much of it is backed up and how much isn't |
 | **% Excl** | The share that isn't backed up |
@@ -39,8 +48,21 @@ The buttons at the top filter the list:
 | **Repo** | The repository that holds it |
 | **Also in BZ** | How much of it Backblaze holds |
 | **Modified** | When it last changed on disk |
+| **Listed** | On **Locations**: when KopiaLens last read this drive |
 
-A folder counts as backed up when only a small share of it is excluded. The share is set by **Excluded-folder tolerance** in **Settings → Disk scanning**. It cuts noise from folders where only a few small files are left out.
+| Status | What it means |
+|---|---|
+| **backed up** | The latest snapshot holds it as it is now |
+| **changed since** | A snapshot holds it, but it changed after that. The next one takes the new version |
+| **new (not yet)** | It came after the last backup of its folder, so the next one takes it |
+| **NOT backed up** | A rule leaves it out, or no repository backs up its folder |
+| **missing** | It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, or it was moved there later and kept its old date |
+| **partial** | Only part of the folder is backed up |
+| **kopia repository** | The folder holds backups itself, so it isn't counted as missing |
+| **only in the cloud** | The file isn't on this disk, for example with OneDrive. KopiaLens never downloads it |
+| **couldn't be read** | KopiaLens isn't allowed to open the folder |
+
+Open a file, or right-click and select **Details**, to see which rule of which policy leaves it out, for each repository. **Open policy** leads to it.
 
 ## What you can do
 
@@ -52,12 +74,19 @@ Right-click a row:
 - **Policy…** opens the policy that rules this folder in the open repository, in a popup ([Policies](policies.md#edit-a-policy-from-other-screens)).
 - **Copy**: the name, the path, or the whole row ([Tables](tables.md#copy-from-a-table)).
 
+For the drives of another computer, only **Open**, **Details** and **Copy** are offered.
+
+## Folders without a list
+
+Where a drive has no list, KopiaLens reads the folder you open and compares sizes instead of files. **Read the disk with** in **Settings → Disk scanning** says how. A folder counts as backed up when only a small share of it is excluded, which you set with **Excluded-folder tolerance**. **new (not yet)** is a guess there, by the date of the latest snapshot. With the KopiaLens scanner, a subfolder that takes too long shows **Not counted**: right-click it and select **Count size**.
+
 ## Limits
 
-- Another computer's folders are checked only through a place you add, such as its network share ([Check other places](disk-scanning.md#check-other-places)).
 - On Windows, network drives and removable drives aren't listed as drives. Add a network share as a place instead.
+- If you change a rule in KopiaUI or another program, it can take a minute until the tab knows it.
 
 ## Related
 
+- [Disk scanning](disk-scanning.md)
 - [Check your backups](guide-check-backups.md)
 - [Policies](policies.md)

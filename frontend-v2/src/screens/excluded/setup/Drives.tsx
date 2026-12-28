@@ -72,10 +72,9 @@ function useStanding(): (drive: ListedDrive, isSetUp: boolean) => string {
   const { t } = useTranslation("drives");
   return ({ list, next, on, here }, isSetUp) => {
     if (!list) return isSetUp && on ? t("drive.notYet") : "";
-    const files = format.count(list.files);
-    if (list.for_now) return t("drive.forNow", { files });
+    if (list.for_now) return t("drive.forNow");
     return [
-      t("drive.facts", { files, when: format.ago(list.fresh) }), t("drive.snapshots", { count: list.snapshots }), t("drive.takes", { size: format.size(list.record_bytes) }),
+      t("drive.facts", { files: format.count(list.files), when: format.ago(list.fresh) }), t("drive.snapshots", { count: list.snapshots }), t("drive.takes", { size: format.size(list.record_bytes) }),
       ...(next && on && here ? [t("drive.next", { when: format.ago(next) })] : []),
     ].join(" · ");
   };

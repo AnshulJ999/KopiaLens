@@ -5170,7 +5170,7 @@ export interface DrivesSetup {
 export interface DriveSnapshot {
   number: number;
   at: number;
-  way: "everything" | "file_table" | "folders" | "journal" | "sent";
+  way: "everything" | "folders" | "journal" | "sent";
   files: number;
   folders: number;
   bytes: number;
@@ -5284,6 +5284,24 @@ export interface RestoredCheck extends DriveWork {
     /** Files in folders that keep only their newest names. */
     not_kept?: number;
   } | null;
+}
+
+/** A restored folder that was backed up again, beside the one it came from, in each repository that holds both. */
+export interface RestoredByBackup {
+  path: string;
+  restored: string;
+  repos: {
+    repo: string;
+    name: string | null;
+    /** When the restored folder was backed up. */
+    at: number;
+    same: number;
+    /** As an earlier snapshot had them. */
+    older: SomeFiles;
+    different: SomeFiles;
+    missing: SomeFiles;
+    extra: number;
+  }[];
 }
 
 /** Why something isn't backed up. Without any source it is in no backup at all. */

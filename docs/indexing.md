@@ -87,12 +87,30 @@ These settings are in **Settings → Advanced**:
 
 **Rebuild full index** in **Settings → Indexing** reads every snapshot again instead of only what changed. It's rarely needed and much slower. Use it only if the numbers look wrong after a normal update.
 
-## Index backups
+## Copies of KopiaLens's data
 
-Find these in **Settings → Indexing → Index backups**.
+Find these in **Settings → Indexing → Copies of KopiaLens's data**.
 
 - **Keep older versions**: KopiaLens keeps this many earlier versions of each repository's index (1 by default, up to 3, or Off for none). Each one takes extra disk space, up to the size of the index itself. Settings shows how much they use.
-- **Copy to a folder**: a copy of each index in a folder you choose, updated after every index run. Pick a folder on another drive, so the copy survives if the drive holding KopiaLens's data fails. **Copy now** makes the first copy straight away. In Docker, the folder must be on a mounted volume.
+- **Copy to a folder**: a copy of everything KopiaLens needs, in a folder you choose. It holds the indexes, the [lists of your drives](disk-scanning.md#lists-of-your-drives), your settings and accounts, the encryption key files, and how your repositories are reached. Pick a folder on another disk, so the copy survives if the disk holding KopiaLens's data fails. **Copy now** makes the first copy straight away. In Docker, the folder must be on a mounted volume. The setup page of the Excluded tab offers the same folder.
+- **Go on from a copy**: lets a new KopiaLens go on where the old one ended.
+
+Indexes are copied after every index run, lists of drives once a day, and settings within a minute of a change.
+
+**Repository passwords** are only in the copy while KopiaLens encrypts its own data ([Encryption](encryption.md)). They are then locked like the rest, and your KopiaLens password or recovery key opens them. Without encryption, they stay out, and you type them again after a failure.
+
+### Go on from a copy
+
+If the disk with KopiaLens's data failed, or you move to another computer:
+
+1. Install KopiaLens. On its first page, select **Go on from the copy**. Later, use **Settings → Indexing → Go on from a copy**. It has to be a new install, without an index of its own.
+2. Choose the folder with the copy and select **Look inside**. KopiaLens shows which computer made it, when, and what it holds.
+3. Select **Go on from this copy**, then restart KopiaLens.
+4. If the copy is encrypted, enter the password or recovery key of the old install.
+
+KopiaLens then connects your repositories again by itself. If a drive isn't plugged in yet, it tries again every hour. Your backups themselves are never in the copy, and they aren't touched.
+
+### If an index is damaged
 
 If the current index is damaged (a file is missing or broken), KopiaLens switches to the newest good version on its own, first from the older versions, then from the copy folder, and shows a notice. The next index run brings it up to date in minutes instead of reading the whole repository again.
 

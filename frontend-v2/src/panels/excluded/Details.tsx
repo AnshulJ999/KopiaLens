@@ -51,9 +51,10 @@ function Reasons({ row }: { row: Row }) {
   if (error) return <Note role="alert" className="text-danger">{t("excluded:why.failed", { reason: error.message })}</Note>;
   if (!data) return <Note aria-live="polite">…</Note>;
   const unread = data.without.map((w) => w.name ?? w.repo);
+  const covering = data.repos.filter((r) => r.sources.length);
   return (
     <>
-      {data.repos.length ? data.repos.map((found) => <InRepo key={found.repo} found={found} row={row} />) : <p className="text-xs">{t(row.folder ? "excluded:why.none" : "excluded:why.noneFile")}</p>}
+      {covering.length ? covering.map((found) => <InRepo key={found.repo} found={found} row={row} />) : <p className="text-xs">{t(row.folder ? "excluded:why.none" : "excluded:why.noneFile")}</p>}
       {row.state === "missed" && <Note>{t("excluded:why.missedAbout")}</Note>}
       {unread.length > 0 && <Note className="text-warn">{t("drives:without.rules", { names: unread.join(", ") })}</Note>}
     </>

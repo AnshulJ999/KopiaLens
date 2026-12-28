@@ -368,7 +368,9 @@ fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
         }
         return Ok(out);
     }
-    let (size, files, state, at) = disk::drive(app, &d.path);
+    // Its first list is on its way, and Everything answers nothing else while it helps with that
+    let is_coming = choice.ours().any(|c| c.on && c.path == d.path && drives::is_at_work(app, &c.id, drives::What::List));
+    let (size, files, state, at) = if is_coming { (None, None, "counting", None) } else { disk::drive(app, &d.path) };
     let (backed, backed_files) = match &elsewhere {
         Some((path, computer)) => backed_below(app, path, Some(computer))?,
         None => backed_below(app, &d.path, None)?,

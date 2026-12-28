@@ -22,7 +22,6 @@ use serde_json::{Value, json};
 use crate::groups::{Kept, Setting, kept};
 use crate::hashes::{self, Kind, Print, version};
 #[cfg(windows)]
-use crate::history::{Stays, pruned};
 use crate::list::List;
 use crate::read::{ONLY_IN_CLOUD, id_of, seconds};
 use crate::record::{Keep, Record, Update, Way};
@@ -60,8 +59,6 @@ pub struct ListJob {
     #[serde(flatten)]
     pub drive: Drive,
     pub volume: String,
-    /// Going from folder to folder is slow there.
-    pub is_slow: bool,
     pub keep: Keep,
     pub snapshot: bool,
     /// All of it is to be read, even if the system could tell what changed.
@@ -316,7 +313,6 @@ fn for_now(_job: &ListJob, _record: &mut Record, _settings: &Value, _at: i64, _s
 /// `None`: only a refresh was wanted, and the system can't tell what changed.
 #[cfg(windows)]
 fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, walk: &Walk) -> Any<Option<Made>> {
-    use crate::file_table;
     use crate::walk::refresh;
     use crate::windows::{Journal, Mark};
     let top = &job.drive.top;
@@ -334,20 +330,6 @@ fn make(job: &ListJob, before: Option<&List>, mark: &Value, may_refresh: bool, w
         return Ok(None);
     }
     let mark = journal.and_then(|j| j.now().ok()).map_or(Value::Null, |m| json!(m));
-    if let (true, true, Some(volume)) = (job.is_slow, job.drive.is_drive, &volume) {
-        match file_table::read(volume, walk) {
-            Ok(list) => {
-                let gone: HashSet<u32> = job.drive.skipped().filter_map(|s| list.find(s.split('/'), true)).collect();
-                let list = if gone.is_empty() { list } else { pruned(&list, |f| if gone.contains(&f) { Stays::Nothing } else { Stays::Whole }) };
-                return Ok(Some(Made { list, way: Way::FileTable, mark }));
-            }
-            // Only an administrator may read it, or it isn't an NTFS drive
-            Err(e) => tracing::debug!("no file table of {text}: {e}"),
-        }
-        for n in [&walk.seen.files, &walk.seen.folders, &walk.seen.bytes] {
-            n.store(0, Ordering::Relaxed);
-        }
-    }
     Ok(Some(Made { list: whole(top, id_of(top)?, before, walk)?, way: Way::Folders, mark }))
 }
 
