@@ -49,14 +49,17 @@ impl Keychain {
         let (busy, failed, (send, receive)) = (self.is_busy.clone(), self.has_failed.clone(), mpsc::channel());
         std::thread::spawn(move || {
             let done = work(&service);
-            failed.store(done.is_err(), Ordering::Release);
+            let had_failed = failed.swap(done.is_err(), Ordering::AcqRel);
             busy.store(false, Ordering::Release);
-            let _ = send.send(done);
+            let _ = send.send((done, had_failed));
         });
         match receive.recv_timeout(PATIENCE) {
-            Ok(Ok(done)) => Some(done),
-            Ok(Err(e)) => {
-                tracing::info!("the keychain isn't available: {e}");
+            Ok((Ok(done), _)) => Some(done),
+            Ok((Err(e), had_failed)) => {
+                // Whoever waits for a key asks every few seconds
+                if !had_failed {
+                    tracing::info!("the keychain isn't available: {e}");
+                }
                 None
             }
             Err(_) => {
