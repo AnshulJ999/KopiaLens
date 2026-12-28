@@ -149,6 +149,7 @@
   },
   "paused": "Reading files on {{drive}} is paused.",
   "goOn": "Continue",
+  "lockedComputer": "{{computer}} is locked. Unlock KopiaLens on it to update its lists.",
   "scan": "Scan now",
   "scanTip": "Scan the drives again now",
   "gone": "This folder isn't on the drive any more.",
@@ -203,6 +204,7 @@
     "joined": "Joined {{address}}",
     "sends": "Joined {{address}}, last contact {{when}}",
     "failed": "Can't reach {{address}}: {{reason}}",
+    "locked": "Joined {{address}}. Unlock KopiaLens to send lists.",
     "leave": "Leave",
     "leaveTitle": "Leave the other KopiaLens?",
     "leaveBody": "This computer stops sending its lists. The ones it has sent stay there."

@@ -20,7 +20,7 @@ export interface Row {
   folder: boolean;
   status: Entry["status"] | "drive";
   /** Why there is no size to show, where there isn't. */
-  unknown: "counting" | "not_counted" | "other_disk" | "not_indexed" | null;
+  unknown: "counting" | "not_counted" | "other_disk" | "not_indexed" | "damaged" | null;
   used: number;
   as: BackedUpAs | null;
   total: number;
@@ -45,7 +45,7 @@ export interface Row {
   listed: number | null;
 }
 
-const UNKNOWN = ["counting", "not_counted", "other_disk", "not_indexed"] as const;
+const UNKNOWN = ["counting", "not_counted", "other_disk", "not_indexed", "damaged"] as const;
 const unknownOf = (state: string, counting = false): Row["unknown"] => (counting ? "counting" : UNKNOWN.find((u) => u === state) ?? null);
 const join = (folder: string, name: string) => { const separator = separatorOf(folder); const start = withoutEnd(folder); return start.endsWith(separator) ? start + name : start + separator + name; };
 
@@ -94,7 +94,7 @@ export const asText = ({ path, computer }: BackedUpAs): string =>
 
 function whyUnknown({ unknown, used }: Row): string | null {
   if (unknown === "not_counted") return used ? say({ key: "excluded:unknownTip.used", values: { size: format.size(used) } }) : null;
-  return unknown === "other_disk" || unknown === "not_indexed" ? say({ key: `excluded:unknownTip.${unknown}` }) : null;
+  return unknown && unknown !== "counting" ? say({ key: `excluded:unknownTip.${unknown}` }) : null;
 }
 
 const size = (id: string, title: Column<Row>["title"], tip: NonNullable<Column<Row>["tip"]>, of: (row: Row) => number): Column<Row> => ({ id, title, tip, min: 5.5, cell: { kind: "size", value: (r) => of(r) || NOTHING } });
@@ -124,7 +124,7 @@ export function excludedTable({ repo, drives, scanning, lists }: { repo: string;
       { id: "status", title: "excluded:columns.status", card: "note", cell: { kind: "pills", value: (r) => [statusPill(r.status)] }, sort: { by: "value", key: (r) => r.status } },
       ...(lists ? [{ id: "why", title: "excluded:columns.why", tip: "excluded:tips.why", min: 9, max: 24, cell: { kind: "text", value: (r) => r.why ?? NOTHING, tip: (r) => openParts(r.states).join(" · ") || r.why } } satisfies Column<Row>] : []),
       { id: "total", title: "excluded:columns.total", tip: "excluded:tips.total", card: "value", align: "end", min: 6, raw: (r) => (r.unknown ? null : r.total), sort: { by: "value", key: (r) => (r.unknown ? -1 : r.total) },
-        cell: { kind: "text", value: (r) => (r.unknown ? say({ key: `excluded:unknown.${r.unknown}` }) : r.total ? format.size(r.total) : NOTHING), tone: (r) => (r.unknown ? "neutral" : undefined), tip: whyUnknown } },
+        cell: { kind: "text", value: (r) => (r.unknown ? say({ key: `excluded:unknown.${r.unknown}` }) : r.total ? format.size(r.total) : NOTHING), tone: (r) => (r.unknown ? (r.unknown === "damaged" ? "warn" : "neutral") : undefined), tip: whyUnknown } },
       size("backed", "excluded:columns.backed", "excluded:tips.backed", (r) => r.backed),
       size("excluded", "excluded:columns.excluded", "excluded:tips.excluded", (r) => r.excluded),
       { id: "share", title: "excluded:columns.share", tip: "excluded:tips.share", cell: { kind: "percent", value: (r) => r.share ?? NOTHING } },

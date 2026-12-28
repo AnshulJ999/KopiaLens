@@ -5129,6 +5129,8 @@ export interface OtherComputer {
   version: string | null;
   /** Its version doesn't fit this one. */
   is_old: boolean;
+  /** Its KopiaLens encrypts its data and waits for its password. */
+  locked: boolean;
   drives: ListedDrive[];
   work: DriveWork[];
 }
@@ -5326,6 +5328,8 @@ export interface HelperHere {
   /** When the two last spoke, and what went wrong if they couldn't. */
   at?: number | null;
   error?: string | null;
+  /** The lists wait for this KopiaLens's password. */
+  locked?: boolean;
 }
 
 export interface Helpers {

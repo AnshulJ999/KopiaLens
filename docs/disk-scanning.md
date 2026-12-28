@@ -26,7 +26,7 @@ The choice closest to a folder counts. When you change a folder to **Latest only
 
 KopiaLens lists the drives once a day by default. You can choose every 1, 6 or 12 hours, every 3 days, every week, or only when you start it. After the first time, it reads only the folders that changed, on Windows and macOS. Linux doesn't keep such a record, so the drive is read again each time.
 
-Each scan makes a snapshot, and older ones are thinned out: 7 daily, 4 weekly, 12 monthly and 3 yearly by default. An unchanged file is stored once, however many snapshots hold it. If a drive suddenly holds much less than before, KopiaLens tells you and keeps all earlier snapshots until you confirm it.
+Each scan makes a snapshot, and older ones are thinned out: 7 daily, 4 weekly, 12 monthly and 3 yearly by default. An unchanged file is stored once, however many snapshots hold it. If a drive suddenly holds much less than before, KopiaLens tells you and keeps the earlier snapshots until you confirm it.
 
 ### Folders that change all the time
 
@@ -42,6 +42,8 @@ A fingerprint is a short code worked out from a file's content. With it, KopiaLe
 ### A second copy
 
 The lists are part of KopiaLens's own data. If the disk that holds it fails, they're gone too, so the page offers a copy on another disk ([Copies of KopiaLens's data](indexing.md#copies-of-kopialenss-data)).
+
+If a list is ever damaged, KopiaLens goes back to that copy and tells you. Without a copy it reads the drive again, and the drive's earlier snapshots are lost.
 
 ### On a Mac
 
@@ -60,6 +62,7 @@ The computer sends only lists and fingerprints, and only what changed. It can't 
 - With the desktop app, turn on **Start at logon**, so that it runs whenever you are signed in. On Linux, `klens helper join` sets up a service of your account.
 - The other computers have to reach the server ([Remote access](remote-access.md)).
 - If the computer has another name in your backups, select **Edit** beside it and enter that name.
+- The lists on that computer are always encrypted. If its KopiaLens uses [encryption](encryption.md), they open with it: when it asks for its password after a start, its lists wait until you unlock it. Otherwise the key is kept in the system's password store. On a Linux computer without one, the key is in a file that only your account can read, which protects less.
 
 ## Folders without a list
 

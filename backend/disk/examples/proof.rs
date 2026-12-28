@@ -176,6 +176,42 @@ mod tries {
         Ok((folders, files))
     }
 
+    /// Files that have or had a second name, as a list names them. A Mac tells of a change to one only for one of its names, so
+    /// the others wait for the next whole look.
+    #[derive(Default)]
+    struct Linked {
+        numbers: std::collections::HashSet<u64>,
+        ways: std::collections::HashSet<String>,
+    }
+
+    impl Linked {
+        #[cfg(target_os = "macos")]
+        fn look(&mut self, top: &Path) -> Any<()> {
+            use std::os::unix::fs::MetadataExt;
+            for file in all_below(top)?.1 {
+                let Ok(about) = fs::symlink_metadata(&file) else { continue };
+                if about.nlink() > 1 {
+                    self.numbers.insert(about.ino());
+                }
+                if self.numbers.contains(&about.ino()) {
+                    self.ways.insert(file.strip_prefix(top)?.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\\"));
+                }
+            }
+            Ok(())
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        #[allow(clippy::unnecessary_wraps)]
+        fn look(&mut self, _top: &Path) -> Any<()> {
+            self.numbers.clear();
+            Ok(())
+        }
+
+        fn has(&self, difference: &str) -> bool {
+            difference.split_once(": kept fresh").is_some_and(|(way, _)| self.ways.contains(way.trim_start_matches('\\')))
+        }
+    }
+
     fn fresh(top: &Path, rounds: usize) -> Any<()> {
         let (inside, outside) = (top.join("inside"), top.join("outside"));
         let journal = changes::open(&inside.canonicalize().unwrap_or(inside.clone())).or_else(|_| changes::open(top))?;
@@ -192,8 +228,10 @@ mod tries {
         let mut mark = changes::now(&journal)?;
         let mut list = scan(&inside, 8)?.0;
         let (mut dice, mut kinds, mut bad, mut read) = (Dice(0x9E37_79B9_7F4A_7C15), BTreeMap::<&str, usize>::new(), 0, 0);
+        let (mut linked, mut of_linked) = (Linked::default(), 0);
         let began = Instant::now();
         for round in 0..rounds {
+            linked.look(&inside)?;
             if round % 10 == 0 {
                 println!("round {round} after {:.1} s", began.elapsed().as_secs_f64());
             }
@@ -273,13 +311,16 @@ mod tries {
             }
             let (changed, next) = changes::since(&journal, &mark, &inside, &list)?;
             let (now, folders) = kept_fresh(&inside, &list, &changed, 8)?;
-            let wrong = if is_judged { differences(&now, &scan(&inside, 8)?.0) } else { vec![] };
+            linked.look(&inside)?;
+            let mut wrong = if is_judged { differences(&now, &scan(&inside, 8)?.0) } else { vec![] };
+            of_linked += wrong.iter().filter(|w| linked.has(w)).count();
+            wrong.retain(|w| !linked.has(w));
             bad += usize::from(!wrong.is_empty());
             wrong.iter().take(4).for_each(|w| println!("round {round}: {w}"));
             (list, mark, read) = (now, next, read + folders);
         }
         println!(
-            "{rounds} rounds, {bad} with differences; {} files and {} folders at the end; {read} folders read again in all; {kinds:?}",
+            "{rounds} rounds, {bad} with differences, {of_linked} times a file with several names; {} files and {} folders at the end; {read} folders read again in all; {kinds:?}",
             list.files(),
             list.folders.parent.len()
         );
@@ -707,7 +748,7 @@ mod tries {
         println!("ready in {:.3} s", t.elapsed().as_secs_f64());
         for _ in 0..3 {
             let t = Instant::now();
-            let all = compare(&list, &known, &sides, &|_| 0);
+            let all = compare(&list, &known, &sides, &|_| 0, i64::MAX);
             let took = t.elapsed();
             let t = Instant::now();
             let sums = all.sums(&list, 0..list.files());
@@ -715,7 +756,7 @@ mod tries {
             STATES.iter().zip(sums).for_each(|(s, n)| print!("  {s:?} {} ({:.1} GB)", n.files, n.bytes as f64 / 1e9));
             println!();
         }
-        literally(&list, &known, &sides, &compare(&list, &known, &sides, &|_| 0))
+        literally(&list, &known, &sides, &compare(&list, &known, &sides, &|_| 0, i64::MAX))
     }
 
     /// Works some files out one by one, as kopia goes through its rules, and compares.

@@ -23,10 +23,28 @@ fn of_drive(top: &Path) -> Option<String> {
     crate::mac::volume_of(top)
 }
 
+/// Whether all of a disk is shown at a place, and not only a folder of it, which can be mounted once more elsewhere.
+#[cfg(target_os = "linux")]
+fn is_all_of_it(top: &Path) -> bool {
+    let top = std::fs::canonicalize(top).unwrap_or_else(|_| top.to_path_buf());
+    let all = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    // Spaces and the like stand there as `\040`
+    let plain = |text: &str| [(r"\040", " "), (r"\011", "\t"), (r"\012", "\n"), (r"\134", r"\")].iter().fold(text.to_owned(), |t, (from, to)| t.replace(from, to));
+    let mounts = all.lines().filter_map(|line| {
+        let mut parts = line.split(' ').skip(3);
+        Some((parts.next()?, parts.next()?))
+    });
+    // The last one lies over those before it
+    mounts.filter(|(_, at)| Path::new(&plain(at)) == top).last().is_none_or(|(root, _)| root == "/")
+}
+
 /// The links udev makes for each file system. A container has none of them.
 #[cfg(target_os = "linux")]
 fn of_drive(top: &Path) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
+    if !is_all_of_it(top) {
+        return None;
+    }
     let device = std::fs::metadata(top).ok()?.dev();
     let mut all = std::fs::read_dir("/dev/disk/by-uuid").ok()?.flatten();
     all.find(|e| std::fs::metadata(e.path()).is_ok_and(|m| m.rdev() == device)).map(|e| e.file_name().to_string_lossy().into_owned())

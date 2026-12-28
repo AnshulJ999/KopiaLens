@@ -95,7 +95,7 @@ Find these in **Settings → Indexing → Copies of KopiaLens's data**.
 - **Copy to a folder**: a copy of everything KopiaLens needs, in a folder you choose. It holds the indexes, the [lists of your drives](disk-scanning.md#lists-of-your-drives), your settings and accounts, the encryption key files, and how your repositories are reached. Pick a folder on another disk, so the copy survives if the disk holding KopiaLens's data fails. **Copy now** makes the first copy straight away. In Docker, the folder must be on a mounted volume. The setup page of the Excluded tab offers the same folder.
 - **Go on from a copy**: lets a new KopiaLens go on where the old one ended.
 
-Indexes are copied after every index run, lists of drives once a day, and settings within a minute of a change.
+Indexes are copied after every index run, lists of drives once a day, and settings within a minute of a change. If the folder can't be reached, KopiaLens tries again every hour. It doesn't use a folder that already holds another program's `config` folder.
 
 **Repository passwords** are only in the copy while KopiaLens encrypts its own data ([Encryption](encryption.md)). They are then locked like the rest, and your KopiaLens password or recovery key opens them. Without encryption, they stay out, and you type them again after a failure.
 
@@ -108,7 +108,9 @@ If the disk with KopiaLens's data failed, or you move to another computer:
 3. Select **Go on from this copy**, then restart KopiaLens.
 4. If the copy is encrypted, enter the password or recovery key of the old install.
 
-KopiaLens then connects your repositories again by itself. If a drive isn't plugged in yet, it tries again every hour. Your backups themselves are never in the copy, and they aren't touched.
+If it breaks off, for example because the drive was unplugged, select **Go on from this copy** again. KopiaLens continues where it stopped.
+
+After the restart, KopiaLens connects your repositories again by itself. If a drive isn't plugged in yet, it tries again every hour. Your backups themselves are never in the copy, and they aren't touched.
 
 ### If an index is damaged
 

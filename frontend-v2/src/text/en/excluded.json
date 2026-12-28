@@ -85,12 +85,14 @@
     "counting": "Counting…",
     "not_counted": "Not counted",
     "other_disk": "Other disk",
-    "not_indexed": "Not indexed"
+    "not_indexed": "Not indexed",
+    "damaged": "List damaged"
   },
   "unknownTip": {
     "used": "{{size}} used on this drive",
     "other_disk": "Another disk mounted here. Open it to count it.",
-    "not_indexed": "Everything doesn't index this location"
+    "not_indexed": "Everything doesn't index this location",
+    "damaged": "KopiaLens is making this list again. Your backups aren't affected."
   },
   "columns": {
     "name": "Name",

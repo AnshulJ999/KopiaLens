@@ -31,10 +31,12 @@ use crate::{Answer, App, Shared, disk, drives, excluded, policies, sent};
 
 /// How long a list stays in memory after the last question.
 const IDLE: Duration = Duration::from_secs(180);
-/// How long opening a page leaves a list alone after the last look for changes.
-const LOOKED: Duration = Duration::from_secs(300);
+/// How long opening a page leaves a list alone after the last look for changes, and the rules of the repositories.
+pub const LOOKED: Duration = Duration::from_secs(300);
+const LOOKED_AT_RULES: Duration = Duration::from_secs(30);
 /// Entries of one folder in an answer.
 const MOST: usize = 20_000;
+const DAMAGED: &str = "The list of this drive is damaged. KopiaLens is making it again now.";
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
@@ -57,10 +59,10 @@ impl Lists {
     pub fn hold(&self) -> MutexGuard<'_, ()> {
         held(&self.reading)
     }
-    /// Whether a drive may be looked at for changes again.
-    pub fn may_freshen(&self, id: &str) -> bool {
+    /// Whether something may be looked at for changes again.
+    pub fn may_freshen(&self, id: &str, after: Duration) -> bool {
         let mut looked = held(&self.looked);
-        let may = looked.get(id).is_none_or(|t| t.elapsed() > LOOKED);
+        let may = looked.get(id).is_none_or(|t| t.elapsed() > after);
         if may {
             looked.insert(id.to_owned(), Instant::now());
         }
@@ -102,8 +104,24 @@ pub struct Comparison {
     _held: Vec<(Arc<Defined>, Arc<Vec<IgnoreFile>>)>,
 }
 
-/// The list of a drive as it is now. `None`: it has none.
+/// Whether an answer failed because a drive's list can't be read.
+pub fn is_damaged(why: &Refusal) -> bool {
+    matches!(why, Refusal::Said(_, text) if text == DAMAGED)
+}
+
+/// The list of a drive as it is now. `None`: it has none. One that is damaged is made again.
 pub fn get(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
+    match load(app, id) {
+        Err(Refusal::Index(e)) if e.is_damage() => {
+            tracing::warn!("the list of drive {id} can't be read: {e}");
+            drives::mend(app, id);
+            Err(Refusal::Said(axum::http::StatusCode::SERVICE_UNAVAILABLE, DAMAGED.into()))
+        }
+        other => other,
+    }
+}
+
+fn load(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
     let Some(manifest) = drives::manifest(app, id) else { return Ok(None) };
     let known = |lists: &Lists| held(&lists.loaded).get(id).filter(|l| l.manifest.generation == manifest.generation).cloned();
     if let Some(loaded) = known(&app.drives.lists) {
@@ -347,7 +365,7 @@ fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Compa
     }
     let is_newest = std::ptr::eq(list, &l.list);
     let first_seen = l.first_seen();
-    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 });
+    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, l.manifest.fresh);
     for folder in kopialens_disk::groups::repositories(list) {
         states.mark_repository(list.files_below(folder));
     }
@@ -545,7 +563,7 @@ impl Loaded {
 /// Looks behind an answer for rules that somebody changed in another program. Only where the repository's own files tell
 /// whether anything changed, so that kopia isn't started for nothing.
 fn freshen_rules(app: &App) {
-    let Some(me) = app.me().filter(|a| !a.has_own_clock() && a.drives.lists.may_freshen("rules")) else { return };
+    let Some(me) = app.me().filter(|a| !a.has_own_clock() && a.drives.lists.may_freshen("rules", LOOKED_AT_RULES)) else { return };
     std::thread::spawn(move || {
         for repo in excluded::with_index(&me).0.iter().filter(|r| me.kopia.touches.can_tell(r)) {
             if let Err(e) = policies::keep_current(&me, repo, 60.0) {

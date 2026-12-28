@@ -46,9 +46,10 @@ export function JoinRow() {
   const leave = async () => {
     if (await ask({ title: t("join.leaveTitle"), body: t("join.leaveBody"), confirm: t("join.leave") })) await leaveOther().catch(notifyFailure);
   };
-  const state = !here?.joined ? "" : here.error ? t("join.failed", { address: here.address ?? "", reason: here.error }) : here.at ? t("join.sends", { address: here.address ?? "", when: format.ago(here.at) }) : t("join.joined", { address: here.address ?? "" });
+  const isWaiting = !!here?.error || !!here?.locked;
+  const state = !here?.joined ? "" : here.error ? t("join.failed", { address: here.address ?? "", reason: here.error }) : here.locked ? t("join.locked", { address: here.address ?? "" }) : here.at ? t("join.sends", { address: here.address ?? "", when: format.ago(here.at) }) : t("join.joined", { address: here.address ?? "" });
   return (
-    <Row name="helper" below={state && <Note className={cn("mt-1 break-words", here?.error ? "text-warn" : "text-ok")}>{state}</Note>}>
+    <Row name="helper" below={state && <Note className={cn("mt-1 break-words", isWaiting ? "text-warn" : "text-ok")}>{state}</Note>}>
       <SetButton data-testid="join-other" disabled={!data} onClick={() => (here?.joined ? void leave() : showPanel((close) => <Join onClose={close} />))}>{t(here?.joined ? "join.leave" : "join.open")}</SetButton>
     </Row>
   );

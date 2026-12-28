@@ -212,19 +212,18 @@ const LARGEST_FILE: u64 = 4 << 20;
 /// Files of one name that are looked for below one folder.
 const MOST_OF_A_NAME: usize = 1000;
 
-/// Ignore files in this computer's own sources that the backups don't hold. Everything is always asked, KopiaLens's own
-/// scanner only when somebody chose that, since it goes through every folder. Where a drive doesn't answer in time, what was
-/// known before still counts.
+/// Ignore files in this computer's own sources that the backups don't hold. Everything and the lists of drives are always
+/// asked, KopiaLens's own scanner only when somebody chose that, since it goes through every folder. Where a drive doesn't
+/// answer in time, what was known before still counts.
 fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_up: &[IgnoreFile], before: &[IgnoreFile]) -> Vec<IgnoreFile> {
     let is_allowed = match disk::provider(app) {
         Some(disk::Provider::Everything) => true,
         Some(disk::Provider::Scan) => app.own.settings.get("disk_ignore_search") == json!(true),
         None => false,
     };
-    // The lists of drives answer without reading a disk
-    let is_allowed = is_allowed || crate::drives::choice(app).set_up.is_some();
+    let may = |root: &str| is_allowed || crate::drive_lists::has(app, root);
     let here = client_of(app, repo).ok().and_then(|c| c["host"].as_str().map(str::to_lowercase)).filter(|h| !h.is_empty());
-    let Some(here) = here.filter(|_| is_allowed && !names.is_empty()) else { return vec![] };
+    let Some(here) = here.filter(|_| !names.is_empty()) else { return vec![] };
     let there = crate::host::folders_there(index.sources.iter().filter(|s| s.host == here).map(|s| s.root.clone()));
     let ours: Vec<&Source> = index.sources.iter().filter(|s| s.host == here && there.get(&s.root) == Some(&true)).collect();
     let silent: Vec<&String> = index.sources.iter().filter(|s| s.host == here && !there.contains_key(&s.root)).map(|s| &s.key).collect();
@@ -238,8 +237,8 @@ fn on_this_disk(app: &App, repo: &Repo, index: &Index, names: &[String], backed_
         }
     }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut out: Vec<IgnoreFile> = before.iter().filter(|f| silent.contains(&&f.source)).cloned().collect();
-    for top in tops {
+    let mut out: Vec<IgnoreFile> = before.iter().filter(|f| is_allowed && silent.contains(&&f.source)).cloned().collect();
+    for top in tops.into_iter().filter(|t| may(&t.root)) {
         let (found, is_all) = disk::find(app, &top.root, &names, false, MOST_OF_A_NAME * names.len());
         if !is_all {
             tracing::warn!("repository {}: not all of {} was searched for ignore files, so some may be missing", repo.id, top.root);

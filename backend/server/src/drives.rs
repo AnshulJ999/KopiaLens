@@ -5,7 +5,7 @@
 //!
 //! Drives of other computers stand among them. Their lists are made there and come in ready ([`crate::computers`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -30,7 +30,7 @@ use crate::disk::{self, Place};
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::run::{self, Running};
-use crate::{Answer, App, Shared, backblaze, computers, drive_lists, everything, helper, index_copies, sent};
+use crate::{Answer, App, Shared, backblaze, computers, drive_lists, engine, everything, helper, index_copies, sent};
 
 /// Hours between two lists somebody can choose. 0: only when somebody starts one.
 const EVERY: [f64; 7] = [1.0, 6.0, 12.0, 24.0, 72.0, 168.0, 0.0];
@@ -41,6 +41,8 @@ const AT_ONCE: usize = 3;
 const STALL: Duration = Duration::from_secs(300);
 /// Seconds before a drive whose list couldn't be made is tried again by itself.
 const AGAIN: f64 = HOUR;
+/// The same when a page meets a list that can't be read.
+const MEND_AGAIN: Duration = Duration::from_secs(600);
 /// Seconds after an index run in which a daily list may come early, so that the disks are awake once and not twice.
 const BESIDE_INDEX: f64 = 1800.0;
 /// Checks of restored folders that are remembered.
@@ -158,6 +160,8 @@ pub struct Drives {
     results: Mutex<Option<Value>>,
     manifests: Mutex<HashMap<String, (SystemTime, Arc<Manifest>)>>,
     work: Mutex<Vec<Arc<Work>>>,
+    /// Held while the results are changed.
+    noting: Mutex<()>,
     busy: (Mutex<Vec<(String, What)>>, Condvar),
     ids: AtomicU64,
     pub lists: drive_lists::Lists,
@@ -170,7 +174,7 @@ impl Drives {
 
     /// A comparison that another computer makes.
     pub fn elsewhere(&self, drive: &str) -> Arc<Work> {
-        let work = Arc::new(Work::new(self.new_id(), drive, What::Check));
+        let work = Arc::new(Work::new(self.new_id(), drive, What::Check, true));
         held(&self.work).push(work.clone());
         work
     }
@@ -214,6 +218,8 @@ pub struct Work {
     id: u64,
     pub drive: String,
     pub what: What,
+    /// A drive that is read quickly goes before the others.
+    is_quick: bool,
     now: Mutex<Doing>,
     is_unwanted: AtomicBool,
 }
@@ -228,14 +234,14 @@ struct Doing {
 }
 
 impl Work {
-    fn new(id: u64, drive: &str, what: What) -> Work {
+    fn new(id: u64, drive: &str, what: What, is_quick: bool) -> Work {
         let now = Mutex::new(Doing { state: "waiting", since: None, line: json!({}), end: Value::Null });
-        Work { id, drive: drive.to_owned(), what, now, is_unwanted: AtomicBool::new(false) }
+        Work { id, drive: drive.to_owned(), what, is_quick, now, is_unwanted: AtomicBool::new(false) }
     }
 
     /// A comparison that couldn't even begin.
     pub fn failed(drive: &str, why: &str) -> Arc<Work> {
-        let work = Work::new(0, drive, What::Check);
+        let work = Work::new(0, drive, What::Check, true);
         {
             let mut now = held(&work.now);
             (now.state, now.end) = ("failed", json!({"error": why}));
@@ -305,6 +311,7 @@ fn results(app: &App) -> Value {
 }
 
 fn note(app: &App, id: &str, result: Value) {
+    let _turn = held(&app.drives.noting);
     let mut all = results(app);
     if !all[id].is_object() {
         all[id] = json!({});
@@ -351,25 +358,50 @@ pub fn unlike(app: &App, encrypted: bool) -> Vec<String> {
     folders(app).into_iter().filter(|id| manifest(app, id).is_some_and(|m| m.encrypted != encrypted)).collect()
 }
 
-/// Keeps every process away from a drive's record while this value lives.
-pub struct KeptOut<'a>(&'a App, String);
+/// Keeps processes away from the records of drives while this value lives.
+pub struct KeptOut<'a>(&'a App, Vec<(String, What)>);
 
 impl Drop for KeptOut<'_> {
     fn drop(&mut self) {
         let (busy, freed) = &self.0.drives.busy;
-        held(busy).retain(|b| b.0 != self.1);
+        held(busy).retain(|b| !self.1.contains(b));
         freed.notify_all();
     }
 }
 
-/// `None`: something is on for this drive.
-pub fn keep_out<'a>(app: &'a App, id: &str) -> Option<KeptOut<'a>> {
+const EVERY_KIND: [What; 4] = [What::List, What::Take, What::Read, What::Check];
+
+/// `None`: some of that is on for this drive.
+fn keep<'a>(app: &'a App, id: &str, what: &[What]) -> Option<KeptOut<'a>> {
     let mut busy = held(&app.drives.busy.0);
-    if busy.iter().any(|b| b.0 == id) {
+    if busy.iter().any(|b| b.0 == id && what.contains(&b.1)) {
         return None;
     }
-    busy.extend([What::List, What::Take, What::Read, What::Check].map(|what| (id.to_owned(), what)));
-    Some(KeptOut(app, id.to_owned()))
+    let all: Vec<_> = what.iter().map(|w| (id.to_owned(), *w)).collect();
+    busy.extend(all.iter().cloned());
+    Some(KeptOut(app, all))
+}
+
+/// `None`: something is on for this drive.
+pub fn keep_out<'a>(app: &'a App, id: &str) -> Option<KeptOut<'a>> {
+    keep(app, id, &EVERY_KIND)
+}
+
+/// Lets no new list take the place of the one there is.
+pub fn keep_still<'a>(app: &'a App, id: &str) -> Option<KeptOut<'a>> {
+    keep(app, id, &[What::List, What::Take])
+}
+
+/// The same as [`keep_out`] for every drive, also for those that have no list yet.
+pub fn keep_all_out(app: &App) -> Option<KeptOut<'_>> {
+    let ids: BTreeSet<String> = folders(app).into_iter().chain(choice(app).drives.iter().map(|d| d.id.clone())).collect();
+    let mut busy = held(&app.drives.busy.0);
+    if !busy.is_empty() {
+        return None;
+    }
+    let all: Vec<_> = ids.iter().flat_map(|id| EVERY_KIND.map(|what| (id.clone(), what))).collect();
+    busy.extend(all.iter().cloned());
+    Some(KeptOut(app, all))
 }
 
 /// Writes the records anew that stand otherwise than wanted: how many were, and how many are in use and come later.
@@ -399,10 +431,84 @@ pub fn seal(app: &App, key: &[u8; 32], encrypted: bool) -> Result<(usize, usize)
     Ok((done, waiting))
 }
 
+// ---- when nobody can read a record any more
+
+/// Takes a record out of the way. `false`: it is in use.
+pub fn let_go(app: &App, id: &str) -> bool {
+    let Some(_alone) = keep_out(app, id) else { return false };
+    let done = {
+        let _turn = app.drives.lists.hold();
+        from_elsewhere::set_aside(&folder(app, id))
+    };
+    drive_lists::forget(app, id);
+    done.inspect_err(|e| tracing::error!("the list of drive {id} can't be taken out of the way: {e}")).is_ok()
+}
+
+fn tell(app: &App, id: &str, title: &str, is_from_copy: bool) {
+    note(app, id, json!({"mended": {"at": now(), "from_copy": is_from_copy}}));
+    let name = choice(app).drive(id).map_or_else(|| id.to_owned(), |d| d.path.clone());
+    let body = if is_from_copy {
+        "KopiaLens went back to the list in your copy folder and is bringing it up to date."
+    } else {
+        "KopiaLens is reading the drive again to make a new list. The drive's earlier snapshots are lost. Your backups aren't affected."
+    };
+    engine::alert(app, None, "warn", &title.replace("{}", &name), body);
+}
+
+/// For a record that is damaged: the copy takes its place, or else the next list begins anew. The caller keeps other lists of
+/// this drive away. Whether something changed.
+fn heal(app: &App, id: &str) -> bool {
+    // What was put right just now and is damaged again has a cause that this doesn't take away
+    if results(app)[id]["mended"]["at"].as_f64().is_some_and(|t| now() - t < AGAIN) {
+        return false;
+    }
+    let Some(_alone) = keep(app, id, &[What::Take, What::Read, What::Check]) else { return false };
+    let place = folder(app, id);
+    let is_good = |copy: &PathBuf| {
+        let done = from_elsewhere::fetch_copy(copy, &place, app.own.vault.key().map(Key));
+        done.inspect_err(|e| tracing::warn!("the copy of the list of drive {id} can't be used either: {e}")).unwrap_or(false)
+    };
+    let is_from_copy = index_copies::list_of(app, id).as_ref().is_some_and(is_good);
+    let done = {
+        let _turn = app.drives.lists.hold();
+        if is_from_copy { from_elsewhere::put_back(&place) } else { from_elsewhere::set_aside(&place) }
+    };
+    drive_lists::forget(app, id);
+    if let Err(e) = done {
+        tracing::error!("the damaged list of drive {id} can't be taken out of the way: {e}");
+        return false;
+    }
+    tell(app, id, "The list of {} was damaged", is_from_copy);
+    true
+}
+
+/// A page met a record that can't be read. The next list of the drive puts it right, or its own computer sends all of it again.
+pub fn mend(app: &App, id: &str) {
+    if from_elsewhere::is_from_elsewhere(&folder(app, id)) {
+        let_go(app, id);
+    } else if app.drives.lists.may_freshen(&format!("damaged {id}"), MEND_AGAIN)
+        && let Err(e) = make_list(app, id, Wish::Snapshot)
+    {
+        tracing::warn!("the list of drive {id} can't be made again: {}", e.sentence());
+    }
+}
+
+/// Lets go of records that were encrypted with a key nobody has any more.
+fn let_go_of_locked(app: &App) {
+    if app.own.vault.is_set_up() || index_copies::is_taking_over(app) {
+        return;
+    }
+    for id in unlike(app, false) {
+        if let_go(app, &id) {
+            tell(app, &id, "The list of {} can't be unlocked any more", false);
+        }
+    }
+}
+
 // ---- work
 
 /// Starts something for a drive, or says what of that kind is on for it already. `then` hears how it ended.
-fn submit(app: &App, drive: &str, what: What, job: Job, then: impl FnOnce(&Shared, &Value) + Send + 'static) -> Option<Arc<Work>> {
+fn submit(app: &App, drive: &str, what: What, mut job: Job, then: impl FnOnce(&Shared, &Value) + Send + 'static) -> Option<Arc<Work>> {
     let app = app.me()?;
     let mut all = held(&app.drives.work);
     if let Some(same) = all.iter().find(|w| w.drive == drive && w.what == what && what != What::Check && !w.is_over()) {
@@ -414,7 +520,8 @@ fn submit(app: &App, drive: &str, what: What, job: Job, then: impl FnOnce(&Share
         checks -= usize::from(is_old && w.what == What::Check);
         !is_old
     });
-    let work = Arc::new(Work::new(app.drives.new_id(), drive, what));
+    let is_quick = job.drive_mut().threads > 2;
+    let work = Arc::new(Work::new(app.drives.new_id(), drive, what, is_quick));
     all.push(work.clone());
     drop(all);
     let out = work.clone();
@@ -422,7 +529,11 @@ fn submit(app: &App, drive: &str, what: What, job: Job, then: impl FnOnce(&Share
         let end = if wait_for_turn(&app, &work) {
             held(&work.now).state = "running";
             held(&work.now).since = Some(Instant::now());
-            let end = execute(&app, &work, &job);
+            let mut end = execute(&app, &work, &mut job);
+            // A helper gets its lists back from the other side instead of beginning anew
+            if work.what == What::List && end["is_damaged"] == true && heal(&app, &work.drive) && !app.is_helper {
+                end = execute(&app, &work, &mut job);
+            }
             let (busy, freed) = &app.drives.busy;
             held(busy).retain(|b| *b != (work.drive.clone(), work.what));
             freed.notify_all();
@@ -456,7 +567,10 @@ fn wait_for_turn(app: &App, work: &Work) -> bool {
         if work.is_unwanted.load(Ordering::Acquire) {
             return false;
         }
-        let is_free = !now.contains(&(work.drive.clone(), work.what)) && (work.what != What::List || now.iter().filter(|b| b.1 == What::List).count() < AT_ONCE);
+        let is_open = |w: &Work, now: &[(String, What)]| !now.iter().any(|b| b.0 == w.drive && b.1 == w.what);
+        let goes_before = |w: &Work| w.what == What::List && w.is_quick && held(&w.now).state == "waiting" && is_open(w, &now);
+        let has_room = || now.iter().filter(|b| b.1 == What::List).count() < AT_ONCE && (work.is_quick || !held(&app.drives.work).iter().any(|w| goes_before(w)));
+        let is_free = is_open(work, &now) && (work.what != What::List || has_room());
         if is_free {
             now.push((work.drive.clone(), work.what));
             return true;
@@ -466,8 +580,14 @@ fn wait_for_turn(app: &App, work: &Work) -> bool {
 }
 
 /// Runs the process to its end. The answer is the last line it said, or why there is none.
-fn execute(app: &App, work: &Work, job: &Job) -> Value {
+fn execute(app: &App, work: &Work, job: &mut Job) -> Value {
     let failed = |why: String| json!({"error": why});
+    // The key of this moment: encryption can have changed while the work waited
+    job.drive_mut().key = match key(app, &work.drive) {
+        Ok(key) => key.map(|k| k.0.iter().map(|b| format!("{b:02x}")).collect()),
+        Err(e) => return failed(e.sentence()),
+    };
+    let job = &*job;
     let program = match std::env::current_exe() {
         Ok(program) => program.display().to_string(),
         Err(e) => return failed(e.to_string()),
@@ -526,6 +646,8 @@ fn execute(app: &App, work: &Work, job: &Job) -> Value {
 
 /// What every process needs to know of a drive.
 fn job_of(app: &App, choice: &Choice, chosen: &Chosen, kind: &str, is_drive: bool) -> Result<Drive, Refusal> {
+    // Said right away when it is locked. The process gets the key when it starts
+    key(app, &chosen.id)?;
     let mut folders = chosen.folders.clone();
     // KopiaLens's own data changes with every list
     if let Some(own) = way_below(&app.own.all_data.display().to_string(), &chosen.path).filter(|w| !w.is_empty()).map(|w| w.join("/"))
@@ -534,14 +656,7 @@ fn job_of(app: &App, choice: &Choice, chosen: &Chosen, kind: &str, is_drive: boo
         folders.push((own, Setting::Latest));
     }
     let threads = if kind == "ssd" { std::thread::available_parallelism().map_or(4, |n| n.get().min(16)) } else { 2 };
-    Ok(Drive {
-        record: folder(app, &chosen.id),
-        key: key(app, &chosen.id)?.map(|k| k.0.iter().map(|b| format!("{b:02x}")).collect()),
-        top: PathBuf::from(&chosen.path),
-        is_drive,
-        threads,
-        settings: Settings { groups: choice.groups.clone(), folders },
-    })
+    Ok(Drive { record: folder(app, &chosen.id), key: None, top: PathBuf::from(&chosen.path), is_drive, threads, settings: Settings { groups: choice.groups.clone(), folders } })
 }
 
 /// How a drive's list is to be made.
@@ -655,11 +770,21 @@ fn next(app: &App, choice: &Choice, id: &str) -> Option<f64> {
     Some((last + choice.every_hours * HOUR).max(tried))
 }
 
+/// The drives that are read quickly first, so that most of them have something to show at once.
+fn quick_first<'a>(app: &App, all: impl Iterator<Item = &'a Chosen>) -> Vec<&'a Chosen> {
+    let mut all: Vec<&Chosen> = all.collect();
+    all.sort_by_key(|d| ["ssd", "unknown", "hdd"].iter().position(|k| *k == disk::kind(app, &d.path)).unwrap_or(3));
+    all
+}
+
 /// Makes the lists that are due. Called once a minute.
 pub fn tick(app: &Shared) {
     drive_lists::rest(app);
     index_copies::tick(app);
     helper::look_after(app);
+    if !app.is_demo && app.stand_in.is_none() {
+        let_go_of_locked(app);
+    }
     let choice = choice(app);
     if app.is_demo || choice.set_up.is_none() || app.own.vault.is_shut() {
         return;
@@ -668,7 +793,7 @@ pub fn tick(app: &Shared) {
     let is_beside = choice.every_hours >= 24.0 && app.passes.running().is_none() && app.passes.ended_since(at - BESIDE_INDEX);
     let early = if is_beside { choice.every_hours * HOUR / 4.0 } else { 0.0 };
     let is_due = |id: &str| next(app, &choice, id).is_some_and(|t| t - early <= at);
-    for chosen in choice.ours().filter(|d| is_due(&d.id)) {
+    for chosen in quick_first(app, choice.ours().filter(|d| is_due(&d.id))) {
         if held(&app.drives.work).iter().any(|w| w.drive == chosen.id && w.what == What::List && !w.is_over()) {
             continue;
         }
@@ -685,7 +810,7 @@ pub fn tick(app: &Shared) {
 pub fn freshen(app: &App, id: &str) {
     const FRESH: f64 = 600.0;
     let is_old = manifest(app, id).is_some_and(|m| now() - m.fresh as f64 > FRESH && !m.mark.is_null());
-    if !is_old || app.has_own_clock() || !app.drives.lists.may_freshen(id) {
+    if !is_old || app.has_own_clock() || !app.drives.lists.may_freshen(id, drive_lists::LOOKED) {
         return;
     }
     if let Err(e) = make_list(app, id, Wish::Refresh) {
@@ -749,15 +874,17 @@ fn copy_of(app: &App, there: &[Found]) -> Value {
     let is_other = |f: &&Found| f.place.is_none() && f.kind != "network" && f.total.saturating_sub(f.used) >= ROOM && disk(&f.path).is_some_and(|d| Some(&d) != ours.as_ref());
     let best = there.iter().filter(is_other).max_by_key(|f| f.total - f.used).filter(|_| ours.is_some());
     let suggested = best.map(|f| Path::new(&f.path).join("KopiaLens copy"));
-    // The folder may not exist yet, but what it lies in does
-    let of_dir = Path::new(&dir).ancestors().filter(|a| a.is_dir()).find_map(volume::disk_of);
+    // The folder may not exist yet, but what it lies in does. One in the network is never on this disk, and looking for it can
+    // take a minute
+    let is_near = !dir.is_empty() && !dir.starts_with(r"\\") && disk::kind(app, &dir) != "network";
+    let of_dir = Path::new(&dir).ancestors().filter(|a| is_near && a.is_dir()).find_map(volume::disk_of);
     json!({"dir": dir, "suggested": suggested, "same_disk": !dir.is_empty() && of_dir.is_some() && of_dir == ours, "locked": app.own.vault.covers_index()})
 }
 
 /// All that is known of the drives: those that are there, those that have a list but are away, and those of other computers.
 pub fn state(app: &App) -> Value {
     let (choice, results) = (choice(app), results(app));
-    let is_shut = app.own.vault.is_shut();
+    let is_shut = app.own.vault.is_shut() || app.is_helper && !app.own.vault.is_open();
     let there = if app.is_demo { vec![] } else { found(app) };
     let data = app.own.data.display().to_string();
     let one = |id: &str, path: &str, f: Option<&Found>| {
@@ -861,7 +988,7 @@ fn put_to_work(app: &App, old: &Choice) -> Result<(), Refusal> {
     if new.set_up.is_none() {
         return Ok(());
     }
-    for d in new.ours() {
+    for d in quick_first(app, new.ours()) {
         let before = old.drive(&d.id);
         let is_changed = manifest(app, &d.id).is_none_or(|m| m.snapshots.is_empty() || before.is_none_or(|b| b.folders != d.folders) || old.groups != new.groups);
         if is_changed {
@@ -906,7 +1033,7 @@ pub async fn scan(app: Shared, asked: Asked) -> Answer {
         if choice.set_up.is_none() {
             return Err(Refusal::bad("Set up the drives first."));
         }
-        for d in choice.drives.iter().filter(|d| d.on && (wanted.is_empty() || wanted.contains(&d.id))) {
+        for d in quick_first(&app, choice.drives.iter().filter(|d| d.on && (wanted.is_empty() || wanted.contains(&d.id)))) {
             make_list(&app, &d.id, if whole { Wish::Whole } else { Wish::Snapshot })?;
         }
         Ok(json!({"work": at_work(&app)}))

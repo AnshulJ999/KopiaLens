@@ -38,6 +38,7 @@ mod fresh;
 mod gate;
 mod help;
 mod helper;
+mod helper_key;
 mod here;
 mod home;
 mod host;

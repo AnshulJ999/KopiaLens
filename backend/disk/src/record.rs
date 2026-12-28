@@ -100,9 +100,11 @@ impl Keep {
         keep(self.weekly, &|s| (week(s).0, week(s).1, 0));
         keep(self.monthly, &|s| (day(s).year(), day(s).month(), 0));
         keep(self.yearly, &|s| (day(s).year(), 0, 0));
-        // One that is doubted stays as long as nothing newer is sure
+        // Of those that are doubted, the newest of each day stays as long as nothing newer is sure
         let sure = all.iter().rposition(|s| !s.is_doubted);
-        out.extend(all.iter().skip(sure.map_or(0, |i| i + 1)).map(|s| s.number));
+        let mut doubted: Vec<&Snapshot> = all.iter().skip(sure.map_or(0, |i| i + 1)).rev().collect();
+        doubted.dedup_by_key(|s| day(s));
+        out.extend(doubted.iter().map(|s| s.number));
         out.sort_unstable();
         out.dedup();
         out
@@ -349,6 +351,11 @@ impl Record {
         hashes::Store::new(&self.folder, self.key.clone())
     }
 
+    /// Reads everything there is. For telling whether a copy can take the place of a damaged record.
+    pub fn is_readable(&self) -> bool {
+        self.list().is_ok() && self.past().is_ok() && self.sums().is_ok()
+    }
+
     /// Every row that is over, for whoever needs to know which files there ever were.
     pub fn ended(&self) -> Result<List> {
         self.past()
@@ -403,6 +410,8 @@ impl Record {
         let Update { list, before, forgets, held, forget, settings, mark, at, is_whole: all_was_read, snapshot } = update;
         let mut next = self.manifest.clone();
         next.generation += 1;
+        // Who leaves a large folder out has fewer files on purpose
+        let is_same_choice = next.settings == settings;
         next.settings = settings;
         if all_was_read {
             next.read_whole = at;
@@ -417,7 +426,7 @@ impl Record {
             let (bytes, unreadable) = weighed(list);
             let sure = next.snapshots.iter().rfind(|s| !s.is_doubted);
             let files = list.files() as u64;
-            let is_doubted = sure.is_some_and(|s| s.files >= FEW && (files as f64) < s.files as f64 * MUCH_LESS);
+            let is_doubted = is_same_choice && sure.is_some_and(|s| s.files >= FEW && (files as f64) < s.files as f64 * MUCH_LESS);
             sums = sums.after(held, next.last, next.last + 1);
             next.last += 1;
             next.snapshots.push(Snapshot { number: next.last, at, way, files, folders: list.folders.parent.len() as u64, bytes, unreadable, is_doubted });

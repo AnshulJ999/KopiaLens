@@ -443,7 +443,9 @@ fn as_level(asked: &str, tail: &str) -> Result<Level, Refusal> {
 
 fn choose(app: &App, level: Level) -> Result<(), Refusal> {
     let new = Map::from_iter([("encryption_level".to_owned(), json!(level.name()))]);
-    app.own.settings.change(new, &["encryption"]).map_err(|e| Refusal::failed(e.to_string()))
+    app.own.settings.change(new, &["encryption"]).map_err(|e| Refusal::failed(e.to_string()))?;
+    crate::helper::tell(app);
+    Ok(())
 }
 
 /// The password for encryption was changed alone, so it isn't the account's any more.
@@ -470,6 +472,7 @@ async fn with_vault(app: Shared, work: impl FnOnce(&App) -> Result<(), Refusal> 
 pub fn look_again(app: &Shared) {
     crate::backblaze::unlocked(app);
     crate::index_copies::reconnect(app);
+    crate::helper::tell(app);
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
         crate::cut_off::take_up(&app);
@@ -539,6 +542,7 @@ pub async fn lock(app: Shared, _: Asked) -> Answer {
     app.indexes.close_all();
     app.drives.lists.close_all();
     app.backblaze.forget();
+    crate::helper::tell(&app);
     changed(&app)
 }
 
@@ -774,11 +778,7 @@ pub async fn reset(app: Shared, asked: Asked) -> Answer {
         // A run has its key from the start, and would write an index nobody can open any more
         let _closed = app.passes.keep_out(None).ok_or_else(|| conflict("an index pass is running - start over after it finishes"))?;
         let _held = app.backblaze.hold().ok_or_else(|| conflict("Backblaze's data is being read - start over after it finishes"))?;
-        let _lists = crate::drives::folders(&app)
-            .into_iter()
-            .map(|id| crate::drives::keep_out(&app, &id))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| conflict("A drive is being read - start over after it finishes"))?;
+        let _lists = crate::drives::keep_all_out(&app).ok_or_else(|| conflict("A drive is being read - start over after it finishes"))?;
         Ok::<_, Refusal>(start_over(&app, &actor, with_copy))
     };
     sent(apart(work).await??)

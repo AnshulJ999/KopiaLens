@@ -1,8 +1,9 @@
 //! A drive's record on its way from the computer it was made on to the one that shows it.
 //!
-//! The sender offers its files by name and fingerprint, and only those the other side lacks are sent. They stand there
-//! under the same names, encrypted where records are to be. A record that doesn't go on from the one that is there, since
-//! its maker began anew, is put together beside it and takes its place in one step.
+//! The sender offers its files by name and fingerprint, and only those the other side lacks are sent. Each side has a key of
+//! its own, so on the way they are locked with one that is made up for this. They stand there under the same names, encrypted
+//! where records are to be. A record that doesn't go on from the one that is there, since its maker began anew, is put
+//! together beside it and takes its place in one step.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use kopialens_index::table::{Key, Table, copy};
 use kopialens_index::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::record::{FORMAT, MANIFEST, Manifest};
+use crate::record::{FORMAT, MANIFEST, Manifest, Record, copy_record};
 use crate::store::TABLES;
 
 /// Names the files that came, as the sender knows them.
@@ -19,17 +20,18 @@ const RECEIVED: &str = "received.json";
 /// Follows the folder's name while a record is put together, and while the old one goes.
 const NEW: &str = "new";
 const OLD: &str = "old";
-/// Where a file is made ready to be given back.
+/// Where a file is made ready for its way.
 const OUT: &str = "out";
+/// Where a record goes that nobody can read any more.
+const DAMAGED: &str = "damaged";
 
 /// One file of a record.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Part {
     /// With `/` between folders.
     pub name: String,
-    /// BLAKE3, in hexadecimal digits.
+    /// BLAKE3 of the file as its maker has it, in hexadecimal digits: the same as long as nothing wrote it anew.
     pub hash: String,
-    pub size: u64,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -68,9 +70,9 @@ fn beside(folder: &Path, what: &str) -> PathBuf {
     folder.with_file_name(name)
 }
 
-/// Whether a folder is only on its way to become a record, or to go.
+/// Whether a folder is only on its way to become a record, or isn't one any more.
 pub fn is_passing(name: &str) -> bool {
-    [NEW, OLD, OUT].iter().any(|w| name.strip_suffix(w).is_some_and(|rest| rest.ends_with('.')))
+    [NEW, OLD, OUT, DAMAGED].iter().any(|w| name.strip_suffix(w).is_some_and(|rest| rest.ends_with('.')))
 }
 
 /// Whether the record in a folder was made on another computer.
@@ -98,6 +100,32 @@ fn swap(new: &Path, folder: &Path) -> Result<()> {
     }
     let _ = clear(&old);
     Ok(())
+}
+
+/// Takes a record that can't be read out of the way. It stays beside its place until the next one goes there. Nobody may read it
+/// meanwhile.
+pub fn set_aside(folder: &Path) -> Result<()> {
+    let to = beside(folder, DAMAGED);
+    clear(&to)?;
+    std::fs::rename(folder, &to).map_err(|e| Error::file(folder, e))
+}
+
+/// Brings a copy of a record beside its place, if all of it can be read. Whether it is ready for [`put_back`].
+pub fn fetch_copy(copy: &Path, folder: &Path, key: Option<Key>) -> Result<bool> {
+    let new = beside(folder, NEW);
+    clear(&new)?;
+    copy_record(copy, &new)?;
+    let is_good = Record::open(&new, key)?.is_some_and(|r| r.is_readable());
+    if !is_good {
+        clear(&new)?;
+    }
+    Ok(is_good)
+}
+
+/// Puts what [`fetch_copy`] brought in the place of a record that can't be read.
+pub fn put_back(folder: &Path) -> Result<()> {
+    set_aside(folder)?;
+    std::fs::rename(beside(folder, NEW), folder).map_err(|e| Error::file(folder, e))
 }
 
 /// What tells one state of a record from another: where it began, how often it changed, and which files it has.
@@ -134,7 +162,7 @@ pub fn offer(folder: &Path) -> Result<(Vec<u8>, Vec<Part>)> {
     let manifest: Manifest = serde_json::from_slice(&text)?;
     let part = |file: PathBuf| {
         let content = std::fs::read(folder.join(&file)).map_err(|e| Error::file(&file, e))?;
-        Ok(Part { name: name_of(&file), hash: blake3::hash(&content).to_hex().to_string(), size: content.len() as u64 })
+        Ok(Part { name: name_of(&file), hash: blake3::hash(&content).to_hex().to_string() })
     };
     Ok((text, manifest.files(folder).into_iter().map(part).collect::<Result<_>>()?))
 }
@@ -146,20 +174,22 @@ pub struct Incoming {
     into: PathBuf,
     manifest: Manifest,
     parts: Vec<Part>,
+    /// Its files are locked with this one on their way.
+    once: Key,
     key: Option<Key>,
     received: Received,
 }
 
 impl Incoming {
     /// `key`: the record is to stand encrypted with it.
-    pub fn begin(folder: &Path, manifest: &[u8], parts: Vec<Part>, key: Option<Key>) -> Result<Incoming> {
+    pub fn begin(folder: &Path, manifest: &[u8], parts: Vec<Part>, once: Key, key: Option<Key>) -> Result<Incoming> {
         let mut manifest: Manifest = serde_json::from_slice(manifest)?;
         if manifest.format != FORMAT {
             return Err(Error::Format { found: manifest.format, expected: FORMAT });
         }
         let offered: HashSet<&str> = parts.iter().map(|p| p.name.as_str()).collect();
         let is_whole = manifest.tables().iter().all(|f| offered.contains(name_of(f).as_str()));
-        if manifest.encrypted || !is_whole || !parts.iter().all(|p| is_part(&p.name)) {
+        if !is_whole || !parts.iter().all(|p| is_part(&p.name)) {
             return Err(Error::Damaged("what was offered isn't a drive's list".into()));
         }
         manifest.encrypted = key.is_some();
@@ -190,7 +220,7 @@ impl Incoming {
             },
         };
         std::fs::create_dir_all(&into).map_err(|e| Error::file(&into, e))?;
-        Ok(Incoming { folder: folder.to_path_buf(), into, manifest, parts, key, received })
+        Ok(Incoming { folder: folder.to_path_buf(), into, manifest, parts, once, key, received })
     }
 
     /// The files that still have to be sent.
@@ -198,17 +228,15 @@ impl Incoming {
         self.parts.iter().filter(|p| self.received.files.get(&p.name) != Some(&p.hash) || !self.into.join(&p.name).is_file()).collect()
     }
 
-    pub fn part(&self, name: &str) -> Option<&Part> {
-        self.parts.iter().find(|p| p.name == name)
+    pub fn has(&self, name: &str) -> bool {
+        self.parts.iter().any(|p| p.name == name)
     }
 
     /// Takes one file in. Where records are encrypted, it never touches the disk in the clear.
     pub fn take(&mut self, name: &str, content: Vec<u8>) -> Result<()> {
-        let part = self.part(name).ok_or_else(|| Error::Damaged(format!("{name} wasn't offered")))?.clone();
-        if blake3::hash(&content).to_hex().as_str() != part.hash {
-            return Err(Error::Damaged(format!("{name} came in damaged")));
-        }
-        put(&self.into.join(&part.name), content, None, self.key.as_ref())?;
+        let part = self.parts.iter().find(|p| p.name == name).ok_or_else(|| Error::Damaged(format!("{name} wasn't offered")))?.clone();
+        // One that was changed on its way can't be opened
+        put(&self.into.join(&part.name), content, Some(&self.once), self.key.as_ref())?;
         self.received.files.insert(part.name, part.hash);
         self.received.write(&self.into)
     }
@@ -241,11 +269,7 @@ fn put(file: &Path, content: Vec<u8>, from: Option<&Key>, to: Option<&Key>) -> R
     let folder = file.parent().unwrap_or(file);
     std::fs::create_dir_all(folder).map_err(|e| Error::file(folder, e))?;
     let part = file.with_extension("part");
-    if from.is_none() && to.is_none() {
-        std::fs::write(&part, &content).map_err(|e| Error::file(&part, e))?;
-    } else {
-        copy(&Table::of_bytes(content, file, from)?, &part, to)?;
-    }
+    copy(&Table::of_bytes(content, file, from)?, &part, to)?;
     std::fs::rename(&part, file).map_err(|e| Error::file(file, e))
 }
 
@@ -276,8 +300,8 @@ pub fn names(folder: &Path) -> Result<(Vec<u8>, Vec<String>)> {
     Ok((serde_json::to_vec(&manifest)?, manifest.files(folder).iter().map(|f| name_of(f)).collect()))
 }
 
-/// One file of a record, locked with a key that is only for this way, so that it lies nowhere in the clear.
-pub fn give_back(folder: &Path, name: &str, key: Option<&Key>, once: &Key) -> Result<Vec<u8>> {
+/// One file of a record, locked with a key that is only for its way, so that it lies nowhere in the clear.
+pub fn for_the_way(folder: &Path, name: &str, key: Option<&Key>, once: &Key) -> Result<Vec<u8>> {
     if !is_part(name) {
         return Err(Error::Damaged(format!("{name} isn't part of a list")));
     }
@@ -294,29 +318,32 @@ pub fn give_back(folder: &Path, name: &str, key: Option<&Key>, once: &Key) -> Re
 pub struct Returning {
     folder: PathBuf,
     new: PathBuf,
+    key: Option<Key>,
 }
 
 impl Returning {
-    pub fn begin(folder: &Path) -> Result<Returning> {
+    /// `key`: the record is to stand encrypted with it.
+    pub fn begin(folder: &Path, key: Option<Key>) -> Result<Returning> {
         let new = beside(folder, NEW);
         clear(&new)?;
         std::fs::create_dir_all(&new).map_err(|e| Error::file(&new, e))?;
-        Ok(Returning { folder: folder.to_path_buf(), new })
+        Ok(Returning { folder: folder.to_path_buf(), new, key })
     }
 
     pub fn take(&self, name: &str, content: Vec<u8>, once: &Key) -> Result<()> {
         if !is_part(name) {
             return Err(Error::Damaged(format!("{name} isn't part of a list")));
         }
-        put(&self.new.join(name), content, Some(once), None)
+        put(&self.new.join(name), content, Some(once), self.key.as_ref())
     }
 
     pub fn finish(self, manifest: &[u8]) -> Result<()> {
-        let read: Manifest = serde_json::from_slice(manifest)?;
-        if read.format != FORMAT {
-            return Err(Error::Format { found: read.format, expected: FORMAT });
+        let mut manifest: Manifest = serde_json::from_slice(manifest)?;
+        if manifest.format != FORMAT {
+            return Err(Error::Format { found: manifest.format, expected: FORMAT });
         }
-        kopialens_index::versions::write(&self.new.join(MANIFEST), manifest)?;
+        manifest.encrypted = self.key.is_some();
+        kopialens_index::versions::write(&self.new.join(MANIFEST), &serde_json::to_vec_pretty(&manifest)?)?;
         swap(&self.new, &self.folder)
     }
 }

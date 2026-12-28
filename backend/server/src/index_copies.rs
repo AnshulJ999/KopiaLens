@@ -1,6 +1,7 @@
 //! Copies of what KopiaLens can't do without: earlier versions beside each index, and the folder somebody chose for a copy of
 //! the indexes, the lists of the drives, and the configuration with its key files, from which a new install can go on.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,11 +35,16 @@ const TRY_AGAIN: f64 = 3600.0;
 const GIVE_UP: f64 = 30.0 * 86400.0;
 /// Tells whose copy it is. Without the configuration nobody could use the rest, so it stands beside that.
 const ABOUT: &str = "info.json";
+/// Stands in the data folder while a copy is taken over: which install made it. When that breaks off, it can go on.
+const TAKING: &str = "taking-over.json";
+/// Seconds after which nobody is taking over a copy any more.
+const TAKING_TIME: f64 = 86400.0;
 /// Seconds between two copies of a drive's lists, and before one that failed is tried again.
 const GAP: f64 = 20.0 * 3600.0;
 const AGAIN: f64 = 3600.0;
 const OF_ANOTHER: &str = "This folder holds the copy of another KopiaLens install. Take that copy over, or choose another folder.";
 const INSIDE: &str = "the copy folder is inside KopiaLens's own data folder - pick another drive";
+const OF_A_STRANGER: &str = "This folder already has a folder called config that isn't KopiaLens's. Choose another folder.";
 
 /// Notices that are kept, also when they were read.
 const NOTICES: usize = 20;
@@ -62,12 +68,16 @@ fn about(folder: &Path) -> Option<Value> {
 }
 
 /// Whether the copy in a folder may be written over. After a drive has died it can be all there is left, so a new install
-/// must never take its place by itself.
+/// must never take its place by itself. Neither may it touch what another program keeps there.
 fn may_write(own: &Own, folder: &Path) -> Result<(), String> {
     if is_within(folder, &own.data) {
         return Err(INSIDE.into());
     }
-    let owner = about(folder).and_then(|a| a["install"].as_str().map(str::to_owned)).filter(|o| !o.is_empty());
+    let about = about(folder);
+    if about.is_none() && fs::read_dir(folder.join(CONFIG)).is_ok_and(|mut d| d.next().is_some()) {
+        return Err(OF_A_STRANGER.into());
+    }
+    let owner = about.and_then(|a| a["install"].as_str().map(str::to_owned)).filter(|o| !o.is_empty());
     if owner.is_none() || owner == own.install_id() { Ok(()) } else { Err(OF_ANOTHER.into()) }
 }
 
@@ -129,10 +139,16 @@ pub fn sync(own: &Own, repo: &Repo) -> Value {
     status
 }
 
-fn note(own: &Own, repo: &str, status: &Value) {
+fn change_statuses(own: &Own, change: impl FnOnce(&mut Value)) {
+    static NOTING: Mutex<()> = Mutex::new(());
+    let _turn = NOTING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut all = statuses(own);
-    all[repo] = status.clone();
+    change(&mut all);
     own.vault.write_json(&status_file(own), &all);
+}
+
+fn note(own: &Own, repo: &str, status: &Value) {
+    change_statuses(own, |all| all[repo] = status.clone());
 }
 
 /// How the last copy of everything went: by repository, `drives` by drive, and `config`.
@@ -140,18 +156,19 @@ fn statuses(own: &Own) -> Value {
     own.vault.read_json(&status_file(own)).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
+/// The copy of a drive's list in the chosen folder, if that is this install's.
+pub fn list_of(app: &App, id: &str) -> Option<PathBuf> {
+    let folder = chosen(&app.own).filter(|f| may_write(&app.own, f).is_ok())?;
+    Some(folder.join(DRIVES).join(id)).filter(|f| f.join("manifest.json").is_file())
+}
+
 fn sync_drive(app: &App, id: &str) {
     let Some(folder) = chosen(&app.own) else { return };
+    // The list can be opened and compared meanwhile, only not replaced. One that is being made is copied later
+    let Some(_still) = drives::keep_still(app, id) else { return };
     let to = folder.join(DRIVES).join(id);
-    let done = may_write(&app.own, &folder).and_then(|()| {
-        let _turn = app.drives.lists.hold();
-        copy_record(&drives::folder(app, id), &to).map_err(|e| e.to_string())
-    });
-    let mut all = statuses(&app.own);
-    if !all[DRIVES].is_object() {
-        all[DRIVES] = json!({});
-    }
-    all[DRIVES][id] = match done {
+    let done = may_write(&app.own, &folder).and_then(|()| copy_record(&drives::folder(app, id), &to).map_err(|e| e.to_string()));
+    let status = match done {
         Ok(c) => {
             tracing::info!("the list of drive {id} was copied to {}: {} files, {} new, {} MB", to.display(), c.files, c.new_files, c.bytes / 1_000_000);
             json!({"at": now(), "path": to, "ok": true, "files": c.files, "copied": c.new_files, "bytes": c.bytes})
@@ -161,7 +178,12 @@ fn sync_drive(app: &App, id: &str) {
             json!({"at": now(), "path": to, "ok": false, "error": why.chars().take(300).collect::<String>()})
         }
     };
-    app.own.vault.write_json(&status_file(&app.own), &all);
+    change_statuses(&app.own, |all| {
+        if !all[DRIVES].is_object() {
+            all[DRIVES] = json!({});
+        }
+        all[DRIVES][id] = status;
+    });
 }
 
 /// How the configuration files were when they were copied last, so that the other drive isn't woken for nothing.
@@ -221,20 +243,27 @@ fn write_connections(app: &App, folder: &Path) -> std::io::Result<Option<(usize,
 fn write_config(own: &Own, folder: &Path, files: &Files) -> std::io::Result<()> {
     use kopialens_state::files::save;
     let to = folder.join(CONFIG);
+    let computer = gethostname::gethostname().to_string_lossy().into_owned();
+    let tell = |names: &BTreeSet<String>| {
+        let about = json!({"install": own.install_id(), "computer": computer, "at": now(), "app_version": own.backups.version(), "files": names});
+        save(&to.join(ABOUT), &serde_json::to_vec_pretty(&about)?)
+    };
+    let before: BTreeSet<String> = about(folder).and_then(|a| serde_json::from_value(a["files"].clone()).ok()).unwrap_or_default();
+    let new: BTreeSet<String> = files.keys().cloned().collect();
+    // First whose folder this is and which files are its own, so that one that breaks off can go on
+    if before != new {
+        tell(&before.union(&new).cloned().collect())?;
+    }
     for (name, content) in files {
         if fs::read(to.join(name)).ok().as_ref() != Some(content) {
             save(&to.join(name), content)?;
         }
     }
     // A key file that was replaced has another name than the new one
-    for old in fs::read_dir(&to)?.flatten() {
-        if old.file_name().to_str().is_some_and(|n| group_of(n).is_some() && !files.contains_key(n)) {
-            fs::remove_file(old.path())?;
-        }
+    for old in before.difference(&new).filter(|n| group_of(n).is_some()).map(|n| to.join(n)).filter(|f| f.is_file()) {
+        fs::remove_file(old)?;
     }
-    let computer = gethostname::gethostname().to_string_lossy().into_owned();
-    let about = json!({"install": own.install_id(), "computer": computer, "at": now(), "app_version": own.backups.version(), "files": files.keys().collect::<Vec<_>>()});
-    save(&to.join(ABOUT), &serde_json::to_vec_pretty(&about)?)
+    tell(&new)
 }
 
 /// Copies settings, repositories, accounts, and key files. The last are locked with the password or the recovery key.
@@ -247,7 +276,9 @@ fn sync_config(app: &App) {
         .and_then(|()| own.backups.to_export(&groups).map_err(|e| e.to_string()))
         .and_then(|files| write_config(own, &folder, &files).map_err(|e| e.to_string()))
         .and_then(|()| write_connections(app, &folder).map_err(|e| e.to_string()));
-    *COPIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.clone(), seen));
+    if done.is_ok() {
+        *COPIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.clone(), seen));
+    }
     let path = folder.join(CONFIG);
     let status = match done {
         Ok(connections) => json!({"at": now(), "path": path, "ok": true, "connections": connections.map(|c| c.0), "without_password": connections.map_or(0, |c| c.1)}),
@@ -257,6 +288,12 @@ fn sync_config(app: &App) {
         }
     };
     note(own, CONFIG, &status);
+}
+
+/// Whether the last copy of the configuration failed just now. The drive may not be plugged in, so it is tried again later.
+fn is_resting(own: &Own, folder: &Path) -> bool {
+    let last = &statuses(own)[CONFIG];
+    last["ok"] == false && last["path"].as_str() == folder.join(CONFIG).to_str() && now() - last["at"].as_f64().unwrap_or(0.0) < AGAIN
 }
 
 /// The drives whose lists changed since they were copied.
@@ -334,8 +371,9 @@ pub fn reconnect(app: &Shared) {
 /// Copies what changed, behind everything else. Called once a minute.
 pub fn tick(app: &Shared) {
     reconnect(app);
-    let Some(folder) = chosen(&app.own).filter(|_| !app.is_demo && app.stand_in.is_none() && !app.own.vault.is_shut()) else { return };
-    let (lists, has_config) = (due(app), !is_config_copied(app, &folder));
+    let may = !app.is_demo && app.stand_in.is_none() && !app.own.vault.is_shut() && !is_taking_over(app);
+    let Some(folder) = chosen(&app.own).filter(|_| may) else { return };
+    let (lists, has_config) = (due(app), !is_config_copied(app, &folder) && !is_resting(&app.own, &folder));
     if lists.is_empty() && !has_config || app.passes.is_copying.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -502,9 +540,20 @@ fn lists_in(folder: &Path) -> Vec<String> {
     all.filter(|e| e.path().join("manifest.json").is_file()).filter_map(|e| e.file_name().into_string().ok()).collect()
 }
 
-/// Whether nothing stands here yet that a copy would mix with.
-fn is_new(app: &App) -> bool {
-    !indexed(app).iter().any(|r| app.indexes.folder(&r.id).join("manifest.json").is_file()) && drives::folders(app).is_empty()
+/// The install whose copy is being taken over, and since when.
+fn taking(own: &Own) -> Option<Value> {
+    fs::read(own.data.join(TAKING)).ok().and_then(|t| read_json(&t))
+}
+
+pub fn is_taking_over(app: &App) -> bool {
+    taking(&app.own).is_some_and(|t| now() - t["at"].as_f64().unwrap_or(0.0) < TAKING_TIME)
+}
+
+/// Whether nothing stands here yet that a copy would mix with, or only what came from this very copy when taking it over broke
+/// off.
+fn may_take_over(app: &App, about: &Value) -> bool {
+    let is_new = !indexed(app).iter().any(|r| app.indexes.folder(&r.id).join("manifest.json").is_file()) && drives::folders(app).is_empty();
+    is_new || taking(&app.own).is_some_and(|t| t["install"] == about["install"])
 }
 
 /// What the copy in a folder holds.
@@ -522,7 +571,7 @@ pub async fn look(app: Shared, asked: Asked) -> Answer {
             "at": about["at"], "computer": about["computer"], "app_version": about["app_version"], "repos": repos, "drives": lists_in(&folder).len(),
             "has_keys": files.keys().any(|n| group_of(n) == Some("keys")), "has_account": files.contains_key("users.json"),
             "has_connections": folder.join(CONFIG).join(CONNECTIONS).is_file(),
-            "is_ours": about["install"].is_string() && about["install"].as_str().map(str::to_owned) == app.own.install_id(), "may_take_over": is_new(&app),
+            "is_ours": about["install"].is_string() && about["install"].as_str().map(str::to_owned) == app.own.install_id(), "may_take_over": may_take_over(&app, &about),
         }))
     };
     sent(apart(work).await??)
@@ -538,18 +587,23 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
     b.checked()?;
     let actor = asked.caller().actor;
     let work = move || {
-        if app.is_demo || !is_new(&app) {
-            return Err(Refusal::bad("This KopiaLens has lists of its own already. Only a new install can take over a copy."));
-        }
         let failed = |e: &dyn std::fmt::Display| Refusal::failed(format!("The copy couldn't be taken over: {e}"));
         let (mut about, mut files) = of_copy(&folder)?;
+        if app.is_demo || !may_take_over(&app, &about) {
+            return Err(Refusal::bad("This KopiaLens has lists of its own already. Only a new install can take over a copy."));
+        }
+        let marker = app.own.data.join(TAKING);
+        let since = serde_json::to_vec(&json!({"install": about["install"], "at": now()})).unwrap_or_default();
+        kopialens_state::files::save(&marker, &since).map_err(|e| failed(&e))?;
         // The large files first: as long as the configuration isn't in place, nothing has changed here
         let (mut indexes, mut lists) = (0, 0);
         for repo in repositories_in(&files) {
             let name = format!("repo{}", repo["id"].as_str().unwrap_or_default());
-            let from = folder.join(&name);
+            let (from, to) = (folder.join(&name), app.own.data.join("engine").join(&name));
             if from.join("manifest.json").is_file() {
-                indexes += usize::from(versions::recover(&app.own.data.join("engine").join(&name), Some(&from)).map_err(|e| failed(&e))?.is_some());
+                // One that is there already came in before this broke off
+                let is_there = to.join("manifest.json").is_file();
+                indexes += usize::from(is_there || versions::recover(&to, Some(&from)).map_err(|e| failed(&e))?.is_some());
             }
         }
         for id in lists_in(&folder) {
@@ -570,6 +624,7 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
         let (restored, _) = app.own.backups.put_back(&files, &GROUPS.map(str::to_owned), "before taking over a copy")?;
         about["install"] = json!(app.own.install_id());
         kopialens_state::files::save(&folder.join(CONFIG).join(ABOUT), &serde_json::to_vec_pretty(&about).unwrap_or_default()).map_err(|e| failed(&e))?;
+        fs::remove_file(&marker).map_err(|e| failed(&e))?;
         let summary = json!({"from": folder, "computer": about["computer"], "files": restored, "indexes": indexes, "drives": lists});
         app.own.audit.write(&actor, Entry { event: "config", action: "take-over", summary, ..Entry::default() });
         Ok(json!({"indexes": indexes, "drives": lists, "restored": restored, "has_connections": has_connections, "restart_needed": true}))

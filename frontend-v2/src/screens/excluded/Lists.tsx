@@ -61,6 +61,7 @@ export function ListsStatus({ state, without }: { state: DrivesState; without: D
         const doubted = list?.doubted;
         return typeof doubted === "number" && <Banner key={id} data-testid="drive-doubted" title={t("doubted.title", { drive: nameOf(id) })} note={t("doubted.note")}><Button onClick={() => void trustDrive(id, doubted)}>{t("doubted.confirm")}</Button></Banner>;
       })}
+      {state.computers.filter((c) => c.locked).map((c) => <p key={c.id} data-testid="computer-locked" className="shrink-0 px-1 text-xs text-warn">{t("lockedComputer", { computer: c.name })}</p>)}
       {work.length > 0 && (
         <div data-testid="lists-work" className="flex shrink-0 flex-wrap items-center gap-x-6 px-1 text-xs text-muted">
           {work.filter((w) => w.state !== "waiting").map((w) => <WorkLine key={`${w.computer?.id ?? ""} ${w.id}`} work={w} name={nameOf(w.drive)} />)}

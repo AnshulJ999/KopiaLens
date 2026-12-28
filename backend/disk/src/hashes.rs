@@ -217,10 +217,20 @@ impl Store {
         Ok(())
     }
 
-    pub fn load(&self) -> Result<Prints> {
+    /// All there are. What a damaged file held counts as missing, so that it is made again.
+    fn read_all(&self, files: &[(u64, PathBuf)]) -> Result<Vec<Print>> {
         let mut all = vec![];
-        self.files().iter().try_for_each(|f| self.read(&f.1, &mut all))?;
-        Ok(Prints::new(all))
+        for (_, file) in files {
+            match self.read(file, &mut all) {
+                Err(e) if e.is_damage() => tracing::warn!("some fingerprints can't be read and are made again: {e}"),
+                other => other?,
+            }
+        }
+        Ok(all)
+    }
+
+    pub fn load(&self) -> Result<Prints> {
+        Ok(Prints::new(self.read_all(&self.files())?))
     }
 
     fn save(&self, prints: &Prints, number: u64) -> Result<()> {
@@ -250,8 +260,7 @@ impl Store {
         if files.len() < MOST_FILES {
             return Ok(());
         }
-        let (mut all, needed) = (vec![], needed()?);
-        files.iter().try_for_each(|f| self.read(&f.1, &mut all))?;
+        let (needed, mut all) = (needed()?, self.read_all(&files)?);
         all.retain(|p| needed.contains(&p.version));
         self.save(&Prints::new(all), files.last().map_or(1, |f| f.0 + 1))?;
         for (_, old) in files {

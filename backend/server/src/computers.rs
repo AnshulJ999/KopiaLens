@@ -38,7 +38,7 @@ const TRIES: u32 = 10;
 pub const PATIENCE: Duration = Duration::from_secs(50);
 /// A computer that hasn't asked for this long is away.
 const SILENT: Duration = Duration::from_secs(120);
-const LARGEST_FILE: u64 = 1 << 30;
+const LARGEST_FILE: usize = 1 << 30;
 const MOST_COMPUTERS: usize = 100;
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -78,7 +78,7 @@ pub struct Computers {
     live: Mutex<HashMap<String, Live>>,
     /// Rung when there is something to tell.
     pub bell: Notify,
-    /// Records on their way, by drive, each with the part of a file that is there already.
+    /// Records on their way, by drive, each with the part of a file that came already.
     incoming: Mutex<HashMap<String, (Incoming, Vec<u8>)>>,
 }
 
@@ -189,7 +189,7 @@ pub fn shown(app: &App, choice: &Choice) -> Vec<Value> {
         work.extend(waiting.map(|(id, o)| json!({"id": id, "drive": id_here(&c.id, o["drive"].as_str().unwrap_or_default()), "what": "list", "state": "waiting", "seconds": 0})));
         json!({
             "id": c.id, "name": c.name, "host": c.host, "here": is_here, "joined": app.computers.has(&c.id), "heard": heard, "system": said["system"], "version": said["version"],
-            "is_old": said.is_object() && said["talk"].as_u64() != Some(TALK), "drives": drives, "work": work,
+            "is_old": said.is_object() && said["talk"].as_u64() != Some(TALK), "locked": is_here && state["locked"] == true, "drives": drives, "work": work,
         })
     };
     choice.computers.iter().map(one).collect()
@@ -487,12 +487,18 @@ fn chosen(app: &App, computer: &str, drive: &str) -> Result<String, Refusal> {
     if is_wanted { Ok(id) } else { Err(Refusal::missing("Nobody wants the list of this drive.")) }
 }
 
+fn offer_again() -> Refusal {
+    refused(StatusCode::CONFLICT, "Offer this list again.")
+}
+
 /// Puts a record in its place once nothing of it is missing.
 fn finish(app: &App, id: &str, all: &mut HashMap<String, (Incoming, Vec<u8>)>) -> Result<Vec<String>, Refusal> {
     let missing: Vec<String> = all.get(id).map(|(i, _)| i.missing().iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
     if missing.is_empty()
         && let Some((incoming, _)) = all.remove(id)
     {
+        // The one there is may just be copied to another disk
+        let _still = drives::keep_still(app, id).ok_or_else(offer_again)?;
         let before = drives::manifest(app, id).map(|m| m.generation);
         {
             let _turn = app.drives.lists.hold();
@@ -514,17 +520,17 @@ pub async fn offer(app: Shared, asked: Asked) -> Answer {
         drive: String,
         manifest: String,
         files: Vec<Part>,
+        /// What its files are locked with on their way.
+        key: String,
     }
     let computer = who(&asked)?;
     let offer: Offer = serde_json::from_slice(&asked.body).map_err(|e| Refusal::bad(e.to_string()))?;
     let work = move || {
         app.computers.heard(&computer);
         let id = chosen(&app, &computer, &offer.drive)?;
-        if offer.files.iter().any(|p| p.size > LARGEST_FILE) {
-            return Err(Refusal::bad("This list is too large."));
-        }
+        let once = crate::link::bytes_of(&offer.key).map(Key).ok_or_else(|| Refusal::bad("The key isn't one."))?;
         let mut all = held(&app.computers.incoming);
-        let incoming = Incoming::begin(&drives::folder(&app, &id), offer.manifest.as_bytes(), offer.files, key(&app)?)?;
+        let incoming = Incoming::begin(&drives::folder(&app, &id), offer.manifest.as_bytes(), offer.files, once, key(&app)?)?;
         all.insert(id.clone(), (incoming, vec![]));
         Ok::<_, Refusal>(json!({"missing": finish(&app, &id, &mut all)?}))
     };
@@ -535,21 +541,22 @@ pub async fn offer(app: Shared, asked: Asked) -> Answer {
 pub async fn file(app: Shared, asked: Asked) -> Answer {
     let computer = who(&asked)?;
     let mut q = asked.query();
-    let (drive, name, at) = (q.needed("drive"), q.needed("name"), q.count("at", 0));
+    let (drive, name, at, size) = (q.needed("drive"), q.needed("name"), q.count("at", 0), q.count("size", 0));
     q.checked()?;
+    if size > LARGEST_FILE {
+        return Err(Refusal::bad("This list is too large."));
+    }
     let content = asked.body.clone();
     let work = move || {
         app.computers.heard(&computer);
         let id = chosen(&app, &computer, &drive)?;
         let mut all = held(&app.computers.incoming);
-        let again = || refused(StatusCode::CONFLICT, "Offer this list again.");
-        let (incoming, room) = all.get_mut(&id).ok_or_else(again)?;
-        let size = incoming.part(&name).ok_or_else(again)?.size as usize;
+        let (incoming, room) = all.get_mut(&id).filter(|i| i.0.has(&name)).ok_or_else(offer_again)?;
         if at == 0 {
             *room = Vec::with_capacity(size);
         }
         if room.len() != at || at + content.len() > size {
-            return Err(again());
+            return Err(offer_again());
         }
         room.extend_from_slice(&content);
         if room.len() < size {
@@ -590,7 +597,7 @@ pub async fn record_file(app: Shared, asked: Asked) -> Answer {
         let once = held(&app.computers.live).get(&computer).and_then(|l| l.once).ok_or_else(|| Refusal::bad("Ask for the list first."))?;
         let key = drives::key(&app, &id)?;
         let _turn = app.drives.lists.hold();
-        Ok::<_, Refusal>(sent::give_back(&drives::folder(&app, &id), &name, key.as_ref(), &Key(once))?)
+        Ok::<_, Refusal>(sent::for_the_way(&drives::folder(&app, &id), &name, key.as_ref(), &Key(once))?)
     };
     Ok(apart(work).await??.into_response())
 }

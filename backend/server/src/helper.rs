@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -15,12 +15,13 @@ use std::time::{Duration, Instant};
 use kopialens_cli::HelperAsked;
 use kopialens_disk::sent::{self, Returning, Stamp};
 use kopialens_index::table::Key;
-use kopialens_state::now;
+use kopialens_state::{now, random};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::computers::{JOIN, PATIENCE, TALK};
 use crate::drives::{self, Choice, What, Wish, Work};
+use crate::helper_key::{self, Keys, Word};
 use crate::link::{Link, Problem, Trust, cleaned};
 use crate::own::Own;
 use crate::repos::Repos;
@@ -32,6 +33,11 @@ const STATE: &str = "state.json";
 const LOCK: &str = "helper.lock";
 /// Between two questions while something is being read here.
 const BUSY: Duration = Duration::from_secs(3);
+/// The same while the key is missing.
+const LOCKED: Duration = Duration::from_secs(10);
+/// How often the helper looks whether its key came or went.
+const KEYS_EVERY: Duration = Duration::from_secs(2);
+const TICK: Duration = Duration::from_secs(60);
 const FIRST_PAUSE: Duration = Duration::from_secs(5);
 const LONGEST_PAUSE: Duration = Duration::from_secs(300);
 /// How often new fingerprints are sent while more are being made.
@@ -67,7 +73,7 @@ impl Place {
 }
 
 /// Writes something nobody else on this computer is to read.
-fn save(file: &Path, value: &impl Serialize) -> std::io::Result<()> {
+pub fn save(file: &Path, value: &impl Serialize) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
         #[cfg(unix)]
@@ -119,6 +125,7 @@ fn end(folder: &Path) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(200));
     }
     if !is_running(folder) {
+        helper_key::forget(folder);
         let _ = fs::remove_dir_all(folder);
     }
     Ok(())
@@ -131,18 +138,18 @@ fn is_running(folder: &Path) -> bool {
 fn told(folder: &Path) -> Value {
     let Some(place) = Place::read(folder) else { return json!({"joined": false}) };
     let state: Value = fs::read(folder.join(STATE)).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
-    json!({"joined": true, "address": place.address, "name": place.name, "since": place.joined, "running": is_running(folder), "at": state["at"], "error": state["error"]})
+    json!({"joined": true, "address": place.address, "name": place.name, "since": place.joined, "running": is_running(folder), "at": state["at"], "error": state["error"], "locked": state["locked"] == true})
 }
 
 // ---- in the server of a computer that is itself a helper
 
-/// The helper that this server started.
+/// The helper that this server started, and what it was told of the key last.
 #[derive(Default)]
-pub struct Child(Mutex<Option<(Running, std::process::ChildStdin)>>);
+pub struct Child(Mutex<Option<(Running, std::process::ChildStdin, Option<Word>)>>);
 
 impl Child {
     fn stop(&self) {
-        if let Some((child, _)) = self.0.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        if let Some((child, ..)) = self.0.lock().unwrap_or_else(PoisonError::into_inner).take() {
             child.kill();
         }
     }
@@ -157,11 +164,27 @@ pub fn leave(app: &App) -> Result<(), String> {
     end(&folder(&app.own.data))
 }
 
+/// Tells the helper which key its lists are locked with, whenever that changes.
+pub fn tell(app: &App) {
+    let word = Word::of(&app.own.vault);
+    if let Some((_, input, last)) = app.helper.0.lock().unwrap_or_else(PoisonError::into_inner).as_mut()
+        && last.as_ref() != Some(&word)
+    {
+        match writeln!(input, "{}", word.line()) {
+            Ok(()) => *last = Some(word),
+            Err(e) => tracing::debug!("the helper doesn't listen: {e}"),
+        }
+    }
+}
+
 /// Starts the helper where this computer is one and it doesn't run. It ends with this server.
 pub fn look_after(app: &App) {
     let own = folder(&app.own.data);
-    if app.is_helper || app.is_demo || app.stand_in.is_some() || !own.join(PLACE).is_file() || is_running(&own) {
+    if app.is_helper || app.is_demo || app.stand_in.is_some() || !own.join(PLACE).is_file() {
         return;
+    }
+    if is_running(&own) {
+        return tell(app);
     }
     let Ok(program) = std::env::current_exe() else { return };
     let mut command = run::command_behind(&program.display().to_string(), &["--helper".to_owned(), "--with-server".to_owned()]);
@@ -169,7 +192,8 @@ pub fn look_after(app: &App) {
     match command.spawn() {
         Ok(mut child) => {
             let input = child.stdin.take();
-            *app.helper.0.lock().unwrap_or_else(PoisonError::into_inner) = input.map(|i| (Running::of(child), i));
+            *app.helper.0.lock().unwrap_or_else(PoisonError::into_inner) = input.map(|i| (Running::of(child), i, None));
+            tell(app);
         }
         Err(e) => tracing::warn!("the helper couldn't be started: {e}"),
     }
@@ -196,12 +220,7 @@ pub fn main(is_with_server: bool) -> ExitCode {
         tracing::info!("the helper is running already");
         return ExitCode::SUCCESS;
     }
-    if is_with_server {
-        std::thread::spawn(|| {
-            let _ = std::io::stdin().read_to_end(&mut vec![]);
-            std::process::exit(0);
-        });
-    }
+    let keys = Keys::new(&own, is_with_server);
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build() {
         Ok(runtime) => runtime,
         Err(e) => {
@@ -211,17 +230,25 @@ pub fn main(is_with_server: bool) -> ExitCode {
     };
     let _inside = runtime.enter();
     let state = Own::of_helper(&own);
+    state.vault.wait_for_key();
     logging::write_files(&state);
     let repos = Arc::new(Repos::new(&state.config, state.backups.clone()));
     let app = crate::made(state, repos, None, None, true);
     tracing::info!("helping {}: this computer is called {} there", place.address, place.name);
     {
         let app = app.clone();
+        keys.settle(&app);
         std::thread::spawn(move || {
+            // The other side is asked first: it may have lists that this computer has lost
+            let mut last = Instant::now();
             loop {
-                // The other side is asked first: it may have lists that this computer has lost
-                std::thread::sleep(Duration::from_secs(60));
-                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drives::tick(&app))).is_err() {
+                std::thread::sleep(KEYS_EVERY);
+                let is_open = keys.settle(&app);
+                if last.elapsed() < TICK {
+                    continue;
+                }
+                last = Instant::now();
+                if is_open && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drives::tick(&app))).is_err() {
                     tracing::error!("looking for lists that are due failed");
                 }
             }
@@ -284,22 +311,24 @@ impl Talk {
         let before: Value = fs::read(self.folder.join(STATE)).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
         let at = if problem.is_none() { json!(now()) } else { before["at"].clone() };
         // Not written every few seconds only for the time
-        let is_same = before["error"].as_str().map(str::to_owned) == problem.map(ToString::to_string) && now() - before["at"].as_f64().unwrap_or(0.0) < 300.0;
-        if !is_same && self.folder.join(PLACE).is_file() {
-            let _ = save(&self.folder.join(STATE), &json!({"at": at, "error": problem.map(ToString::to_string)}));
+        let is_locked = !self.app.own.vault.is_open();
+        let is_same = before["error"].as_str().map(str::to_owned) == problem.map(ToString::to_string) && before["locked"] == is_locked;
+        if !(is_same && now() - before["at"].as_f64().unwrap_or(0.0) < 300.0) && self.folder.join(PLACE).is_file() {
+            let _ = save(&self.folder.join(STATE), &json!({"at": at, "error": problem.map(ToString::to_string), "locked": is_locked}));
         }
     }
 
     /// One question, and what follows from the answer.
     fn once(&mut self, link: &Link) -> Result<(), Problem> {
         let app = self.app.clone();
+        let is_open = app.own.vault.is_open();
         let is_busy = !drives::at_work(&app).is_empty() || !self.checks.is_empty();
         let checks: Vec<Value> = self.checks.iter().map(|(id, w)| w.told(*id)).collect();
         let over: Vec<u64> = self.checks.iter().filter(|(_, w)| w.is_over()).map(|(id, _)| *id).collect();
         let said = json!({
             "talk": TALK, "version": crate::version::VERSION, "system": crate::shell::platform(), "state": drives::state(&app), "choice": self.choice, "done": self.done, "checks": checks,
             // What was finished since goes out at once
-            "wait": if is_busy || self.has_news() { 0 } else { PATIENCE.as_secs() },
+            "wait": if !is_open || is_busy || self.has_news() { 0 } else { PATIENCE.as_secs() },
         });
         let answer = link.ask("/api/helper/hello", &said, PATIENCE + Duration::from_secs(30))?;
         self.done.clear();
@@ -307,6 +336,11 @@ impl Talk {
         self.checks.retain(|id, _| !over.contains(id));
         if answer["talk"].as_u64() != Some(TALK) {
             return Err(Problem::Refused(0, "The two KopiaLens versions don't fit together. Update both.".into()));
+        }
+        // What is asked for waits until the lists can be read
+        if !is_open {
+            self.rest(LOCKED);
+            return Ok(());
         }
         let choice: Choice = serde_json::from_value(answer["choice"].clone()).map_err(|_| Problem::Strange)?;
         let theirs: HashMap<String, Stamp> =
@@ -339,6 +373,10 @@ impl Talk {
         Ok(())
     }
 
+    fn key(&self) -> Option<Key> {
+        self.app.own.vault.key().map(Key)
+    }
+
     fn has_news(&self) -> bool {
         let choice = drives::choice(&self.app);
         let is_new = |id: &str| sent::stamp_here(&drives::folder(&self.app, id)).ok().flatten().is_some_and(|ours| self.there.get(id) != Some(&ours));
@@ -369,7 +407,7 @@ impl Talk {
             other => other?,
         };
         let once = Key(crate::link::bytes_of(record["key"].as_str().unwrap_or_default()).ok_or(Problem::Strange)?);
-        let returning = Returning::begin(&drives::folder(&self.app, drive)).map_err(failed)?;
+        let returning = Returning::begin(&drives::folder(&self.app, drive), self.key()).map_err(failed)?;
         for file in record["files"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             let content = link.fetch(&format!("/api/helper/record/file?drive={name}&name={}", crate::link::quoted(file)), FOR_A_FILE)?;
             returning.take(file, content, &once).map_err(failed)?;
@@ -401,18 +439,22 @@ impl Talk {
         // Nothing of it goes while it is being sent
         let _turn = app.drives.lists.hold();
         let (manifest, files) = sent::offer(&folder).map_err(failed)?;
-        let answer = link.ask("/api/helper/offer", &json!({"drive": drive, "manifest": String::from_utf8_lossy(&manifest), "files": files}), FOR_AN_ANSWER)?;
+        // The other side has a key of its own and never hears this one's
+        let (once, key) = (Key(random::bytes::<32>()), self.key());
+        let text: String = once.0.iter().map(|b| format!("{b:02x}")).collect();
+        let answer = link.ask("/api/helper/offer", &json!({"drive": drive, "manifest": String::from_utf8_lossy(&manifest), "files": files, "key": text}), FOR_AN_ANSWER)?;
         let missing: Vec<&str> = answer["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let (name, mut bytes) = (crate::link::quoted(drive), 0);
         for file in &missing {
             if !files.iter().any(|f| f.name == *file) {
                 return Err(Problem::Strange);
             }
-            let content = fs::read(folder.join(file)).map_err(|e| Problem::Unreachable(e.to_string()))?;
-            bytes += content.len();
+            let content = sent::for_the_way(&folder, file, key.as_ref(), &once).map_err(failed)?;
+            let size = content.len();
+            bytes += size;
             for (i, piece) in content.chunks(PIECE).enumerate() {
                 let at = i * PIECE;
-                link.send(&format!("/api/helper/file?drive={name}&name={}&at={at}", crate::link::quoted(file)), piece.to_vec(), FOR_A_FILE)?;
+                link.send(&format!("/api/helper/file?drive={name}&name={}&at={at}&size={size}", crate::link::quoted(file)), piece.to_vec(), FOR_A_FILE)?;
             }
         }
         tracing::info!("sent the list of drive {drive}, state {}: {} of {} files, {} KB", ours.generation, missing.len(), files.len(), bytes / 1000);

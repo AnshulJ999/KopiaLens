@@ -348,11 +348,24 @@ async fn apart<T: Send + 'static>(app: &Shared, work: impl FnOnce(&App) -> Resul
     tokio::task::spawn_blocking(move || work(&app)).await.map_err(|e| Refusal::failed(e.to_string()))?
 }
 
+/// What stands for a drive whose numbers aren't known.
+fn without_numbers(state: &str) -> Value {
+    json!({"total_size": null, "total_files": null, "state": state, "counting": false, "counted_at": null, "backed_bytes": 0, "backed_files": 0, "excluded_bytes": 0, "excluded_files": 0})
+}
+
+/// A drive by its list. `None`: it has none. One that is damaged keeps the others from nothing.
+fn by_list(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
+    match drive_lists::whole(app, id) {
+        Err(e) if drive_lists::is_damaged(&e) => Ok(Some(without_numbers("damaged"))),
+        other => other,
+    }
+}
+
 fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
     let elsewhere = d.place.as_ref().and_then(|_| disk::backed_up_as(app, &d.path));
     let choice = drives::choice(app);
     if let Some(chosen) = choice.ours().find(|c| c.path == d.path)
-        && let Some(mut out) = drive_lists::whole(app, &chosen.id)?
+        && let Some(mut out) = by_list(app, &chosen.id)?
     {
         let in_backblaze = if d.place.is_some() { (0, 0) } else { backblaze::backed_drive(app, &d.path) };
         for (name, value) in [
@@ -389,12 +402,7 @@ fn drives_elsewhere(app: &App) -> Result<Vec<Value>, Refusal> {
     let one = |d: &drives::Chosen| {
         let computer = choice.computer(&d.id)?;
         let row = || {
-            let mut out = match drive_lists::whole(app, &d.id)? {
-                Some(whole) => whole,
-                None => {
-                    json!({"total_size": null, "total_files": null, "state": "not_counted", "counting": false, "counted_at": null, "backed_bytes": 0, "backed_files": 0, "excluded_bytes": 0, "excluded_files": 0})
-                }
-            };
+            let mut out = by_list(app, &d.id)?.unwrap_or_else(|| without_numbers("not_counted"));
             for (name, value) in [
                 ("path", json!(d.path)),
                 ("used", computers::used(app, &computer.id, &d.id)),

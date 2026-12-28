@@ -111,13 +111,27 @@ pub enum Job {
     Check(CheckJob),
 }
 
+impl Job {
+    pub fn drive_mut(&mut self) -> &mut Drive {
+        match self {
+            Job::List(job) => &mut job.drive,
+            Job::Hash(job) => &mut job.drive,
+            Job::Take(job) => &mut job.drive,
+            Job::Check(job) => &mut job.drive,
+        }
+    }
+}
+
 /// How often all is read although the system tells what changed.
 const WHOLE_AFTER_DAYS: i64 = if cfg!(target_os = "macos") { 7 } else { 30 };
 const EVERY: Duration = Duration::from_millis(500);
 /// How often fingerprints are put on disk while more are made.
 const SAVE_EVERY: Duration = Duration::from_secs(60);
-/// Files that are opened together and then read in the order they lie on the disk.
+/// Files that are opened together and then read in the order they lie on the disk, and how many this process needs for itself.
 const TOGETHER: usize = 1000;
+const SPARE: usize = 64;
+/// Tries, a tenth of a second apart, to open a file while the system has no room for one more.
+const PATIENCE: usize = 300;
 /// Examples of each kind in the answer about a restored folder.
 const MOST_NAMED: usize = 1000;
 
@@ -151,7 +165,7 @@ pub fn main() -> i32 {
             0
         }
         Err(e) => {
-            let is_damaged = e.downcast_ref::<kopialens_index::Error>().is_some_and(|e| matches!(e, kopialens_index::Error::Damaged(_) | kopialens_index::Error::Format { .. }));
+            let is_damaged = e.downcast_ref::<kopialens_index::Error>().is_some_and(kopialens_index::Error::is_damage);
             say(&json!({"end": true, "error": e.to_string(), "is_damaged": is_damaged}));
             1
         }
@@ -394,10 +408,35 @@ fn place_of(file: &std::fs::File) -> u64 {
     file.metadata().map_or(0, |m| std::os::unix::fs::MetadataExt::ino(&m))
 }
 
+/// How many files may be open at once, after asking the system for as many as it gives. Macs begin with 256.
+#[cfg(unix)]
+fn most_open() -> usize {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    /// macOS refuses more, whatever it says the limit is.
+    const MOST: u64 = if cfg!(target_os = "macos") { 10_240 } else { 65_536 };
+    let now = getrlimit(Resource::Nofile);
+    let wanted = now.maximum.map_or(MOST, |m| m.min(MOST));
+    if now.current.is_some_and(|c| c < wanted) {
+        let _ = setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), maximum: now.maximum });
+    }
+    getrlimit(Resource::Nofile).current.map_or(MOST, |c| c.min(MOST)) as usize
+}
+
+#[cfg(not(unix))]
+fn most_open() -> usize {
+    usize::MAX
+}
+
+/// Whether the system had no room for one more open file, which says nothing about the file.
+fn is_too_many(e: &io::Error) -> bool {
+    e.raw_os_error().is_some_and(|n| if cfg!(windows) { n == 4 } else { n == 23 || n == 24 })
+}
+
 /// Reads files on some threads, each time a number of them in the order they have on the disk. One that isn't as expected,
 /// or changes while it is read, comes out as an error.
 fn read_all(all: &[Wanted], threads: usize, is_calm: bool, seen: &Reading, each: &(dyn Fn(usize, io::Result<hashes::Value>) + Sync)) {
     let next = AtomicUsize::new(0);
+    let together = (most_open().saturating_sub(SPARE) / threads.max(1)).clamp(1, TOGETHER);
     let is_as = |file: &std::fs::File, w: &Wanted| file.metadata().is_ok_and(|m| m.len() == w.size && w.changed.is_none_or(|c| seconds(m.modified()) == c));
     std::thread::scope(|s| {
         for _ in 0..threads.max(1) {
@@ -407,30 +446,40 @@ fn read_all(all: &[Wanted], threads: usize, is_calm: bool, seen: &Reading, each:
                 }
                 let mut room = vec![];
                 loop {
-                    let from = next.fetch_add(TOGETHER, Ordering::Relaxed);
-                    if from >= all.len() {
+                    let mut at = next.fetch_add(together, Ordering::Relaxed);
+                    if at >= all.len() {
                         return;
                     }
-                    let mut some: Vec<(u64, usize, std::fs::File)> = vec![];
-                    for (i, wanted) in all.iter().enumerate().skip(from).take(TOGETHER) {
-                        match hashes::open(&wanted.path) {
-                            Ok(file) => some.push((place_of(&file), i, file)),
-                            Err(e) => each(i, Err(e)),
+                    let (to, mut tries) = (all.len().min(at + together), 0);
+                    while at < to {
+                        let mut some: Vec<(u64, usize, std::fs::File)> = vec![];
+                        while at < to {
+                            match hashes::open(&all[at].path) {
+                                Ok(file) => some.push((place_of(&file), at, file)),
+                                // What is open is read and closed first
+                                Err(e) if is_too_many(&e) && (!some.is_empty() || tries < PATIENCE) => break,
+                                Err(e) => each(at, Err(e)),
+                            }
+                            at += 1;
                         }
-                    }
-                    some.sort_unstable_by_key(|f| (f.0, f.1));
-                    for (_, i, mut file) in some {
-                        let w = &all[i];
-                        let print = if is_as(&file, w) {
-                            hashes::of_file(&mut file, w.kind, &mut room, |n| {
-                                seen.bytes.fetch_add(n, Ordering::Relaxed);
-                            })
-                        } else {
-                            Err(io::ErrorKind::InvalidData.into())
-                        };
-                        let print = print.and_then(|p| if is_as(&file, w) { Ok(p) } else { Err(io::ErrorKind::InvalidData.into()) });
-                        seen.files.fetch_add(1, Ordering::Relaxed);
-                        each(i, print);
+                        if some.is_empty() && at < to {
+                            tries += 1;
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        some.sort_unstable_by_key(|f| (f.0, f.1));
+                        for (_, i, mut file) in some {
+                            let w = &all[i];
+                            let print = if is_as(&file, w) {
+                                hashes::of_file(&mut file, w.kind, &mut room, |n| {
+                                    seen.bytes.fetch_add(n, Ordering::Relaxed);
+                                })
+                            } else {
+                                Err(io::ErrorKind::InvalidData.into())
+                            };
+                            let print = print.and_then(|p| if is_as(&file, w) { Ok(p) } else { Err(io::ErrorKind::InvalidData.into()) });
+                            seen.files.fetch_add(1, Ordering::Relaxed);
+                            each(i, print);
+                        }
                     }
                 }
             });

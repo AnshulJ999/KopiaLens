@@ -7,6 +7,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -86,6 +87,8 @@ pub struct Vault {
     folder: PathBuf,
     settings: Arc<Settings>,
     open: RwLock<Option<Arc<Open>>>,
+    /// The key comes from somebody else, and the index is always encrypted with it.
+    is_given: AtomicBool,
     /// One change of the keystore at a time.
     changing: Mutex<()>,
     /// One writer of encrypted lines at a time.
@@ -166,7 +169,7 @@ fn from_database(file: &Path, wrapping: &Key) -> Result<Key, KeyError> {
 impl Vault {
     /// `folder`: where the configuration files are.
     pub fn new(folder: &Path, settings: Arc<Settings>) -> Self {
-        Vault { folder: folder.to_owned(), settings, open: RwLock::default(), changing: Mutex::default(), writing: Mutex::default() }
+        Vault { folder: folder.to_owned(), settings, open: RwLock::default(), is_given: AtomicBool::new(false), changing: Mutex::default(), writing: Mutex::default() }
     }
 
     fn store(&self) -> PathBuf {
@@ -187,7 +190,7 @@ impl Vault {
 
     /// Whether a password was set up.
     pub fn is_set_up(&self) -> bool {
-        self.store().is_file() || self.old("password").is_file()
+        self.is_given.load(Ordering::Acquire) || self.store().is_file() || self.old("password").is_file()
     }
 
     pub fn has_recovery(&self) -> bool {
@@ -197,6 +200,9 @@ impl Vault {
     /// What the settings ask for. Only what somebody chose counts, never a default: an install from before the
     /// levels has a plain yes or no.
     pub fn level(&self) -> Level {
+        if self.is_given.load(Ordering::Acquire) {
+            return Level::Index;
+        }
         let chosen = self.settings.chosen("encryption_level").and_then(|v| Level::named(v.as_str()?));
         chosen.unwrap_or_else(|| if self.settings.chosen("encryption").is_some_and(|v| truth(&v)) { Level::Index } else { Level::Off })
     }
@@ -227,6 +233,22 @@ impl Vault {
         // The length asked for is always one the function can give
         let _ = Hkdf::<Sha256>::new(None, &key).expand(b"kopialens:files:v1", &mut files);
         *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Open { key, files: cipher(&files) }));
+    }
+
+    /// From now on there is no password here: the key comes by [`Vault::give`], and until then this counts as locked.
+    pub fn wait_for_key(&self) {
+        self.is_given.store(true, Ordering::Release);
+    }
+
+    pub fn give(&self, key: Key) {
+        self.hold(key);
+    }
+
+    /// Another key made from this one, which doesn't lead back to it.
+    pub fn derived(&self, purpose: &str) -> Option<Key> {
+        let mut out = [0; 32];
+        Hkdf::<Sha256>::new(None, &self.key()?).expand(purpose.as_bytes(), &mut out).ok()?;
+        Some(out)
     }
 
     /// Takes a data key that was kept elsewhere, unless the vault is open already. Whether it is one.

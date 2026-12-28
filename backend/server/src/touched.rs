@@ -74,6 +74,11 @@ fn storage(repo: &Repo) -> Option<Value> {
     (connection["storage"]["type"] == "filesystem" && !repo.demo).then_some(connection)
 }
 
+/// When a file came here. A program that copies a repository can give its files their old dates.
+fn came(about: &fs::Metadata) -> Option<SystemTime> {
+    about.modified().ok().max(about.created().ok())
+}
+
 fn collect(folder: &Path, below: &str, files: &mut Files) -> std::io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
@@ -82,7 +87,7 @@ fn collect(folder: &Path, below: &str, files: &mut Files) -> std::io::Result<()>
             collect(&entry.path(), &format!("{name}/"), files)?;
         } else {
             let about = entry.metadata()?;
-            files.push((name, about.len(), about.modified().ok()));
+            files.push((name, about.len(), came(&about)));
         }
     }
     Ok(())
@@ -104,7 +109,7 @@ fn files_of(root: &Path) -> std::io::Result<(Files, Files)> {
             collect(&entry.path(), &format!("{name}/"), into)?;
         } else {
             let about = entry.metadata()?;
-            into.push((name, about.len(), about.modified().ok()));
+            into.push((name, about.len(), came(&about)));
         }
     }
     index.sort_unstable();
