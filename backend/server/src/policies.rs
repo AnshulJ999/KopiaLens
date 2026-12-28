@@ -128,8 +128,8 @@ impl Policies {
     }
 }
 
-/// Reads the policies again if they can have changed. `every`: where only kopia can tell, not more often than after so many
-/// seconds.
+/// Reads the policies again if they can have changed, but not more often than after `every` seconds: each backup changes a
+/// repository, and hardly ever its policies.
 pub fn keep_current(app: &App, repo: &Repo, every: f64) -> Result<(), Refusal> {
     let known = app.policies.known(app, repo);
     if known.as_ref().is_some_and(|(at, _)| app.kopia.touches.is_same(repo, Question::Policies, app.now() - at)) {
@@ -138,7 +138,7 @@ pub fn keep_current(app: &App, repo: &Repo, every: f64) -> Result<(), Refusal> {
         }
         return Ok(());
     }
-    if known.is_some_and(|(at, _)| app.now() - at < every) && !app.kopia.touches.can_tell(repo) {
+    if known.is_some_and(|(at, _)| app.now() - at < every) {
         return Ok(());
     }
     app.policies.read(app, repo).map(drop)

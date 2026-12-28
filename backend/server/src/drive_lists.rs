@@ -548,7 +548,7 @@ fn freshen_rules(app: &App) {
     let Some(me) = app.me().filter(|a| !a.has_own_clock() && a.drives.lists.may_freshen("rules")) else { return };
     std::thread::spawn(move || {
         for repo in excluded::with_index(&me).0.iter().filter(|r| me.kopia.touches.can_tell(r)) {
-            if let Err(e) = policies::keep_current(&me, repo, f64::INFINITY) {
+            if let Err(e) = policies::keep_current(&me, repo, 60.0) {
                 tracing::debug!("the rules of repository {} weren't read again: {}", repo.id, e.sentence());
             }
         }

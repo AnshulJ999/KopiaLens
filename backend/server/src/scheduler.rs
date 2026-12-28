@@ -365,14 +365,18 @@ fn light(app: &Shared, every: f64) {
         crate::engine::prune_history(app);
     }
     let may_ask = may_ask_kopia(app, every);
+    let is_wished = app.own.settings.text("light_mode") == "always";
     for repo in scheduled(app) {
         if app.passes.is_running(&repo.id) {
             continue;
         }
         let Ok(repo) = app.repo(&repo.id) else { continue };
         if may_ask {
-            // So that the next look at the times of the next backups is a current one
-            app.read_listing(&repo);
+            // So that the next look at the times of the next backups is a current one. Where the repository's files tell
+            // whether anything is new, the page that is opened next finds that out by itself
+            if is_wished || !app.kopia.touches.can_tell(&repo) {
+                app.read_listing(&repo);
+            }
             if let Err(e) = policies::keep_current(app, &repo, DETAILS) {
                 tracing::debug!("repository {}: the policies couldn't be read again: {}", repo.id, e.sentence());
             }
