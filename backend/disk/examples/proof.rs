@@ -168,7 +168,9 @@ mod tries {
                 if e.file_type()?.is_dir() {
                     open.push(e.path());
                     folders.push(e.path());
-                } else {
+                } else if !e.file_name().to_string_lossy().starts_with("._") {
+                    // Where a file system has no place for them, macOS keeps a file's attributes in such a file beside it,
+                    // which comes and goes with that one
                     files.push(e.path());
                 }
             }
