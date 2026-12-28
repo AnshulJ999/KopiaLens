@@ -28,7 +28,7 @@ use crate::programs::Finder;
 use crate::reporting::Reporter;
 use crate::repos::{Repo, Repos};
 use crate::temporary::{self, Failed, Temporary, Wish};
-use crate::{index_copies, logging, run, web};
+use crate::{coexist, index_copies, logging, run, web};
 
 /// Folder objects per command, where no server can be used.
 const PER_CALL: usize = 800;
@@ -56,6 +56,8 @@ const WORTH_SAVING: usize = 2000;
 pub const UNFINISHED: &str = "unfinished";
 /// How often kopia's server may end during one run before separate commands take over.
 const MOST_SERVERS: usize = 4;
+/// How often a run that lacks the repository's password looks whether somebody has typed it since.
+const LOOK_FOR_PASSWORD: Duration = Duration::from_secs(10);
 /// How often one object is asked for when the connection to kopia's server breaks.
 const MOST_TRIES: u64 = 6;
 /// For this long nobody asks again whether the repository is there.
@@ -94,6 +96,9 @@ struct Way {
     server: RwLock<Option<Arc<Temporary>>>,
     /// Servers started so far.
     started: AtomicUsize,
+    /// No server could be started for want of the password. With the time somebody looked for it last.
+    lacks_password: AtomicBool,
+    asked: Mutex<Instant>,
     /// Requests, and commands, side by side.
     requests: usize,
     commands: usize,
@@ -216,7 +221,25 @@ impl Run {
     }
 
     fn server(&self) -> Option<Arc<Temporary>> {
-        self.way.server.read().unwrap_or_else(PoisonError::into_inner).clone()
+        let now = self.way.server.read().unwrap_or_else(PoisonError::into_inner).clone();
+        if now.is_none() && self.way.lacks_password.load(Ordering::Acquire) { self.with_new_password() } else { now }
+    }
+
+    /// A server after all, if somebody has typed the password since the run began.
+    fn with_new_password(&self) -> Option<Arc<Temporary>> {
+        let mut asked = self.way.asked.try_lock().ok()?;
+        if asked.elapsed() < LOOK_FOR_PASSWORD {
+            return None;
+        }
+        *asked = Instant::now();
+        temporary::saved_password(&coexist::connection_file(&self.repo))?;
+        let (server, lacks_password) = serve(&self.repo, self.way.requests, &self.reporter);
+        self.way.lacks_password.store(lacks_password, Ordering::Release);
+        if server.is_some() {
+            tracing::info!("the password is there now: going on through one kopia that stays open");
+        }
+        self.way.server.write().unwrap_or_else(PoisonError::into_inner).clone_from(&server);
+        server
     }
 
     /// Whether this server is over: somebody ended it, or it crashed. Another one stands in its place then, or none, and
@@ -230,9 +253,9 @@ impl Run {
             *now = None;
             if self.way.started.fetch_add(1, Ordering::Relaxed) < MOST_SERVERS {
                 tracing::warn!("kopia's server ended in the middle of the run: starting another one");
-                *now = serve(&self.repo, self.way.requests);
+                *now = serve(&self.repo, self.way.requests, &self.reporter).0;
             } else {
-                tracing::warn!("kopia's server ended again: going on with separate commands");
+                say_slow(&self.reporter, "server", "kopia's server ended several times");
             }
         }
         true
@@ -373,6 +396,29 @@ impl Run {
         Ok(Some(out))
     }
 
+    /// The pieces of some split objects, each with its place. Those with a single list are asked for together, since every
+    /// question can be a start of kopia.
+    fn lists_of(&self, ids: &[String], some: &[usize]) -> Done<Vec<(usize, Option<Vec<String>>)>> {
+        if let [one] = some
+            && split_levels(&ids[*one]) > 1
+        {
+            return Ok(vec![(*one, self.pieces_of(&ids[*one])?)]);
+        }
+        let tops: Vec<String> = some.iter().map(|i| ids[*i][1..].to_owned()).collect();
+        let mut out = vec![];
+        self.objects(&tops, |n, text| {
+            let list = match text.and_then(|t| pieces(t).map_err(|e| e.to_string())) {
+                Ok(more) => Some(std::iter::once(tops[n].clone()).chain(more).collect()),
+                Err(why) => {
+                    tracing::warn!("the pieces of {} couldn't be read: {why}", ids[some[n]]);
+                    None
+                }
+            };
+            out.push((some[n], list));
+        })?;
+        Ok(out)
+    }
+
     /// Lists the pieces of every split object that is new, and of those whose list couldn't be read before.
     fn split_objects(&self, g: &mut Gathered, base: Option<&Base>) -> Done<()> {
         let mut wanted: Vec<(bool, u32)> = vec![];
@@ -386,21 +432,25 @@ impl Run {
             wanted.push((is_folder, if is_folder { g.folder(&id)? } else { g.content(&id)? }));
         }
         let ids: Vec<String> = wanted.iter().map(|(is_folder, n)| if *is_folder { g.folder_text(*n) } else { g.content_text(*n) }).collect();
+        let (deep, plain): (Vec<usize>, Vec<usize>) = (0..ids.len()).partition(|i| split_levels(&ids[*i]) > 1);
+        let turns: Vec<&[usize]> = plain.chunks(if self.server().is_some() { PER_TURN } else { PER_CALL }).chain(deep.chunks(1)).collect();
         let (next, read, lists) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(vec![None; ids.len()]));
         let ended: Mutex<Option<Ended>> = Mutex::new(None);
         std::thread::scope(|threads| {
-            for _ in 0..self.at_once().min(ids.len()) {
+            for _ in 0..self.at_once().min(turns.len()) {
                 threads.spawn(|| {
                     while locked(&ended).is_none() {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(id) = ids.get(i) else { break };
-                        match self.pieces_of(id) {
-                            Ok(list) => locked(&lists)[i] = list,
+                        let Some(some) = turns.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        match self.lists_of(&ids, some) {
+                            Ok(found) => {
+                                let mut lists = locked(&lists);
+                                found.into_iter().for_each(|(i, list)| lists[i] = list);
+                            }
                             Err(e) => {
                                 locked(&ended).get_or_insert(e);
                             }
                         }
-                        self.reporter.pieces(ids.len(), read.fetch_add(1, Ordering::Relaxed) + 1);
+                        self.reporter.pieces(ids.len(), read.fetch_add(some.len(), Ordering::Relaxed) + some.len());
                     }
                 });
             }
@@ -845,15 +895,37 @@ fn work(id: &str, data: &Path, own: Own, is_from_scratch: bool, reporter: &Arc<R
     }
 }
 
-/// A kopia server for reading. `None`: this repository has to be read by commands.
-fn serve(repo: &Repo, at_once: usize) -> Option<Arc<Temporary>> {
+/// Tells that the run goes by separate commands from here on, and why.
+fn say_slow(reporter: &Reporter, kind: &str, why: &str) {
+    tracing::warn!("reading by separate kopia commands, which takes many times as long: {why}");
+    reporter.slow(json!({"why": kind, "said": why}));
+}
+
+/// A kopia server for reading, and whether only the password is missing. Without one the repository is read by commands.
+fn serve(repo: &Repo, at_once: usize, reporter: &Reporter) -> (Option<Arc<Temporary>>, bool) {
+    /// One that fails sooner than this gets a second chance.
+    const SOON: Duration = Duration::from_secs(60);
     let wish = Wish { name: temporary::FOR_READING, only_reads: true, shares_cache: true, at_once, password: None };
-    let said = |why| match why {
-        Failed::NeedsPassword => "no saved password".to_owned(),
-        Failed::Said(why) => why,
-    };
-    let server = Temporary::start(repo, &wish).map_err(said);
-    server.inspect_err(|why| tracing::info!("reading by separate kopia commands, as no server can be used: {why}")).ok().map(Arc::new)
+    let begun = Instant::now();
+    let mut answer = Temporary::start(repo, &wish);
+    if matches!(answer, Err(Failed::Said(_))) && begun.elapsed() < SOON {
+        std::thread::sleep(Duration::from_secs(2));
+        answer = Temporary::start(repo, &wish);
+    }
+    match answer {
+        Ok(server) => {
+            reporter.slow(Value::Null);
+            (Some(Arc::new(server)), false)
+        }
+        Err(Failed::NeedsPassword) => {
+            say_slow(reporter, "password", "no saved password was found that opens the repository");
+            (None, true)
+        }
+        Err(Failed::Said(why)) => {
+            say_slow(reporter, "server", &why);
+            (None, false)
+        }
+    }
 }
 
 fn prepared(id: &str, data: &Path, own: Own, reporter: &Arc<Reporter>) -> Done<Run> {
@@ -863,7 +935,15 @@ fn prepared(id: &str, data: &Path, own: Own, reporter: &Arc<Reporter>) -> Done<R
     repo.start = kopia.start(&repo).map_err(|e| Ended::Failed(e.sentence()))?;
     let wished = own.settings.count("index_kopia_parallel", 0);
     let requests = server_threads(wished);
-    let way = Way { server: RwLock::new(serve(&repo, requests)), started: AtomicUsize::new(1), requests, commands: if wished > 0 { wished.min(16) } else { 4 } };
+    let (server, lacks_password) = serve(&repo, requests, reporter);
+    let way = Way {
+        server: RwLock::new(server),
+        started: AtomicUsize::new(1),
+        lacks_password: AtomicBool::new(lacks_password),
+        asked: Mutex::new(Instant::now()),
+        requests,
+        commands: if wished > 0 { wished.min(16) } else { 4 },
+    };
     let key = own.vault.key().map(Key);
     Ok(Run {
         is_encrypted: own.vault.covers_index(),

@@ -260,7 +260,7 @@ enum Command {
 pub enum HelperAsked {
     /// Join a KopiaLens with the code it shows under Excluded, Add a computer
     Join {
-        /// Its address, for example http://192.168.1.10:7123
+        /// Its address, for example http://10.0.0.5:7123
         address: String,
         /// The code
         code: String,

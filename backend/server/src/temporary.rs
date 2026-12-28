@@ -17,7 +17,7 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 
 use crate::repos::Repo;
 use crate::web::Client;
-use crate::{coexist, run};
+use crate::{coexist, run, web};
 
 const PATIENCE: Duration = Duration::from_secs(300);
 /// How long it gets to end by itself.
@@ -114,8 +114,11 @@ fn spellings(file: &Path) -> Vec<String> {
     all
 }
 
-/// The password kopia saved for a connection.
+/// The password kopia uses for a connection: the one in the environment, as in a container, or the one it has saved.
 pub fn saved_password(file: &Path) -> Option<String> {
+    if let Some(given) = std::env::var("KOPIA_PASSWORD").ok().filter(|p| !p.is_empty()) {
+        return Some(given);
+    }
     let beside = fs::read_to_string(format!("{}.kopia-password", file.display())).ok();
     let beside = beside.and_then(|t| String::from_utf8(BASE64_STANDARD.decode(t.trim()).ok()?).ok()).filter(|p| !p.is_empty());
     let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();
@@ -164,14 +167,20 @@ impl Temporary {
         let args = ["--config-file", &shown, "server", "start", "--insecure", "--disable-csrf-token-checks", "--no-grpc", &address, "--shutdown-on-stdin"].map(str::to_owned);
         let mut command = run::command(program, &args);
         command.env("KOPIA_PASSWORD", password).env("KOPIA_SERVER_PASSWORD", &own).env("KOPIA_SERVER_CONTROL_PASSWORD", random::hex(24)).env("KOPIA_CHECK_FOR_UPDATES", "false");
-        let server = command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| said(&e))?;
+        let words = folder.0.join("said.txt");
+        let errors = fs::File::create(&words).map_or_else(|_| Stdio::null(), Stdio::from);
+        let server = command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(errors).spawn().map_err(|e| said(&e))?;
         let client = Client::busy(&format!("http://127.0.0.1:{port}"), "kopia", &own, wish.at_once);
         // From here on it is ended whatever happens
         let me = Temporary { server: Mutex::new(server), client, _folder: folder };
         let begun = Instant::now();
         while !me.client.get("/api/v1/repo/status").is_ok_and(|s| s["connected"] == true) {
             if me.is_over() {
-                return Err(if wish.password.is_some() { Failed::Said("kopia couldn't open the repository with that password.".into()) } else { Failed::NeedsPassword });
+                if wish.password.is_some() {
+                    return Err(Failed::Said("kopia couldn't open the repository with that password.".into()));
+                }
+                let why = web::last_words(&fs::read_to_string(&words).unwrap_or_default());
+                return Err(if why.is_empty() || why.contains("password") { Failed::NeedsPassword } else { Failed::Said(why) });
             }
             if begun.elapsed() > PATIENCE {
                 return Err(Failed::Said("kopia took too long to open the repository.".into()));

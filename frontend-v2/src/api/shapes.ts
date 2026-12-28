@@ -1947,6 +1947,8 @@ export interface IndexPanelProgress {
   sync: IndexSync | null;
   seed: IndexSeed | null;
   current_source: string | null;
+  /** Why this run takes many times as long as it could: the password isn't known, or kopia's server can't be used. */
+  slow?: { why: "password" | "server"; said: string } | null;
 }
 
 /** One finished index run. A damaged record has only ``ts``, ``repo``, ``ok`` and ``reason``. */

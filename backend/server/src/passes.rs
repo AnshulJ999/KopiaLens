@@ -684,7 +684,7 @@ pub fn progress(app: &App, repo: &str, listed: usize, is_indexed: bool) -> Optio
     let total = progress["total"].as_u64().filter(|t| *t > 0).unwrap_or(listed as u64);
     let block = json!({
         "stage": on.step, "pct": run["pct"], "eta_seconds": run["eta_seconds"], "estimated": run["estimated"] == true, "first_estimate": run["first_estimate"] == true, "estimate": progress["estimate"],
-        "stages": run["stages"], "phase": progress["phase"], "sync": progress["sync"], "seed": null, "current_source": null,
+        "stages": run["stages"], "phase": progress["phase"], "sync": progress["sync"], "seed": null, "current_source": null, "slow": progress["slow"],
     });
     Some(json!({
         "repo": repo, "snapshots": total, "indexed_snapshots": progress["indexed"].as_u64().unwrap_or(0), "files": null, "building": true, "never_indexed": !is_indexed, "offline": false,

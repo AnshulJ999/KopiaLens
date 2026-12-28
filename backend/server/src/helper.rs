@@ -89,7 +89,7 @@ fn host() -> String {
 
 /// Joins another KopiaLens with the code it shows.
 pub fn join(folder: &Path, address: &str, code: &str) -> Result<Value, String> {
-    let address = cleaned(address).ok_or("Enter the address as you open it in a browser, for example http://192.168.1.10:7123.")?;
+    let address = cleaned(address).ok_or("Enter the address as you open it in a browser, for example http://10.0.0.5:7123.")?;
     let (trust, answer) = Link::first(&address, JOIN, &json!({"code": code, "host": host(), "talk": TALK})).map_err(|e| match e {
         Problem::Refused(404 | 405, _) => "The KopiaLens at this address is too old for this. Update it first.".to_owned(),
         other => other.to_string(),

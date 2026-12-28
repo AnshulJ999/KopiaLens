@@ -43,6 +43,8 @@ struct Live {
     folders: Option<Folders>,
     waits_since: Option<f64>,
     unread: Option<Value>,
+    /// Why this run takes many times as long as it could.
+    slow: Value,
 }
 
 #[derive(Clone, Copy)]
@@ -81,6 +83,7 @@ impl Reporter {
             folders: None,
             waits_since: None,
             unread: None,
+            slow: Value::Null,
         };
         let me = Arc::new(Reporter {
             file: file(data, repo),
@@ -117,7 +120,7 @@ impl Reporter {
             });
             json!({
                 "repo": self.repo, "stage": "index", "started": l.began, "stage_started": l.began, "updated": now(), "pid": std::process::id(), "trigger": self.trigger, "full": self.is_full,
-                "indexed": l.known, "total": l.snapshots, "phase": l.phase, "sync": sync, "seed": null, "pct": null, "estimate": l.estimate,
+                "indexed": l.known, "total": l.snapshots, "phase": l.phase, "sync": sync, "seed": null, "pct": null, "estimate": l.estimate, "slow": l.slow,
             })
         };
         // Nothing depends on it, so a failure isn't worth a word every two seconds
@@ -181,6 +184,12 @@ impl Reporter {
 
     pub fn waits(&self, since: Option<f64>) {
         self.live().waits_since = since;
+        self.tell();
+    }
+
+    /// `null`: it goes as quickly as it can.
+    pub fn slow(&self, why: Value) {
+        self.live().slow = why;
         self.tell();
     }
 

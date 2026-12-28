@@ -1,10 +1,11 @@
 import { CaretRight, CheckCircle, Circle, CircleNotch } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { queryClient } from "@/data/client";
 import { type IndexStatus, indexStatusQuery, percentDone } from "@/data/indexStatus";
+import { savePassword } from "@/data/repoAdmin";
 import { shortNameNow, useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
@@ -20,7 +21,7 @@ import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Pill, Section } from "@/ui/panel/parts";
-import { Bar, Note, Segments } from "@/ui/parts";
+import { Bar, Callout, Field, Input, Note, Segments } from "@/ui/parts";
 import { EVERY, indexLogQuery, useIndexedNow } from "./data";
 import { type Stage, STAGES, useIndexWords } from "./words";
 
@@ -129,6 +130,25 @@ function Tools({ repo, status }: { repo: string; status: IndexStatus }) {
   );
 }
 
+/** Why a run takes many times as long as it could, and what helps. */
+function Slow({ repo, slow }: { repo: string; slow: NonNullable<NonNullable<IndexStatus["progress"]>["slow"]> }) {
+  const { t } = useTranslation(["indexing", "connect"]);
+  const [password, setPassword] = useState("");
+  const save = useMutation({ mutationFn: () => savePassword(repo, password), onSuccess: () => { setPassword(""); notify(t("indexing:slow.saved")); } });
+  if (slow.why === "server") return <Callout data-testid="index-slow"><p className="font-medium">{t("indexing:slow.server")}</p><p className="break-words">{slow.said}</p></Callout>;
+  return (
+    <Callout data-testid="index-slow">
+      <p className="font-medium">{t("indexing:slow.password")}</p>
+      <p>{t("indexing:slow.passwordNote")}</p>
+      <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (password) save.mutate(); }}>
+        <Field label={t("connect:password")} className="min-w-48 flex-1 text-fg"><Input type="password" value={password} data-testid="index-password" onChange={(e) => setPassword(e.target.value)} /></Field>
+        <Button type="submit" className="h-[2.125rem] phone:h-10" disabled={!password || save.isPending}>{t(save.isPending ? "indexing:slow.saving" : "indexing:slow.save")}</Button>
+      </form>
+      {save.error && <p role="alert" className="mt-1 break-words text-danger">{save.error.message}</p>}
+    </Callout>
+  );
+}
+
 /** A run of the indexer in one place: how far it is, what it is doing, its log, and stopping it. */
 function Indexing({ repo: asked, onClose }: { repo: string; onClose: () => void }) {
   const { t } = useTranslation("indexing");
@@ -157,6 +177,7 @@ function Indexing({ repo: asked, onClose }: { repo: string; onClose: () => void 
           {running && words.lastRead && <span data-field="last-read" className={cn("tabular-nums", words.lastRead.isLong && "text-warn")}>{words.lastRead.text}</span>}
           {running && words.left && <span className="tabular-nums">{words.left}</span>}
         </div>
+        {running && status.progress?.slow && <Slow repo={repo} slow={status.progress.slow} />}
         {first && <Note className="flex items-center gap-1.5" data-testid="index-first-note">{t("firstNote")}<HelpButton label={t("firstNoteHelp")} onClick={() => showDocs("indexing", "first-index")} /></Note>}
         {running && !first && <Note data-testid="index-note">{t("closeNote")}</Note>}
         {status?.queued_repo && <Note>{t("queued", { repo: label(status.queued_repo) })}</Note>}

@@ -32,6 +32,14 @@
     "now": "Last read just now",
     "ago": "Last read {{time}} ago"
   },
+  "slow": {
+    "password": "Indexing is slow because this repository's password isn't saved.",
+    "passwordNote": "Enter it and the rest of this run goes much faster.",
+    "server": "Indexing is slow because kopia's server didn't start.",
+    "save": "Save password",
+    "saving": "Checking…",
+    "saved": "Password saved. Indexing speeds up in a few seconds."
+  },
   "firstNote": "A first index can take hours. Closing this panel doesn't stop it.",
   "firstNoteHelp": "If it stops, the next run continues from where it was.",
   "closeNote": "Closing this panel doesn't stop indexing.",
