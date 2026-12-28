@@ -39,8 +39,8 @@ const MOST_SKIPS: usize = 50;
 /// Seconds between two looks at a repository that can't be reached.
 const FIRST_WAIT: u64 = 15;
 const LONGEST_WAIT: u64 = 300;
-/// Index files read by one command.
-const FILES_PER_CALL: usize = 25;
+/// Index files read by one command. A nightly run meets some hundred new ones.
+const FILES_PER_CALL: usize = 100;
 /// From this share of a repository's index files on, the list of all sizes is quicker than reading the new ones.
 const MANY: u64 = 4;
 /// Seconds back in which index files are looked through once more. A snapshot that was still being taken when an
