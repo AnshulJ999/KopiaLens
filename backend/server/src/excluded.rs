@@ -350,7 +350,7 @@ async fn apart<T: Send + 'static>(app: &Shared, work: impl FnOnce(&App) -> Resul
 
 /// What stands for a drive whose numbers aren't known.
 fn without_numbers(state: &str) -> Value {
-    json!({"total_size": null, "total_files": null, "state": state, "counting": false, "counted_at": null, "backed_bytes": 0, "backed_files": 0, "excluded_bytes": 0, "excluded_files": 0})
+    json!({"total_size": null, "total_files": null, "state": state, "counting": state == "counting", "counted_at": null, "backed_bytes": 0, "backed_files": 0, "excluded_bytes": 0, "excluded_files": 0})
 }
 
 /// A drive by its list. `None`: it has none. One that is damaged keeps the others from nothing.
@@ -364,26 +364,26 @@ fn by_list(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
 fn drive(app: &App, d: &disk::Drive) -> Result<Value, Refusal> {
     let elsewhere = d.place.as_ref().and_then(|_| disk::backed_up_as(app, &d.path));
     let choice = drives::choice(app);
-    if let Some(chosen) = choice.ours().find(|c| c.path == d.path)
-        && let Some(mut out) = by_list(app, &chosen.id)?
-    {
-        let in_backblaze = if d.place.is_some() { (0, 0) } else { backblaze::backed_drive(app, &d.path) };
-        for (name, value) in [
-            ("path", json!(d.path)),
-            ("used", json!(d.used)),
-            ("drive", json!(chosen.id)),
-            ("place", json!(d.place.is_some())),
-            ("bz_backed_bytes", json!(in_backblaze.1)),
-            ("bz_backed_files", json!(in_backblaze.0)),
-            ("backed_up_as", elsewhere.map_or(Value::Null, |(path, computer)| json!({"path": path, "computer": computer}))),
-        ] {
-            out[name] = value;
+    if let Some(chosen) = choice.ours().find(|c| c.path == d.path) {
+        // While its first list is on its way there is nothing right to say yet, and Everything answers nothing else while it helps
+        let is_coming = || drives::is_at_work(app, &chosen.id, drives::What::List).then(|| without_numbers("counting"));
+        if let Some(mut out) = by_list(app, &chosen.id)?.or_else(is_coming) {
+            let in_backblaze = if d.place.is_some() { (0, 0) } else { backblaze::backed_drive(app, &d.path) };
+            for (name, value) in [
+                ("path", json!(d.path)),
+                ("used", json!(d.used)),
+                ("drive", json!(chosen.id)),
+                ("place", json!(d.place.is_some())),
+                ("bz_backed_bytes", json!(in_backblaze.1)),
+                ("bz_backed_files", json!(in_backblaze.0)),
+                ("backed_up_as", elsewhere.map_or(Value::Null, |(path, computer)| json!({"path": path, "computer": computer}))),
+            ] {
+                out[name] = value;
+            }
+            return Ok(out);
         }
-        return Ok(out);
     }
-    // Its first list is on its way, and Everything answers nothing else while it helps with that
-    let is_coming = choice.ours().any(|c| c.on && c.path == d.path && drives::is_at_work(app, &c.id, drives::What::List));
-    let (size, files, state, at) = if is_coming { (None, None, "counting", None) } else { disk::drive(app, &d.path) };
+    let (size, files, state, at) = disk::drive(app, &d.path);
     let (backed, backed_files) = match &elsewhere {
         Some((path, computer)) => backed_below(app, path, Some(computer))?,
         None => backed_below(app, &d.path, None)?,

@@ -21,7 +21,6 @@ use serde_json::{Value, json};
 
 use crate::groups::{Kept, Setting, kept};
 use crate::hashes::{self, Kind, Print, version};
-#[cfg(windows)]
 use crate::list::List;
 use crate::read::{ONLY_IN_CLOUD, id_of, seconds};
 use crate::record::{Keep, Record, Update, Way};
