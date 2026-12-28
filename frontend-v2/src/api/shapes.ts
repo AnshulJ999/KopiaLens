@@ -5125,7 +5125,7 @@ export interface OtherComputer {
   here: boolean;
   joined: boolean;
   heard: number | null;
-  system: "windows" | "macos" | "linux" | null;
+  system: "win32" | "darwin" | "linux" | null;
   version: string | null;
   /** Its version doesn't fit this one. */
   is_old: boolean;
