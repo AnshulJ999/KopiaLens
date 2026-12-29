@@ -44,7 +44,9 @@ def test_a_folder_and_a_file_under_another_name(box):
     assert (there / "another name.txt").read_bytes() == (repo.files / "docs" / "b.txt").read_bytes()
 
 
-def test_keep_existing_brings_back_only_what_is_missing(box):
+@pytest.mark.parametrize("goes_on", [True, False])
+def test_keep_existing_brings_back_only_what_is_missing(box, goes_on):
+    """kopia calls each file it keeps an error, also for people who want a restore to stop at the first one."""
     repo = box.usual()
     docs = repo.files / "docs"
     whole = files(docs)
@@ -52,7 +54,7 @@ def test_keep_existing_brings_back_only_what_is_missing(box):
     (docs / "a.txt").unlink()
     shutil.rmtree(docs / "sub")
     with box.kopialens(repo) as k:
-        j = k.do("restore", restoring(repo, docs))
+        j = k.do("restore", restoring(repo, docs, {**AS_THE_PAGE, "ignore_errors": goes_on}))
     assert files(docs) == {**whole, "b.txt": b"mine"}
     assert j["kept_existing"] == 1 and not j["errors"]
 

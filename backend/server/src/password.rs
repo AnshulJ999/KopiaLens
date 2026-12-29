@@ -431,7 +431,14 @@ pub fn give_new(app: &Shared, actor: &str, record: &Repo, current: &str, new: &s
     let done = change_it(app, actor, record, current, new);
     app.own.audit.write(
         actor,
-        Entry { event: "executed", action: "repo-password", repo: Some(&record.id), summary: json!({"ok": done.is_ok()}), code: Some(i64::from(done.is_err())), ..Entry::default() },
+        Entry {
+            event: "executed",
+            action: "repo-password",
+            repo: Some(&record.id),
+            summary: json!({"ok": done.is_ok()}),
+            code: Some(i64::from(done.is_err())),
+            ..Entry::default()
+        },
     );
     done?;
     // kopia reads its file anew here, so that this change isn't taken for another program's later

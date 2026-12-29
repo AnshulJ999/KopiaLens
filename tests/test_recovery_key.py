@@ -4,7 +4,7 @@ from __future__ import annotations
 import http.cookiejar
 import shutil
 
-from support.server import until
+from support.server import holding, until
 
 PASSWORD = "a password for the tests"
 
@@ -40,8 +40,7 @@ def test_a_forgotten_repository_password(box):
         status, said = k.ask("/api/recovery/use", {"key": key[:i] + "7" + key[i + 1:], "repo": "1"})
         assert status == 401 and "typing mistake" in said["detail"]
         assert k.ask("/api/recovery/use", {"key": key, "repo": "2"})[0] == 401, "one it doesn't cover"
-        held = [str(p) for p in k.root.rglob("*") if p.is_file() and any(w in p.read_bytes() for w in (key.encode(), key.replace("-", "").encode()))]
-        assert held == []
+        assert holding(k.root, key.encode(), key.replace("-", "").encode()) == []
     assert {p.name: p.read_bytes() for p in repo.storage.glob("kopia.*")} == kept
     repo.verify()
     # Another computer, which has the drive and the key
@@ -110,7 +109,7 @@ def test_a_dead_computer(box):
         found = k.get("/api/search", repo="1", limit=100)["results"]
     shutil.rmtree(install.data)
     shutil.rmtree(repo.config.parent)
-    assert not any(b"throwaway" in p.read_bytes() for p in copy.rglob("*") if p.is_file())
+    assert holding(copy, b"throwaway") == []
     new = box.kopialens(name="new computer", gate=box.gate("gate of the new one"))
     with new as k:
         assert k.get("/api/index/backups/look", dir=str(copy))["by_key"] == 1

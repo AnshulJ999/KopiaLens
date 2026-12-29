@@ -33,6 +33,25 @@ def until(look, fits=bool, seconds: float = 30.0, every: float = 0.05):
         time.sleep(every)
 
 
+def holding(folder: Path, *words: bytes) -> list[str]:
+    """The files in a folder with one of these words in them. KopiaLens may be replacing some at this moment."""
+    def content(path: Path) -> bytes | None:
+        try:
+            return path.read_bytes() if path.is_file() else b""
+        except FileNotFoundError:
+            return b""
+        except OSError:
+            return None
+
+    found = []
+    for path in folder.rglob("*"):
+        raw = until(lambda: content(path), lambda raw: raw is not None, 10)
+        assert raw is not None, f"{path} can't be read"
+        if any(word in raw for word in words):
+            found.append(str(path.relative_to(folder)))
+    return found
+
+
 def end(programs: list[psutil.Process]) -> None:
     """Ends programs of which some may be over already."""
     for p in programs:

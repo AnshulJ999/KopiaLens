@@ -30,12 +30,12 @@ fn is_all_of_it(top: &Path) -> bool {
     let all = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
     // Spaces and the like stand there as `\040`
     let plain = |text: &str| [(r"\040", " "), (r"\011", "\t"), (r"\012", "\n"), (r"\134", r"\")].iter().fold(text.to_owned(), |t, (from, to)| t.replace(from, to));
-    let mounts = all.lines().filter_map(|line| {
+    let mut mounts = all.lines().filter_map(|line| {
         let mut parts = line.split(' ').skip(3);
         Some((parts.next()?, parts.next()?))
     });
     // The last one lies over those before it
-    mounts.filter(|(_, at)| Path::new(&plain(at)) == top).last().is_none_or(|(root, _)| root == "/")
+    mounts.rfind(|(_, at)| Path::new(&plain(at)) == top).is_none_or(|(root, _)| root == "/")
 }
 
 /// The links udev makes for each file system. A container has none of them.

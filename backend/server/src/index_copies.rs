@@ -598,7 +598,13 @@ fn opened_with(app: &App, folder: &Path, by_key: &Value, secret: &str) -> Result
         _ if secret.trim().is_empty() => return Ok((None, None)),
         Typed::Key(key) if recovery::is_of(by_key, &key) => return Ok((recovery::data_key(by_key, &key), Some(key))),
         Typed::Key(_) => return Err(refused("This recovery key doesn't belong to this copy.")),
-        _ if !vault.is_set_up() => return Err(refused(if by_key.is_null() { "This copy isn't encrypted and has no recovery key. Leave the field empty." } else { "This copy opens with its recovery key only. Check it for a typing mistake." })),
+        _ if !vault.is_set_up() => {
+            return Err(refused(if by_key.is_null() {
+                "This copy isn't encrypted and has no recovery key. Leave the field empty."
+            } else {
+                "This copy opens with its recovery key only. Check it for a typing mistake."
+            }));
+        }
         Typed::Old(old) => vault.unlock_with_recovery(&old),
         Typed::Mistyped => vault.unlock(secret),
     };

@@ -6,7 +6,7 @@ import shutil
 
 import psutil
 
-from support.server import end, until
+from support.server import end, holding, until
 
 PASSWORD = "a password for the tests"
 
@@ -70,13 +70,19 @@ def test_kopialens_and_the_run_die_in_the_middle(box):
 
 def test_kopias_helper_dies_during_a_run(box):
     """The run reads through a kopia server of its own. It once waited for hours for one that was gone."""
-    repo = box.usual()
-    with box.kopialens(repo) as k:
+    repo, gate = box.usual(), box.gate()
+    with box.kopialens(repo, gate=gate) as k:
+        # `content list -l`: the run asks for it once its helper answers
+        gate.hold("-l")
         k.post("/api/index/build", repo="1")
-        helper = until(lambda: k.kopias("server"), every=0.005)
+        gate.wait("-l")
+        helper = k.kopias("server")
+        assert helper
         end(helper)
+        gate.release("-l")
         assert until(lambda: k.is_indexing(), lambda on: not on, 60) is False
-        k.index()
+        run = k.get("/api/index/runs")["runs"][0]
+        assert run["ok"], run
         made = says(k, repo)
         k.index(full=True)
         assert made == says(k, repo)
@@ -118,8 +124,7 @@ def test_encrypted(box):
     install = box.kopialens(repo)
 
     def names() -> list[str]:
-        words = [w for text in ("a very secret name", "deep.dat", "film.bin") for w in (text.encode(), text.encode("utf-16-le"))]
-        return [str(p.relative_to(install.data)) for p in install.data.rglob("*") if p.is_file() and any(w in p.read_bytes() for w in words)]
+        return holding(install.data, *(w for text in ("a very secret name", "deep.dat", "film.bin") for w in (text.encode(), text.encode("utf-16-le"))))
 
     with install as k:
         k.index()

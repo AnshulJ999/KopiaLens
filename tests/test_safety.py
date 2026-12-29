@@ -8,7 +8,7 @@ import time
 import pytest
 
 from support import build
-from support.server import until
+from support.server import holding, until
 
 sys.path.insert(0, str(build.ROOT / "packaging"))
 import api_routes  # noqa: E402
@@ -41,7 +41,8 @@ def test_no_route_answers_without_signing_in(box):
     with box.kopialens(box.repository()) as k:
         k.post("/api/account/create", {"username": "ada", "password": PASSWORD})
         k.jar.clear()
-        answered = {(method, path): k.ask(address(path), None if method == "get" else {}, method=method.upper())[0] for method, path in ROUTES if (method, path) not in OPEN}
+        # Nothing is sent along: who refuses a request may close the connection before all of it has arrived
+        answered = {(method, path): k.ask(address(path), method=method.upper())[0] for method, path in ROUTES if (method, path) not in OPEN}
         assert len(answered) > 250
         assert {route: status for route, status in answered.items() if status != 401} == {}
 
@@ -58,7 +59,7 @@ def test_a_token_that_may_only_read(box):
             looks = method == "get" and path not in SECRET or path in LOOKING
             if (method, path) in OPEN or looks or path.startswith("/api/helper/"):
                 continue
-            status, said = k.ask(address(path), None if method == "get" else {}, method=method.upper(), token=token)
+            status, said = k.ask(address(path), method=method.upper(), token=token)
             if status not in (401, 403):
                 wrong[method, path] = (status, str(said)[:200])
         assert wrong == {}
@@ -102,9 +103,7 @@ def test_no_password_is_written_anywhere(box):
         k.post("/api/repository/password", {"repo": one, "current": "throwaway", "new": "the next repository password"})
         k.ask("/api/encryption/unlock", {"password": "a wrong one with letters"})
         k.do("snapshot_verify", {"percent": 100}, one)
-    words = [w.encode() for w in (PASSWORD, "the next repository password", "a wrong one with letters")]
-    found = [str(p) for p in install.root.rglob("*") if p.is_file() and any(w in p.read_bytes() for w in words)]
-    assert found == []
+    assert holding(install.root, *(w.encode() for w in (PASSWORD, "the next repository password", "a wrong one with letters"))) == []
     assert list((install.root / "home" / "temp").glob("kopialens-read-*")) == [], "a copy of the connection stayed behind"
     assert repo.opens_with("the next repository password")
 

@@ -48,11 +48,11 @@ jobs:
           echo "matrix={\"include\":[${rows}]}" >> "$GITHUB_OUTPUT"
           echo "server={\"include\":[${rows},{\"name\":\"Windows\",\"os\":\"windows-latest\"}]}" >> "$GITHUB_OUTPUT"
 
-  # The Python server of 1.x
+  # The Python server of 1.x. The guide on the branches of v2 describes the other one.
   test:
     name: ${{ matrix.name }}
     needs: plan
-    if: github.ref != 'refs/heads/v2'
+    if: "!contains(fromJSON('[\"v2\", \"rust-backend\"]'), github.ref_name)"
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}

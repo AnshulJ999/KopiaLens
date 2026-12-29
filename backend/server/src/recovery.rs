@@ -359,7 +359,9 @@ fn clear_strays(app: &App) {
         let is_replaced = |r: &Repo| !all["repos"][id].is_object() || is_in_storage(&all["repos"][id]) || !may_write(app, &all, r);
         let gone = match app.repo(id) {
             Ok(repo) if !is_replaced(&repo) => continue,
-            Ok(repo) => storage_file::remove(app, &repo, key).inspect_err(|e| tracing::warn!("repository {id}: an earlier recovery key's file is still in its storage: {e}")).is_ok(),
+            Ok(repo) => {
+                storage_file::remove(app, &repo, key).inspect_err(|e| tracing::warn!("repository {id}: an earlier recovery key's file is still in its storage: {e}")).is_ok()
+            }
             // No longer here, so nobody can reach it
             Err(_) => true,
         };
@@ -650,7 +652,11 @@ fn draft(app: &Shared, caller: &Caller, given: &str, wanted: Wanted) -> Result<V
         }
     }
     if locked_all.is_empty() && (wanted.only.is_some() || !knows) {
-        let why = if shown.iter().any(|r| r["state"] == "wrong") { "kopia couldn't open the repository with that password." } else { "Enter the password of at least one repository that can be reached." };
+        let why = if shown.iter().any(|r| r["state"] == "wrong") {
+            "kopia couldn't open the repository with that password."
+        } else {
+            "Enter the password of at least one repository that can be reached."
+        };
         return Err(Refusal::bad(why));
     }
     let vault = &app.own.vault;
@@ -838,8 +844,13 @@ fn checked(app: &App, key: &RecoveryKey) -> Result<Value, Refusal> {
     let all = app.own.recovery.read();
     let public = key.public();
     let Some((_, only)) = keys(&all).into_iter().find(|(k, _)| *k == public) else { return Err(unauthorized(NOT_THIS)) };
-    let repos: Vec<&String> =
-        all["repos"].as_object().into_iter().flatten().filter(|(_, r)| r["is_outdated"] != true && unpacked(&r["box"]).is_some_and(|b| opened(key, &b).is_some())).map(|(id, _)| id).collect();
+    let repos: Vec<&String> = all["repos"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, r)| r["is_outdated"] != true && unpacked(&r["box"]).is_some_and(|b| opened(key, &b).is_some()))
+        .map(|(id, _)| id)
+        .collect();
     let opens_own = only.is_none() && (!app.own.vault.is_set_up() || data_key(&all, key).is_some());
     let id = public.id();
     change_quietly(app, |all| {

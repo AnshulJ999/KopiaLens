@@ -515,7 +515,11 @@ pub fn command(asked: HelperAsked) -> Result<Value, String> {
         }
         HelperAsked::Status => Ok(told(&own)),
         HelperAsked::Run => {
-            main(false);
+            if Place::read(&own).is_none() {
+                return Err("This computer doesn't belong to another KopiaLens. Join one with: klens helper join <address> <code>".into());
+            }
+            // It has said by itself what went wrong
+            let _ = main(false);
             Ok(told(&own))
         }
         HelperAsked::Leave => {

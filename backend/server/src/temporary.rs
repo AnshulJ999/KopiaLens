@@ -219,7 +219,11 @@ impl Temporary {
                     return Err(Failed::Said("kopia couldn't open the repository with that password.".into()));
                 }
                 let why = web::last_words(&fs::read_to_string(&words).unwrap_or_default());
-                return Err(if why.is_empty() || why.contains("password") { Failed::NeedsPassword } else { Failed::Said(why) });
+                return Err(match () {
+                    () if why.contains("password") => Failed::NeedsPassword,
+                    () if why.is_empty() => Failed::Said("kopia ended without saying why.".into()),
+                    () => Failed::Said(why),
+                });
             }
             if begun.elapsed() > PATIENCE {
                 return Err(Failed::Said("kopia took too long to open the repository.".into()));

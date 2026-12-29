@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from support.server import until
+from support.server import holding, until
 
 OLD = Path(__file__).parent / "old_data"
 PASSWORD = "a password for the tests"
@@ -43,5 +43,4 @@ def test_data_of_1_1_2(box, way):
         settings = json.loads((k.data / "settings.json").read_text(encoding="utf-8"))["kopialens"]
         assert settings["theme"] == "dark" and settings["index_keep_versions"] == 3 and settings["disk_paths"][0]["computer"] == "laptop"
     if way == "encrypted":
-        names = [w for text in ("to grandma", "song.flac", "Größe") for w in (text.encode(), text.encode("utf-16-le"))]
-        assert [str(p) for p in install.data.rglob("*") if p.is_file() and any(w in p.read_bytes() for w in names)] == []
+        assert holding(install.data, *(w for text in ("to grandma", "song.flac", "Größe") for w in (text.encode(), text.encode("utf-16-le")))) == []
