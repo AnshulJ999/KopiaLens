@@ -2324,7 +2324,10 @@ export interface KopiaLensSettings {
   density: "comfortable" | "normal" | "compact" | "dense" | "custom";
   density_pct: number;
   density_space: number;
-  font: "inter" | "geist" | "plex" | "system";
+  font: "inter" | "geist" | "plex" | "system" | "own";
+  font_name: string;
+  own_themes: unknown[];
+  theme_changes: unknown[];
   sort_arrows: "sorted" | "all";
   file_icons: "material" | "filled" | "outline" | "fluent" | "emoji";
   table_align: "auto" | "left" | "center" | "right";
@@ -4311,7 +4314,10 @@ export interface ServedKopiaLensSettings {
   density: "comfortable" | "normal" | "compact" | "dense" | "custom";
   density_pct: number;
   density_space: number;
-  font: "inter" | "geist" | "plex" | "system";
+  font: "inter" | "geist" | "plex" | "system" | "own";
+  font_name: string;
+  own_themes: unknown[];
+  theme_changes: unknown[];
   sort_arrows: "sorted" | "all";
   file_icons: "material" | "filled" | "outline" | "fluent" | "emoji";
   table_align: "auto" | "left" | "center" | "right";

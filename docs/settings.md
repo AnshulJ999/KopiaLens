@@ -44,12 +44,12 @@ The other sections are described below.
 
 | Setting | What it does |
 |---|---|
-| **Theme** | A light and a dark theme. **System** follows your computer's light or dark setting. Saved on the server, so it follows you between browsers |
+| **Theme** | A light and a dark theme. **System** follows your computer's light or dark setting. **Customize…** changes a theme or makes your own ([Themes](#themes)). Saved on the server, so it follows you between browsers |
 | **Density** | Row height and text size. **Custom** shows two sliders: one for the text, one for the space around things |
 | **Table alignment** | How table columns line up unless a table or column has its own choice ([Tables](tables.md#table-layout)). **Auto**, the default, puts numbers on the right and text on the left |
 | **Table layouts** | **Reset all tables…** puts the columns, widths, and sorting of every table back to the defaults, after a backup of your settings |
 | **Tab order** | **Reset to default** puts the tabs back in their first order. To move a tab, drag it in the tab row |
-| **Font** | The font for the whole app |
+| **Font** | The font for the whole app: one that comes with KopiaLens, your system's own, or any font installed on your computer. For that one, type its name into **Installed font…** |
 | **File and folder icons** | The icons before names in Tree, Search, Churn, Excluded and the panels: **Material** (the default, an icon per file type), **Filled**, **Outline**, **Fluent Emoji** or **System Emoji** (drawn by your device, so it looks different on other systems) |
 | **Sort arrows in table headers** | **Sorted column only** or **Every column** |
 | **Detail panel layout** | **Classic** shows every section of the file and folder panels in one scroll. **Tabbed** keeps the summary on screen and groups the rest |
@@ -66,6 +66,24 @@ The other sections are described below.
 | **Beta badge** | The small Beta mark next to the KopiaLens name in a test version |
 
 **Logo** picks the mark next to the KopiaLens name in the header and on the browser tab: Disc (the default), K, Ring or Tile. None hides it.
+
+### Themes
+
+To change a theme, right-click the theme button at the top of the window and select **Customize…**, or use **Customize…** beside the themes in Settings. It opens beside the page, so you see every change at once while you keep using KopiaLens.
+
+1. Pick the theme to start from.
+2. Choose a **Main colour**, one of the ready-made ones or your own.
+3. Under **Where it goes**, choose which parts take it on: the header, the main button, the tab row, the selected tab, the column headers, the page, the rows, the Dashboard's cards, and a line at the top edge.
+
+**Corners and contrast** and **Every colour** go further: square or round corners, higher contrast, and each colour by itself. KopiaLens keeps text, warnings, and delete buttons readable whatever you choose.
+
+A theme you changed says **changed**. From there:
+
+- **Save as new theme…** keeps it under a name of its own. It then stands with the other themes.
+- **Update** saves the changes in your own theme.
+- **Reset** takes the changes back.
+
+The **…** menu exports a theme to a file and imports one, for example to share it or to use it in another KopiaLens. Your own themes can also be renamed and deleted there.
 
 ## Desktop app
 

@@ -23,6 +23,9 @@
   "darkTheme": "Dark theme",
   "systemTheme": "Follow the OS between your light and dark themes",
   "systemFont": "Your operating system's own font",
+  "ownFont": "Installed font…",
+  "ownFontTip": "The name of a font that is installed on this computer",
+  "fontMissing": "This font isn't installed on this computer.",
   "saved": { "plain": "Saved", "restart": "Saved - this setting needs a restart", "reload": "Saved - reload the page to see the change" },
   "units": { "seconds": "seconds", "minutes": "minutes", "hours": "hours", "days": "days" },
   "lengths": {

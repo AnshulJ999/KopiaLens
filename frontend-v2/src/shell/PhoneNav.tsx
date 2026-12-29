@@ -68,7 +68,7 @@ export function Sidebar({ tabs, repos, open }: Props) {
             {kind === "backblaze" ? <BackblazeIndexButton repo={open.id} /> : !open.demo && <IndexButton repo={open.id} />}
             <div className="flex items-center justify-between">
               <TimesButton />
-              <ThemeButton />
+              <ThemeButton onOpen={close} />
               <HelpMenu onPick={close} />
               <SettingsButton onOpen={close} />
               {kind === "backblaze" ? <BackblazeRefreshButton repo={open.id} /> : <RefreshButton repo={open.id} />}

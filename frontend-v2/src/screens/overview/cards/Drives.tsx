@@ -66,9 +66,9 @@ export function Drives({ drives: of, home }: CardProps) {
   const columns = `${of.drives.some((d) => d.computer !== null) ? "9rem" : "3rem"} minmax(6rem, 1fr) repeat(${of.hasBackblaze ? 4 : 3}, 6.75rem) 7rem`;
   return (
     <div className="@container" style={{ "--columns": columns } as CSSProperties}>
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-1 border-b border-bd px-1 pb-1 text-(length:--fs-xs) text-muted @3xl:grid @3xl:grid-cols-(--columns)">
+      <div className="kl-cols flex flex-wrap items-end gap-x-3 gap-y-1 border-b border-bd px-1 pb-1 text-(length:--fs-xs) text-muted @3xl:grid @3xl:grid-cols-(--columns)">
         <span className="hidden @3xl:block" />
-        <span className="flex flex-wrap gap-x-3.5">{parts.map((p) => <span key={p} title={t(`driveList.${p}Tip`)} className="flex items-center gap-1.5"><span className={cn("size-2 rounded-[2px]", LOOK[p])} />{t(`driveList.${p}Key`)}</span>)}</span>
+        <span className="flex flex-wrap gap-x-3.5">{parts.map((p) => <span key={p} title={t(`driveList.${p}Tip`)} className="flex items-center gap-1.5"><span className={cn("size-2 rounded-[2px] outline outline-surface", LOOK[p])} />{t(`driveList.${p}Key`)}</span>)}</span>
         {(["kopia", ...(of.hasBackblaze ? ["backblaze"] as const : []), "nowhere", "waits"] as const).map((id) => <span key={id} title={t(`driveList.${id}Tip`)} className="hidden text-right @3xl:block">{t(`driveList.${id}`)}</span>)}
       </div>
       <ul>{of.drives.map((d) => <Row key={d.id} of={d} home={home} hasBackblaze={of.hasBackblaze} />)}</ul>

@@ -142,9 +142,18 @@ fn look(app: &App) -> String {
         value.as_i64().or_else(|| value.as_f64().map(|f| f as i64)).or_else(|| value.as_str().and_then(|t| t.trim().parse().ok())).unwrap_or(100).clamp(low, high)
     };
     // A theme that was taken out lives on as its nearest relative
-    let theme = if settings.text("theme") == "pine" { "lens" } else { pick("theme", &THEMES, "system") };
+    let chosen = settings.text("theme");
+    // One of the user's own is painted by the page, which knows it by its name
+    let is_own = chosen.strip_prefix("own-").is_some_and(|rest| (4..=12).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+    let theme = if chosen == "pine" {
+        "lens"
+    } else if is_own {
+        &chosen
+    } else {
+        pick("theme", &THEMES, "system")
+    };
     let density = pick("density", &["comfortable", "normal", "compact", "dense", "custom"], "normal");
-    let font = pick("font", &["inter", "geist", "plex", "system"], "inter");
+    let font = pick("font", &["inter", "geist", "plex", "system", "own"], "inter");
     let arrows = pick("sort_arrows", &["all"], "sorted");
     let icons = pick("file_icons", &["material", "filled", "outline", "fluent", "emoji"], "material");
     let mut out = format!(" data-theme=\"{theme}\" data-density=\"{density}\" data-font=\"{font}\" data-sortarrows=\"{arrows}\" data-fileicons=\"{icons}\"");

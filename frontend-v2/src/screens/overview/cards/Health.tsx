@@ -49,7 +49,7 @@ export function Health({ places, now }: CardProps) {
   if (!shown.length) return <Note>{t("health.none")}</Note>;
   return (
     <div>
-      <div aria-hidden className="grid grid-cols-[minmax(3.5rem,1fr)_repeat(3,minmax(0,1.6fr))] gap-x-3 border-b border-bd px-1 pb-1 text-(length:--fs-xs) text-muted">
+      <div aria-hidden className="kl-cols grid grid-cols-[minmax(3.5rem,1fr)_repeat(3,minmax(0,1.6fr))] gap-x-3 border-b border-bd px-1 pb-1 text-(length:--fs-xs) text-muted">
         <span />{(["quick", "full", "index"] as const).map((id) => <span key={id} className="self-end truncate phone:whitespace-normal" title={t(`health.${id}Tip`)}>{t(`health.${id}`)}</span>)}
       </div>
       <ul>{shown.map((p) => <Place key={p.id} place={p} label={label(p.id)} now={now} />)}</ul>

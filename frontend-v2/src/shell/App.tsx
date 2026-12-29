@@ -14,11 +14,12 @@ import { startTour } from "@/panels/help/startTour";
 import { useVersionNews } from "@/panels/help/WhatsNew";
 import { JobPanelHost } from "@/panels/job/JobPanel";
 import { openSettings } from "@/panels/settings/openSettings";
+import { useThemeDock } from "@/panels/theme/dock";
 import { ThingHost } from "@/panels/thing/ThingPanel";
 import { takeAfterSetup } from "@/setup/after";
 import { usePref } from "@/state/prefs";
 import { ConfirmHost } from "@/ui/confirm/ConfirmHost";
-import { fetchParts } from "@/ui/later";
+import { fetchParts, later } from "@/ui/later";
 import { PanelHost } from "@/ui/panel/open";
 import { ProNotice } from "@/ui/pro";
 import { Banners } from "./Banners";
@@ -33,6 +34,7 @@ import { TabHost } from "./TabHost";
 
 // Seen once, so it is loaded when it is needed.
 const Setup = lazy(() => import("@/setup/Setup"));
+const ThemeDock = later(() => import("@/panels/theme/ThemeDock").then((m) => ({ default: m.ThemeDock })));
 const enterLicence = () => openSettings("licence");
 /** The first page has to stand before the tour points at its parts. */
 const TOUR_AFTER = 800;
@@ -45,11 +47,12 @@ export function App() {
   const styles = useStyles();
   const phone = useIsPhone();
   // Tables measure their text and rows once, so what changes those builds them again.
-  const look = useSettled(useAppearance(({ density, densityPct, densitySpace, font }) => `${density} ${densityPct} ${densitySpace} ${font}`));
+  const look = useSettled(useAppearance(({ density, densityPct, densitySpace, font, fontName }) => `${density} ${densityPct} ${densitySpace} ${font} ${fontName}`));
   const rowHeight = useDesign("rowheight", "30");
   const hasOverview = useDesign("newdash", "on") === "on";
   const icons = `${useDesign("fileicons", "setting")} ${String(usePref("file_icons"))}`;
   useStartNotes();
+  const isTheming = useThemeDock((d) => d.isOpen);
   const isShown = !setup?.needed && !!data?.repos.some((r) => r.id === open);
   useEffect(() => {
     if (!isShown) return;
@@ -68,12 +71,12 @@ export function App() {
   if (repo && first && tab && !tabs.some((x) => x.slug === tab) && !isPage(repoKind(repo), tab)) return <Navigate to="/$repo/$tab" params={{ repo: repo.id, tab: first.slug }} search={{}} replace />;
   // The windows stand in one place whatever the page behind them is, so one stays open while the first repository is added.
   return (
-    <div className="flex h-full flex-col">
+    <div className="kl-app flex h-full flex-col">
       {repo ? (
         <>
           <Header repos={data.repos} open={repo} tabs={tabs} />
           {tab && !phone && (
-            <div className="shrink-0 border-b border-bd-soft bg-chrome px-3">
+            <div className="kl-tab-bar shrink-0 border-b border-bd-soft bg-chrome px-3">
               <TabStrip open={{ repo: repo.id, tab }} tabs={tabs} repos={data.repos} />
             </div>
           )}
@@ -87,6 +90,7 @@ export function App() {
         </>
         // An address that names nothing here leads to the first repository.
       ) : data.repos.length ? <Navigate to="/" search={{}} replace /> : <NoRepository />}
+      {isTheming && <Suspense fallback={null}><ThemeDock /></Suspense>}
       <PanelHost />
       <JobPanelHost />
       <ConfirmHost />

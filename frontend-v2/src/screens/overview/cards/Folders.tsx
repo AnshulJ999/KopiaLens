@@ -84,7 +84,7 @@ export function Folders({ places, known, now }: CardProps) {
       {kinds.length > 1 && <Segments label={t("folderList.which")} value={kinds.includes(which) ? which : "all"} onChoose={setWhich} data-testid="folders-which" choices={kinds.map((id) => ({ id, label: t(`folderList.${id}`, { count: of[id].length }), tip: id === "only" ? t("folderList.onlyTip") : undefined }))} />}
       <div style={{ "--columns": `minmax(0, 1fr) 5.5rem repeat(${holders.length}, 6.75rem) 6rem` } as CSSProperties}>
         {inColumns && (
-          <div className="hidden gap-x-3 border-b border-bd pb-1 text-(length:--fs-xs) text-muted @2xl:grid @2xl:grid-cols-(--columns)">
+          <div className="kl-cols hidden gap-x-3 border-b border-bd pb-1 text-(length:--fs-xs) text-muted @2xl:grid @2xl:grid-cols-(--columns)">
             <Title by="folder" first="up" sort={sort} onSort={onSort}>{t("folderList.folder")}</Title>
             <Title by="size" first="down" sort={sort} onSort={onSort} end title={t("folderList.sizeTip")}>{t("folderList.size")}</Title>
             {holders.map((p, i) => <Title key={p.id} by={p.id} first="down" sort={sort} onSort={onSort} title={p.name} translate="no">{labels[i]}</Title>)}

@@ -61,9 +61,9 @@ export function Board({ name, cards, arranging, onDone }: { name: string; cards:
               onDragOver={(e) => { if (!drag) return; e.preventDefault(); if (drag.over !== id) setDrag({ ...drag, over: id }); }}
               onDrop={(e) => { e.preventDefault(); drop(); }}
               onDragEnd={() => setDrag(null)}
-              className={cn("min-w-0 rounded-lg border border-bd bg-surface", arranging && "cursor-grab", wide && "@3xl:col-span-2", drag?.id === id && "opacity-50", drag && drag.over === id && drag.id !== id && "ring-2 ring-fg")}>
+              className={cn("kl-card min-w-0 rounded-lg border border-bd bg-surface", arranging && "cursor-grab", wide && "@3xl:col-span-2", drag?.id === id && "opacity-50", drag && drag.over === id && drag.id !== id && "ring-2 ring-fg")}>
             <section aria-labelledby={`card-${id}`}>
-              <header className="flex min-h-10 items-center gap-2 px-3.5 pt-2.5">
+              <header className="kl-card-head flex min-h-10 items-center gap-2 px-3.5 pt-2.5">
                 {arranging && <DotsSixVertical size={16} weight="bold" className="-ml-1.5 shrink-0 text-muted touch:hidden" />}
                 <h2 id={`card-${id}`} className="text-sm font-semibold">{card.title}</h2>
                 {card.note && <span className="min-w-0 truncate text-xs text-muted">{card.note}</span>}

@@ -27,7 +27,7 @@ export function NoRepository() {
   const { t } = useTranslation("shell");
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-bd bg-chrome px-4">
+      <header className="kl-head-bar flex h-14 shrink-0 items-center gap-3 border-b border-bd bg-chrome px-4">
         <Logo /><span className="flex-1 text-xs text-muted">{t("noRepos.name")}</span><TimesButton /><ThemeButton /><SettingsButton />
       </header>
       <main className="space-y-3 p-4">

@@ -7,8 +7,9 @@ import { indexStatusQuery, percentDone, startIndex } from "@/data/indexStatus";
 import { useStartsByItself } from "@/data/firstIndex";
 import { refreshRepo } from "@/data/refresh";
 import { type Styles, useStyles } from "@/format/styles";
-import { setTheme, switchSide, type Theme, THEMES, useAppearance } from "@/look/appearance";
+import { setTheme, switchSide, type Theme, themeOf, THEMES, useAppearance } from "@/look/appearance";
 import { showIndexing } from "@/panels/indexing/Indexing";
+import { customizeTheme } from "@/panels/theme/dock";
 import { openSettings } from "@/panels/settings/openSettings";
 import { savePrefs } from "@/state/prefs";
 import { cn } from "@/ui/cn";
@@ -103,20 +104,22 @@ export function TimesButton() {
   );
 }
 
-export function ThemeButton() {
-  const { t } = useTranslation("shell");
+export function ThemeButton({ onOpen }: { onOpen?: () => void }) {
+  const { t } = useTranslation(["shell", "themes"]);
   const theme = useAppearance((s) => s.theme);
-  const dark = THEMES.some((x) => x.dark && x.id === theme) || (theme === "system" && document.documentElement.classList.contains("dark"));
+  const own = useAppearance((s) => s.own);
+  const dark = theme === "system" ? document.documentElement.classList.contains("dark") : themeOf(theme, own).dark;
   const choices = [
-    ...THEMES.map(({ id, swatch }) => ({ id: id as Theme, swatch })),
-    { id: "system" as Theme, swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)" },
-  ].map(({ id, swatch }) => ({
-    id, label: <><span className="size-3.5 shrink-0 rounded-full border border-bd" style={{ background: swatch }} />{t(`themes.${id}`)}</>,
+    ...THEMES.map(({ id, swatch }) => ({ id: id as Theme, swatch: swatch as string, name: t(`shell:themes.${id}`) })),
+    ...own,
+    { id: "system", swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)", name: t("shell:themes.system") },
+  ].map(({ id, swatch, name }) => ({
+    id, label: <><span className="size-3.5 shrink-0 rounded-full border border-bd" style={{ background: swatch }} />{name}</>,
   }));
   return (
-    <WithChoices title={t("themes.title")} value={theme} choices={choices} onChoose={(id) => void setTheme(id).catch(notifyFailure)}
-      more={<><Menu.Separator className="my-1 h-px bg-bd-soft" /><Menu.Item className={ITEM} onClick={() => openSettings("appearance")}>{t("themes.more")}</Menu.Item></>}>
-      <IconButton icon={dark ? Sun : Moon} label={t("header.theme")} data-testid="theme-button" onClick={() => void switchSide().catch(notifyFailure)} />
+    <WithChoices title={t("shell:themes.title")} value={theme} choices={choices} onChoose={(id) => void setTheme(id).catch(notifyFailure)}
+      more={<><Menu.Separator className="my-1 h-px bg-bd-soft" /><Menu.Item className={ITEM} data-testid="customize-theme" onClick={() => { onOpen?.(); customizeTheme(); }}>{t("themes:customize")}</Menu.Item><Menu.Item className={ITEM} onClick={() => openSettings("appearance")}>{t("shell:themes.more")}</Menu.Item></>}>
+      <IconButton icon={dark ? Sun : Moon} label={t("shell:header.theme")} data-testid="theme-button" onClick={() => void switchSide().catch(notifyFailure)} />
     </WithChoices>
   );
 }

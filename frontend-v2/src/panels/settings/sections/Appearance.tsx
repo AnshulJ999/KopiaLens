@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
-import { setSizes, type Theme, THEMES, useAppearance } from "@/look/appearance";
+import { plainFont, setFont, setSizes, type Theme, THEMES, useAppearance } from "@/look/appearance";
+import { customizeTheme } from "@/panels/theme/dock";
 import { Mark } from "@/shell/Logo";
 import { cn } from "@/ui/cn";
 import { ask } from "@/ui/confirm/confirm";
@@ -9,7 +10,7 @@ import { ItemIcon } from "@/ui/icons/fileIcon";
 import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
 import { resetLayouts, useArranged } from "@/ui/table/layouts";
 import { savePrefs, usePref } from "@/state/prefs";
-import { Pick, SetButton } from "../controls";
+import { Pick, SavedInput, SetButton } from "../controls";
 import { reloadConfigCopies } from "../data";
 import { fieldOf, type Key } from "../fields";
 import { useNames } from "../names";
@@ -21,13 +22,19 @@ const Several = ({ children, ...rest }: React.ComponentProps<"div">) => <div {..
 function Themes() {
   const { t } = useTranslation("shell");
   const { t: s } = useTranslation("settings");
-  const theme = useAppearance((a) => a.theme);
-  const all = [...THEMES.map((x) => ({ ...x, id: x.id as Theme, tip: s(x.dark ? "darkTheme" : "lightTheme") })), { id: "system" as Theme, swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)", tip: s("systemTheme") }];
+  const { t: own } = useTranslation("themes");
+  const { theme, own: mine } = useAppearance();
+  const all: { id: Theme; swatch: string; name: string; tip: string }[] = [
+    ...THEMES.map((x) => ({ id: x.id, swatch: x.swatch, name: t(`themes.${x.id}`), tip: s(x.dark ? "darkTheme" : "lightTheme") })),
+    ...mine.map((x) => ({ ...x, tip: own("own") })),
+    { id: "system", swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)", name: t("themes.system"), tip: s("systemTheme") },
+  ];
   return (
     <Several>
-      {all.map(({ id, swatch, tip }) => (
-        <Pick key={id} on={theme === id} title={tip} onClick={() => void saveSetting("theme", id)}><span className="size-4 rounded border border-bd" style={{ background: swatch }} />{t(`themes.${id}`)}</Pick>
+      {all.map(({ id, swatch, name, tip }) => (
+        <Pick key={id} on={theme === id} title={tip} onClick={() => void saveSetting("theme", id)}><span className="size-4 rounded border border-bd" style={{ background: swatch }} />{name}</Pick>
       ))}
+      <SetButton data-testid="customize-theme" onClick={customizeTheme}>{own("customize")}</SetButton>
     </Several>
   );
 }
@@ -67,14 +74,28 @@ function Density() {
 }
 
 const FONTS = { inter: ["Inter", "Inter"], geist: ["Geist", "Geist"], plex: ["IBM Plex Sans", "IBM Plex Sans"], system: [null, "ui-sans-serif, system-ui"] } as const;
+const USUAL_FONTS = ["Segoe UI", "Segoe UI Variable", "Calibri", "Verdana", "Tahoma", "Arial", "Helvetica Neue", "SF Pro Text", "Roboto", "Ubuntu", "Noto Sans", "Cascadia Code", "Consolas", "Atkinson Hyperlegible"];
+/** Whether this computer has a font: text in it is as wide as in the fallback only when it doesn't. */
+function isInstalled(name: string): boolean {
+  const draw = document.createElement("canvas").getContext("2d");
+  if (!draw) return true;
+  const widthIn = (font: string) => { draw.font = `40px ${font}`; return draw.measureText("mmmmmwwwwwiiiii1234567890").width; };
+  return ["monospace", "serif"].some((other) => widthIn(`"${plainFont(name)}", ${other}`) !== widthIn(other));
+}
 function Fonts() {
   const { t } = useTranslation("settings");
-  const font = useAppearance((a) => a.font);
+  const { font, fontName } = useAppearance();
+  const choose = (name: string) => void setFont(plainFont(name) ? "own" : "inter", plainFont(name)).catch(notifyFailure);
   return (
     <Several>
       {(Object.keys(FONTS) as (keyof typeof FONTS)[]).map((id) => (
         <Pick key={id} on={font === id} title={id === "system" ? t("systemFont") : undefined} style={{ fontFamily: `${FONTS[id][1]}, sans-serif` }} onClick={() => void saveSetting("font", id)}>{FONTS[id][0] ?? t("system")}</Pick>
       ))}
+      <span className="flex items-center gap-1.5">
+        <SavedInput value={fontName} list="kl-fonts" data-testid="set-font-name" aria-label={t("ownFont")} placeholder={t("ownFont")} title={t("ownFontTip")} onSave={choose} className={cn("w-48", font === "own" && "border-fg")} style={fontName ? { fontFamily: `"${plainFont(fontName)}", sans-serif` } : undefined} />
+        <datalist id="kl-fonts">{USUAL_FONTS.map((name) => <option key={name} value={name}>{name}</option>)}</datalist>
+        {font === "own" && !isInstalled(fontName) && <span className="text-xs text-warn">{t("fontMissing")}</span>}
+      </span>
     </Several>
   );
 }

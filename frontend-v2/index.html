@@ -16,11 +16,22 @@
     <script>
       // The server stamps data-theme; this settles its dark side before the first paint.
       (function () {
-        var t = document.documentElement.dataset.theme;
-        var dark = t && t !== "system"
-          ? ["ember", "midnight", "obsidian", "lens", "graphite", "ink"].indexOf(t) >= 0
-          : window.matchMedia("(prefers-color-scheme: dark)").matches;
-        document.documentElement.classList.toggle("dark", dark);
+        // What this browser painted last time goes on top, for a theme somebody changed (look/appearance.ts).
+        var page = document.documentElement, t = page.dataset.theme || "system";
+        var night = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var dark = t !== "system" ? ["ember", "midnight", "obsidian", "lens", "graphite", "ink"].indexOf(t) >= 0 : night;
+        try {
+          var kept = JSON.parse(localStorage.getItem("kl-look"));
+          if (kept && kept.theme === t && (t !== "system" || kept.os === night)) {
+            var style = document.createElement("style");
+            style.id = "kl-paint";
+            style.textContent = kept.css;
+            document.head.appendChild(style);
+            page.dataset.theme = kept.base;
+            dark = kept.dark;
+          }
+        } catch (e) { /* then in the theme's own colours */ }
+        page.classList.toggle("dark", dark);
       })();
     </script>
   </head>

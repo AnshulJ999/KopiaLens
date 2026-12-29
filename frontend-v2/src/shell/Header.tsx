@@ -63,7 +63,7 @@ function PhoneHeader({ repos, open, tabs }: Props) {
   const [searching, setSearching] = useState(false);
   const news = useHeaderNews(open);
   return (
-    <header className="flex h-14 shrink-0 items-center gap-1 border-b border-bd bg-chrome px-1">
+    <header className="kl-head-bar flex h-14 shrink-0 items-center gap-1 border-b border-bd bg-chrome px-1">
       {searching ? (
         <>
           <button type="button" aria-label={t("common:back")} data-testid="search-back" className={TAP} onClick={() => setSearching(false)}><ArrowLeft size={20} /></button>
@@ -97,7 +97,7 @@ function WideHeader({ repos, open }: Props) {
   const plan = planHeader(fit, news.ids, !!line);
   const status = usePref("repo_status");
   return (
-    <header ref={row} className="@container relative flex h-14 shrink-0 items-center gap-3 border-b border-bd bg-chrome px-4">
+    <header ref={row} className="kl-head-bar @container relative flex h-14 shrink-0 items-center gap-3 border-b border-bd bg-chrome px-4">
       <div data-fixed="logo" className="shrink-0"><Logo /></div>
       {/* Its name gives way last, once the search box is as small as it gets. */}
       <div className="min-w-28"><RepoPicker repos={repos} open={open} /></div>

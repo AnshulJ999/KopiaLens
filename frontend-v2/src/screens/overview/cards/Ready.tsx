@@ -48,7 +48,7 @@ export function Ready({ places, recovery, now }: CardProps) {
   if (!shown.length) return <Note>{t("ready.none")}</Note>;
   return (
     <div>
-      <div aria-hidden className={cn(GRID, "border-b border-bd pb-1 text-(length:--fs-xs) text-muted")}>
+      <div aria-hidden className={cn(GRID, "kl-cols border-b border-bd pb-1 text-(length:--fs-xs) text-muted")}>
         <span />{(["check", "full", "recovery"] as const).map((id) => <span key={id} className="truncate phone:whitespace-normal">{t(`ready.${id}`)}</span>)}
       </div>
       <ul>{shown.map((p) => <Place key={p.id} place={p} label={label(p.id)} covered={recovery?.repos.find((r) => r.repo === p.id)} now={now} />)}</ul>
