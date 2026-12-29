@@ -29,6 +29,7 @@ Everything happens in the temp folder, with a data folder, a port, and a reposit
 | `test_drives.py` | The lists of drives, and the state of every file in Excluded |
 | `test_recovery_key.py` | The key gets back passwords that really open the backups |
 | `test_safety.py` | Signing in, tokens, read-only, passwords in files, and leaving kopia alone |
+| `test_licence.py` | Pro opens with a real licence only, and getting files back is free |
 | `test_start_and_stop.py` | Data folders, ports, a second copy, a forgotten password |
 | `test_upgrade.py` | Data of an older version (`old_data/`) opens with everything in it |
 

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psutil
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from . import build
 from .kopia import KOPIA, NO_WINDOW, Repository, environment
@@ -68,9 +69,11 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def licence(programs: Path) -> str:
-    """A licence for Pro, signed with the key this build trusts (a PASETO, version 4)."""
+def licence(programs: Path, is_forged: bool = False) -> str:
+    """A licence for Pro, signed with the key this build trusts (a PASETO, version 4), or with another one of the same name."""
     key = build.signer(programs)
+    if is_forged:
+        key["key"] = Ed25519PrivateKey.generate()
     then = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     said = json.dumps({"v": 1, "id": "TEST-0001", "to": "Ada Test", "em": "ada@example.com", "p": {"kopialens": ["reclaim"]}, "plan": "Pro", "iat": then, "src": "manual"}).encode()
     foot, head = json.dumps({"kid": key["id"]}).encode(), b"v4.public."
