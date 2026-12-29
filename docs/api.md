@@ -31,7 +31,7 @@ These routes keep their paths, parameters and reply fields within one API versio
 | `GET /health` | Version and API version |
 | `GET /api/repos` | The connected repositories, with their numbers |
 | `GET /api/sources?repo=` | A repository's backed-up folders |
-| `GET /api/search?repo=&q=` | Search files in the backups (`largest`, `ext`, `source`, `over_gb`, `deleted_only`, `limit`, `offset`) |
+| `GET /api/search?repo=&q=` | Search files in the backups (`largest`, `ext`, `source`, `over_gb`, `deleted_only`, `limit`, `offset`). `words=any` reads `q` as the Search tab does: words in any order, quotes, `-`, `OR`, and [filters](search.md#type-a-filter). Without it, `q` is one text |
 | `GET /api/search/detail?repo=&source=&full_path=` | One file: sizes, versions, what it shares, what removing it frees |
 | `GET /api/folder/summary?repo=&prefix=&source=` | A folder's totals |
 | `GET /api/folder/contents?repo=&prefix=&source=` | A folder's contents |

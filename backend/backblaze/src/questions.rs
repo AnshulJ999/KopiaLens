@@ -6,7 +6,8 @@ use std::ops::Range;
 
 use ahash::AHashMap;
 use kopialens_index::search::{Best, split_extensions};
-use kopialens_index::text::{Pattern, lower};
+use kopialens_index::text::{Entered, Pattern, lower};
+use kopialens_index::typed::{Condition, Typed, What};
 use rayon::prelude::*;
 
 use crate::files::Files;
@@ -15,7 +16,7 @@ use crate::rules::extension;
 /// Which files are wanted. Everything left empty lets all through.
 #[derive(Clone, Default, Debug)]
 pub struct Filter {
-    pub text: String,
+    pub typed: Typed,
     pub drive: String,
     pub extensions: String,
     pub without_extensions: String,
@@ -98,7 +99,7 @@ pub struct Entry {
 /// A filter made ready for the files.
 struct Test<'a> {
     files: &'a Files,
-    pattern: Option<Pattern>,
+    typed: Vec<Vec<(&'a Condition, Option<Pattern>)>>,
     names: Option<Vec<bool>>,
     drives: Vec<bool>,
     filter: &'a Filter,
@@ -115,7 +116,8 @@ impl<'a> Test<'a> {
             (0..files.names.len() as u32).into_par_iter().map(fits).collect()
         });
         let drives = files.drives.iter().map(|d| filter.drive.is_empty() || lower(&d.key) == lower(&filter.drive)).collect();
-        Test { files, pattern: (!filter.text.is_empty()).then(|| Pattern::new(&filter.text)), names, drives, filter }
+        let ready = |c: &'a Condition| (c, if let What::Path(text) | What::Name(text) = &c.what { Some(Pattern::new(text)) } else { None });
+        Test { files, typed: filter.typed.groups.iter().map(|g| g.iter().map(ready).collect()).collect(), names, drives, filter }
     }
 
     fn folder(&self, folder: u32, mut found: impl FnMut(usize)) {
@@ -125,18 +127,33 @@ impl<'a> Test<'a> {
         if all.is_empty() || !self.drives[files.tops[top].1 as usize] {
             return;
         }
-        let path = self.pattern.as_ref().map(|p| {
-            let mut path = lower(&files.folder_path(folder));
-            path.push(files.separator);
-            p.enter(&path)
-        });
+        let path = if self.typed.is_empty() { String::new() } else { format!("{}{}", lower(&files.folder_path(folder)), files.separator) };
+        // Texts anywhere in the path have read the folder's part of it once for all its files
+        type Ready<'t> = (&'t Condition, Option<&'t Pattern>, Option<Entered<'t>>);
+        fn entered<'t>(c: &Condition, pattern: Option<&'t Pattern>, path: &str) -> Option<Entered<'t>> {
+            pattern.filter(|_| matches!(c.what, What::Path(_))).map(|p| p.enter(path))
+        }
+        let typed: Vec<Vec<Ready>> = self.typed.iter().map(|g| g.iter().map(|(c, p)| (*c, p.as_ref(), entered(c, p.as_ref(), &path))).collect()).collect();
         let mut buffer = vec![];
         for f in all {
             let (name, rule) = (files.name[f], files.rule.get(f));
             let fits = self.filter.is_backed_up.is_none_or(|b| b == (rule == 0))
                 && self.names.as_ref().is_none_or(|ok| ok[name as usize])
                 && files.size.get(f) >= self.filter.min_size
-                && path.as_ref().is_none_or(|p| p.matches(files.names.folded(name), &mut buffer));
+                && typed.iter().all(|g| {
+                    g.iter().any(|(c, pattern, entered)| {
+                        let folded = files.names.folded(name);
+                        let is = match &c.what {
+                            What::Path(_) => entered.as_ref().is_some_and(|e| e.matches(folded, &mut buffer)),
+                            What::Name(_) => pattern.is_some_and(|p| p.matches(folded)),
+                            What::Extension(all) => all.iter().any(|x| x == extension(folded)),
+                            What::Size(least, most) => (*least..=*most).contains(&files.size.get(f)),
+                            // Backblaze's lists know nothing of snapshots
+                            _ => false,
+                        };
+                        is != c.not
+                    })
+                });
             if fits {
                 found(f);
             }

@@ -5,6 +5,7 @@ import { viewNow } from "@/address/views";
 import { folderOf } from "@/data/owners";
 import { nameOf, parentOf } from "@/format/paths";
 import { savePrefs } from "@/state/prefs";
+import { exactly } from "@/state/searchText";
 import { showSelection } from "@/panels/selection/Selection";
 import { notifyFailure } from "@/ui/notice";
 import type { CopiedParts } from "@/ui/table/columns";
@@ -26,7 +27,7 @@ export async function openDetails(item: Item): Promise<void> {
 export function showInSearch({ repo, path, folder }: Item): void {
   const { sort: _sort, page: _page, view: _view, ...view } = viewNow(repo, "search");
   if (folder) savePrefs({ search_kind: "files" }).catch(notifyFailure);
-  openTab(repo, "search", { ...(folder ? view : {}), q: folder ? path : nameOf(path) });
+  openTab(repo, "search", { ...(folder ? view : {}), q: exactly(folder ? path : nameOf(path)) });
 }
 
 export const details: Action<Item> = {

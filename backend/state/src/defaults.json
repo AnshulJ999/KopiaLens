@@ -66,6 +66,7 @@
     "search_dedupe": false,
     "search_kind": "files",
     "search_dedupe_by": "path",
+    "search_words": "any",
     "header_search_only": false,
     "snap_source_by_repo": {},
     "tree_source_by_repo": {},

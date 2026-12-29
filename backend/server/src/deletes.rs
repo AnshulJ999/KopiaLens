@@ -569,7 +569,7 @@ fn plan_asks(b: &mut Body, most: usize) -> Result<PlanAsks, Refusal> {
     let source = b.text("source");
     let sources = source.as_ref().map(|list| list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect());
     let filter = Filter {
-        text: b.text("query").unwrap_or_default(),
+        typed: crate::typed::conditions(&b.text("query").unwrap_or_default(), b.text("words").as_deref(), crate::typed::KOPIA)?,
         deleted_only: b.yes("deleted_only"),
         latest_only: false,
         min_size: ((if min_gb != 0.0 { min_gb } else { over_gb }) * GB) as u64,
@@ -583,7 +583,7 @@ fn plan_asks(b: &mut Body, most: usize) -> Result<PlanAsks, Refusal> {
         min_versions: b.count("min_versions", 0) as u32,
         at_paths: b.count("shared_min", 0) as u32,
     };
-    let narrowed = !filter.text.is_empty()
+    let narrowed = !filter.typed.is_empty()
         || filter.deleted_only
         || min_gb != 0.0
         || over_gb != 0.0

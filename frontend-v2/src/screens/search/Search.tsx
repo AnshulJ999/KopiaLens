@@ -25,11 +25,13 @@ import { SelectionBar } from "@/ui/table/SelectionBar";
 import { Table } from "@/ui/table/Table";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
-import { type Ask, EVERY_REPO, filterQuery, FOLDER_MODES, type FolderMode, foldersQuery, type Kind, KINDS, type Page, SEARCH, searchQuery } from "./data";
+import { type Ask, EVERY_REPO, filterQuery, FOLDER_MODES, type FolderMode, foldersQuery, type Kind, KINDS, type Page, SEARCH, type SearchView, searchQuery, type TypedFor } from "./data";
 import { FolderChoices } from "./FolderChoices";
 import { FilterChips, FilterCount, MoreFilters, useFilterChips } from "./MoreFilters";
 import { OldVersions } from "./OldVersions";
 import { bySource, type FolderRow, type SearchRow, useFolderRows, useRows } from "./rows";
+import { useSavedSearches, useWordChoice, useWords } from "./saved";
+import { inStep, type InStep } from "./step";
 import { filesTable, foldersTable } from "./tables";
 
 const SIZES = ["100", "500", "1000", "5000", "Infinite"];
@@ -59,7 +61,7 @@ function useAsk(repo: string) {
   const limit = all ? (everyRepo ? ALL_FROM_REPOS : ALL_AT_ONCE) : Number(pageSize);
   const page = all ? 1 : Math.max(1, view.page);
   const ask: Ask = {
-    view, recent, dedupe: usePref("search_dedupe") === true, dedupeBy: usePref("search_dedupe_by") === "content" ? "content" : "path", kind, folders,
+    view, recent, dedupe: usePref("search_dedupe") === true, dedupeBy: usePref("search_dedupe_by") === "content" ? "content" : "path", words: useWords(), kind, folders,
     sort: SORTS.has(sort) ? sort : "stored", descending: usePref("search_dir") !== "asc", limit, offset: (page - 1) * limit,
   };
   // Anything but another page starts over at the first one.
@@ -70,16 +72,42 @@ function useAsk(repo: string) {
 type Asked = ReturnType<typeof useAsk>;
 const save = (prefs: Record<string, unknown>) => void savePrefs(prefs).catch(notifyFailure);
 
-function SearchToolbar({ repo, asked, exports, total }: { repo: string; asked: Asked; exports: { exportCsv: MenuEntry; layout: MenuEntry }; total: number | null }) {
+/** Every way back to a list without a filter. */
+const useClear = ({ ask: { view, recent }, change }: Asked) => {
+  const go = (part: Partial<SearchView>) => { if (recent) save({ recent_backup: "" }); change({ ...SEARCH, ...part }); };
+  const { page: _page, view: _view, ...rest } = view;
+  return {
+    isSet: recent !== "" || Object.entries(rest).some(([name, value]) => value !== SEARCH[name as keyof SearchView]),
+    all: () => go({}),
+    /** Leaves the words, and what the folder list is about. */
+    filters: ({ words }: Pick<InStep, "words">) => go({ q: words, folderGb: view.folderGb, folderFiles: view.folderFiles }),
+  };
+};
+
+/** Beside the number of results: the text, the filters, and the source go. */
+function ClearLink({ asked }: { asked: Asked }) {
+  const { t } = useTranslation("search");
+  const { isSet, all } = useClear(asked);
+  if (!isSet) return null;
+  return <button type="button" title={t("clearTip")} data-testid="search-clear" onClick={all} className="tap shrink-0 text-muted underline underline-offset-2 hover:text-fg">{t("clear")}</button>;
+}
+
+function SearchToolbar({ repo, asked, exports, total, typed }: { repo: string; asked: Asked; exports: { exportCsv: MenuEntry; layout: MenuEntry }; total: number | null; typed: TypedFor | undefined }) {
   const { t } = useTranslation("search");
   const { ask: { view, recent, dedupe, dedupeBy, kind }, ask, change, everyRepo } = asked;
   const sourceName = useSourceName(repo);
   const { data: sources = [] } = useTabQuery(sourcesQuery(repo));
   const headerOnly = usePref("header_search_only") === true;
   const setRecent = (days: string) => { save({ recent_backup: days }); change({}); };
-  const filters = { view, change, recent, setRecent };
+  // What was typed shows in the boxes, too, and changing one takes it out of the text.
+  const step = inStep(view, change, typed);
+  const { shown } = step;
+  const filters = { view: shown, change: step.change, recent, setRecent, others: step.others };
+  const saved = useSavedSearches(repo, ask, change);
+  const wordChoice = useWordChoice(() => change({}));
   const chips = useFilterChips(filters);
-  const clear = () => { if (recent) save({ recent_backup: "" }); change({ ...SEARCH, q: view.q, view: view.view, folderGb: view.folderGb, folderFiles: view.folderFiles }); };
+  const { filters: clearFilters } = useClear(asked);
+  const clear = () => clearFilters(step);
   const items: ToolItem[] = [
     ...(headerOnly ? [] : [{
       id: "box", least: 9,
@@ -90,7 +118,7 @@ function SearchToolbar({ repo, asked, exports, total }: { repo: string; asked: A
       choices: [{ id: EVERY_REPO, label: t("everyRepo") }, { id: "", label: t("everySource") }, ...sources.toSorted(bySource).map((s) => ({ id: s, label: sourceName(s) }))],
       onChoose: (source) => change({ source }),
     },
-    { id: "deleted", check: t("deleted"), tip: t("deletedTip"), testId: "search-deleted", leaves: 3, on: view.deleted, set: (deleted: boolean) => change({ deleted }) },
+    { id: "deleted", check: t("deleted"), tip: t("deletedTip"), testId: "search-deleted", leaves: 3, on: shown.deleted, set: (deleted: boolean) => step.change({ deleted }) },
     { id: "big", check: t("big"), tip: t("bigTip"), testId: "search-big", leaves: 2, on: view.big, set: (big: boolean) => change({ big }) },
     ...(chips.length ? [{ id: "chips", node: chips.length > 3 ? <FilterCount chips={chips} onClear={clear} /> : <FilterChips chips={chips} />, short: <FilterCount chips={chips} onClear={clear} /> }] : []),
     { id: "more", node: <MoreFilters {...filters} onClear={clear} /> },
@@ -117,7 +145,7 @@ function SearchToolbar({ repo, asked, exports, total }: { repo: string; asked: A
     showDeleteFolder(repo, {
       source: source || null,
       filters: {
-        query: q, ext: ext || null, ext_exclude: hide || null, deleted_only: deleted, over_gb: big ? 1 : 0, min_gb: Number(minGb) || 0, max_gb: Number(maxGb) || 0,
+        query: q, words: ask.words, ext: ext || null, ext_exclude: hide || null, deleted_only: deleted, over_gb: big ? 1 : 0, min_gb: Number(minGb) || 0, max_gb: Number(maxGb) || 0,
         min_versions: Number(versions) || 0, shared_min: Number(shared) || 0, date_from: from || null, date_to: to || null, first_from: filterQuery(ask).first_from ?? null,
       },
     });
@@ -130,6 +158,10 @@ function SearchToolbar({ repo, asked, exports, total }: { repo: string; asked: A
       id: "delete-all", label: t("menu.delete", { total: format.count(total) }), testId: "delete-all", danger: true, off: total > MOST_DELETED ? t("menu.tooMany", { most: format.count(MOST_DELETED) }) : null, run: deleteAll,
     }] : []),
     "line",
+    ...saved,
+    "line",
+    ...wordChoice,
+    "line",
     { heading: t("menu.views") },
     { id: "old-versions", label: t("old.title"), testId: "old-versions-open", off: everyRepo ? t("kind.oneRepo") : null, run: () => change({ view: "old" }) },
   ];
@@ -137,15 +169,18 @@ function SearchToolbar({ repo, asked, exports, total }: { repo: string; asked: A
 }
 
 /** Said in place of rows, with the way out when filters are why. */
-function Nothing({ asked }: { asked: Asked }) {
+function Nothing({ asked, typed }: { asked: Asked; typed: TypedFor | undefined }) {
   const { t } = useTranslation("search");
   const { ask: { view, recent }, change } = asked;
   const { q: _q, page: _page, view: _view, ...filters } = view;
-  const filtered = recent !== "" || Object.entries(filters).some(([name, value]) => value !== SEARCH[name as keyof typeof SEARCH]);
+  const step = inStep(view, change, typed);
+  const { filters: clear } = useClear(asked);
+  const filtered = recent !== "" || step.words !== view.q || Object.entries(filters).some(([name, value]) => value !== SEARCH[name as keyof typeof SEARCH]);
   return (
     <div className="flex flex-col items-center gap-2">
       {view.q ? t("noneFor", { text: view.q }) : t(filtered ? "noneFiltered" : "none")}
-      {filtered && <Button onClick={() => { if (recent) save({ recent_backup: "" }); change({ ...SEARCH, q: view.q }); }}>{t("filters.clear")}</Button>}
+      {step.unread.map((text) => <span key={text} className="text-xs text-muted">{t("unread", { text })}</span>)}
+      {filtered && <Button onClick={() => clear(step)}>{t("filters.clear")}</Button>}
     </div>
   );
 }
@@ -207,12 +242,12 @@ function Files({ repo, asked }: { repo: string; asked: Asked }) {
   });
   return (
     <>
-      <SearchToolbar repo={repo} asked={asked} exports={exports} total={data?.total ?? null} />
+      <SearchToolbar repo={repo} asked={asked} exports={exports} total={data?.total ?? null} typed={data?.typed} />
       {ask.kind === "both" && <FolderChoices view={ask.view} change={change} folders={ask.folders} />}
-      <TableLine end={line && <Pager page={page} pages={pages} onPage={(next) => change({ page: next })} size={pageSize} sizes={SIZES.map((id) => ({ id, label: id === "Infinite" ? t("infinite") : id }))}
+      <TableLine beside={<ClearLink asked={asked} />} end={line && <Pager page={page} pages={pages} onPage={(next) => change({ page: next })} size={pageSize} sizes={SIZES.map((id) => ({ id, label: id === "Infinite" ? t("infinite") : id }))}
         onSize={(size) => { save({ page_size: size }); change({}); }} />}>{line}</TableLine>
       <Table spec={spec} rows={rows} may={may} about={JSON.stringify(ask)} sort={{ column: ask.sort, descending: ask.descending }} onSort={sortBy} onVisible={onVisible} onSelect={setPicked} cleared={cleared}
-        waiting={query.isPlaceholderData || query.isPending} empty={<Nothing asked={asked} />} />
+        waiting={query.isPlaceholderData || query.isPending} empty={<Nothing asked={asked} typed={data?.typed} />} />
       {!everyRepo && <SelectionBar rows={picked} actions={spec.actions} may={may} onClear={() => setCleared((n) => n + 1)} />}
     </>
   );
@@ -236,10 +271,10 @@ function Folders({ repo, asked }: { repo: string; asked: Asked }) {
   const impossible = ask.folders.minDepth > ask.folders.depth;
   return (
     <>
-      <SearchToolbar repo={repo} asked={asked} total={null} exports={tableEntries(spec, rows, { name: t("folders.title"), repo: here, about: ask.view.q.trim() })} />
+      <SearchToolbar repo={repo} asked={asked} total={null} typed={data?.typed} exports={tableEntries(spec, rows, { name: t("folders.title"), repo: here, about: ask.view.q.trim() })} />
       <FolderChoices view={ask.view} change={change} folders={ask.folders} />
-      <TableLine>{data && [t("folders.line", { count: rows.length, depth: data.depth }), impossible && t("folders.impossible")].filter(Boolean).join(" · ")}</TableLine>
-      <Table spec={spec} rows={rows} may={may} about={JSON.stringify([ask.view, ask.recent, ask.folders])} onVisible={onVisible} onSelect={setPicked} cleared={cleared} waiting={query.isPlaceholderData || query.isPending} />
+      <TableLine beside={<ClearLink asked={asked} />}>{data && [t("folders.line", { count: rows.length, depth: data.depth }), impossible && t("folders.impossible")].filter(Boolean).join(" · ")}</TableLine>
+      <Table spec={spec} rows={rows} may={may} about={JSON.stringify([ask.view, ask.recent, ask.folders, ask.words])} onVisible={onVisible} onSelect={setPicked} cleared={cleared} waiting={query.isPlaceholderData || query.isPending} />
       <SelectionBar rows={picked} actions={spec.actions} may={may} onClear={() => setCleared((n) => n + 1)} />
     </>
   );

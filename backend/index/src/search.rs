@@ -9,12 +9,13 @@ use crate::error::{Error, Result};
 use crate::index::Index;
 use crate::price::{Holding, frees, is_freed, stored};
 use crate::scope::blocks;
-use crate::text::{Pattern, lower};
+use crate::text::{Entered, Pattern, lower};
+use crate::typed::{Condition, Typed, What};
 
 /// What a file has to be like. Everything left at its default lets every file through.
 #[derive(Default, Clone, Debug)]
 pub struct Filter {
-    pub text: String,
+    pub typed: Typed,
     pub deleted_only: bool,
     pub latest_only: bool,
     pub min_size: u64,
@@ -38,55 +39,96 @@ pub struct Test<'a> {
     filter: &'a Filter,
     name: Option<Vec<bool>>,
     sources: Option<Vec<bool>>,
-    text: Text,
     spread: Option<Vec<bool>>,
+    /// What was typed. Every group has to hold, and one of its leaves is enough for that.
+    groups: Vec<Vec<Leaf>>,
+    /// Texts that can begin in a folder's path and end in the file's name.
+    across: Vec<Pattern>,
 }
 
-enum Text {
-    Any,
-    /// The text can only stand inside one name: which names hold it, and which folders lie below one that does.
-    Within {
+/// One condition. `not` turns it around.
+struct Leaf {
+    not: bool,
+    is: Is,
+}
+
+enum Is {
+    /// Which names fit, and for a text anywhere in the path, which folders lie below one of them.
+    Named {
         names: Vec<bool>,
-        folders: Vec<bool>,
+        folders: Option<Vec<bool>>,
     },
-    /// It can begin in a folder's path and end in the file's name.
-    Across(Pattern),
+    /// The number of a text in `across`.
+    Across(usize),
+    Size(u64, u64),
+    Versions(u32, u32),
+    Deleted,
+    LastSeen(i64, i64),
+    FirstSeen(i64, i64),
+    /// By content.
+    Spread(Vec<bool>),
 }
 
 pub fn split_extensions(list: &str) -> Vec<String> {
     list.split(',').map(str::trim).filter(|e| !e.is_empty()).map(|e| lower(e).trim_start_matches('.').to_owned()).collect()
 }
 
+/// Which names have an extension that is wanted.
+fn with_extension(index: &Index, is_wanted: impl Fn(&String) -> bool) -> Vec<bool> {
+    let e = index.extensions();
+    let good: Vec<bool> = e.all.iter().map(is_wanted).collect();
+    (0..e.of_name.len()).into_par_iter().map(|n| good[e.of_name.get(n) as usize]).collect()
+}
+
+fn with_text(index: &Index, pattern: &Pattern) -> Vec<bool> {
+    (0..index.names.len() as u32).into_par_iter().with_min_len(4096).map(|n| pattern.matches(index.names.folded(n))).collect()
+}
+
+/// Which folders have one of these names, or lie in one that has.
+fn below(index: &Index, names: &[bool]) -> Vec<bool> {
+    let mut folders = vec![false; index.path_count()];
+    for p in 0..folders.len() {
+        let above = index.paths.parent[p];
+        folders[p] = names[index.paths.name[p] as usize] || folders.get(above as usize).copied().unwrap_or(false);
+    }
+    folders
+}
+
 impl<'a> Test<'a> {
     pub fn new(index: &'a Index, filter: &'a Filter) -> Test<'a> {
-        let names = 0..index.names.len() as u32;
-        let name = (!filter.extensions.is_empty() || !filter.without_extensions.is_empty()).then(|| {
-            let e = index.extensions();
-            let good: Vec<bool> = e.all.iter().map(|x| (filter.extensions.is_empty() || filter.extensions.contains(x)) && !filter.without_extensions.contains(x)).collect();
-            (0..e.of_name.len()).into_par_iter().map(|n| good[e.of_name.get(n) as usize]).collect()
-        });
-        let text = if filter.text.is_empty() {
-            Text::Any
-        } else {
-            let pattern = Pattern::new(&filter.text);
-            if pattern.spans(&['\\', '/']) {
-                Text::Across(pattern)
-            } else {
-                let names: Vec<bool> = names.into_par_iter().with_min_len(4096).map(|n| pattern.matches(index.names.folded(n))).collect();
-                let mut folders = vec![false; index.path_count()];
-                for p in 0..folders.len() {
-                    let above = index.paths.parent[p];
-                    folders[p] = names[index.paths.name[p] as usize] || folders.get(above as usize).copied().unwrap_or(false);
+        let name = (!filter.extensions.is_empty() || !filter.without_extensions.is_empty())
+            .then(|| with_extension(index, |x| (filter.extensions.is_empty() || filter.extensions.contains(x)) && !filter.without_extensions.contains(x)));
+        let mut across = vec![];
+        let mut leaf = |c: &Condition| Leaf {
+            not: c.not,
+            is: match &c.what {
+                What::Path(text) => {
+                    let pattern = Pattern::new(text);
+                    if pattern.spans(&['\\', '/']) {
+                        across.push(pattern);
+                        Is::Across(across.len() - 1)
+                    } else {
+                        let names = with_text(index, &pattern);
+                        Is::Named { folders: Some(below(index, &names)), names }
+                    }
                 }
-                Text::Within { names, folders }
-            }
+                What::Name(text) => Is::Named { names: with_text(index, &Pattern::new(text)), folders: None },
+                What::Extension(all) => Is::Named { names: with_extension(index, |x| all.contains(x)), folders: None },
+                What::Size(least, most) => Is::Size(*least, *most),
+                What::Versions(least, most) => Is::Versions(*least, *most),
+                What::Deleted => Is::Deleted,
+                What::LastSeen(from, to) => Is::LastSeen(*from, *to),
+                What::FirstSeen(from, to) => Is::FirstSeen(*from, *to),
+                What::Paths(least) => Is::Spread(contents_at_paths(index, *least)),
+            },
         };
+        let groups = filter.typed.groups.iter().map(|group| group.iter().map(&mut leaf).collect()).collect();
         let sources = filter.sources.as_ref().map(|keys| index.sources.iter().map(|s| keys.contains(&s.key)).collect());
         let spread = (filter.at_paths > 1).then(|| contents_at_paths(index, filter.at_paths));
-        Test { index, filter, name, sources, text, spread }
+        Test { index, filter, name, sources, spread, groups, across }
     }
 
-    /// Everything but the text.
+    /// Everything but what was typed.
     fn fits(&self, row: usize) -> bool {
         let (rows, f) = (&self.index.rows, self.filter);
         let object = rows.object[row] as usize;
@@ -103,35 +145,54 @@ impl<'a> Test<'a> {
             && self.spread.as_ref().is_none_or(|ok| ok[object])
     }
 
+    /// Whether a leaf holds for a file. `hits`: which of the texts in `across` stand in its path.
+    fn holds(&self, leaf: &Leaf, path: u32, row: usize, hits: &[bool]) -> bool {
+        let (index, rows) = (self.index, &self.index.rows);
+        let is = match &leaf.is {
+            Is::Named { names, folders } => names[rows.name[row] as usize] || folders.as_ref().is_some_and(|f| f[path as usize]),
+            Is::Across(text) => hits[*text],
+            Is::Size(least, most) => (*least..=*most).contains(&index.size(row)),
+            Is::Versions(least, most) => (*least..=*most).contains(&rows.versions(row)),
+            Is::Deleted => rows.latest[row] == 0,
+            Is::LastSeen(from, to) => (*from..=*to).contains(&index.last_seen(row)),
+            Is::FirstSeen(from, to) => (*from..=*to).contains(&index.first_seen(row)),
+            Is::Spread(ok) => ok[rows.object[row] as usize],
+        };
+        is != leaf.not
+    }
+
     /// Calls `found` for every file directly in this folder that fits.
     pub fn folder(&self, path: u32, mut found: impl FnMut(usize)) {
         let files = self.index.files_in(path);
         if files.is_empty() {
             return;
         }
+        // A text in the folder's own path answers for all of its files
+        let by_folder = |leaf: &Leaf| matches!(&leaf.is, Is::Named { folders: Some(f), .. } if f[path as usize]).then_some(!leaf.not);
+        if self.groups.iter().any(|g| g.iter().all(|l| by_folder(l) == Some(false))) {
+            return;
+        }
+        if self.groups.iter().all(|g| g.iter().any(|l| by_folder(l) == Some(true))) {
+            files.filter(|r| self.fits(*r)).for_each(found);
+            return;
+        }
         let rows = &self.index.rows;
-        match &self.text {
-            Text::Any => files.filter(|r| self.fits(*r)).for_each(found),
-            Text::Within { names, folders } => {
-                let all = folders[path as usize];
-                files.filter(|r| (all || names[rows.name[*r] as usize]) && self.fits(*r)).for_each(found);
+        if self.across.is_empty() {
+            files.filter(|r| self.groups.iter().all(|g| g.iter().any(|l| self.holds(l, path, *r, &[]))) && self.fits(*r)).for_each(found);
+            return;
+        }
+        let mut folder = lower(&self.index.folder_path(path));
+        folder.push(self.index.separator(path));
+        let entered: Vec<Entered> = self.across.iter().map(|p| p.enter(&folder)).collect();
+        let (mut buffer, mut hits, mut last) = (vec![], vec![false; entered.len()], None);
+        for r in files {
+            let name = rows.name[r];
+            if last != Some(name) {
+                last = Some(name);
+                hits.iter_mut().zip(&entered).for_each(|(hit, e)| *hit = e.matches(self.index.names.folded(name), &mut buffer));
             }
-            Text::Across(pattern) => {
-                let mut folder = lower(&self.index.folder_path(path));
-                folder.push(self.index.separator(path));
-                let entered = pattern.enter(&folder);
-                let (mut buffer, mut last) = (vec![], None);
-                for r in files {
-                    let name = rows.name[r];
-                    let hit = match last {
-                        Some((n, hit)) if n == name => hit,
-                        _ => entered.matches(self.index.names.folded(name), &mut buffer),
-                    };
-                    last = Some((name, hit));
-                    if hit && self.fits(r) {
-                        found(r);
-                    }
-                }
+            if self.groups.iter().all(|g| g.iter().any(|l| self.holds(l, path, r, &hits))) && self.fits(r) {
+                found(r);
             }
         }
     }

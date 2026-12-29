@@ -6,13 +6,51 @@ Search finds files and folders across every snapshot in the repository, includin
 
 ## Search for a file
 
-Type part of a path in the search box at the top of the window, or in the Search tab's own box. KopiaLens lists every file whose full path contains that text.
+Type part of a path in the search box at the top of the window, or in the Search tab's own box. KopiaLens lists every file whose full path contains what you typed.
+
+| Type | It finds |
+|---|---|
+| `annual report` | Paths with both words, in any order |
+| `"annual report"` | Paths with exactly this text |
+| `report -draft` | Paths with `report` and without `draft` |
+| `report OR invoice` | Paths with one of the two. Write `OR` in capitals |
+| `report*2024` | `*` stands for any text, so this finds `report-final-2024.docx` |
 
 - Upper and lower case don't matter: `report` finds `Report.docx`.
-- `*` stands for any text: `report*2024` finds `report-final-2024.docx`. Every other character, including `?`, matches as you type it.
+- `OR` joins only the words beside it: `2024 report OR invoice` finds paths with `2024` and one of the other two.
 - With no text, Search lists every file, biggest first.
 
+To have several words match only as one text, open the **…** menu and choose **As one text** under **Several words**. Quotes, `-`, `OR`, and filters keep working.
+
+**Clear** beside the number of results clears the text, the filters, and the source. Your sorting and columns stay.
+
 To use only the box at the top of the window, set **Search boxes** to **Header only** in **Settings → General**.
+
+## Type a filter
+
+You can type filters into the box together with words, for example `backup ext:zip,7z size:>500mb`.
+
+| Type | It finds |
+|---|---|
+| `ext:iso` or `ext:zip,7z` | Files with these extensions |
+| `size:>1gb`, `size:<10mb`, `size:1gb..5gb` | Files by size. Units are `kb`, `mb`, `gb`, and `tb` |
+| `versions:>5` | Files with more than 5 versions |
+| `is:deleted` | Files the latest snapshot no longer holds |
+| `name:report` | Files with `report` in their own name, not only in a folder's |
+| `seen:>2026-05-01`, `seen:2026-05` | Files last seen in a snapshot after a day, or within a month or year |
+| `first:7d` | Files first backed up in the last 7 days. `h`, `w`, `m`, and `y` work too |
+| `copies:3` | Files whose exact content sits at 3 paths or more |
+
+- Put `-` in front to turn a filter around: `-ext:mp4` leaves out videos.
+- A number without a sign means at least that much.
+- A typed filter also shows as a chip and in its box under **More filters**. Change it in either place.
+- Anything else with a colon, such as `C:\Users`, is searched as text.
+
+On a Backblaze repository, `ext:`, `size:`, and `name:` work.
+
+## Save a search
+
+Open the **…** menu and select **Save this search…**. A saved search keeps the text, the filters, the sorting, and whether it lists files or folders. Open it again from the same menu. A search about one source shows only in the repository that has this source.
 
 ## Where to search
 

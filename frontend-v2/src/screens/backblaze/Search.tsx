@@ -16,6 +16,7 @@ import { Pager, TableLine } from "@/ui/table/Pager";
 import { Table } from "@/ui/table/Table";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
+import { useWordChoice, useWords } from "@/screens/search/saved";
 import { fileActions } from "./actions";
 import { driveColumn } from "./drives";
 import { filesText, statePill, useTableEntries } from "./parts";
@@ -62,11 +63,12 @@ export function Search({ repo }: { repo: string }) {
   const all = view.size === "Infinite";
   const limit = all ? ALL_AT_ONCE : Number(view.size) || 500;
   const page = all ? 1 : Math.max(1, view.page);
-  const filters = { q: view.q, drive: view.drive || undefined, status: view.status, ext: view.ext || undefined, ext_exclude: view.hide || undefined };
+  const filters = { q: view.q, words: useWords(), drive: view.drive || undefined, status: view.status, ext: view.ext || undefined, ext_exclude: view.hide || undefined };
   const order = { sort: view.sort, direction: view.down ? "desc" : "asc" };
   const files = useTabQuery({ ...searchQuery(repo, { ...filters, ...order, limit, offset: (page - 1) * limit }), enabled: !view.folders });
   const groups = useTabQuery({ ...foldersQuery(repo, { ...filters, depth: 2, top: 500 }), enabled: view.folders });
   const asked = view.folders ? groups : files;
+  const wordChoice = useWordChoice(() => change({}));
   const spec = useMemo(() => filesTable(repo, volumes), [repo, volumes]);
   const byFolder = useMemo(() => groupsTable(repo), [repo]);
   const found = files.data?.rows ?? NO_FILES;
@@ -105,7 +107,7 @@ export function Search({ repo }: { repo: string }) {
   const waiting = asked.isPlaceholderData || asked.isPending;
   return (
     <section className="flex h-full flex-col gap-2">
-      <Toolbar items={items} menu={view.folders ? folderMenu.slice(2) : fileLayout ? [fileLayout] : []} label={name} />
+      <Toolbar items={items} menu={[...(view.folders ? folderMenu.slice(2) : fileLayout ? [fileLayout] : []), "line", ...wordChoice]} label={name} />
       <TableLine end={!view.folders && files.data && (
         <Pager page={page} pages={pages} onPage={(next) => change({ page: next })} size={view.size} sizes={SIZES.map((id) => ({ id, label: id === "Infinite" ? t("search.infinite") : id }))} onSize={(size) => change({ size })} />
       )}>{line}</TableLine>

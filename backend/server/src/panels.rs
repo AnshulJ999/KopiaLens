@@ -283,7 +283,7 @@ pub async fn folder_values(app: Shared, asked: Asked) -> Answer {
     let date = |b: &mut crate::asked::Body, name: &str| b.text(name).map(|text| crate::search::filter_date(name, &text)).transpose();
     let (over, min, max) = (bytes(&mut b, "over_gb"), bytes(&mut b, "file_min_gb"), bytes(&mut b, "file_max_gb"));
     let filter = Filter {
-        text: b.text("q").unwrap_or_default(),
+        typed: crate::typed::conditions(&b.text("q").unwrap_or_default(), b.text("words").as_deref(), crate::typed::KOPIA)?,
         deleted_only: b.yes("deleted_only"),
         min_size: if min > 0 { min } else { over },
         max_size: max,

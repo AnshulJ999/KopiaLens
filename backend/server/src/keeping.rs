@@ -47,12 +47,12 @@ pub async fn save(app: Shared, asked: Asked) -> Answer {
 
 /// What the page remembers by itself, and how it looks. People change these all day without thinking of it as a setting.
 #[rustfmt::skip]
-const PASSING: [&str; 69] = [
+const PASSING: [&str; 70] = [
     "audit_groups", "audit_hide_routine", "bz_churn_collapse", "bz_churn_depth", "bz_queue_collapse", "bz_queue_depth", "bz_sessions_layout", "bz_tree_drive", "churn_days", "churn_default",
     "churn_depth", "churn_view", "columns", "dark_theme", "dashboard_page_size", "delete_top_n", "density", "density_pct", "density_space", "docs_view", "file_icons", "font", "group_depth",
     "group_depth_mode", "group_loose", "group_min_depth", "header_search_only", "hide_overdue", "last_panel", "last_repo", "light_theme", "logo", "owner_filter_by_repo", "page_size", "panel_layout",
     "policy_folded", "policy_layout", "policy_leave", "recent", "repo_chip_click", "repo_labels", "repo_order", "repo_status", "retention_chip_color", "retention_chips", "search_dedupe",
-    "search_dir", "search_kind", "search_sort", "show_beta_badge", "show_pro_badge", "sim_policy_by_repo", "snap_source", "snap_source_by_repo", "sort_arrows", "start_page", "tab_order", "table_align", "tables",
+    "search_dir", "search_kind", "search_sort", "search_words", "show_beta_badge", "show_pro_badge", "sim_policy_by_repo", "snap_source", "snap_source_by_repo", "sort_arrows", "start_page", "tab_order", "table_align", "tables",
     "task_hide_routine", "task_view", "theme", "time_format", "tree_dedupe", "tree_mode", "tree_source_by_repo", "tree_up_row", "tree_view", "window",
 ];
 

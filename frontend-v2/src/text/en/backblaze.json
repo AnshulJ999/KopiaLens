@@ -117,7 +117,7 @@
     }
   },
   "search": {
-    "box": "Search Backblaze paths (substring)",
+    "box": "Search Backblaze paths",
     "status": {
       "all": "Backed + excluded",
       "backed": "Backed up only",

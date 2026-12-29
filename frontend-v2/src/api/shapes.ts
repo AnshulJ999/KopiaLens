@@ -61,6 +61,7 @@ export interface AllReposSearchPage {
   searched: string[];
   skipped: SkippedRepo[];
   max_depth: number;
+  typed: TypedSearch | null;
 }
 
 export interface AllSourcesSimulation {
@@ -1561,6 +1562,7 @@ export interface FolderGroups {
   rows: FolderGroup[];
   depth: number;
   mode: "deepest" | "nested" | "own";
+  typed: TypedSearch | null;
 }
 
 /** How big a folder is, and what lists of exclusion rules would leave out of it. */
@@ -1640,6 +1642,7 @@ export interface FolderValuesRequest {
   folder: string;
   loose?: boolean;
   q?: string;
+  words?: string;
   source?: string | null;
   ext?: string | null;
   ext_exclude?: string | null;
@@ -2372,6 +2375,7 @@ export interface KopiaLensSettings {
   search_dedupe: boolean;
   search_kind: "files" | "folders" | "both";
   search_dedupe_by: "path" | "content";
+  search_words: "any" | "together";
   recent_backup: string | number;
   snap_source?: string;
   snap_source_by_repo: Record<string, string>;
@@ -2651,6 +2655,7 @@ export interface MixedSearchPage {
   folders: number;
   offset: number;
   limit: number;
+  typed: TypedSearch | null;
 }
 
 export interface ModeRequest {
@@ -3683,6 +3688,7 @@ export interface RemovePlan {
 export interface RemovePlanRequest {
   repo: string;
   query?: string;
+  words?: string;
   source?: string | null;
   ext?: string | null;
   ext_exclude?: string | null;
@@ -4245,12 +4251,33 @@ export interface SearchFolder {
   versions: number | null;
 }
 
+/** A filter that stands in a search text, such as `size:>1gb`, and where. */
+export interface TypedFilter {
+  name: "ext" | "size" | "versions" | "copies" | "is" | "name" | "seen" | "first";
+  not: boolean;
+  from: number;
+  to: number;
+  /** What stands behind the colon. */
+  text: string;
+  /** The ends of a range: bytes, a count, or a day. */
+  least: number | string | null;
+  most: number | string | null;
+}
+
+/** What was understood of a search text. */
+export interface TypedSearch {
+  filters: TypedFilter[];
+  /** What looks like a filter and couldn't be read. It was looked for as text. */
+  unread: string[];
+}
+
 export interface SearchPage {
   results: SearchFile[];
   total: number;
   offset: number;
   limit: number;
   ranked: RankedSort | null;
+  typed: TypedSearch | null;
 }
 
 /** The space several files take together. */
@@ -4333,6 +4360,7 @@ export interface ServedKopiaLensSettings {
   search_dedupe: boolean;
   search_kind: "files" | "folders" | "both";
   search_dedupe_by: "path" | "content";
+  search_words: "any" | "together";
   recent_backup: string | number;
   snap_source?: string;
   snap_source_by_repo: Record<string, string>;

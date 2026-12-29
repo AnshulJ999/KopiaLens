@@ -1,8 +1,8 @@
 {
   "toolbar": "Search tools",
-  "help": "Find files and folders across every snapshot, including files since deleted from disk. Right-click a row for more.",
+  "help": "Find files and folders across every snapshot, including files since deleted from disk. Type words, \"exact text\", -without, OR, or filters like ext:iso and size:>1gb.",
   "box": "Search paths",
-  "boxTip": "Matches anywhere in the full path",
+  "boxTip": "Words anywhere in the path. Also \"exact text\", -without, OR, ext:iso, size:>1gb",
   "source": "Source",
   "everyRepo": "All repositories",
   "everySource": "All sources",
@@ -119,6 +119,22 @@
     "showing": "showing {{from}}–{{to}}",
     "reach": "only the first {{reach}} can be shown; narrow the search to see the rest",
     "skipped": "not searched: {{repos}}"
+  },
+  "clear": "Clear",
+  "clearTip": "Clear the search text, the filters, and the source",
+  "unread": "“{{text}}” couldn't be read as a filter, so it was searched as text.",
+  "words": {
+    "title": "Several words",
+    "any": "In any order",
+    "together": "As one text"
+  },
+  "saved": {
+    "title": "Saved searches",
+    "save": "Save this search",
+    "name": "Name",
+    "confirm": "Save",
+    "done": "Saved “{{name}}”",
+    "remove": "Remove a saved search"
   },
   "infinite": "Infinite",
   "none": "No results.",

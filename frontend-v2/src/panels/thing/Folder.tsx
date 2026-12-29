@@ -8,6 +8,7 @@ import { useSourceName } from "@/data/owners";
 import * as format from "@/format/format";
 import { separatorOf, withoutEnd } from "@/format/paths";
 import { savePrefs } from "@/state/prefs";
+import { exactly } from "@/state/searchText";
 import { cn } from "@/ui/cn";
 import { ItemIcon } from "@/ui/icons/fileIcon";
 import { notifyFailure } from "@/ui/notice";
@@ -108,7 +109,7 @@ export function FolderTypes({ at, folder }: { at: FolderAt; folder: FolderFacts 
   if (!folder?.file_types.length) return null;
   const inSearch = (ext: string) => {
     savePrefs({ search_kind: "files" }).catch(notifyFailure);
-    openTab(at.repo, "search", { q: at.path, ext });
+    openTab(at.repo, "search", { q: exactly(at.path), ext });
   };
   return (
     <Section title={t("folder.types")}>

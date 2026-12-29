@@ -47,7 +47,7 @@ interface FolderValues {
   withCopies?: Value<number>;
 }
 
-type Files = Pick<Filters, "view" | "recent">;
+type Files = Pick<Filters, "view" | "recent" | "words">;
 
 const isFolder = (hit: MixedHit | FileHit): hit is Extract<MixedHit, { kind: "folder" }> => "kind" in hit && hit.kind === "folder";
 

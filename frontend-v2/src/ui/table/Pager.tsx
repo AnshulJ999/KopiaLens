@@ -41,8 +41,8 @@ export function Pager({ page, pages, onPage, size, sizes, onSize }: Props) {
 }
 
 /** The line above a table that says what it holds. */
-export const TableLine = ({ children, end }: { children: ReactNode; end?: ReactNode }) => (
+export const TableLine = ({ children, beside, end }: { children: ReactNode; beside?: ReactNode; end?: ReactNode }) => (
   <div className="flex min-h-6 shrink-0 items-center gap-2 px-0.5 text-(length:--fs-xs) text-muted">
-    <span className="min-w-0 flex-1 truncate font-semibold text-fg" data-testid="table-line">{children}</span>{end}
+    <span className="flex min-w-0 flex-1 items-center gap-2.5"><span className="min-w-0 truncate font-semibold text-fg empty:hidden" data-testid="table-line">{children}</span>{beside}</span>{end}
   </div>
 );

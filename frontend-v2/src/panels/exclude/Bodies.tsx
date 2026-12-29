@@ -6,6 +6,7 @@ import { closeThing } from "@/address/panel";
 import * as format from "@/format/format";
 import { RuleDiff } from "@/panels/policy/RuleDiff";
 import { savePrefs } from "@/state/prefs";
+import { exactly } from "@/state/searchText";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { notifyFailure } from "@/ui/notice";
@@ -141,7 +142,7 @@ function Matches({ e }: { e: ExcludeOne }) {
     savePrefs({ search_kind: "files" }).catch(notifyFailure);
     close();
     closeThing();
-    openTab(repo, "search", { q: searchText(rule?.patterns[0] ?? "", thing.path) });
+    openTab(repo, "search", { q: exactly(searchText(rule?.patterns[0] ?? "", thing.path)) });
   };
   return (
     <Named label={t("matched")}>

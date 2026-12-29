@@ -8,6 +8,7 @@ use std::time::Instant;
 use kopialens_index::index::Index;
 use kopialens_index::search::{Filter, Page, Sort, files};
 use kopialens_index::store::Store;
+use kopialens_index::typed::Typed;
 
 fn main() -> kopialens_index::Result<()> {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -17,7 +18,7 @@ fn main() -> kopialens_index::Result<()> {
     let never = AtomicBool::new(false);
     for text in &words[1..] {
         for sort in [Sort::Size, Sort::Path] {
-            let filter = Filter { text: text.clone(), ..Default::default() };
+            let filter = Filter { typed: Typed::text(text), ..Default::default() };
             let page = Page { sort, descending: sort == Sort::Size, offset: 0, limit: 500 };
             let mut best = f64::MAX;
             let mut hits = files(&index, &filter, page, &never)?;

@@ -28,6 +28,7 @@ pub mod source;
 pub mod store;
 pub mod table;
 pub mod text;
+pub mod typed;
 pub mod v1;
 pub mod versions;
 pub mod writing;

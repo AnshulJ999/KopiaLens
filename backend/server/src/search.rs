@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::asked::{Asked, Query};
 use crate::refusal::Refusal;
-use crate::{Answer, Shared, exports, sent, times};
+use crate::{Answer, Shared, exports, sent, times, typed};
 
 const GB: f64 = 1_000_000_000.0;
 /// How far a list over all repositories can be paged: each of them has to return everything before it.
@@ -65,7 +65,7 @@ fn filter(q: &mut Query, min_gb: &str, max_gb: &str) -> Result<Filter, Refusal> 
     let bytes = |gb: f64| (gb * GB) as u64;
     let (over_gb, min_gb, max_gb) = (q.number("over_gb", 0.0), q.number(min_gb, 0.0), q.number(max_gb, 0.0));
     Ok(Filter {
-        text: q.text_or("q", ""),
+        typed: typed::conditions(&q.text_or("q", ""), q.text("words").as_deref(), typed::KOPIA)?,
         deleted_only: q.yes("deleted_only"),
         latest_only: false,
         min_size: if min_gb != 0.0 { bytes(min_gb) } else { bytes(over_gb) },
@@ -79,6 +79,11 @@ fn filter(q: &mut Query, min_gb: &str, max_gb: &str) -> Result<Filter, Refusal> 
         seen_to: date(q, "date_to")?,
         first_from: date(q, "first_from")?,
     })
+}
+
+/// What the server understood of the text, for the page's filters to stay in step with it.
+fn understood(q: &Query) -> Value {
+    typed::understood(&q.text_or("q", ""), q.text("words").as_deref(), typed::KOPIA)
 }
 
 fn question(q: &mut Query) -> Result<Question, Refusal> {
@@ -212,7 +217,7 @@ pub async fn search(app: Shared, asked: Asked) -> Answer {
     if check_disk {
         found.lines.iter_mut().for_each(|l| l.on_disk = Some(std::path::Path::new(&l.full_path).exists()));
     }
-    sent(json!({"results": found.lines, "total": found.total, "offset": offset, "limit": limit, "ranked": ranked}))
+    sent(json!({"results": found.lines, "total": found.total, "offset": offset, "limit": limit, "ranked": ranked, "typed": understood(&q)}))
 }
 
 /// The whole list as a CSV file, written while it is being sent.
@@ -231,7 +236,7 @@ pub async fn export(app: Shared, asked: Asked) -> Answer {
     }
     let record = app.repo(&repo)?;
     let now = crate::policies::local_time(&app, None).unwrap_or_default();
-    let name = exports::name_from_page(&q.text_or("filename", ""), "csv").unwrap_or_else(|| exports::name("search", &question.filter.text, &record.label(), "csv", now));
+    let name = exports::name_from_page(&q.text_or("filename", ""), "csv").unwrap_or_else(|| exports::name("search", &q.text_or("q", ""), &record.label(), "csv", now));
     let index = app.indexes.get(&repo).await?;
     let (pen, body) = exports::written();
     tokio::task::spawn_blocking(move || {
@@ -327,7 +332,9 @@ pub async fn all_repos(app: Shared, asked: Asked) -> Answer {
         (if question.descending { chosen.reverse() } else { chosen }).then_with(|| a.full_path.cmp(&b.full_path))
     });
     let page: Vec<FileLine> = lines.into_iter().skip(offset).take(limit).collect();
-    sent(json!({"results": page, "total": total, "offset": offset, "limit": limit, "sort": question.sort, "searched": searched, "skipped": skipped, "max_depth": ALL_REPOS_DEPTH}))
+    sent(
+        json!({"results": page, "total": total, "offset": offset, "limit": limit, "sort": question.sort, "searched": searched, "skipped": skipped, "max_depth": ALL_REPOS_DEPTH, "typed": understood(&q)}),
+    )
 }
 
 fn compare(a: &FileLine, b: &FileLine, sort: Sort) -> Ordering {
@@ -438,7 +445,7 @@ pub async fn folders(app: Shared, asked: Asked) -> Answer {
     let filter = for_folders(&q, filter?);
     let wanted = asks.wanted;
     let rows = app.ask(&repo, move |index, stop| Ok(group(index, &filter, &wanted, stop)?.iter().map(|g| folder_line(index, g)).collect::<Vec<_>>())).await?;
-    sent(json!({"rows": rows, "depth": asks.depth, "mode": asks.mode}))
+    sent(json!({"rows": rows, "depth": asks.depth, "mode": asks.mode, "typed": understood(&q)}))
 }
 
 #[derive(Serialize)]
@@ -611,5 +618,5 @@ pub async fn mixed(app: Shared, asked: Asked) -> Answer {
             Ok((all, found.total, count))
         })
         .await?;
-    sent(json!({"results": lines, "total": total, "folders": folders, "offset": offset, "limit": limit}))
+    sent(json!({"results": lines, "total": total, "folders": folders, "offset": offset, "limit": limit, "typed": understood(&q)}))
 }

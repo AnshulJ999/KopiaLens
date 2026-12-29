@@ -6,6 +6,7 @@ import * as format from "@/format/format";
 import { Button } from "@/ui/Button";
 import { Input, LateInput } from "@/ui/parts";
 import type { SearchView } from "./data";
+import type { InStep } from "./step";
 
 export interface FilterProps {
   view: SearchView;
@@ -13,6 +14,8 @@ export interface FilterProps {
   /** Only files first backed up in this many days; saved, unlike the others. */
   recent: string;
   setRecent: (days: string) => void;
+  /** Typed filters that no box has. */
+  others?: InStep["others"];
 }
 
 const RECENT = ["1", "7", "30"] as const;
@@ -30,7 +33,7 @@ interface Chip {
 }
 
 /** The filters behind "More filters" that are on. */
-export function useFilterChips({ view: v, change, recent, setRecent }: FilterProps): Chip[] {
+export function useFilterChips({ view: v, change, recent, setRecent, others = [] }: FilterProps): Chip[] {
   const { t } = useTranslation("search");
   const range = (from: string, to: string) => (from && to ? t("filters.between", { from, to }) : from ? t("filters.from", { value: from }) : t("filters.until", { value: to }));
   const day = (text: string) => text && format.day(text);
@@ -43,7 +46,7 @@ export function useFilterChips({ view: v, change, recent, setRecent }: FilterPro
     v.versions !== "" && { id: "versions", name: t("filters.chip.versions"), value: t("filters.from", { value: v.versions }), clear: () => change({ versions: "" }) },
     v.shared !== "" && { id: "shared", name: t("filters.chip.shared"), value: t("filters.paths", { count: Number(v.shared) }), clear: () => change({ shared: "" }) },
   ];
-  return chips.filter((c) => c !== false);
+  return [...chips.filter((c) => c !== false), ...others.map(({ filter: { name, not, text, from }, clear }) => ({ id: `typed-${from}`, name: not ? `-${name}` : name, value: text, clear }))];
 }
 
 const CHIP = "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-bd bg-surface2 pr-1 pl-2.5 text-(length:--fs-xs) whitespace-nowrap";

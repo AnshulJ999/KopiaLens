@@ -103,6 +103,7 @@ mod temporary;
 mod times;
 mod touched;
 mod tree;
+mod typed;
 mod unfinished;
 mod upkeep;
 mod version;

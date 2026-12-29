@@ -20,6 +20,7 @@ export type Entry = Answer<"/api/backblaze/folder", "get">["children"][number];
 
 interface Filters {
   q: string;
+  words: string;
   drive: string | undefined;
   status: string;
   ext: string | undefined;

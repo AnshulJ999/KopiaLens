@@ -22,7 +22,7 @@ export interface Scope {
   parts?: { source: string | null; prefix: string; folder: boolean }[];
   /** The filters of the screen it was opened from. */
   filters?: {
-    query?: string; ext?: string | null; ext_exclude?: string | null; deleted_only?: boolean; over_gb?: number; min_gb?: number; max_gb?: number;
+    query?: string; words?: string; ext?: string | null; ext_exclude?: string | null; deleted_only?: boolean; over_gb?: number; min_gb?: number; max_gb?: number;
     min_versions?: number; shared_min?: number; date_from?: string | null; date_to?: string | null; first_from?: string | null;
   };
 }

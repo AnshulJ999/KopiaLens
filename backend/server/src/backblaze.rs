@@ -811,30 +811,30 @@ pub async fn churn(app: Shared, request: Asked) -> Answer {
     sent(asked(&app, work).await?)
 }
 
-fn filter(q: &mut Query, state: &str) -> Filter {
+fn filter(q: &mut Query, state: &str) -> Result<Filter, Refusal> {
     let is_backed_up = match q.text_or("status", state).as_str() {
         "backed" => Some(true),
         "excluded" => Some(false),
         _ => None,
     };
-    Filter {
-        text: q.text_or("q", ""),
+    Ok(Filter {
+        typed: crate::typed::conditions(&q.text_or("q", ""), q.text("words").as_deref(), crate::typed::BACKBLAZE)?,
         drive: q.text_or("drive", ""),
         extensions: q.text_or("ext", ""),
         without_extensions: q.text_or("ext_exclude", ""),
         is_backed_up,
         min_size: 0,
-    }
+    })
 }
 
-fn wanted(q: &mut Query) -> (Filter, Sort, bool) {
-    let filter = Filter { min_size: q.whole("min_size", 0).max(0) as u64, ..filter(q, "all") };
-    (filter, Sort::named(&q.text_or("sort", "size")), !q.text_or("direction", "desc").eq_ignore_ascii_case("asc"))
+fn wanted(q: &mut Query) -> Result<(Filter, Sort, bool), Refusal> {
+    let filter = Filter { min_size: q.whole("min_size", 0).max(0) as u64, ..filter(q, "all")? };
+    Ok((filter, Sort::named(&q.text_or("sort", "size")), !q.text_or("direction", "desc").eq_ignore_ascii_case("asc")))
 }
 
 pub async fn search(app: Shared, request: Asked) -> Answer {
     let mut q = request.query();
-    let (filter, sort, descending) = wanted(&mut q);
+    let (filter, sort, descending) = wanted(&mut q)?;
     let (limit, offset) = (q.count("limit", 500), q.count("offset", 0));
     q.checked()?;
     let work = move |app: &App, place: &Place| {
@@ -872,10 +872,10 @@ pub async fn path_status(app: Shared, request: Asked) -> Answer {
 pub async fn export(app: Shared, request: Asked) -> Answer {
     const AT_ONCE: usize = 5000;
     let mut q = request.query();
-    let (filter, sort, descending) = wanted(&mut q);
+    let (filter, sort, descending) = wanted(&mut q)?;
     let name = q.text_or("filename", "");
     q.checked()?;
-    let name = exports::name_from_page(&name, "csv").unwrap_or_else(|| exports::name("search", &filter.text, "BZ", "csv", exports::today(&app)));
+    let name = exports::name_from_page(&name, "csv").unwrap_or_else(|| exports::name("search", &q.text_or("q", ""), "BZ", "csv", exports::today(&app)));
     let files = asked(&app, |app, place| app.backblaze.files(app, place)).await?;
     let (pen, body) = exports::written();
     tokio::task::spawn_blocking(move || {
@@ -902,7 +902,7 @@ pub async fn export(app: Shared, request: Asked) -> Answer {
 
 pub async fn groups(app: Shared, request: Asked) -> Answer {
     let mut q = request.query();
-    let filter = filter(&mut q, "backed");
+    let filter = filter(&mut q, "backed")?;
     let (depth, min_files, top) = (q.count("depth", 2), q.count("min_files", 1), q.count("top", 300));
     let is_together = q.text("collapse").is_none() || q.yes("collapse");
     q.checked()?;
