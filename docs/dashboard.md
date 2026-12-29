@@ -16,6 +16,10 @@ KopiaLens tells you when:
 - backups stopped, or a backup, delete, or other task failed
 - the index couldn't be updated
 - Backblaze hasn't finished a backup for more than 7 days
+- a repository had no full maintenance for more than 7 days
+- a drive with a repository has less than 5% free, or fills up within two weeks at the present pace
+
+**Files missing**, in the line below the title, leads to **Files at risk**: these files should be in the last backup and aren't.
 
 To dismiss a problem, select its **×**. It stays away, on every device, until something new happens: the folder is late again after a backup, or another task fails.
 
@@ -23,13 +27,18 @@ To dismiss a problem, select its **×**. It stays away, on every device, until s
 
 | Card | What it shows |
 |---|---|
-| **All folders** | Every folder that is backed up, with its last backup in each repository and when the next one is due. Late folders come first. **In one repository only** lists folders with no second copy |
 | **Where your backups go** | Each repository and Backblaze: how it is doing, what it holds, and how much room is left. Each mark is a day, coloured when something was backed up |
+| **Your drives** | How much of each drive is in the latest snapshots of a repository, only in Backblaze, or in no backup. Most of the last part is usually what your own rules leave out. Select a drive to see it in [Excluded](excluded.md) |
+| **All folders** | Every folder that is backed up, with its size, its last backup in each repository, and when the next one is due. Late folders come first. Select a column's title to sort by it, and a third time for the usual order. **In one repository only** lists folders with no second copy |
 | **Today** | When backups ran today, and what is still planned |
 | **Lately** | The last backups, and how much new data they added |
 | **Maintenance and index** | When kopia last tidied each repository, when it does so next, and when KopiaLens last read it |
+| **Files at risk** | **Missing** files should be in the last backup and aren't. **New** and **Changed** ones are waiting for the next backup |
+| **Ready to restore** | When KopiaLens last checked each repository, its last full maintenance, and whether your [recovery key](recovery-key.md) opens it. Select an entry to do something about it. Checks that ran outside KopiaLens aren't known here |
 | **Growth in 7 days** | How much each repository grew, and roughly when its drive is full. Known after KopiaLens has measured for a week |
 | **Disk space** | How full the drives with your repositories are |
+
+**Your drives** and **Files at risk** need the lists of your drives ([Set it up once](excluded.md#set-it-up-once)). Their figures are worked out in the background and can be up to half an hour behind.
 
 Select a repository or a folder to open it.
 

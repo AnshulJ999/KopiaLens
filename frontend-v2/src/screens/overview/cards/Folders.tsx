@@ -1,13 +1,14 @@
-import { Warning } from "@phosphor-icons/react";
-import { type CSSProperties, useState } from "react";
+import { CaretDown, CaretUp, Warning } from "@phosphor-icons/react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openTab } from "@/address/view";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { cn } from "@/ui/cn";
 import { Note, Segments } from "@/ui/parts";
+import { useKeptLayout } from "@/ui/table/layouts";
 import { Whole } from "@/ui/Whole";
-import { type BackedUpFolder, type FolderAt, foldersOf } from "../facts/folders";
+import { type BackedUpFolder, type FolderAt, type FolderSort, foldersOf, sortedBy } from "../facts/folders";
 import type { BackupPlace } from "../facts/places";
 import type { CardProps } from "./cards";
 
@@ -42,9 +43,22 @@ function Row({ of, places, labels, now, inColumns }: { of: BackedUpFolder; place
       <span className={cn("min-w-0 basis-full text-sm", inColumns && "@2xl:text-xs")}>
         <span translate="no" className="font-medium"><Whole>{of.folder}</Whole></span>{of.owner && <span className="text-muted" translate="no"> ({of.owner})</span>}
       </span>
+      <span className={cn("tabular-nums", inColumns && "@2xl:text-right")}>{of.size !== null && format.size(of.size)}</span>
       {places.map((p, i) => <At key={p.id} place={p} at={of.at.get(p.id)} name={labels[i] ?? ""} now={now} inColumns={inColumns} />)}
       <span className={cn("text-muted", inColumns && "@2xl:text-right")}>{next !== null && <><span className={cn(inColumns && "@2xl:hidden")}>{t("folderList.nextIs")} </span>{next}</>}</span>
     </li>
+  );
+}
+
+/** A column's title. A click sorts by it, the next one the other way round, and the third puts the list back as it comes. */
+function Title({ by, sort, onSort, end, first, children, ...rest }: { by: string; sort: FolderSort | null; onSort: (sort: FolderSort | null) => void; end?: boolean; /** Which way it sorts at first. */ first: "up" | "down"; title?: string; translate?: "no"; children: ReactNode }) {
+  const isOn = sort?.by === by;
+  const Arrow = sort?.descending ? CaretDown : CaretUp;
+  const next = () => (!isOn ? { by, descending: first === "down" } : sort.descending === (first === "down") ? { by, descending: !sort.descending } : null);
+  return (
+    <button type="button" {...rest} data-testid={`folders-by-${by}`} aria-pressed={isOn} onClick={() => onSort(next())} className={cn("flex min-w-0 items-center gap-0.5 hover:text-fg", end && "justify-end", isOn && "font-medium text-fg")}>
+      <span className="truncate">{children}</span>{isOn && <Arrow size={9} weight="fill" className="shrink-0" />}
+    </button>
   );
 }
 
@@ -54,21 +68,27 @@ export function Folders({ places, known, now }: CardProps) {
   const label = useRepoLabel();
   const [which, setWhich] = useState<Which>("all");
   const [showsAll, setShowsAll] = useState(false);
+  const [kept, keep] = useKeptLayout<{ version: 1; sort: FolderSort }>("overview-folders");
+  const sort = kept?.sort ?? null;
+  const onSort = (next: FolderSort | null) => keep(() => next && { version: 1, sort: next });
   const holders = places.filter((p) => p.sources?.length);
   const all = foldersOf(holders, now, known);
   const of = { all, late: all.filter((f) => f.isLate), only: all.filter((f) => f.isOnly) };
   const kinds = (["all", "late", "only"] as const).filter((id) => id === "all" || of[id].length > 0);
-  const shown = of[kinds.includes(which) ? which : "all"];
+  const shown = sortedBy(of[kinds.includes(which) ? which : "all"], sort);
   if (!all.length) return <Note className={cn("py-1", places.some((p) => p.isLoading) && "kl-late")}>{t(places.some((p) => p.isLoading) ? "folderList.reading" : "folderList.none")}</Note>;
   const inColumns = holders.length <= COLUMNS;
   const labels = holders.map((p) => label(p.id));
   return (
     <div className="@container space-y-1.5">
       {kinds.length > 1 && <Segments label={t("folderList.which")} value={kinds.includes(which) ? which : "all"} onChoose={setWhich} data-testid="folders-which" choices={kinds.map((id) => ({ id, label: t(`folderList.${id}`, { count: of[id].length }), tip: id === "only" ? t("folderList.onlyTip") : undefined }))} />}
-      <div style={{ "--columns": `minmax(0, 1fr) repeat(${holders.length}, 6.75rem) 6rem` } as CSSProperties}>
+      <div style={{ "--columns": `minmax(0, 1fr) 5.5rem repeat(${holders.length}, 6.75rem) 6rem` } as CSSProperties}>
         {inColumns && (
-          <div aria-hidden className="hidden gap-x-3 border-b border-bd pb-1 text-(length:--fs-xs) text-muted @2xl:grid @2xl:grid-cols-(--columns)">
-            <span>{t("folderList.folder")}</span>{holders.map((p, i) => <span key={p.id} title={p.name} className="truncate" translate="no">{labels[i]}</span>)}<span className="text-right">{t("folderList.next")}</span>
+          <div className="hidden gap-x-3 border-b border-bd pb-1 text-(length:--fs-xs) text-muted @2xl:grid @2xl:grid-cols-(--columns)">
+            <Title by="folder" first="up" sort={sort} onSort={onSort}>{t("folderList.folder")}</Title>
+            <Title by="size" first="down" sort={sort} onSort={onSort} end title={t("folderList.sizeTip")}>{t("folderList.size")}</Title>
+            {holders.map((p, i) => <Title key={p.id} by={p.id} first="down" sort={sort} onSort={onSort} title={p.name} translate="no">{labels[i]}</Title>)}
+            <Title by="next" first="up" sort={sort} onSort={onSort} end>{t("folderList.next")}</Title>
           </div>
         )}
         <ul className={cn(showsAll && "max-h-[60vh] overflow-auto")}>

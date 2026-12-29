@@ -24,6 +24,13 @@ export const drivesStateQuery = queryOptions({
   refetchInterval: ({ state: { data } }) => (data && allWork(data).length ? AT_WORK : false),
 });
 
+/** What the files of each drive are to the backups, as it was worked out last. The server makes newer figures behind the answer. */
+export const driveSumsQuery = queryOptions({
+  queryKey: ["excluded", "", "sums"] as const,
+  queryFn: ({ signal }) => api.get("/api/drives/sums", { signal }),
+  refetchInterval: ({ state: { data } }) => (data?.refreshing ? 2 * AT_WORK : false),
+});
+
 /** What the Excluded tab shows is made from the lists. */
 export const reloadExcluded = (): Promise<void> => queryClient.invalidateQueries({ queryKey: ["excluded"] });
 const again = () => queryClient.invalidateQueries({ queryKey: drivesStateQuery.queryKey });

@@ -12,6 +12,8 @@
   "places_other": "{{count}} places",
   "drives_one": "{{count}} drive",
   "drives_other": "{{count}} drives",
+  "missing_one": "{{count}} file missing",
+  "missing_other": "{{count}} files missing",
   "last": "Last backup {{when}}",
   "next": "Next {{when}}",
   "never": "No backups yet",
@@ -23,7 +25,58 @@
     "recent": "Lately",
     "growth": "Growth in 7 days",
     "health": "Maintenance and index",
-    "space": "Disk space"
+    "space": "Disk space",
+    "drives": "Your drives",
+    "risk": "Files at risk",
+    "ready": "Ready to restore"
+  },
+  "driveList": {
+    "unset": "See how much of each drive has a backup, and what doesn't.",
+    "setUp": "Choose drives…",
+    "unavailable": "KopiaLens can't list the drives of this computer.",
+    "reading": "Comparing your drives with your backups…",
+    "more": "More drives are on their way.",
+    "missing": "{{size}} missing",
+    "kopia": "In kopia",
+    "backblaze": "Only Backblaze",
+    "nowhere": "In no backup",
+    "waits": "New or changed",
+    "kopiaKey": "in kopia",
+    "backblazeKey": "only in Backblaze",
+    "nowhereKey": "in no backup",
+    "repositoryKey": "kopia's own files",
+    "kopiaTip": "In the latest snapshots of at least one repository",
+    "backblazeTip": "In no latest snapshot, but Backblaze has it",
+    "nowhereTip": "Left out by your rules, or in no source",
+    "repositoryTip": "Kopia repositories on this drive. They are backups themselves",
+    "waitsTip": "Since the last backup. The next one takes it"
+  },
+  "risk": {
+    "missing": "Missing",
+    "missingAbout": "Should be in the last backup, but aren't",
+    "fresh": "New",
+    "freshAbout": "Made since the last backup of their folder",
+    "changed": "Changed",
+    "changedAbout": "The backup has an older version"
+  },
+  "ready": {
+    "none": "Shows whether your repositories are ready for a restore.",
+    "check": "Last check",
+    "full": "Full maintenance",
+    "recovery": "Recovery key",
+    "neverTip": "KopiaLens hasn't checked this repository yet",
+    "read": "Read {{percent}}% of the files",
+    "readNone": "Without reading files",
+    "keyTip": "Opens your backups if you lose a password",
+    "key": {
+      "covered": "covered",
+      "only_here": "only on this computer",
+      "left_out": "left out",
+      "none": "none",
+      "needs_password": "not covered",
+      "new_password": "not covered",
+      "impossible": "not possible"
+    }
   },
   "state": {
     "fine": "Up to date",
@@ -107,7 +160,12 @@
     "maintenance_other": "{{repo}} had no full maintenance for {{count}} days",
     "noMaintenance": "{{repo}} never had full maintenance",
     "maintenanceNote": "Space from deleted backups is freed once it runs.",
-    "runMaintenance": "Run maintenance…"
+    "runMaintenance": "Run maintenance…",
+    "full": "{{drive}} is nearly full",
+    "fullElsewhere": "The disk of {{repo}} is nearly full",
+    "fullLeft": "{{size}} left. Backups fail once it is full.",
+    "fullSoon_one": "{{size}} left, enough for about {{count}} day at this pace.",
+    "fullSoon_other": "{{size}} left, enough for about {{count}} days at this pace."
   },
   "dismissed": {
     "title": "No new problems",
@@ -167,6 +225,8 @@
     "only": "In one repository only {{count}}",
     "onlyTip": "No other repository has these folders, not even as part of a bigger one",
     "folder": "Folder",
+    "size": "Size",
+    "sizeTip": "Of its last backup",
     "next": "Next backup",
     "nextIs": "next",
     "never": "never",

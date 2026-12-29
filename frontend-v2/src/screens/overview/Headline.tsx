@@ -1,4 +1,4 @@
-import { CheckCircle, CircleNotch, Info, Pause, Plugs, Warning, Wrench, X, XCircle } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, HardDrives, Info, Pause, Plugs, Warning, Wrench, X, XCircle } from "@phosphor-icons/react";
 import { createContext, type ReactNode, use, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { snapshotNow } from "@/actions/backups";
@@ -20,6 +20,7 @@ import { notify, notifyFailure } from "@/ui/notice";
 import { useFirstWords } from "./cards/Places";
 import { countFolders } from "./facts/folders";
 import type { Alerts } from "./facts/dismissed";
+import { letterOf } from "./facts/disks";
 import { type BackupPlace, ms } from "./facts/places";
 import { DAY } from "./facts/runs";
 import type { Trouble } from "./facts/troubles";
@@ -89,6 +90,17 @@ function One({ trouble, now }: { trouble: Trouble; now: number }) {
         </Line>
       );
     }
+    case "full": {
+      const { place, free, days } = trouble;
+      const drive = letterOf(place);
+      const size = format.size(free);
+      return (
+        <Line tone="warn" icon={HardDrives} text={drive ? t("overview:trouble.full", { drive }) : t("overview:trouble.fullElsewhere", { repo: place.name })}
+          more={days === null ? t("overview:trouble.fullLeft", { size }) : t("overview:trouble.fullSoon", { size, count: Math.max(1, Math.round(days)) })}>
+          <Button onClick={() => openTab(place.id, "repository")}>{t("overview:trouble.show")}</Button>
+        </Line>
+      );
+    }
     case "engine": return <Stopped place={trouble.place} />;
     case "late": {
       const [first] = trouble.rows;
@@ -109,7 +121,10 @@ function One({ trouble, now }: { trouble: Trouble; now: number }) {
 const keyOf = (x: Trouble): string => (x.kind === "job" ? x.job.job_id : x.kind === "paused" ? x.kind : `${x.kind}${x.place.id}`);
 
 /** The page's answer to "is everything fine?", and what to do where it isn't. `tools` stand at its end. */
-export function Headline({ places, alerts, now, isRunning, tools }: { places: readonly BackupPlace[]; alerts: Alerts; now: number; /** A backup runs right now. */ isRunning: boolean; tools: ReactNode }) {
+export function Headline({ places, alerts, now, isRunning, missing, onMissing, tools }: {
+  places: readonly BackupPlace[]; alerts: Alerts; now: number; /** A backup runs right now. */ isRunning: boolean;
+  /** Files that should be in the last backup and aren't. */ missing: number; onMissing: () => void; tools: ReactNode;
+}) {
   const { t } = useTranslation("overview");
   const firstWords = useFirstWords();
   const [showsGone, setShowsGone] = useState(false);
@@ -142,6 +157,7 @@ export function Headline({ places, alerts, now, isRunning, tools }: { places: re
         <div className="min-w-48 flex-1" aria-live="polite">
           <h1 className="text-base leading-snug font-semibold">{says.title}</h1>
           <p className="text-xs text-muted">{look === "sample" ? t("sampleNote") : look === "first" ? t(isRunning ? "firstRunsNote" : "firstNote") : about.filter(Boolean).join(" · ")}
+            {missing > 0 && !isLoading && look !== "sample" && look !== "first" && <>{" · "}<button type="button" data-testid="show-missing" onClick={onMissing} className="tap underline underline-offset-2 hover:text-fg">{t("missing", { count: missing })}</button></>}
             {dismissed.length > 0 && !isLoading && <>{" · "}<button type="button" aria-expanded={showsGone} data-testid="show-dismissed" onClick={() => setShowsGone(!showsGone)} className="tap underline underline-offset-2 hover:text-fg">{t("dismissed.count", { count: dismissed.length })}</button></>}
           </p>
         </div>

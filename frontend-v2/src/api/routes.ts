@@ -9,7 +9,7 @@ import type {
   BackupPlaces, BackupsDetail, BatchDetailRequest, BesideBackblaze, ChangePasswordRequest, ChoiceRequest, Churn, CodeRequest, ComputerFolders,
   ConfigBackup, ConfigBackups, ConnectRequest, ConnectionCheck, ConnectionMove, ConnectionMoved, ConnectionRestored, ContainerFolders, CopyOfAll,
   CopyTakenOver, CountRequest, Dashboard, DecideRequest, DeletePlan, DeleteStats, DescriptionChange, DescriptionSaved, DiagnosticsPreview, DiffBody,
-  DiskLookup, DiskScanStart, DiskScanStop, Docs, DriveDifferences, DriveFolderThen, DriveSnapshots, DriveWork, DrivesSetup, DrivesState, EditRequest,
+  DiskLookup, DiskScanStart, DiskScanStop, Docs, DriveDifferences, DriveFolderThen, DriveSnapshots, DriveSums, DriveWork, DrivesSetup, DrivesState, EditRequest,
   EnabledRequest, EncryptionChange, EncryptionLevelStart, EncryptionReset, EncryptionResetPreview, EncryptionStatus, EngineAlerts, EnginePause,
   EngineSources, EngineStatus, ExcludedDrives, ExcludedList, ExclusionTargets, FeedbackRequest, FileDetail, FileVersions, FilesSpace, FirstIndexStart,
   FolderContents, FolderDetail, FolderDetailRequest, FolderGroups, FolderMeasure, FolderPolicy, FolderSummary, FolderValues, FolderValuesRequest,
@@ -136,6 +136,7 @@ export interface Routes {
   "/api/drives/setup": { post: { body: DrivesSetup; answer: DrivesState } };
   "/api/drives/snapshots": { get: { query: { drive: string }; answer: DriveSnapshots } };
   "/api/drives/stop": { post: { body: { id: number; computer?: string }; answer: { stopped: boolean } } };
+  "/api/drives/sums": { get: { answer: DriveSums } };
   "/api/drives/trust": { post: { body: { drive: string; snapshot: number }; answer: DrivesState } };
   "/api/encryption/change-password": { post: { body: ChangePasswordRequest; answer: EncryptionChange } };
   "/api/encryption/level": { post: { body: LevelRequest; answer: EncryptionLevelStart } };

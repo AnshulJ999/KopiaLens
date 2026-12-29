@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import * as format from "@/format/format";
 import { cn } from "@/ui/cn";
 import { Note } from "@/ui/parts";
+import { daysLeft, letterOf } from "../facts/disks";
 import type { BackupPlace } from "../facts/places";
 import type { CardProps } from "./cards";
 
@@ -21,17 +22,7 @@ function Line({ sizes, now }: { sizes: BackupPlace["sizes"]; now: number }) {
   return <svg aria-hidden width={WIDTH} height={HEIGHT} className="shrink-0 text-fg/60 phone:hidden"><polyline points={points.join(" ")} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" /></svg>;
 }
 
-/** Which disk it is on: a drive's letter, or the whole path elsewhere. */
-const diskOf = ({ where, disk }: BackupPlace): string => (where && /^[a-z]:/i.test(where) ? where.slice(0, 2).toUpperCase() : `${where ?? ""}${disk?.size ?? ""}`);
 
-/** Days until the disk is full if everything on it goes on like this week; null where that can't be said, or it isn't growing. */
-function daysLeft(place: BackupPlace, places: readonly BackupPlace[]): number | null {
-  if (!place.disk) return null;
-  const together = places.filter((p) => p.disk && diskOf(p) === diskOf(place));
-  if (together.some((p) => p.growth === undefined)) return null;
-  const perDay = together.reduce((sum, p) => sum + (p.growth ?? 0), 0) / WEEK;
-  return perDay > 0 ? place.disk.free / perDay : null;
-}
 
 const MONTH = 30.4;
 const SOON = 60;
@@ -49,7 +40,7 @@ export function Growth({ places, now }: CardProps) {
       {known.map((p) => {
         const days = daysLeft(p, known);
         const soon = days === null ? null : until(days);
-        const drive = p.where && /^[a-z]:/i.test(p.where) ? p.where.slice(0, 2).toUpperCase() : null;
+        const drive = letterOf(p);
         const says = drive ? soon === null ? t("growth.years", { drive }) : t("growth.full", { drive, when: soon }) : soon === null ? t("growth.yearsDisk") : t("growth.fullDisk", { when: soon });
         return (
           <li key={p.id} data-testid={`growth-${p.id}`} className="flex items-center gap-3 border-b border-bd-soft py-1.5 text-xs last:border-b-0">

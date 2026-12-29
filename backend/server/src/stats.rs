@@ -511,6 +511,9 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
             (out["parsed"]["capacity"], out["parsed"]["available"]) = (json!(all), json!(free));
         }
     }
+    if out["parsed"].is_object() && !repo.demo {
+        out["parsed"]["last_check"] = json!(crate::jobs::last_check(&app, &repo.id));
+    }
     out["blob_stats"] = json!(app.stats.blobs.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id));
     out["computed_at"] = json!(at);
     sent(out)

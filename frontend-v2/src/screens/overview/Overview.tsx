@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery, repoKind } from "@/data/app";
 import { jobsQuery } from "@/data/jobs";
+import { recoveryQuery } from "@/data/recovery";
 import { useTabQuery } from "@/data/tabQuery";
 import { useNow } from "@/look/now";
 import { openNewBackup, useNewBackupName } from "@/screens/newbackup/open";
@@ -11,7 +12,9 @@ import { Help } from "@/ui/Help";
 import { Loading } from "@/ui/Loading";
 import { Board } from "./board/Board";
 import { CARDS } from "./cards/cards";
+import { openTab } from "@/address/view";
 import { useAlerts } from "./facts/dismissed";
+import { missingOf, useDrives } from "./facts/drives";
 import { lateKey } from "./facts/folders";
 import { countedOf, usePlaces } from "./facts/places";
 import { useRuns, withRuns } from "./facts/runs";
@@ -36,14 +39,22 @@ export function Overview({ repo }: { repo: string }) {
   const { data: isRunning = false } = useTabQuery({ ...jobsQuery, select: (jobs) => jobs.some((j) => j.kind === "snapshot_create" && j.state === "running") });
   const alerts = useAlerts(useTroubles(places ?? [], now), now);
   const { data: canStart = false } = useTabQuery({ ...appQuery, select: (s) => s.repos.some((r) => r.id === repo && repoKind(r) === "kopia" && !r.demo) });
+  const { data: home = null } = useTabQuery({ ...appQuery, select: (s) => { const kopia = s.repos.filter((r) => repoKind(r) === "kopia"); return (kopia.find((r) => r.id === repo) ?? kopia[0])?.id ?? null; } });
+  const drives = useDrives();
+  const { data: recovery } = useTabQuery(recoveryQuery);
   const [arranging, setArranging] = useState(false);
   if (!all || !places) return <Loading />;
   const known = new Set(alerts.dismissed.flatMap((x) => (x.kind === "late" ? x.rows.map((r) => lateKey(x.place.id, r.source)) : [])));
-  const facts = { places, all, runs, known, now };
+  const facts = { places, all, runs, known, drives, recovery, home, now };
+  const showMissing = () => {
+    const card = document.querySelector("[data-testid=card-risk]");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+    else if (home !== null) openTab(home, "excluded", {});
+  };
   return (
     <div className="h-full overflow-auto" data-testid="overview">
       <div className="mx-auto max-w-[110rem] space-y-3 pb-4">
-        <Headline places={places} alerts={alerts} now={now} isRunning={isRunning} tools={
+        <Headline places={places} alerts={alerts} now={now} isRunning={isRunning} missing={missingOf(drives)[0]} onMissing={showMissing} tools={
           <>
             <Button icon={SquaresFour} aria-pressed={arranging} data-testid="arrange" onClick={() => setArranging(!arranging)}>{t("overview:arrange.open")}</Button>
             {canStart && <Button look="primary" data-testid="new-snapshot" onClick={() => openNewBackup(repo)}>{t(newBackup)}</Button>}

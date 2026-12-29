@@ -775,6 +775,9 @@ impl Jobs {
 
     fn remember(&self, app: &App, job: &Job) {
         let _turn = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(check) = check_of(&job.record()) {
+            app.saved.put(&check_name(&job.repo.id), &check);
+        }
         let file = Self::history_file(app);
         app.own.vault.append(&file, &job.record().to_string());
         // Counting lines means reading the file, so its size decides when that is worth it
@@ -1859,6 +1862,29 @@ fn note_freed(app: &App, job: &Job, log: &mut Option<Lines>) {
     job.now().freed = Some(json!({"before": before, "after": after, "freed": before.saturating_sub(after)}));
     let shown = |n: u64| crate::deletes::with_commas(n as usize);
     job.say(log, &format!("Repository folder: {} -> {} bytes", shown(before), shown(after)));
+}
+
+fn check_name(repo: &str) -> String {
+    format!("check_repo{repo}")
+}
+
+/// What a finished check of a whole repository says. `None`: the job is none, or it was stopped.
+fn check_of(job: &Value) -> Option<Value> {
+    let is_it = job["kind"] == "snapshot_verify" && job["dry"] != true && job["detail"]["sources"] == 0 && matches!(job["state"].as_str(), Some("done" | "failed"));
+    is_it.then(
+        || json!({"at": job["finished"], "percent": job["detail"]["percent"], "is_good": job["state"] == "done" && job["errors"].as_u64().unwrap_or(0) == 0, "job": job["job_id"]}),
+    )
+}
+
+/// The last time a whole repository was checked from here. `None`: never, as far as anybody remembers.
+pub fn last_check(app: &App, repo: &str) -> Option<Value> {
+    if let Some((_, known)) = app.saved.get(&check_name(repo)) {
+        return known.is_object().then_some(known);
+    }
+    // Checks from before this was kept stand in the history only
+    let found = app.jobs.past(app, usize::MAX).iter().filter(|j| j["repo"] == repo).find_map(check_of);
+    app.saved.put(&check_name(repo), &json!(found));
+    found
 }
 
 /// Memory and history together, each job once, the newest first.

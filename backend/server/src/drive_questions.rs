@@ -26,7 +26,7 @@ const MOST: usize = 20_000;
 
 /// What Backblaze says of a file.
 const NOT_THERE: u8 = 0;
-const BACKED_UP: u8 = 1;
+pub const BACKED_UP: u8 = 1;
 const LEFT_OUT: u8 = 2;
 
 /// What Backblaze has of each file of a list, whose top is at a path.

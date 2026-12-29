@@ -3,6 +3,7 @@ import { type Freshness, freshnessQuery } from "@/data/freshness";
 import { type Job, jobsQuery, useSeenJobs, worthShowing } from "@/data/jobs";
 import { useTabQuery } from "@/data/tabQuery";
 import type { DashboardRow } from "@/screens/dashboard/data";
+import { type FullDisk, fullDisks } from "./disks";
 import type { BackupPlace } from "./places";
 
 /** Something the user should know about or do. How it is worded is the page's business. */
@@ -17,6 +18,8 @@ export type Trouble =
   | { kind: "behind"; place: BackupPlace; last: number | null }
   /** No full maintenance for a week or longer. */
   | { kind: "maintenance"; place: BackupPlace; last: string | null }
+  /** A disk with backups has hardly any room left. */
+  | ({ kind: "full" } & FullDisk)
   | { kind: "paused"; until: number | null };
 
 const STOPPED: ReadonlySet<string> = new Set(["blocked", "failed"]);
@@ -47,6 +50,7 @@ export function useTroubles(places: readonly BackupPlace[], now: number): Troubl
       if (error) return [{ kind: isBackblaze ? "backblaze" : "index", place, error }];
       return isBehind(place, now) ? [{ kind: "behind", place, last: place.last }] : [];
     }),
+    ...fullDisks(here).map((disk): Trouble => ({ kind: "full", ...disk })),
     ...here.filter((p) => p.needsMaintenance).map((place): Trouble => ({ kind: "maintenance", place, last: place.maintenance?.last_full ?? null })),
     ...(pause?.on ? [{ kind: "paused", until: pause.until ?? null } as const] : []),
   ];

@@ -170,6 +170,7 @@ pub struct Drives {
     /// For a helper: how many of them had gone when the other side was last asked which records it has.
     asked: Mutex<Option<u64>>,
     pub lists: drive_lists::Lists,
+    pub sums: crate::drive_sums::Sums,
 }
 
 impl Drives {

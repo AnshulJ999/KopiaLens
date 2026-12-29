@@ -1,5 +1,6 @@
 import { maintenanceName, useDismissed } from "@/data/dismissed";
 import { markSeen } from "@/data/jobs";
+import { fullName } from "./disks";
 import type { Trouble } from "./troubles";
 
 /**
@@ -16,6 +17,7 @@ function namesOf(trouble: Trouble, now: number): string[] {
     // Kopia words the same problem a little differently each time. Once it was reached again, it is news.
     case "away": return [`away|${trouble.place.id}|${trouble.place.last ?? ""}`];
     case "behind": return [`behind|${trouble.place.id}|${trouble.last ?? ""}`];
+    case "full": return [fullName(trouble)];
     case "maintenance": return [maintenanceName(trouble.place.id, trouble.last)];
     case "paused": return [`paused|${trouble.until ?? new Date(now).toDateString()}`];
   }

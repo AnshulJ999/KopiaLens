@@ -3880,6 +3880,8 @@ export interface RepositoryFacts {
   /** [time, bytes] samples, at most one an hour. */
   growth?: number[][];
   growth_7d?: number;
+  /** The last check of the whole repository that KopiaLens ran. `percent`: how many of the files it read. */
+  last_check?: { at: number; percent: number; is_good: boolean; job: string } | null;
 }
 
 export interface RepositoryFormat {
@@ -5344,6 +5346,22 @@ export interface DriveDifferences {
     is_unknown?: boolean;
     before?: { bytes: number; changed: number } | null; after?: { bytes: number; changed: number } | null;
   }[];
+}
+
+/** What each drive comes to beside the backups, by its id. A drive is left out until its figures were made once. */
+export interface DriveSums {
+  set_up: boolean;
+  drives: Record<string, {
+    /** The time of the list they were made from. */
+    at: number;
+    states: Partial<Record<"backed" | "changed" | "new" | "left_out" | "missed" | "nowhere" | "repository", FilesAndBytes>>;
+    /** In no newest snapshot, but with Backblaze, and with neither. */
+    backblaze: FilesAndBytes;
+    nowhere: FilesAndBytes;
+    /** Backblaze backs up this computer. */
+    has_backblaze: boolean;
+  }>;
+  refreshing: boolean;
 }
 
 export interface LostWithDrive {

@@ -25,6 +25,7 @@ mod disk;
 mod door;
 mod drive_lists;
 mod drive_questions;
+mod drive_sums;
 mod drives;
 mod encrypting;
 mod engine;
@@ -694,6 +695,7 @@ fn routes() -> Router<Shared> {
         .route("/api/drives/trust", write(drives::trust))
         .route("/api/drives/check", get(ours(drives::check_state)).post(ours(drives::check)).fallback(pass_on))
         .route("/api/drives/lost", read(drive_questions::lost))
+        .route("/api/drives/sums", read(drive_sums::sums))
         .route("/api/drives/check-by-backup", read(drive_questions::check_by_backup))
         .route("/api/excluded/why", read(drive_questions::why))
         .route("/api/excluded/reasons", read(drive_lists::reasons))

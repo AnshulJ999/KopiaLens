@@ -168,6 +168,24 @@ fn load(app: &App, id: &str) -> Result<Option<Arc<Loaded>>, Refusal> {
     Ok(Some(loaded))
 }
 
+/// Whether a drive's list is in memory.
+pub fn is_open(app: &App, id: &str) -> bool {
+    held(&app.drives.lists.loaded).contains_key(id)
+}
+
+/// Lets go of a list that was only needed for a moment.
+pub fn let_go(app: &App, id: &str) {
+    held(&app.drives.lists.loaded).remove(id);
+    crate::memory::hand_back();
+}
+
+/// Every file of a drive beside the backups, and what they come to by state.
+pub fn states(app: &App, l: &Loaded) -> Result<(Arc<Comparison>, Value), Refusal> {
+    let c = compared(app, l)?;
+    let sums = by_state(&l.sums(&c, 0));
+    Ok((c, sums))
+}
+
 /// What is in memory of a drive is out of date.
 pub fn forget(app: &App, id: &str) {
     app.excluded.forget();
