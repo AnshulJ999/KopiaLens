@@ -31,7 +31,7 @@ How many snapshots kopia keeps. Kopia keeps a snapshot when any rule keeps it.
 | **Keep annual** | One per year, for this many years |
 | **Skip identical snapshots** | Don't keep a new snapshot when nothing changed |
 
-**What the new retention keeps** counts, for each source, how many snapshots the changed rules keep and how many they drop. Kopia deletes the dropped ones the next time it takes a snapshot of that source. Pinned snapshots are always kept. [Simulate](simulate.md) shows the space this frees.
+When you change a number, the section shows how many snapshots that deletes, in which folders, and the space it frees. **Show which** lists them. Kopia deletes them after its next backup of each folder. Pinned snapshots are always kept. To try numbers without changing the policy, use [Simulate](simulate.md).
 
 ## Schedule
 

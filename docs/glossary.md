@@ -158,7 +158,7 @@ A scheduled or manual backup or maintenance run. The Tasks tab lists tasks and j
 
 ### Simulate
 
-Shows which snapshots a retention policy would keep and delete, and how much space that frees, before you change the policy.
+Shows which snapshots a retention would keep and delete, and how much space that frees, before you change a policy. You can apply the result from the same page.
 
 ### Excluded
 

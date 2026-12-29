@@ -59,7 +59,6 @@ function Buttons({ of, writes, ids, isWhole, name }: { of: Applied; writes: read
   const wait = !ids || busy;
   return (
     <>
-      {offSave && <Note className="text-warn">{offSave}</Note>}
       <Button onClick={close}>{t("common:cancel")}</Button>
       {count > 0 && isWhole && <Button look="danger-line" data-testid="apply-delete" disabled={wait || offSave !== null || offDelete !== null} title={offDelete ?? t("apply.deleteTip")} onClick={() => void save(true)}>{t("apply.saveAndDelete")}…</Button>}
       <Button look="primary" data-testid="apply-save" disabled={wait || offSave !== null} onClick={() => void save(false)}>{t("apply.save")}…</Button>
@@ -72,6 +71,7 @@ function Apply({ of, onClose }: { of: Applied; onClose: () => void }) {
   const { repo, source, inForce, from, counts } = of;
   const policyName = usePolicyName(repo);
   const sourceName = useSourceName(repo);
+  const offSave = useWhyOff(repo, "non_destructive");
   const [where, setWhere] = useState<"own" | "above">("own");
   const [own, above] = [ownWrite(of), aboveWrites(of)];
   // Where all of it is the folder's own already, there is nothing to choose.
@@ -89,6 +89,7 @@ function Apply({ of, onClose }: { of: Applied; onClose: () => void }) {
     <Panel id="apply-retention" size="large" title={t("policy:apply.title")} subtitle={<span translate="no">{sourceName(source)}</span>} docs="simulate" onClose={onClose}
       footer={{ start: <Note className="phone:hidden">{t("policy:apply.backup")}</Note>, end: <Buttons of={of} writes={writes} ids={effect?.snapshots?.map((s) => s.id) ?? null} isWhole={effect?.is_whole ?? false} name={name} /> }}>
       <div className="space-y-4 p-4">
+        {offSave && <Callout>{offSave}</Callout>}
         {hasChoice && (
           <Section title={t("policy:apply.where")}>
             <Options label={t("policy:apply.where")} columns="two" value={where} onChoose={setWhere} choices={[

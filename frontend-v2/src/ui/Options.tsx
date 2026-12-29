@@ -28,7 +28,7 @@ export function Options<T extends string>({ value, label, choices, columns = "tw
           {Icon && <Icon size={17} className="mt-0.5 shrink-0 text-muted" />}
           <span className="block min-w-0">
             <span className="block text-sm font-medium">{name}{mark && <>{" "}<span className="inline-block align-middle">{mark}</span></>}</span>
-            {about && <span className="block text-xs text-muted">{about}</span>}
+            {about && <span className="block text-xs wrap-anywhere text-muted">{about}</span>}
             {more}
           </span>
         </Radio.Root>

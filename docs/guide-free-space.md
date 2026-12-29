@@ -20,8 +20,8 @@ If a folder you don't need keeps adding data, exclude it first. Otherwise every 
 Snapshots that no retention rule and no pin keeps are deleted by kopia anyway, the next time it backs up that source. If your retention keeps more than you need, try a tighter one:
 
 1. In the **Snapshots** tab, select **Simulate retention…**.
-2. Try smaller numbers and select **Run**. Simulate shows what it would delete and free, without changing anything ([Simulate](simulate.md)).
-3. When you're happy, set the same numbers in the policy's **Retention** section and save ([Policy editor](policy-editor.md#retention)).
+2. Type smaller numbers. Simulate shows what they would delete and free, without changing anything ([Simulate](simulate.md)).
+3. When you're happy, select **Apply…** and save the policy.
 
 ## 3. Delete snapshots you don't need
 

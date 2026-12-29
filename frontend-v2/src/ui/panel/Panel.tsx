@@ -61,7 +61,7 @@ export function Panel({ id, size, tall, title, above, help, docs, beside, subtit
               {top && <div className="shrink-0">{top}</div>}
               <div ref={body} onScroll={(e) => left.current.set(place, e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-auto">{children}</div>
               {footer && (
-                <footer className="flex shrink-0 items-center gap-2 border-t border-bd bg-surface2 px-4 py-2.5 touch:gap-3 phone:pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+                <footer className="flex shrink-0 items-center gap-2 border-t border-bd bg-surface2 px-4 py-2.5 touch:gap-3 phone:flex-wrap phone:justify-end phone:pb-[max(0.625rem,env(safe-area-inset-bottom))]">
                   {"bar" in footer ? <div className="min-w-0 flex-1">{footer.bar}</div> : <>{footer.start}<span className="flex-1" />{footer.end}</>}
                 </footer>
               )}
