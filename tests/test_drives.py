@@ -117,6 +117,23 @@ def test_every_file_has_the_state_kopia_gives_it(box):
         assert [(r["repo"], [i["name"] for i in r["items"]]) for r in lost] == [("1", ["gone.txt"]), ("2", ["gone.txt"])]
 
 
+def test_a_folder_with_a_backup_of_its_own_names_its_own_rules(box):
+    """The folder above leaves it out, because it is backed up by itself. What counts for its files is the closest backup."""
+    repo = box.repository("one")
+    for name in ("above.txt", "own/kept.txt", "own/noise.log", "own/deep/noise.log"):
+        repo.write(f"docs/{name}", b"x" * 500)
+    repo.kopia("policy", "set", repo.path("docs"), "--add-ignore", "own")
+    repo.kopia("policy", "set", repo.path("docs/own"), "--add-ignore", "*.log")
+    repo.back_up("docs")
+    repo.back_up("docs/own")
+    with box.kopialens(repo, disk_paths=[{"path": str(repo.files)}]) as k:
+        k.index()
+        set_up(k)
+        assert {path: row["rule"] for path, row in rows(k, repo.files).items() if row["state"] == "left_out"} == {"docs/own/noise.log": "*.log", "docs/own/deep/noise.log": "*.log"}
+        found = k.get("/api/excluded/reasons", path=repo.path("docs"))["reasons"]
+        assert [(r["rule"], r["files"]) for r in found] == [("*.log", 2)]
+
+
 def test_a_repository_on_the_drive_is_one_line(box):
     repo = box.usual()
     with box.kopialens(repo, disk_paths=[{"path": str(repo.root)}]) as k:

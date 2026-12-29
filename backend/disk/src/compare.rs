@@ -36,8 +36,11 @@ pub enum State {
 pub const STATES: [State; 7] = [State::BackedUp, State::Changed, State::New, State::LeftOut, State::Missed, State::Nowhere, State::Repository];
 /// Files and bytes in each state, in the order of [`STATES`].
 pub type Sums = [Sum; STATES.len()];
-/// A state and the number of a rule in one value, so that the smaller one is the better one.
+/// A state and the number of a rule in one value, so that the smaller one is the better one. While files are compared, the
+/// bits between them say how far above a file the backed-up folder begins whose rule it is: the closest one counts.
 const RULE_BITS: u32 = 24;
+const STATE_AT: u32 = 29;
+const FARTHEST: u32 = (1 << (STATE_AT - RULE_BITS)) - 1;
 const NO_RULE: u32 = (1 << RULE_BITS) - 1;
 /// In the place of a rule: what a policy leaves out without one.
 const TOO_LARGE: u32 = NO_RULE - 1;
@@ -57,7 +60,12 @@ pub enum Reason {
 }
 
 fn packed(state: State, rule: u32) -> u32 {
-    (state as u32) << RULE_BITS | rule.min(NO_RULE)
+    (state as u32) << STATE_AT | rule.min(NO_RULE)
+}
+
+/// `depth`: how many folders of the list lie above the backed-up one.
+fn left_out(rule: u32, depth: usize) -> u32 {
+    packed(State::LeftOut, rule) | (FARTHEST - depth.min(FARTHEST as usize) as u32) << RULE_BITS
 }
 
 /// What a policy leaves out besides its rules.
@@ -124,7 +132,7 @@ pub struct Sum {
 
 impl Compared {
     pub fn state(&self, file: usize) -> State {
-        STATES[(self.states[file] >> RULE_BITS) as usize]
+        STATES[(self.states[file] >> STATE_AT) as usize]
     }
 
     /// The rule that leaves it out.
@@ -142,7 +150,7 @@ impl Compared {
     }
 
     fn reason(value: u32) -> Option<Reason> {
-        match (STATES[(value >> RULE_BITS) as usize], value & NO_RULE) {
+        match (STATES[(value >> STATE_AT) as usize], value & NO_RULE) {
             (State::LeftOut, TOO_LARGE) => Some(Reason::Limit(Limit::TooLarge)),
             (State::LeftOut, CACHE) => Some(Reason::Limit(Limit::Cache)),
             (State::LeftOut, rule) => Some(Reason::Rule(rule)),
@@ -194,7 +202,7 @@ impl Compared {
         let one = |range: Range<usize>| {
             let mut out = Sums::default();
             for i in range {
-                let sum = &mut out[(self.states[i] >> RULE_BITS) as usize];
+                let sum = &mut out[(self.states[i] >> STATE_AT) as usize];
                 sum.files += 1;
                 sum.bytes += list.size.get(i);
             }
@@ -229,13 +237,13 @@ pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(d
     covered.par_iter().with_max_len(1).for_each(|covered| {
         let active = covered.layers.iter().enumerate().filter(|(_, l)| l.folder == covered.folder).map(|(i, l)| Active::new(i, l.from)).collect();
         let layers = covered.layers.iter().map(|l| ReadyLayer::new(l, rules)).collect();
-        let all = Rules { list, rules, by_name: &by_name, covered, layers, states: &states, first_seen, mark };
+        let all = Rules { list, rules, by_name: &by_name, covered, depth: list.way(covered.folder).len(), layers, states: &states, first_seen, mark };
         match covered.out {
-            Some(rule) => all.all(list.files_below(covered.folder), packed(State::LeftOut, rule)),
+            Some(rule) => all.all(list.files_below(covered.folder), left_out(rule, all.depth)),
             None => all.enter(covered.folder, &mut covered.way.clone(), active, Limits::default()),
         }
     });
-    Compared { states: states.into_iter().map(AtomicU32::into_inner).collect() }
+    Compared { states: states.into_iter().map(|s| s.into_inner() & !(FARTHEST << RULE_BITS)).collect() }
 }
 
 /// The number each name of a list has in an index, [`NONE`] where it isn't there.
@@ -493,6 +501,8 @@ struct Rules<'a> {
     rules: &'a [Arc<Rule>],
     by_name: &'a ByName,
     covered: &'a Covered,
+    /// How many folders of the list lie above the covered one.
+    depth: usize,
     layers: Vec<ReadyLayer>,
     states: &'a [AtomicU32],
     first_seen: &'a (dyn Fn(usize) -> i64 + Sync),
@@ -547,7 +557,7 @@ impl Rules<'_> {
         let list = self.list;
         let limits = self.covered.limits.iter().find(|l| l.0 == folder).map_or(limits, |l| l.1);
         if limits.skips_caches && self.is_cache(folder) {
-            return self.all(list.files_below(folder), packed(State::LeftOut, CACHE));
+            return self.all(list.files_below(folder), left_out(CACHE, self.depth));
         }
         if folder != self.covered.folder {
             for Active { layer, from, all } in &mut active {
@@ -571,8 +581,8 @@ impl Rules<'_> {
             path.extend(list.names.get(list.name[file]).chars());
             let is_new = list.changed.get(file).max(list.created.get(file)).max((self.first_seen)(file)) > self.covered.newest;
             let what = match self.out(&active, path, list.name[file], false) {
-                Some(rule) => packed(State::LeftOut, rule),
-                None if limits.largest.is_some_and(|most| list.size.get(file) > most) => packed(State::LeftOut, TOO_LARGE),
+                Some(rule) => left_out(rule, self.depth),
+                None if limits.largest.is_some_and(|most| list.size.get(file) > most) => left_out(TOO_LARGE, self.depth),
                 None => packed(if is_new { State::New } else { State::Missed }, NO_RULE),
             };
             state.fetch_min(what, Ordering::Relaxed);
@@ -582,7 +592,7 @@ impl Rules<'_> {
             path.truncate(here + 1);
             path.extend(list.folder_name(sub).chars());
             match self.out(&active, path, list.folders.name[sub as usize], true) {
-                Some(rule) => self.all(list.files_below(sub), packed(State::LeftOut, rule)),
+                Some(rule) => self.all(list.files_below(sub), left_out(rule, self.depth)),
                 None => open.push((sub, path.len())),
             }
         }
