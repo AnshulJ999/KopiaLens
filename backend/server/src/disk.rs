@@ -188,11 +188,11 @@ fn disk_of(path: &str) -> String {
 
 /// Whether a disk is quick with many readers at once: `ssd`, `hdd`, `network`, or `unknown`.
 fn kind_of(path: &str) -> &'static str {
-    use sysinfo::{DiskKind, Disks};
+    use sysinfo::DiskKind;
     if path.starts_with(r"\\") || path.starts_with("//") {
         return "network";
     }
-    let disks = Disks::new_with_refreshed_list();
+    let disks = crate::host::disks();
     let path = key(path);
     let best = disks.iter().filter(|d| is_within(&path, &key(&d.mount_point().to_string_lossy()))).max_by_key(|d| d.mount_point().as_os_str().len());
     const NETWORK: [&str; 12] = ["nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "sshfs", "9p", "afpfs", "webdav", "fuse.rclone", "virtiofs"];
@@ -845,7 +845,7 @@ fn used(disk: &sysinfo::Disk) -> u64 {
 }
 
 /// This computer's fixed drives or mounted folders: the path, and bytes used and in all.
-fn own_drives(app: &App, disks: &sysinfo::Disks) -> Vec<(String, u64, u64)> {
+fn own_drives(app: &App, disks: &[sysinfo::Disk]) -> Vec<(String, u64, u64)> {
     let is_a_users = |path: &Path| {
         let text = path.to_string_lossy();
         // Not a single file a container has mounted, nothing of the system's, and not KopiaLens's own folder
@@ -860,7 +860,7 @@ fn own_drives(app: &App, disks: &sysinfo::Disks) -> Vec<(String, u64, u64)> {
 
 /// The same for somebody who picks what to back up, whatever the settings show.
 pub fn all_own_drives(app: &App) -> Vec<Value> {
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disks = crate::host::disks();
     own_drives(app, &disks).into_iter().map(|(path, used, total)| json!({"path": path, "used": used, "total": total})).collect()
 }
 
@@ -869,7 +869,7 @@ pub fn drives(app: &App) -> Vec<Drive> {
     if app.is_demo {
         return vec![];
     }
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disks = crate::host::disks();
     let mut out: Vec<Drive> = vec![];
     if setting(app, "disk_show_local") != false {
         out.extend(own_drives(app, &disks).into_iter().map(|(path, used, total)| Drive { path, used, total, place: None }));

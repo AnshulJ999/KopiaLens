@@ -26,7 +26,7 @@ BUILD_ROOT = os.environ.get("KOPIALENS_BUILD_ROOT") or r"J:\Excluded\KopiaLens-B
 WEBDEMO = os.path.join(KL_ROOT, "webdemo")
 
 PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/"
-PACKAGES = ["fastapi", "httpx", "orjson", "duckdb", "pyarrow", "pydantic", "jinja2",
+PACKAGES = ["fastapi", "httpx", "duckdb", "pyarrow", "pydantic", "jinja2",
             "cryptography", "argon2-cffi", "zstandard"]
 # Download sizes of this Pyodide release (core files; PACKAGES with their dependencies).
 RUNTIME_MB, LIBRARIES_MB = 6.2, 31.3

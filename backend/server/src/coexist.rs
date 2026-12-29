@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::repos::Repo;
-use crate::run::whole_programs;
+use crate::run::{programs, whole_programs};
 use crate::{App, stats};
 
 /// How long a look at the running programs is good for.
@@ -243,8 +243,8 @@ impl Watch {
 
 /// Names of all programs first, which is cheap; command lines only of the few that could be a server.
 fn scan(ours: &[u32]) -> Look {
-    use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
-    let mut system = System::new();
+    use sysinfo::{Pid, ProcessesToUpdate, UpdateKind};
+    let Some(mut system) = programs() else { return Look::default() };
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, whole_programs());
     let name = |p: &sysinfo::Process| p.name().to_string_lossy().to_lowercase();
     let is_kopiaui_open = system.processes().values().any(|p| is_kopiaui(&name(p)));

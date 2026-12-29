@@ -122,7 +122,7 @@ const PORTABLE_DATA_FILE: &str = "KopiaLens-data.txt";
 fn installed_in(dir: &Path) -> Option<(Layout, PathBuf)> {
     let root = dir.join("server");
     let exe = root.join(server_exe_name());
-    exe.is_file().then(|| (Layout::Installed { exe }, root))
+    exe.is_file().then_some((Layout::Installed { exe }, root))
 }
 
 fn find_layout(resource_dir: Option<PathBuf>) -> Option<(Layout, PathBuf)> {
@@ -416,7 +416,8 @@ impl Server {
     }
 
     fn processes() -> System {
-        let mut sys = System::new();
+        // Only systems KopiaLens has no desktop app for have no such list
+        let mut sys = System::new().expect("a list of programs");
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,

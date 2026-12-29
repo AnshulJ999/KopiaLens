@@ -13,7 +13,7 @@ use base64::prelude::{BASE64_STANDARD, Engine as _};
 use kopialens_state::{keychain, random};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sysinfo::{Pid, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessesToUpdate};
 
 use crate::repos::Repo;
 use crate::web::Client;
@@ -79,7 +79,8 @@ pub fn clear_left_over() {
     };
     let found = fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten();
     let found: Vec<(PathBuf, Pid)> = found.filter_map(|e| Some((e.path(), owner(e.file_name().to_str()?)?))).collect();
-    let mut system = System::new();
+    // Without knowing who is still there, nothing is taken away
+    let Some(mut system) = crate::run::programs() else { return };
     system.refresh_processes(ProcessesToUpdate::Some(&found.iter().map(|f| f.1).collect::<Vec<_>>()), false);
     for (folder, id) in found {
         let made = fs::metadata(&folder).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());

@@ -14,13 +14,13 @@ use axum::http::StatusCode;
 use kopialens_index::source::Source;
 use kopialens_state::audit::Entry;
 use serde_json::{Value, json};
-use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessesToUpdate, UpdateKind};
 
 use crate::asked::Asked;
 use crate::help::apart;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::run::{self, Running, whole_programs};
+use crate::run::{self, Running, programs, whole_programs};
 use crate::{Answer, App, Shared, folders, host, kopia, restoring, sent};
 
 /// How long a mount may take to appear before the answer goes out without waiting any more.
@@ -60,7 +60,8 @@ fn save(app: &App, kept: &Kept) {
 
 /// Whether a process is still one of ours: numbers are used again, so its command has to fit.
 fn is_mount(id: u32) -> bool {
-    let (id, mut system) = (Pid::from_u32(id), System::new());
+    let id = Pid::from_u32(id);
+    let Some(mut system) = programs() else { return false };
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, whole_programs().with_cmd(UpdateKind::Always));
     system.process(id).is_some_and(|p| {
         let command = p.cmd().iter().map(|a| a.to_string_lossy().to_lowercase()).collect::<Vec<_>>();
@@ -296,11 +297,13 @@ fn end(app: &App, id: u32) -> bool {
         match &running {
             Some(r) => drop(r.stop()),
             None => {
-                let (pid, mut system) = (Pid::from_u32(id), System::new());
-                system.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
-                if let Some(p) = system.process(pid) {
-                    // Windows knows only one way to end a program
-                    p.kill_with(sysinfo::Signal::Term).unwrap_or_else(|| p.kill());
+                let pid = Pid::from_u32(id);
+                if let Some(mut system) = programs() {
+                    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
+                    if let Some(p) = system.process(pid) {
+                        // Windows knows only one way to end a program
+                        p.kill_with(sysinfo::Signal::Term).unwrap_or_else(|| p.kill());
+                    }
                 }
             }
         }

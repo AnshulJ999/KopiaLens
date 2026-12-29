@@ -16,7 +16,7 @@ use kopialens_state::now;
 use kopialens_state::schedule::number;
 use kopialens_state::settings::truth;
 use serde_json::{Map, Value, json};
-use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessesToUpdate, UpdateKind};
 
 use crate::asked::Asked;
 use crate::help::apart;
@@ -24,7 +24,7 @@ use crate::indexing::{LOCKED, log_file, result_file, stop_file};
 use crate::refusal::Refusal;
 use crate::reporting;
 use crate::repos::Repo;
-use crate::run::{self, Running, whole_programs};
+use crate::run::{self, Running, programs, whole_programs};
 use crate::{Answer, App, Shared, index_copies, policies, policy_copies, sent};
 
 /// Seconds between two looks at a run's progress.
@@ -529,7 +529,8 @@ fn record(app: &App, repo: &Repo, summary: &Value, trigger: &str, is_full: bool,
 
 /// A process that is an index run of this program. Never by its number alone: numbers are used again.
 fn is_a_run(id: u32) -> bool {
-    let (mut system, id) = (System::new(), Pid::from_u32(id));
+    let id = Pid::from_u32(id);
+    let Some(mut system) = programs() else { return false };
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, whole_programs().with_cmd(UpdateKind::Always).with_exe(UpdateKind::Always));
     let Some(process) = system.process(id) else { return false };
     let own = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_owned()));
@@ -538,7 +539,8 @@ fn is_a_run(id: u32) -> bool {
 }
 
 fn end(id: u32) {
-    let (mut system, id) = (System::new(), Pid::from_u32(id));
+    let id = Pid::from_u32(id);
+    let Some(mut system) = programs() else { return };
     system.refresh_processes(ProcessesToUpdate::Some(&[id]), false);
     if let Some(p) = system.process(id) {
         p.kill();

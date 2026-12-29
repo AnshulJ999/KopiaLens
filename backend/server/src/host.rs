@@ -100,7 +100,7 @@ fn unescaped(text: &str) -> String {
 
 /// The computer's memory, and what the container may take of it.
 fn memories() -> (u64, Option<u64>) {
-    let mut system = sysinfo::System::new();
+    let Ok(mut system) = sysinfo::System::new() else { return (0, None) };
     system.refresh_memory();
     (system.total_memory(), system.cgroup_limits().map(|c| c.total_memory).filter(|c| *c < system.total_memory()))
 }
@@ -115,6 +115,11 @@ pub fn is_memory_limited() -> bool {
     memories().1.is_some()
 }
 
+/// The disks and mounted folders of this computer.
+pub fn disks() -> Vec<sysinfo::Disk> {
+    sysinfo::Disks::new_with_refreshed_list().map(Into::into).unwrap_or_default()
+}
+
 /// Bytes that are free on the disk a folder lies on.
 pub fn free_space(folder: &Path) -> Option<u64> {
     space(folder).map(|(_, free)| free)
@@ -125,8 +130,7 @@ pub fn space(folder: &Path) -> Option<(u64, u64)> {
     let folder = folder.canonicalize().ok()?;
     let shown = folder.to_string_lossy();
     let shown = Path::new(shown.strip_prefix(r"\\?\").unwrap_or(&shown)).to_owned();
-    let disks = sysinfo::Disks::new_with_refreshed_list();
-    disks.iter().filter(|d| shown.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| (d.total_space(), d.available_space()))
+    disks().iter().filter(|d| shown.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| (d.total_space(), d.available_space()))
 }
 
 fn system() -> &'static str {

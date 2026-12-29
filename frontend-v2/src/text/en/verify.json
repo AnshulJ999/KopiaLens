@@ -14,6 +14,8 @@
     "source": "Source",
     "pick": "Pick a source"
   },
+  "quick": "This quick check can read from kopia's cache on this computer, so it can miss damage in the repository itself. To check the repository, choose a share of the files.",
+  "thorough": "Everything is read from the repository itself, not from kopia's cache. That takes much longer.",
   "files": {
     "label": "Also download and check files",
     "0": "None",

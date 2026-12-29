@@ -94,7 +94,7 @@ fn unpack(package: &[u8], to: &Path) -> Result<(), String> {
 fn moved(text: &str, by: i64) -> String {
     static TIME: LazyLock<Regex> = LazyLock::new(|| crate::diagnostics::pattern(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?=(?:\.\d+)?(?:Z|\+00:00))"));
     let later = |t: &str| Some(t.parse::<DateTime>().ok()?.checked_add(by.seconds()).ok()?.strftime("%Y-%m-%dT%H:%M:%S").to_string());
-    TIME.replace_all(text, |found: &Captures| later(&found[0]).unwrap_or_else(|| found[0].to_owned())).into_owned()
+    TIME.replace_all(text, |found: &Captures<str>| later(&found[0]).unwrap_or_else(|| found[0].to_owned())).into_owned()
 }
 
 /// Adds the sample as a repository of its own and gives its number and name.

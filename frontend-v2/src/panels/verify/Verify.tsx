@@ -60,6 +60,7 @@ function Verify({ repo, onClose }: { repo: string; onClose: () => void }) {
             choices={[{ id: "", label: t("scope.pick") }, ...sources.toSorted((a, b) => folderKey(a).localeCompare(folderKey(b))).map((s) => ({ id: s, label: sourceName(s) }))]} />
         )}
         <div className="flex items-center justify-between gap-3">{t("files.label")}<Choice label={t("files.label")} value={share} onChoose={setShare} choices={SHARES.map((id) => ({ id, label: t(`files.${id}`) }))} /></div>
+        <Note>{t(share === "0" ? "quick" : "thorough")}</Note>
         {isBig && <Callout>{t("long")}</Callout>}
       </div>
     </Panel>

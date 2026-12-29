@@ -112,7 +112,7 @@ fn on_download(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
             *LAST_DOWNLOAD.lock().unwrap() = path.clone();
         }
         let detail = json!({ "ok": success, "name": name, "folder": folder.unwrap_or_else(|| "Downloads".into()) });
-        let _ = webview.eval(&format!(
+        let _ = webview.eval(format!(
             "window.dispatchEvent(new CustomEvent('kl-downloaded', {{ detail: {detail} }}))"));
     }
     true

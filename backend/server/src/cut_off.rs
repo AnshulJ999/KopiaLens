@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use sysinfo::{Pid, ProcessesToUpdate, System, UpdateKind};
 
 use crate::jobs::{self, Job, kopia_logs};
-use crate::run::whole_programs;
+use crate::run::{programs, whole_programs};
 use crate::unfinished::Begun;
 use crate::{App, Shared, starting};
 
@@ -29,7 +29,7 @@ static ME: LazyLock<Value> = LazyLock::new(|| {
 
 /// When a process began, which tells it from a later one with the same number.
 fn started(id: u32) -> Option<u64> {
-    let (mut system, id) = (System::new(), Pid::from_u32(id));
+    let (mut system, id) = (programs()?, Pid::from_u32(id));
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, whole_programs());
     system.process(id).map(sysinfo::Process::start_time)
 }
@@ -129,7 +129,7 @@ fn put_on_record(app: &Shared, entry: &Value) {
 
 /// The kopia a job started: the name of its log, which holds the job's id, stands in its command line.
 fn kopia_of(job: &str) -> Option<(System, Pid)> {
-    let mut system = System::new();
+    let mut system = programs()?;
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, whole_programs());
     let could: Vec<Pid> = system.processes().iter().filter(|(_, p)| p.name().to_string_lossy().to_lowercase().contains("kopia")).map(|(id, _)| *id).collect();
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&could), false, whole_programs().with_cmd(UpdateKind::Always));

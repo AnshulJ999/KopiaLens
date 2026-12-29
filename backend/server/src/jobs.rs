@@ -1601,8 +1601,13 @@ fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lin
 /// Runs one command and hands each of its lines to the job. The last complaint becomes the error's text.
 fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: &mut Option<Lines>, handle: &tokio::runtime::Handle) -> (i32, String) {
     let mut complaint = String::new();
-    let uncached = (job.kind.name == "snapshot_verify" && !job.repo.demo).then(|| Uncached::of(&job.repo));
-    let uncached = match uncached {
+    let is_verify = job.kind.name == "snapshot_verify" && !job.repo.demo;
+    // Reading every folder's data from the storage takes many times as long, which a check without files isn't worth
+    let reads_files = args.iter().filter_map(|a| a.strip_prefix("--verify-files-percent=")?.parse::<f64>().ok()).any(|percent| percent > 0.0);
+    if is_verify && !reads_files {
+        job.say(log, "Quick check: kopia can read from its cache on this computer, so damage in the repository itself can go unnoticed.");
+    }
+    let uncached = match (is_verify && reads_files).then(|| Uncached::of(&job.repo)) {
         Some(Ok(uncached)) => {
             job.say(log, "Reading everything from the repository itself, not from kopia's cache.");
             Some(uncached)

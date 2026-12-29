@@ -124,7 +124,7 @@ fn in_kopias_words(n: u64) -> String {
 /// `content stats --raw` as kopia would have written it without: asking twice takes twice as long.
 fn readable(exact: &str) -> String {
     static SIZE: LazyLock<Regex> = LazyLock::new(|| crate::diagnostics::pattern(r"(Total Bytes: |Total Packed: |size: |packed: |Average: |between |and |\(total )(\d+)"));
-    let shown = |found: &Captures| format!("{}{}", &found[1], found[2].parse().map_or_else(|_| found[2].to_owned(), in_kopias_words));
+    let shown = |found: &Captures<str>| format!("{}{}", &found[1], found[2].parse().map_or_else(|_| found[2].to_owned(), in_kopias_words));
     SIZE.replace_all(exact, shown).into_owned()
 }
 

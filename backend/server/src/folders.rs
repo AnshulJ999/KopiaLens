@@ -39,7 +39,7 @@ pub fn show(target: &str) -> bool {
 fn roots(app: &App) -> Vec<Value> {
     let one = |path: &str| json!({"name": if cfg!(windows) { path.trim_end_matches('\\') } else { path }, "path": path});
     let mut paths: Vec<String> = if cfg!(windows) {
-        sysinfo::Disks::new_with_refreshed_list().iter().map(|d| d.mount_point().display().to_string()).filter(|p| p.contains(':')).collect()
+        crate::host::disks().iter().map(|d| d.mount_point().display().to_string()).filter(|p| p.contains(':')).collect()
     } else {
         ["/".to_owned()].into_iter().chain(disk::drives(app).into_iter().map(|d| d.path).filter(|p| p != "/")).collect()
     };

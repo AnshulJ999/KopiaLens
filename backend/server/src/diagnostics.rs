@@ -97,7 +97,7 @@ impl Mask {
     fn text(&self, text: &str) -> String {
         let mut out = text.to_owned();
         for (kind, pattern) in PRIVATE.iter().chain(&self.words) {
-            out = match pattern.try_replacen(&out, 0, |found: &Captures| self.mark(kind, found.get(0).map_or("", |m| m.as_str()))) {
+            out = match pattern.try_replacen(&out, 0, |found: &Captures<str>| self.mark(kind, found.get(0).map_or("", |m| m.as_str()))) {
                 Ok(done) => done.into_owned(),
                 Err(e) => return format!("(left out: {e})"),
             };
@@ -314,10 +314,10 @@ fn problems(app: &App, days: i64) -> String {
             kind.said = said.to_owned();
         }
     };
-    let part = |found: &Captures, i: usize| found.get(i).map_or(String::new(), |m| m.as_str().to_owned());
+    let part = |found: &Captures<str>, i: usize| found.get(i).map_or(String::new(), |m| m.as_str().to_owned());
     for file in app_logs(app) {
         for line in app.own.vault.all_lines(&file) {
-            if let Ok(Some(found)) = LINE.captures(&line) {
+            if let Ok(Some(found)) = LINE.captures(line.as_str()) {
                 add(part(&found, 1), &part(&found, 2), &part(&found, 3), &part(&found, 4));
             }
         }
@@ -327,10 +327,10 @@ fn problems(app: &App, days: i64) -> String {
         for file in older.chain([file.clone()]).filter(|f| f.is_file()) {
             let mut day = String::new();
             for line in app.own.vault.all_lines(&file) {
-                if let Ok(Some(found)) = RUN.captures(&line) {
+                if let Ok(Some(found)) = RUN.captures(line.as_str()) {
                     day = part(&found, 1);
                 } else if !day.is_empty()
-                    && let Ok(Some(found)) = IN_RUN.captures(&line)
+                    && let Ok(Some(found)) = IN_RUN.captures(line.as_str())
                 {
                     add(format!("{day} {}", part(&found, 1)), &part(&found, 2), &format!("index {name}"), &part(&found, 3));
                 }

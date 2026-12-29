@@ -15,6 +15,11 @@ pub fn whole_programs() -> sysinfo::ProcessRefreshKind {
     sysinfo::ProcessRefreshKind::nothing().without_tasks()
 }
 
+/// For looking at programs; it knows none until it is told which. `None` where the system doesn't say what runs.
+pub fn programs() -> Option<sysinfo::System> {
+    sysinfo::System::new().inspect_err(|e| tracing::warn!("this system doesn't say which programs run: {e}")).ok()
+}
+
 /// Where every kopia this server starts writes its own log files.
 static KOPIA_LOGS: OnceLock<PathBuf> = OnceLock::new();
 
@@ -101,12 +106,14 @@ impl Running {
     /// Asks it to stop where the system has a way to ask, and ends it if it goes on regardless. Whether it was
     /// asked: `false` means it was ended at once.
     pub fn stop(&self) -> bool {
-        use sysinfo::{Pid, ProcessesToUpdate, Signal, System};
+        use sysinfo::{Pid, ProcessesToUpdate, Signal};
         let id = Pid::from_u32(self.id());
-        let mut system = System::new();
-        system.refresh_processes(ProcessesToUpdate::Some(&[id]), false);
-        // Windows has no such signal, so there it is `None`
-        if system.process(id).and_then(|p| p.kill_with(Signal::Term)) != Some(true) {
+        let was_asked = programs().and_then(|mut system| {
+            system.refresh_processes(ProcessesToUpdate::Some(&[id]), false);
+            // Windows has no such signal, so there it is `None`
+            system.process(id)?.kill_with(Signal::Term)
+        });
+        if was_asked != Some(true) {
             self.kill();
             return false;
         }

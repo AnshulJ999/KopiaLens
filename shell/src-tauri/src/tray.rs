@@ -109,8 +109,8 @@ fn own_autostart_entry(_app: &AppHandle) -> bool {
 }
 
 /// macOS tints a template icon to match its menu bar; only the one-colour choice suits that.
-fn as_template(choice: &str) -> bool {
-    cfg!(target_os = "macos") && choice == "mono"
+fn is_template(choice: &str) -> bool {
+    choice == "mono"
 }
 
 /// The tray icon shown now (choice + light/dark), so a change is applied once.
@@ -459,10 +459,10 @@ pub fn create(app: &AppHandle, shell: &Arc<Shell>) -> tauri::Result<()> {
     let choice = pref(state.as_ref(), "tray_icon", "k3g");
     let light = light_taskbar(app);
     *ICON_SHOWN.lock().unwrap() = format!("{choice}|{light}");
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon(&choice, light))
-        .icon_as_template(as_template(&choice))
-        .tooltip(tooltip(app, h, state.as_ref()))
+    let tray = TrayIconBuilder::with_id(TRAY_ID);
+    let image = icon(&choice, light);
+    let tray = if is_template(&choice) { tray.icon_templated(image) } else { tray.icon(image) };
+    tray.tooltip(tooltip(app, h, state.as_ref()))
         .menu(&menu)
         .show_menu_on_left_click(click == "menu")
         .on_menu_event(|app, event| crate::on_menu(app, event.id().as_ref()))
@@ -508,8 +508,8 @@ pub fn refresh(app: &AppHandle, shell: &Arc<Shell>, h: Health) {
         let key = format!("{choice}|{light}");
         let mut shown = ICON_SHOWN.lock().unwrap();
         if *shown != key {
-            let _ = tray.set_icon(Some(icon(&choice, light)));
-            let _ = tray.set_icon_as_template(as_template(&choice));
+            let image = Some(icon(&choice, light));
+            let _ = if is_template(&choice) { tray.set_icon_templated(image) } else { tray.set_icon(image) };
             *shown = key;
         }
     }
