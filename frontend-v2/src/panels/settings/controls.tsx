@@ -1,6 +1,7 @@
 import { Switch } from "@base-ui/react/switch";
 import { type ComponentProps, useState } from "react";
 import { useTranslation } from "react-i18next";
+import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -91,7 +92,8 @@ export function DayTime({ value, label, onSave, disabled = false, named = false 
       <Segments tall="form" label={label} value={isOwn ? "own" : usual} onChoose={(id) => { setOwn(id === "own"); if (id !== "own") onSave(id); }}
         choices={[...TIMES.map((id) => {
           const name = t(`times.${id === "02:00" ? "night" : id === "08:00" ? "morning" : "evening"}`);
-          return { id, label: named ? `${name}, ${id}` : id, tip: named ? undefined : name, off: disabled };
+          const time = format.timeOfDay(id);
+          return { id, label: named ? `${name}, ${time}` : time, tip: named ? undefined : name, off: disabled };
         }), { id: "own" as const, label: t("custom"), off: disabled }]} />
       {isOwn && <SavedInput type="time" value={value} disabled={disabled} aria-label={t("customTime")} onSave={onSave} className="w-28" />}
     </span>

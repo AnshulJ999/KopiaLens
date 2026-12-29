@@ -25,6 +25,15 @@ pub struct Sums {
     is_busy: AtomicBool,
 }
 
+/// Whoever holds it makes the figures. It is given back also when that work ends in a fault.
+struct Making<'a>(&'a AtomicBool);
+
+impl Drop for Making<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 /// What the figures of a drive are made from. `None`: it has no list.
 fn made_from(app: &App, id: &str, indexes: &Value) -> Option<Value> {
     drives::manifest(app, id).map(|m| json!([m.generation, indexes]))
@@ -58,19 +67,23 @@ fn renew(app: Shared, some: Vec<(String, Value)>) {
     if app.drives.sums.is_busy.swap(true, Ordering::AcqRel) {
         return;
     }
-    std::thread::spawn(move || {
+    // Backblaze's list is let go of by a task, which needs the server's runtime
+    tokio::task::spawn_blocking(move || {
+        let _making = Making(&app.drives.sums.is_busy);
         for (id, from) in some {
-            match work_out(&app, &id) {
-                Ok(sums) => {
-                    let mut all = kept(&app);
-                    all[&id] = json!({"from": from, "tried": app.now(), "sums": sums});
-                    app.saved.put(NAME, &all);
+            let made = work_out(&app, &id);
+            let mut all = kept(&app);
+            all[&id] = match made {
+                Ok(sums) => json!({"from": from, "tried": app.now(), "sums": sums}),
+                Err(e) => {
+                    tracing::warn!("the figures of drive {id} weren't made: {}", e.sentence());
+                    // The older ones stay, and the next try is no sooner than for any other drive
+                    json!({"from": all[&id]["from"], "tried": app.now(), "sums": all[&id]["sums"]})
                 }
-                Err(e) => tracing::debug!("the figures of drive {id} weren't made: {}", e.sentence()),
-            }
+            };
+            app.saved.put(NAME, &all);
             std::thread::sleep(BREATH);
         }
-        app.drives.sums.is_busy.store(false, Ordering::Release);
     });
 }
 
