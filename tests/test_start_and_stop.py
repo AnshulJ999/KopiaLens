@@ -1,0 +1,81 @@
+"""The program and its data folder: which one it takes, which one it refuses, and what somebody can still do from outside."""
+from __future__ import annotations
+
+import json
+import subprocess
+
+import pytest
+
+from support import build
+from support.kopia import NO_WINDOW
+from support.server import free_port, until
+
+PASSWORD = "a password for the tests"
+
+
+def files(folder) -> dict[str, bytes]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+def test_a_new_install(box):
+    install = box.kopialens(pro=False)
+    (install.data / "settings.json").unlink()
+    with install as k:
+        assert k.get("/api/repos")["repos"] == []
+        assert "version" in json.loads((k.data / "data_version.json").read_text(encoding="utf-8"))
+        assert k.get("/api/licence")["state"] != "active"
+
+
+def test_the_port_comes_from_the_settings(box):
+    install = box.kopialens(box.repository())
+    install.port = free_port()
+    install.env["KOPIALENS_PORT"] = "not a number"
+    install.set({"port": install.port})
+    with install as k:
+        assert k.get("/api/repos")["repos"]
+
+
+def test_a_second_copy_ends_and_leaves_the_first_alone(box):
+    first = box.kopialens(box.usual())
+    with first as k:
+        k.index()
+        second = subprocess.run([str(k.programs / build.SERVER)], cwd=k.root, env=k.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=NO_WINDOW, timeout=60)
+        assert "this one ends" in second.stdout + second.stderr
+        assert k.get("/api/search", repo="1", q="film")["total"] == 1
+
+
+@pytest.mark.parametrize("name, content", [("data_version.json", {"version": 4}), ("settings.json", {"kopialens": {"auth_password_hash": "x"}})])
+def test_data_from_before_1_0_is_refused_untouched(box, name, content):
+    install = box.kopialens(pro=False)
+    (install.data / "settings.json").unlink()
+    (install.data / name).write_text(json.dumps(content), encoding="utf-8")
+    before = files(install.data)
+    done = subprocess.run([str(install.programs / build.SERVER)], cwd=install.root, env=install.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=60)
+    assert done.returncode == 1 and "before 1.0" in done.stdout + done.stderr
+    assert files(install.data) == before
+
+
+def test_newer_data_opens_and_keeps_its_mark(box):
+    install = box.kopialens(box.repository())
+    (install.data / "data_version.json").write_text('{"version": 9999}', encoding="utf-8")
+    with install as k:
+        assert k.get("/api/repos")["repos"]
+    assert json.loads((install.data / "data_version.json").read_text(encoding="utf-8"))["version"] == 9999
+
+
+def test_a_forgotten_password(box):
+    """On the computer itself, while KopiaLens runs."""
+    install = box.kopialens(box.repository())
+
+    def reset(typed: str) -> int:
+        return subprocess.run([str(install.programs / build.SERVER), "--reset-password"], input=typed, env=install.env, capture_output=True, text=True, creationflags=NO_WINDOW, timeout=60).returncode
+
+    with install as k:
+        k.post("/api/account/create", {"username": "ada", "password": PASSWORD})
+        assert reset("short\nlong enough 1\nlong enough 2\n") == 1
+        assert k.ask("/api/account")[0] == 200
+        assert reset("another password\nanother password\n") == 0
+        assert k.ask("/api/account")[0] == 401, "every browser is signed out"
+        assert k.ask("/api/auth/login", form={"username": "ada", "password": PASSWORD}) and k.ask("/api/account")[0] == 401
+        until(lambda: k.ask("/api/auth/login", form={"username": "ada", "password": "another password"}) and k.ask("/api/account")[0] == 200, every=1)
+        assert k.ask("/api/account")[0] == 200

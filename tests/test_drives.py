@@ -1,0 +1,190 @@
+"""The lists of drives, and what Excluded says about every file, with kopia's word on what it holds and what it would take."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from datetime import datetime
+
+from support.server import until
+
+CACHE = b"Signature: 8a477f597d28d172789f06886806bc55\n# a cache\n"
+BEST = ("backed", "changed", "new", "left_out", "missed", "nowhere", "repository")
+FOLD = str.lower if os.name == "nt" else str
+
+
+def listed(k) -> list[dict]:
+    """Waits until nothing is read any more."""
+    return until(lambda: k.get("/api/drives"), lambda d: not d["work"], 60)["drives"]
+
+
+def set_up(k, **more) -> list[dict]:
+    k.post("/api/drives/setup", {"drives": [{"id": d["id"], "on": True, **more} for d in k.get("/api/drives")["drives"]]})
+    return listed(k)
+
+
+def scan(k) -> list[dict]:
+    k.post("/api/drives/scan", {})
+    return listed(k)
+
+
+def holds(repo, folder) -> tuple[dict[str, int], float]:
+    """The files of the newest snapshot with their sizes, and when it began."""
+    newest = repo.snapshots(folder)[-1]
+    rows = (line.split(maxsplit=6) for line in repo.kopia("ls", "-r", "-l", newest["rootEntry"]["obj"]).splitlines())
+    return {FOLD(r[6]): int(r[1]) for r in rows if len(r) == 7 and r[0].startswith("-")}, datetime.fromisoformat(newest["startTime"][:19] + "+00:00").timestamp()
+
+
+def rows(k, top) -> dict[str, dict]:
+    """Every file as Excluded shows it. The sums of each folder have to be those of its files."""
+    out = {}
+
+    def down(folder, way):
+        said, sums = k.get("/api/excluded/list", path=str(folder)), {}
+        for item in said["items"]:
+            path = way + item["name"]
+            if item["is_dir"]:
+                below = down(folder / item["name"], path + "/")
+                assert item["states"] == below, path
+            else:
+                out[path], below = item, {item["state"]: [1, item["disk_bytes"]]}
+            for state, (n, size) in below.items():
+                had = sums.get(state, [0, 0])
+                sums[state] = [had[0] + n, had[1] + size]
+        assert said["states"] == sums, way or "the top"
+        return sums
+
+    down(top, "")
+    return out
+
+
+def test_every_file_has_the_state_kopia_gives_it(box):
+    """Two repositories back up the same folder by other rules. After that, files change, come, and go."""
+    one, two, judges = box.repository("one"), box.repository("two"), [box.repository("judge of one"), box.repository("judge of two")]
+    for r in (two, *judges):
+        r.files = one.files
+    old = time.time() - 90 * 86400
+    for name in ("same.txt", "bigger.txt", "touched.txt", "gone.txt", "\u4f60\u597d \u201cquoted\u201d \u2013 \u00fc.txt", "one.bak", "both.never"):
+        one.write(f"docs/{name}", name * 40)
+    for name in ("in.txt", "a.skip", "keep.skip", "deep/b.skip"):
+        one.write(f"docs/ignore/{name}", b"x" * 700)
+    one.write("docs/ignore/.kopiaignore", b"*.skip\n!keep.skip\n")
+    for folder in ("a cache", "a kept cache"):
+        one.write(f"docs/{folder}/CACHEDIR.TAG", CACHE)
+        one.write(f"docs/{folder}/data/x.bin", b"c" * 900)
+    for name in ("big.dat", "below/big.dat"):
+        one.write(f"docs/small only/{name}", b"b" * 5000)
+    one.write("docs/sub/node_modules/m.js", b"m" * 300)
+    one.write("nobody/n.txt", b"n" * 1234)
+    one.kopia("policy", "set", "--global", "--add-ignore", "*.bak", "--add-ignore", "*.never", "--add-ignore", "node_modules/")
+    two.kopia("policy", "set", "--global", "--add-ignore", "*.never", "--add-ignore", "node_modules/")
+    for r in (one, two):
+        r.kopia("policy", "set", r.path("docs/small only"), "--max-file-size", "1000")
+        r.kopia("policy", "set", r.path("docs/a kept cache"), "--ignore-cache-dirs", "false")
+        r.back_up("docs")
+    time.sleep(2.2)             # kopia knows when a snapshot began, to the second
+    with box.kopialens(one, two, disk_paths=[{"path": str(one.files)}]) as k:
+        k.index("1")
+        k.index("2")
+        one.write("docs/bigger.txt", b"more" * 400)
+        one.write("docs/touched.txt", (one.files / "docs" / "touched.txt").read_bytes()[::-1])
+        (one.files / "docs" / "gone.txt").unlink()
+        for name in ("fresh.txt", "fresh.never", "a cache/data/fresh.bin", "small only/fresh.dat"):
+            one.write(f"docs/{name}", b"f" * 4000)
+        os.utime(one.write("docs/came/with old dates.txt", b"o" * 60), (old, old))
+        wanted = {}
+        for r, judge in zip((one, two), judges):
+            r.kopia("policy", "export", "--to-file", judge.root / "policies.json")
+            judge.kopia("policy", "import", "--from-file", judge.root / "policies.json")
+            judge.back_up("docs")
+        words = [(*holds(r, "docs"), holds(judge, "docs")[0]) for r, judge in zip((one, two), judges)]
+        for file in (p for p in one.files.rglob("*") if p.is_file()):
+            path, about, says = file.relative_to(one.files).as_posix(), file.stat(), ["nowhere"]
+            for has, at, would in words:
+                if path.startswith("docs/"):
+                    name = FOLD(path[5:])
+                    born = max(about.st_mtime, getattr(about, "st_birthtime", about.st_ctime))
+                    says.append("backed" if has.get(name) == about.st_size and int(about.st_mtime) <= int(at) else "changed" if name in has else "left_out" if name not in would else "new" if int(born) > int(at) else "missed")
+            wanted[path] = min(says, key=BEST.index)
+        assert {"backed", "changed", "new", "left_out", "nowhere"} <= set(wanted.values())
+        set_up(k)
+        said = rows(k, one.files)
+        assert {path: row["state"] for path, row in said.items()} == wanted
+        why = {path: row["rule"] or row["limit"] for path, row in said.items() if row["state"] == "left_out"}
+        assert why == {"docs/both.never": "*.never", "docs/fresh.never": "*.never", "docs/sub/node_modules/m.js": "node_modules/", "docs/ignore/a.skip": "*.skip", "docs/ignore/deep/b.skip": "*.skip",
+                       **{p: "cache" for p in wanted if p.startswith("docs/a cache/") and wanted[p] == "left_out"}, **{p: "too_large" for p in wanted if p.startswith("docs/small only/") and wanted[p] == "left_out"}}
+        lost = k.get("/api/drives/only-backed-up", path=one.path("docs"))["repos"]
+        assert [(r["repo"], [i["name"] for i in r["items"]]) for r in lost] == [("1", ["gone.txt"]), ("2", ["gone.txt"])]
+
+
+def test_a_repository_on_the_drive_is_one_line(box):
+    repo = box.usual()
+    with box.kopialens(repo, disk_paths=[{"path": str(repo.root)}]) as k:
+        k.index()
+        set_up(k)
+        line = next(i for i in k.get("/api/excluded/list", path=str(repo.root))["items"] if i["name"] == "storage")
+        assert line["status"] == "repository" and line["excluded_bytes"] == 0
+        opened = k.get("/api/excluded/list", path=str(repo.storage))
+        assert opened["is_repository"] and not any(i["is_dir"] for i in opened["items"])
+
+
+def test_a_drive_as_it_was(box):
+    """An earlier list still shows what has changed or gone since."""
+    repo = box.usual()
+    install = box.kopialens(repo, disk_paths=[{"path": str(repo.files)}])
+
+    def two_hours_pass() -> None:
+        """Of several lists within an hour only the newest stays."""
+        for path in (install.data / "drives").glob("*/manifest.json"):
+            said = json.loads(path.read_text(encoding="utf-8"))
+            for s in said["snapshots"]:
+                s["at"] -= 7200
+            path.write_text(json.dumps(said), encoding="utf-8")
+
+    def then(k, drive, snapshot) -> dict[str, int]:
+        found = {}
+
+        def down(way):
+            for item in k.get("/api/drives/browse", drive=drive, path=way.rstrip("/"), snapshot=snapshot)["items"]:
+                if item["is_dir"]:
+                    down(way + item["name"] + "/")
+                else:
+                    found[way + item["name"]] = item["bytes"]
+        down("")
+        return found
+
+    def on_disk() -> dict[str, int]:
+        return {p.relative_to(repo.files).as_posix(): p.stat().st_size for p in repo.files.rglob("*") if p.is_file()}
+
+    with install as k:
+        drive = set_up(k)[0]["id"]
+        first = on_disk()
+    two_hours_pass()
+    repo.write("docs/a.txt", b"shorter")
+    (repo.files / "docs" / "sub" / "deep.dat").unlink()
+    os.rename(repo.files / "media", repo.files / "films")
+    with install as k:
+        scan(k)
+        second = on_disk()
+        snapshots = sorted(s["number"] for s in k.get("/api/drives/snapshots", drive=drive)["snapshots"])
+        assert len(snapshots) == 2
+        assert [then(k, drive, n) for n in snapshots] == [first, second]
+
+
+def test_a_damaged_list_is_made_again(box):
+    repo, second = box.usual(), box.root / "second drive"
+    second.mkdir()
+    (second / "one.txt").write_text("1")
+    install = box.kopialens(repo, disk_paths=[{"path": str(repo.files)}, {"path": str(second)}])
+    with install as k:
+        k.index()
+        drive = next(d["id"] for d in set_up(k) if d["path"] == str(repo.files))
+        before = rows(k, repo.files)
+    table = max((install.data / "drives" / drive / "trees").rglob("files.parquet"), key=lambda p: p.stat().st_size)
+    table.write_bytes(table.read_bytes()[:table.stat().st_size // 2])
+    with install as k:
+        states = {d["path"]: d["state"] for d in k.get("/api/excluded/drives")["drives"]}
+        assert states[str(second)] == "counted", "the other drive isn't touched by it"
+        until(lambda: k.ask("/api/excluded/list", path=str(repo.files))[0] == 200 and not k.get("/api/drives")["work"], seconds=60, every=0.2)
+        assert rows(k, repo.files) == before
+        assert until(lambda: [a for a in k.alerts() if "was damaged" in a["title"]]), "people are told"

@@ -610,7 +610,8 @@ def step_tests() -> None:
     if os.environ.get("KOPIALENS_RELEASE_SKIP_TESTS"):
         log("  SKIPPED (KOPIALENS_RELEASE_SKIP_TESTS)")
         return
-    run([sys.executable, "-m", "pytest", os.path.relpath(KL_ROOT, REPO_ROOT).replace("\\", "/"), "-q",
+    suite = os.path.join(KL_ROOT, "tests" if RUST_SERVER else os.path.join("app", "tests"))
+    run([sys.executable, "-m", "pytest", os.path.relpath(suite, REPO_ROOT).replace("\\", "/"), "-q",
          "-p", "no:cacheprovider"], REPO_ROOT, "tests.log")
 
 

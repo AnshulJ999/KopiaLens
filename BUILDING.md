@@ -32,7 +32,9 @@ npm run check                       (in frontend-v2: types and rules)
 
 GitHub compiles the server on Linux and macOS and starts it on an empty data folder after every push to `main` or `beta` and for pull requests.
 
-The Python server of KopiaLens 1.x keeps its own tests while it is here: `pip install -r requirements.txt -r requirements-dev.txt`, then `python -m pytest`.
+The tests of the server start the finished program on throwaway repositories, with kopia as the judge: `pip install -r tests/requirements.txt`, then `python -m pytest tests`. [tests/README.md](tests/README.md) says what is in them and how to write one.
+
+The Python server of KopiaLens 1.x keeps its own tests while it is here: `pip install -r requirements.txt -r requirements-dev.txt`, then `python -m pytest app/tests`.
 
 ## Commit checks
 
