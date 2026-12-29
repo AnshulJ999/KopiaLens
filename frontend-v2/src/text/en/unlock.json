@@ -4,7 +4,7 @@
   "signedInAs": "Signed in as {{name}}.",
   "intro": "The index is locked. Enter the encryption password.",
   "introShared": "The index is locked. Enter your KopiaLens password.",
-  "introKey": "Enter the recovery key you saved when encryption was set up.",
+  "introKey": "Enter the recovery key you saved.",
   "password": "Password",
   "encryptionPassword": "Encryption password",
   "recoveryKey": "Recovery key",

@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use kopialens_state::accounts::{Account, Accounts, SESSION_CHOICES, SHORTEST_PASSWORD, hash_password, name_problem, password_fits};
 use kopialens_state::audit::Entry;
 use kopialens_state::reach::own_path;
+use kopialens_state::recovery::{RecoveryKey, Typed};
 use kopialens_state::vault::KeyError;
 use serde_json::{Value, json};
 
@@ -107,7 +108,27 @@ pub async fn recover_page(app: Shared, asked: Asked) -> Answer {
     Ok(pages::recover(&app, &asked.caller().base, "").into_response())
 }
 
-/// Sets a new password, for signing in and for encryption, with the recovery key.
+/// Whether a recovery key may set a new password for the account. It opens the encryption on the way, and gives it the same
+/// password where one password does both.
+fn reset_with(app: &App, account: &Account, given: &str, new: &str) -> bool {
+    let vault = &app.own.vault;
+    let shares = account.unlocks_encryption && vault.is_set_up();
+    match RecoveryKey::read(given) {
+        Typed::Old(old) => shares && vault.reset_password(&old, new).is_ok(),
+        Typed::Key(key) if crate::recovery::is_main(app, &key) => match crate::recovery::data_key(&app.own.recovery.read(), &key) {
+            Some(data) if shares => vault.reset_with(&data, new).is_ok(),
+            Some(data) => {
+                vault.give(data);
+                true
+            }
+            // Encryption that the key doesn't open would be shut out by a new password
+            None => !shares,
+        },
+        _ => false,
+    }
+}
+
+/// Sets a new password with the recovery key.
 pub async fn recover(app: Shared, asked: Asked) -> Answer {
     app.keystore_is_ours()?;
     let (caller, value) = (asked.caller(), form(&asked));
@@ -124,8 +145,8 @@ pub async fn recover(app: Shared, asked: Asked) -> Answer {
     if new != value("confirm") {
         return again(StatusCode::BAD_REQUEST, "The new passwords don't match.");
     }
-    let (own, given) = (app.clone(), new.clone());
-    if apart(move || own.own.vault.reset_password(&key, &given)).await?.is_err() {
+    let (own, given, whose) = (app.clone(), new.clone(), account.clone());
+    if !apart(move || reset_with(&own, &whose, &key, &given)).await? {
         app.own.accounts.failed(&caller.address);
         tracing::warn!("a failed attempt to recover the password from {}", caller.address);
         return again(StatusCode::UNAUTHORIZED, "That recovery key didn't work. Check it and try again.");
@@ -142,6 +163,7 @@ pub async fn recover(app: Shared, asked: Asked) -> Answer {
     })
     .await??;
     note(&app, &account.username, "password-reset", json!({}));
+    crate::recovery::tell_of_reset(&app, &caller.address);
     Ok(signed_in(&app, Redirect::to(&format!("{}/", caller.base)).into_response(), &account, true, &caller))
 }
 

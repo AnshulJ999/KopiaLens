@@ -91,7 +91,7 @@ export function Start() {
             <h2 className="flex items-center gap-2 font-medium"><Hint tip={t("setup:backups.tip")}>{t("setup:backups.title")}</Hint><HelpButton label={t("setup:docs", { about: t("setup:backups.docs") })} onClick={() => showDocs("backups", "who-runs-backups")} /></h2>
             {kopia.map((r) => (
               <div key={r.id} className="flex items-center gap-2 text-xs">
-                <span className="min-w-0 truncate" translate="no">{r.name}</span><span className="shrink-0 text-muted">{engineOf(r) === t("setup:backups.checking") ? engineOf(r) : t("setup:backups.by", { app: engineOf(r) })}</span>
+                <span className="min-w-0 truncate" translate="no">{r.name}</span><span className="shrink-0 text-muted">{engineOf(r) === t("setup:backups.checking") || engineOf(r) === t("setup:backups.unknown") ? engineOf(r) : t("setup:backups.by", { app: engineOf(r) })}</span>
                 <Button look="quiet" className="ml-auto h-5.5" onClick={() => showWhoRuns(r.id, true)}>{t("setup:changeMore")}</Button>
               </div>
             ))}
@@ -112,7 +112,7 @@ export function Start() {
 /** Everything that was chosen, before anything starts. `first`: the first backup, for someone new. */
 export function Summary({ first }: { first?: { rows: readonly (readonly [name: string, value: string])[]; isReady: boolean; start: () => Promise<void>; warnings: ReactNode } }) {
   const { t } = useTranslation(["setup", "account", "common"]);
-  const { about, added, protection, recoveryKey, form, remembered, auto, time, usedKopia } = useSetup();
+  const { about, added, protection, hasEncrypted, form, remembered, auto, time, usedKopia } = useSetup();
   const kopia = kopiaOnes(added);
   const engineOf = useEngines(kopia);
   const estimate = useEstimate();
@@ -152,7 +152,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
   const was = about.encryption_level;
   const kept = !form.remember ? "" : t(remembered === "waiting" ? "setup:summary.waiting" : remembered === "unavailable" ? "setup:summary.refused" : "setup:summary.itself");
   const unchanged = t(about.rerun ? "setup:unchanged" : "setup:off");
-  const encryption = recoveryKey ? [t(`account:levels.${form.level}.name`), kept].filter(Boolean).join(", ") : was !== "off" ? t(`account:levels.${was}.name`) : protection === "account" && form.level === "off" ? t("setup:off") : unchanged;
+  const encryption = hasEncrypted ? [t(`account:levels.${form.level}.name`), kept].filter(Boolean).join(", ") : was !== "off" ? t(`account:levels.${was}.name`) : protection === "account" && form.level === "off" ? t("setup:off") : unchanged;
   // An account that exists changes in Settings, where the password is asked for.
   const protect = protection === "account" ? null : "protect" as const;
   const rows: [name: string, value: string, step: Step | "above" | null][] = [

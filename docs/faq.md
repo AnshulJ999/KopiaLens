@@ -108,7 +108,9 @@ See [Forgot your password](sign-in.md#forgot-your-password).
 
 ### I forgot my repository password.
 
-Nobody can recover it, not kopia and not KopiaLens. Without it, the backups can't be read. A computer whose connection already has the password saved keeps working, so don't remove that connection. Store the password somewhere safe, such as a password manager.
+If you have a [recovery key](recovery-key.md) that covers the repository, select **Use recovery key** where the password is asked for.
+
+Without one, nobody can recover it, not kopia and not KopiaLens, and the backups can't be read. A computer whose connection already has the password saved keeps working, so don't remove that connection. On that computer, you can still create a recovery key in **Settings → Recovery key**, if you know your KopiaLens password.
 
 ### I lost the encryption password and the recovery key.
 

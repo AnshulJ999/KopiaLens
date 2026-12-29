@@ -957,11 +957,24 @@ fn copy_of(app: &App, there: &[Found]) -> Value {
     let is_other = |f: &&Found| f.place.is_none() && f.kind != "network" && f.total.saturating_sub(f.used) >= ROOM && disk(&f.path).is_some_and(|d| Some(&d) != ours.as_ref());
     let best = there.iter().filter(is_other).max_by_key(|f| f.total - f.used).filter(|_| ours.is_some());
     let suggested = best.map(|f| Path::new(&f.path).join("KopiaLens copy"));
+    json!({"dir": dir, "suggested": suggested, "same_disk": is_on_own_disk(app, &dir), "locked": app.own.vault.covers_index()})
+}
+
+/// Whether a folder lies on the disk KopiaLens keeps its data on, which would take both with it.
+fn is_on_own_disk(app: &App, dir: &str) -> bool {
     // The folder may not exist yet, but what it lies in does. One in the network is never on this disk, and looking for it can
     // take a minute
-    let is_near = !dir.is_empty() && !dir.starts_with(r"\\") && disk::kind(app, &dir) != "network";
-    let of_dir = Path::new(&dir).ancestors().filter(|a| is_near && a.is_dir()).find_map(volume::disk_of);
-    json!({"dir": dir, "suggested": suggested, "same_disk": !dir.is_empty() && of_dir.is_some() && of_dir == ours, "locked": app.own.vault.covers_index()})
+    if dir.is_empty() || dir.starts_with(r"\\") || disk::kind(app, dir) == "network" {
+        return false;
+    }
+    let of_dir = Path::new(dir).ancestors().filter(|a| a.is_dir()).find_map(volume::disk_of);
+    of_dir.is_some() && of_dir == volume::disk_of(&app.own.data)
+}
+
+/// Whether the copy of KopiaLens's data outlives this disk.
+pub fn is_copy_elsewhere(app: &App) -> bool {
+    let dir = app.own.settings.text("index_backup_dir");
+    !dir.is_empty() && !is_on_own_disk(app, &dir)
 }
 
 /// All that is known of the drives: those that are there, those that have a list but are away, and those of other computers.

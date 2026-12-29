@@ -19,7 +19,9 @@ import { ask } from "@/ui/confirm/confirm";
 import { HelpButton } from "@/ui/Help";
 import { DropMenu } from "@/ui/menu/DropMenu";
 import { notify, notifyFailure } from "@/ui/notice";
+import { UseKeyLink } from "@/panels/recovery/UseKey";
 import { showTasks } from "@/panels/tasks/TasksWindow";
+import { Option } from "@/ui/Option";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Facts, Field, Input, Note } from "@/ui/parts";
@@ -37,12 +39,6 @@ function otherApp({ view }: State): string | null {
   const running = view.running.find((r) => r.app !== "kopialens");
   return running ? running.label : view.kopiaui_config ? "KopiaUI" : view.blinkdisk ? "BlinkDisk" : null;
 }
-
-const Option = ({ on, title, note, onChoose, name }: { on: boolean; title: string; note: ReactNode; onChoose: () => void; name: string }) => (
-  <label aria-label={title} className={cn("flex cursor-pointer items-start gap-2 rounded-md border p-2.5", on ? "border-fg" : "border-bd")}>
-    <input type="radio" name={name} checked={on} onChange={onChoose} className="mt-0.5" /><span><span className="font-medium">{title}</span><span className="block text-xs text-muted">{note}</span></span>
-  </label>
-);
 
 /** This computer goes by two names in the repository, or by another one than its snapshots have. */
 function Names({ repo, state }: { repo: string; state: State }) {
@@ -148,6 +144,7 @@ function WhoRuns({ repo, inSetup, onClose }: { repo: string; inSetup: boolean; o
                   </div>
                 )}
                 {how === "move" && <Field label={t("connect:password")}><Input type="password" value={password} data-testid="engine-password" onChange={(e) => setPassword(e.target.value)} /></Field>}
+                {how === "move" && <UseKeyLink repo={repo} name={name} onFound={setPassword} />}
                 {how === "move" && view.kopiaui_running && <Note>{t("engine:move.open")}</Note>}
                 {view.conflict && how !== "move" && <Callout className="flex items-center gap-2"><span className="flex-1">{t("engine:quitFirst", { what: String(view.conflict) })}</span><Button className="h-6" disabled={isFetching} onClick={reload}>{t("engine:checkAgain")}</Button></Callout>}
                 {view.blinkdisk && <Note>{t("engine:blinkdisk")}</Note>}

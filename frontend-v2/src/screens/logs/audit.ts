@@ -38,6 +38,7 @@ const ACTIONS = [
   "source-delete", "move-history", "snapshot-description", "mount", "unmount", "download", "approval", "approval-approve", "approval-deny", "token-create", "token-edit", "token-revoke", "engine-choice", "engine-pause", "engine-resume", "engine-pause-source",
   "engine-resume-source", "client-scripts", "repo-limits", "repo-password", "notification-profile", "notification-profile-delete", "repo-connect", "repo-create", "repo-reconnect", "repo-take-connection", "repo-readonly", "repo-set-client", "export", "import", "index_recovered",
   "settings", "account-create", "account-password", "account-rename", "account-split", "account-join", "password-reset", "sign-in", "sign-out-all", "index-pause", "index-resume", "index-start", "index-stop",
+  "recovery-key-create", "recovery-key-replace", "recovery-key-remove", "recovery-key-use", "recovery-key-check", "recovery-key-allow",
 ] as const;
 export function actionOf(r: AuditRecord): string {
   if (r.action === "policy-write" && factsOf(r).then) return t("audit.excludeDelete");
@@ -157,6 +158,12 @@ const LINES: Partial<Record<string, (s: Facts, done: "done" | "would") => string
   "index-resume": () => "",
   "index-start": () => "",
   "index-stop": () => "",
+  "recovery-key-create": (s) => t("audit.recovery.covers", { count: number(s.repos) }),
+  "recovery-key-replace": (s) => [t("audit.recovery.covers", { count: number(s.repos) }), ...(s.leaked ? [t("audit.recovery.leaked")] : [])].join(" · "),
+  "recovery-key-remove": (s) => (number(s.left) ? t("audit.recovery.left", { count: number(s.left) }) : ""),
+  "recovery-key-use": () => "",
+  "recovery-key-check": () => "",
+  "recovery-key-allow": () => "",
 };
 
 function sentence(r: AuditRecord, s: Facts): string | null {

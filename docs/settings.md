@@ -16,6 +16,7 @@ Each section has a **?** button that opens its help. Some sections have their ow
 | Repositories | [Repositories](repositories.md) |
 | Account | [Sign-in and your account](sign-in.md) |
 | Encryption | [Encryption](encryption.md) |
+| Recovery key | [Recovery key](recovery-key.md) |
 | Remote access | [Remote access and HTTPS](remote-access.md) |
 | API tokens | [API tokens](api-tokens.md) |
 | Licence | [Free and Pro](licensing.md) |

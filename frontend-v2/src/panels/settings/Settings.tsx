@@ -28,6 +28,7 @@ import { Licence } from "./sections/Licence";
 import { Advanced, BackblazeSettings, Desktop, DiskScan, Experimental, Indexing, Updates } from "./sections/Lists";
 import { Notifications } from "./sections/Notifications";
 import { PermissionLevels } from "./sections/Permissions";
+import { Recovery } from "./sections/Recovery";
 import { Remote } from "./sections/Remote";
 import { Repositories } from "./sections/Repositories";
 import { Tokens } from "./sections/Tokens";
@@ -35,14 +36,14 @@ import { resetSettings, useChanged, useValue } from "./values";
 
 const SECTIONS: Record<SectionId, () => ReactNode> = {
   general: General, appearance: Appearance, desktop: Desktop, notifications: Notifications, repositories: Repositories, indexing: Indexing, diskscan: DiskScan, backblaze: BackblazeSettings,
-  account: Account, encryption: Encryption, remote: Remote, permissions: PermissionLevels, tokens: Tokens, licence: Licence, updates: Updates, config: Config, advanced: Advanced, experimental: Experimental, about: About,
+  account: Account, encryption: Encryption, recovery: Recovery, remote: Remote, permissions: PermissionLevels, tokens: Tokens, licence: Licence, updates: Updates, config: Config, advanced: Advanced, experimental: Experimental, about: About,
 };
 
 /** The page of the documentation that explains a section. */
 const DOCS: Partial<Record<SectionId, readonly [page: string, part?: string]>> = {
   general: ["settings", "general"], appearance: ["settings", "appearance"], desktop: ["settings", "desktop-app"], notifications: ["notifications"],
   repositories: ["repositories"], indexing: ["settings", "indexing"], diskscan: ["disk-scanning"], backblaze: ["settings", "backblaze"],
-  account: ["sign-in"], encryption: ["encryption"], remote: ["remote-access"], permissions: ["settings", "permissions"], tokens: ["api-tokens"],
+  account: ["sign-in"], encryption: ["encryption"], recovery: ["recovery-key"], remote: ["remote-access"], permissions: ["settings", "permissions"], tokens: ["api-tokens"],
   licence: ["licensing"], updates: ["usage-stats"], config: ["settings", "config"], advanced: ["settings", "advanced"], experimental: ["settings"], about: ["settings", "about"],
 };
 

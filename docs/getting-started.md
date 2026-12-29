@@ -37,7 +37,7 @@ For full analysis, install KopiaLens on the computer that runs the kopia server,
 - **Encryption**: choose how KopiaLens stores its index on disk. **Index** (recommended) encrypts file and folder names. **Full** also encrypts history, logs and policy backups. **Off** stores plain files. By default your KopiaLens password unlocks encryption too. See [Encryption](encryption.md).
 - **Remote access** (server installs only): the domain names you open KopiaLens from, if any. IP addresses and localhost always work.
 
-If you turn encryption on, KopiaLens shows a **recovery key** next. Save it somewhere safe: it's the only way to unlock the index if you forget the password.
+Next, KopiaLens offers a **recovery key**. If you forget a password, it gets it back, for your backups and for KopiaLens. Copy it, print it, or save it as a file, and keep it away from this computer. To continue, type its last 4 characters, or select **Skip for now**. You can create one later in **Settings → Recovery key**. See [Recovery key](recovery-key.md).
 
 You can also **skip protection**. KopiaLens then opens without a password. On a server install, anyone who can reach its address can use it.
 

@@ -46,11 +46,12 @@ pub struct Wish<'a> {
 pub const FOR_READING: &str = "kopialens-read";
 pub const FOR_EDITING: &str = "kopialens-edit";
 
-struct Folder(PathBuf);
+/// A folder only this user can read, which goes when nobody needs it any more.
+pub struct Folder(pub PathBuf);
 
 impl Folder {
     /// Named after this process, so that somebody can tell later whether it is still in use.
-    fn new(name: &str) -> std::io::Result<Folder> {
+    pub fn new(name: &str) -> std::io::Result<Folder> {
         let folder = std::env::temp_dir().join(format!("{name}-{}-{}", std::process::id(), random::hex(6)));
         #[allow(unused_mut)]
         let mut make = fs::DirBuilder::new();

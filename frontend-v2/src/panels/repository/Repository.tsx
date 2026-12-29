@@ -9,6 +9,9 @@ import { appKey } from "@/data/areas";
 import { queryClient } from "@/data/client";
 import { forgetRepo, reloadRepos, saveRepo } from "@/data/repoAdmin";
 import * as format from "@/format/format";
+import { isKeyWanted, recoveryQuery } from "@/data/recovery";
+import { showNewKey } from "@/panels/recovery/NewKey";
+import { UseKeyLink } from "@/panels/recovery/UseKey";
 import { openSettings } from "@/panels/settings/openSettings";
 import { Button } from "@/ui/Button";
 import { notify, notifyWarning } from "@/ui/notice";
@@ -28,15 +31,18 @@ export function AddRepository({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(["repos", "common"]);
   const [added, setAdded] = useState<readonly Repo[]>([]);
   const { data: hadNone } = useQuery({ ...appQuery, select: (s) => s.repos.length === added.length });
-  const close = () => {
+  const close = async () => {
     onClose();
     if (!added.length) return;
     // The page that was open had nothing to show.
-    if (hadNone) return location.reload();
+    const end = () => { if (hadNone) location.reload(); };
+    const isMade = added.some((r) => (r as { source?: string }).source === "created");
+    if (isMade && isKeyWanted(await queryClient.fetchQuery({ ...recoveryQuery, staleTime: 0 }).catch(() => undefined))) return showNewKey({ offered: true }, end);
+    if (hadNone) return end();
     notify(added.length === 1 ? t("repos:add.one", { name: added[0]?.name ?? "" }) : t("repos:add.several", { count: added.length }));
   };
   return (
-    <Panel id="add-repository" size="medium" title={t("repos:add.title")} onClose={close} mayClose={(aside) => !aside || !added.length}
+    <Panel id="add-repository" size="medium" title={t("repos:add.title")} onClose={() => void close()} mayClose={(aside) => !aside || !added.length}
       footer={{ start: added.length > 0 && <Note>{t("repos:add.indexed")}</Note>, end: <CloseAdd done={added.length > 0} /> }}>
       <div className="p-4"><Connect added={added} onAdded={(repo) => setAdded((all) => [...all, repo])} onRemoved={(repo) => setAdded((all) => all.filter((r) => r.id !== repo.id))} /></div>
     </Panel>
@@ -109,7 +115,7 @@ export function MoveConnection({ repo, onClose }: { repo: Repo; onClose: () => v
         {data && <Facts rows={[[t("repos:repository"), repo.name], [t("repos:move.from"), <span key="from" className="break-all">{data.from}</span>], ...(data.ours ? [] : [[t("repos:move.to"), <span key="to" className="break-all">{data.to}</span>] as const])]} />}
         {data?.ours && <Note>{t("repos:move.ours")}</Note>}
         {warnings.map((w) => <Callout key={w}>{w}</Callout>)}
-        {offered && <><Field label={t("connect:password")}><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field><Note>{t("repos:move.note")}</Note></>}
+        {offered && <><Field label={t("connect:password")}><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field><UseKeyLink repo={repo.id} name={repo.name} onFound={setPassword} /><Note>{t("repos:move.note")}</Note></>}
         {failed && <p role="alert" className="text-xs break-words text-danger">{failed}</p>}
       </form>
     </Panel>

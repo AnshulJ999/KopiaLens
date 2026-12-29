@@ -115,7 +115,7 @@ function FullRebuild() {
 }
 
 /** How the last copy of one thing went. */
-interface Copied { ok?: boolean; at?: number; bytes?: number; error?: string; connections?: number | null; without_password?: number }
+interface Copied { ok?: boolean; at?: number; bytes?: number; error?: string; connections?: number | null; without_password?: number; by_key?: number }
 
 function IndexCopies() {
   const { t } = useTranslation("settings");
@@ -137,7 +137,7 @@ function IndexCopies() {
     ...data.repos.map(({ repo, copy: c }) => ({ id: `repo${repo}`, name: label(repo), copied: c as Copied | null })),
     ...data.drives.map(({ drive, path, copy: c }) => ({ id: drive, name: t("copies.drive", { drive: path ?? drive }), copied: c as Copied | null })),
   ];
-  const passwords = !folder || !config?.ok ? "" : config.connections === null || config.connections === undefined ? t("copies.noPasswords") : config.without_password ? t("copies.unknownPasswords", { count: config.without_password }) : "";
+  const passwords = !folder || !config?.ok || config.by_key ? "" : config.connections === null || config.connections === undefined ? t("copies.noPasswords") : config.without_password ? t("copies.unknownPasswords", { count: config.without_password }) : "";
   return (
     <>
       <Row name="index_keep_versions" note={[noteOf("index_keep_versions"), older ? t("copies.older", { size: format.size(older) }) : ""].join(" ")} />

@@ -3441,11 +3441,109 @@ export interface ReconnectRequest {
   keys?: Record<string, string>;
 }
 
-export interface RecoveryKey {
+export interface RecoveryAnswer {
   ok: boolean;
-  /** Shown once and never sent again. */
-  recovery_key: string | null;
-  status: EncryptionStatus;
+  state: RecoveryState;
+}
+
+export interface RecoveryChecked extends RecoveryAnswer {
+  kopialens: boolean;
+  /** The repositories the key really opened. */
+  repos: string[];
+  /** It is the key of this one repository only. */
+  only: string | null;
+}
+
+export interface RecoveryConfirmed extends RecoveryAnswer {
+  /** Proof that the password was given just now, for what follows. */
+  ticket: string;
+}
+
+export interface RecoveryFile extends RecoveryAnswer {
+  file: string;
+}
+
+export interface RecoveryFound {
+  /** `is_proven`: kopia has just opened the repository with it. */
+  found: { name: string; password: string; is_proven: boolean }[];
+}
+
+export interface RecoveryKeyFacts {
+  id: string;
+  created: number;
+  checked: number;
+  file: number | null;
+}
+
+/** A key as it is shown once. It counts only after it was confirmed. */
+export interface RecoveryNew {
+  id: string;
+  key: string;
+  file: string;
+  repos: { repo: string; state: "covered" | "needs_password" | "wrong" | "away" }[];
+}
+
+export interface RecoveryNewRequest {
+  /** KopiaLens's own, where it has one. */
+  password?: string;
+  /** By repository. */
+  passwords?: Record<string, string>;
+  /** One that somebody has already. */
+  key?: string;
+  /** For this repository only. */
+  repo?: string;
+}
+
+export interface RecoveryOff extends RecoveryAnswer {
+  /** Repositories whose storage still holds the file. */
+  left: string[];
+  copy_left: boolean;
+}
+
+export interface RecoveryRenewed extends RecoveryAnswer {
+  /** Apps on this computer that need the new password. */
+  ask_again: string[];
+}
+
+export interface RecoveryRenewRequest {
+  repo: string;
+  new: string;
+  ticket?: string;
+  password?: string;
+  current?: string;
+}
+
+export interface RecoveryRepo {
+  repo: string;
+  state: "impossible" | "left_out" | "none" | "new_password" | "needs_password" | "covered" | "only_here";
+  why: "backblaze" | "server" | null;
+  /** The locked password lies in the repository's storage. */
+  in_storage: boolean;
+  /** It lies in the copy folder on another disk. */
+  in_copy: boolean;
+  may_write: boolean;
+  can_allow: boolean;
+  error: string | null;
+  is_proven: boolean;
+  own_key: RecoveryKeyFacts | null;
+  /** Only an earlier key opens it. */
+  older_key: boolean;
+  changed: number | null;
+}
+
+export interface RecoveryState {
+  key: RecoveryKeyFacts | null;
+  kopialens: boolean;
+  repos: RecoveryRepo[];
+  /** Whose password is asked for before a key is made. */
+  asks_for: "account" | "encryption" | "repositories";
+  /** One from before, which opens KopiaLens only. */
+  old_key: boolean;
+  offered: boolean;
+  copy: { folder: string; elsewhere: boolean; at: number | null };
+  /** Repositories that wait for a new password after a leak. */
+  renewing: string[];
+  left: number;
 }
 
 export interface RecoveryRequest {
@@ -4424,7 +4522,6 @@ export interface SetupOpen {
 export interface SetupRequest {
   password: string;
   remember?: boolean;
-  recovery?: boolean;
   level?: string;
 }
 
@@ -5370,6 +5467,8 @@ export interface CopyOfAll {
   has_account: boolean;
   /** How the repositories are reached, with their passwords. */
   has_connections: boolean;
+  /** How many repositories a recovery key connects again. */
+  by_key: number;
   is_ours: boolean;
   /** Only a new install may. */
   may_take_over: boolean;
@@ -5382,4 +5481,7 @@ export interface CopyTakenOver {
   /** The repositories are connected again as soon as the copy is unlocked. */
   has_connections: boolean;
   restart_needed: boolean;
+  is_opened: boolean;
+  connected: string[];
+  not_connected: { repo: string; error: string }[];
 }

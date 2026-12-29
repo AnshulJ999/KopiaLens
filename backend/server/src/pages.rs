@@ -97,7 +97,7 @@ pub fn sign_in(app: &App, base: &str, error: &str, name: &str, back_to: &str) ->
     ))
 }
 
-/// The page for a forgotten password. The recovery key can only help while one password does both.
+/// The page for a forgotten password. An older recovery key can only help while one password does both.
 pub fn recover(app: &App, base: &str, error: &str) -> Html<String> {
     let error = if error.is_empty() { String::new() } else { format!("<div class=\"err\">{}</div>", escaped(error)) };
     let page = if by_recovery_key(app) { RECOVER } else { RECOVER_HERE };
@@ -105,7 +105,8 @@ pub fn recover(app: &App, base: &str, error: &str) -> Html<String> {
 }
 
 pub fn by_recovery_key(app: &App) -> bool {
-    app.own.accounts.primary().is_some_and(|a| a.unlocks_encryption) && app.own.vault.is_set_up() && app.own.vault.has_recovery()
+    let by_old = |unlocks: bool| unlocks && app.own.vault.is_set_up() && app.own.vault.has_old_recovery();
+    app.own.accounts.primary().is_some_and(|a| crate::recovery::has_main(app) || by_old(a.unlocks_encryption))
 }
 
 pub fn too_short() -> String {

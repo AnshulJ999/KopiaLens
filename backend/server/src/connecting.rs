@@ -102,6 +102,15 @@ impl Said {
 /// Runs kopia with a connection file. `input` goes to its input, which is closed otherwise, so that a question for a
 /// password fails at once instead of waiting.
 fn tell(app: &App, file: Option<&Path>, args: &[String], password: Option<&str>, secrets: &[(String, String)], input: Option<String>, limit: Duration) -> Said {
+    let said = tell_once(app, file, args, password, secrets, input, limit);
+    let show = |show: Vec<String>| tell_once(app, file, &show, password, secrets, None, limit).out;
+    match file.filter(|_| !said.is_ok()).and_then(|f| kopia::status_without_room(args, &said.err, f, show)) {
+        Some(out) => Said { code: 0, out, err: String::new() },
+        None => said,
+    }
+}
+
+fn tell_once(app: &App, file: Option<&Path>, args: &[String], password: Option<&str>, secrets: &[(String, String)], input: Option<String>, limit: Duration) -> Said {
     let failed = |code, err| Said { code, out: String::new(), err };
     let Some(program) = kopia_program(app) else { return failed(1, kopia::NOT_FOUND.into()) };
     let start = file.into_iter().flat_map(|f| ["--config-file".to_owned(), f.display().to_string()]);
@@ -580,6 +589,9 @@ fn establish(app: &App, actor: &str, verb: &'static str, form: &Form) -> Done<Va
     let usual = kind["label"].as_str().unwrap_or_default();
     add(app, &id, &form.about, Some(&file), if verb == "create" { "created" } else { "connected" }, usual, None)?;
     capture(app, &id, status.or_else(|| status_of(app, Some(&file))));
+    if !form.password.is_empty() {
+        crate::recovery::learned(app, &id, &form.password, true);
+    }
     let storage = needed(app, &id)?.record["storage"]["type"].clone();
     tracing::info!("repository {id}: {verb} done ({})", form.kind);
     audit("executed", None, json!({"provider": form.kind, "ok": true, "config": file, "storage": storage}));
@@ -789,6 +801,7 @@ fn attach(app: &App, actor: &str, file: &str, about: &About, allows_duplicate: b
     capture(app, &id, status);
     let shown_file = file.map_or_else(|| "(default)".into(), |f| f.display().to_string());
     app.own.audit.write(actor, Entry { event: "executed", action: "repo-attach", repo: Some(&id), summary: json!({"config": shown_file, "type": kind}), ..Entry::default() });
+    crate::recovery::look_after(app);
     shown(app, &id)
 }
 
@@ -821,7 +834,9 @@ fn unlock(app: &App, actor: &str, id: &str, password: &str) -> Done<Value> {
         args.extend(words(&["--server-cert-fingerprint", print]));
     }
     // kopia removes a connection it couldn't open just now, and this one is in use. So the password is tried first with a
-    // command that changes nothing, and whatever goes wrong afterwards, the files are put back
+    // command that changes nothing, and whatever goes wrong afterwards, the files are put back. What kopia kept of the
+    // repository would refuse a password that was set on another computer
+    crate::password::forget_cached(&repo);
     let mut said = tell(app, Some(&file), &words(&["repository", "status", "--json"]), Some(password), &[], None, OPEN);
     if said.is_ok() {
         let before: Vec<(PathBuf, Vec<u8>)> = siblings(&file).into_iter().filter_map(|p| Some((p.clone(), fs::read(p).ok()?))).collect();
@@ -844,6 +859,7 @@ fn unlock(app: &App, actor: &str, id: &str, password: &str) -> Done<Value> {
     if !said.is_ok() {
         return Err(Some(last_words(&said.err)).filter(|r| !r.is_empty()).unwrap_or_else(|| NOT_OPENED.into()).into());
     }
+    crate::recovery::learned(app, id, password, true);
     Ok(json!({"ok": true, "status": probe(app, None, Some(id))?}))
 }
 
@@ -917,6 +933,7 @@ fn reconnect(app: &App, actor: &str, id: &str, password: &str, keys: &Map<String
         return Err("That storage now holds a different repository. Remove this one and add it again.".into());
     }
     tracing::info!("repository {id}: its connection file was made again");
+    crate::recovery::learned(app, id, password, true);
     Ok(json!({"ok": true, "status": probe(app, None, Some(id))?}))
 }
 
@@ -1031,6 +1048,7 @@ fn take(app: &App, actor: &str, id: &str, mode: &str, password: &str) -> Done<Va
     let summary = json!({"mode": mode, "from": from, "to": to});
     app.own.audit.write(actor, Entry { event: "executed", action: "repo-take-connection", repo: Some(id), summary, ..Entry::default() });
     app.engine.restart(id, "connection file changed");
+    crate::recovery::learned(app, id, password, true);
     let mut out = shown(app, id)?;
     out["to"] = json!(to);
     Ok(out)
@@ -1148,6 +1166,7 @@ fn remove(app: &App, actor: &str, id: &str, with_connection: bool) -> Done<Value
     });
     gone.map_err(|e| format!("could not save the repository list ({e}) - nothing was removed"))?;
     app.engine.restart(id, "the repository was removed");
+    crate::recovery::forget(app, id);
     let is_closed = app.indexes.close(id);
     app.forget_listing(id);
     let (mut removed, mut failed) = (vec![], vec![]);

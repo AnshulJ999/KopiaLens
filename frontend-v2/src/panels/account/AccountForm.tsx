@@ -3,24 +3,25 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import { accountQuery, encryptionQuery, reloadAccount, takeState } from "@/data/account";
+import { queryClient } from "@/data/client";
+import { isKeyWanted, makeKey, recoveryQuery } from "@/data/recovery";
 import { useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
+import { showNewKey } from "@/panels/recovery/NewKey";
 import { leaveNote } from "@/state/browser";
 import { Button } from "@/ui/Button";
-import { copyText } from "@/ui/copy";
-import { download } from "@/ui/download";
-import { notify } from "@/ui/notice";
+import { notify, notifyWarning } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Check, Facts, Field, Input, Note } from "@/ui/parts";
 
-export type Form = "create" | "username" | "password" | "split" | "join" | "encryptionPassword" | "encrypt" | "level" | "recovery" | "startOver";
+export type Form = "create" | "username" | "password" | "split" | "join" | "encryptionPassword" | "encrypt" | "level" | "startOver";
 export const LEVELS = ["off", "index", "full"] as const;
 export type EncryptionLevel = (typeof LEVELS)[number];
 const SHORTEST = 8;
 /** Forms that set a new password, which is typed twice. */
 const SETS_NEW: ReadonlySet<Form> = new Set(["create", "password", "split", "encryptionPassword"]);
-const ASKS_CURRENT: ReadonlySet<Form> = new Set(["password", "split", "join", "encryptionPassword", "recovery"]);
+const ASKS_CURRENT: ReadonlySet<Form> = new Set(["password", "split", "join", "encryptionPassword"]);
 
 const Choice = ({ on, title, note, name, onChoose, mark }: { on: boolean; title: string; note: ReactNode; name: string; onChoose: () => void; mark?: string }) => (
   <label className="flex items-start gap-2 text-xs"><input type="radio" name={name} checked={on} onChange={onChoose} className="mt-0.5" /><span><b className="font-semibold">{title}</b>{mark && ` ${mark}`} <span className="text-muted">{note}</span></span></label>
@@ -86,22 +87,19 @@ function AccountForm({ form, level: first, onClose }: { form: Form; level: Encry
       case "join": return done(await api.post("/api/account/encryption/join", { password: current, encryption_password: password }), t("done.join"));
       case "encryptionPassword": return done(await api.post("/api/encryption/change-password", { old: current, new: password }), t("done.encryptionPassword"));
       case "level": return done(await api.post("/api/encryption/level", { level, password: lowers ? current : "" }), t("done.level", { level: t(`levels.${level}.name`) }));
-      case "recovery": {
-        const answer = await api.post("/api/encryption/recovery-key", { password: current }) as { recovery_key: string };
-        takeState(answer);
-        onClose();
-        return showRecoveryKey(answer.recovery_key);
-      }
       case "encrypt": {
-        const answer = await api.post("/api/encryption/setup", { password, remember: keep, recovery: true, level }) as { recovery_key?: string };
-        // The key is shown whatever happens next, since it can never be shown again.
+        await api.post("/api/encryption/setup", { password, remember: keep, level });
         const notes: string[] = [];
         await api.post("/api/encryption/level", { level }).catch((e: Error) => notes.push(t("notRewriting", { reason: e.message })));
         await reloadAccount();
         const now = await api.get("/api/account");
         if (usesSignIn && now.has_account && !now.unlocks_encryption) notes.push(t("notSignIn"));
         onClose();
-        return showRecoveryKey(answer.recovery_key ?? "", notes.join(" "));
+        if (notes.length) notifyWarning(notes.join(" ")); else notify(t("done.encrypt"));
+        if (!isKeyWanted(await queryClient.fetchQuery({ ...recoveryQuery, staleTime: 0 }))) return;
+        // The password that was just typed is the one a new key asks for, unless signing in has another
+        const made = usesSignIn || !hasAccount ? await makeKey({ password }).catch(() => undefined) : undefined;
+        return showNewKey({ offered: true, ...(made && { made }) });
       }
       case "startOver": {
         const answer = await api.post("/api/encryption/reset", { confirm: true, keep_copy: files === "aside" }) as { kept_copy?: string; failed?: number };
@@ -113,7 +111,7 @@ function AccountForm({ form, level: first, onClose }: { form: Form; level: Encry
   };
   const go = useMutation({ mutationFn: async () => { const problem = missing(); if (problem) throw new Error(problem); await send(); } });
   const levelNote = (l: EncryptionLevel) => t(`levels.${l}.note`);
-  const currentLabel = form === "join" ? t("signInPassword") : form === "encryptionPassword" ? t("currentEncryption") : form === "recovery" ? t(shared ? "password" : "encryptionPassword") : t("currentPassword");
+  const currentLabel = form === "join" ? t("signInPassword") : form === "encryptionPassword" ? t("currentEncryption") : t("currentPassword");
   const newLabel = form === "encrypt" ? t(usesSignIn ? "yourPassword" : "encryptionPassword") : t(form === "create" ? "password" : form === "split" ? "newEncryption" : "newPassword");
   const secret = (value: string, set: (v: string) => void, complete: string, testid?: string) => <Input type="password" value={value} autoComplete={complete} data-testid={testid} onChange={(e) => set(e.target.value)} />;
   return (
@@ -160,7 +158,7 @@ function AccountForm({ form, level: first, onClose }: { form: Form; level: Encry
           </>
         )}
         {form === "password" && shared && encryption?.has_recovery && <Note>{t("notes.recoveryWorks")} <button type="button" className="text-link underline" onClick={() => { onClose(); showAccountForm("split"); }}>{t("notes.separate")}</button></Note>}
-        {(form === "create" || form === "split" || form === "join" || form === "encrypt" || form === "level" || form === "recovery") && <Note>{t(`notes.${form}`)}</Note>}
+        {(form === "create" || form === "split" || form === "join" || form === "encrypt" || form === "level") && <Note>{t(`notes.${form}`)}</Note>}
         {go.error && <p role="alert" className="text-xs break-words text-danger">{go.error.message}</p>}
       </form>
     </Panel>
@@ -171,23 +169,3 @@ function AccountForm({ form, level: first, onClose }: { form: Form; level: Encry
 export const StartOver = ({ onClose }: { onClose: () => void }) => <AccountForm form="startOver" level="index" onClose={onClose} />;
 /** `level`: the one chosen to begin with, for the forms that ask. */
 export const showAccountForm = (form: Form, level: EncryptionLevel = "index"): void => showPanel((close) => <AccountForm form={form} level={level} onClose={close} />);
-
-const CloseKey = () => {
-  const { t } = useTranslation("common");
-  return <Button look="primary" onClick={useClosePanel()}>{t("done")}</Button>;
-};
-/** The only time the key is seen, so nothing closes it by accident. */
-function RecoveryKey({ value, note, onClose }: { value: string; note: string; onClose: () => void }) {
-  const { t } = useTranslation(["account", "common"]);
-  return (
-    <Panel id="recovery-key" size="question" title={t("account:key.title")} closeButton={false} mayClose={(aside) => !aside} onClose={onClose} footer={{ end: <CloseKey /> }}>
-      <div className="space-y-3 p-4">
-        <Input readOnly value={value} aria-label={t("account:key.label")} onFocus={(e) => e.target.select()} className="text-center font-mono" />
-        <div className="flex gap-2"><Button onClick={() => copyText(value)}>{t("common:copy")}</Button><Button onClick={() => download("kopialens-recovery-key.txt", t("account:key.file", { key: value }))}>{t("account:key.download")}</Button></div>
-        <Callout>{t("account:key.keep")}</Callout>
-        {note && <Callout>{note}</Callout>}
-      </div>
-    </Panel>
-  );
-}
-export const showRecoveryKey = (value: string, note = ""): void => showPanel((close) => <RecoveryKey value={value} note={note} onClose={close} />);

@@ -1,7 +1,8 @@
 //! The key to everything KopiaLens encrypts of its own, and the encryption of its smaller files.
 //!
-//! One random data key protects all files. It is kept wrapped: once with a key made from the password, and once,
-//! if wanted, with a recovery key. A new password therefore wraps it anew and rewrites nothing else.
+//! One random data key protects all files. It is kept wrapped with a key made from the password, so a new password wraps
+//! it anew and rewrites nothing else. A recovery key locks it a second time, in a file of its own; older recovery keys
+//! have their copy here.
 //! How much is encrypted is a setting; whether a file is, stands in the file.
 
 use std::fs::{self, OpenOptions};
@@ -193,7 +194,8 @@ impl Vault {
         self.is_given.load(Ordering::Acquire) || self.store().is_file() || self.old("password").is_file()
     }
 
-    pub fn has_recovery(&self) -> bool {
+    /// Whether a recovery key from before still opens this.
+    pub fn has_old_recovery(&self) -> bool {
         self.stored().is_some_and(|s| s["recovery"].is_string()) || truth(&self.old_description()["has_recovery"]) && self.old("recovery").is_file()
     }
 
@@ -249,6 +251,16 @@ impl Vault {
         let mut out = [0; 32];
         Hkdf::<Sha256>::new(None, &self.key()?).expand(purpose.as_bytes(), &mut out).ok()?;
         Some(out)
+    }
+
+    /// Tells one data key from another, and doesn't lead back to it.
+    pub fn mark(&self) -> Option<String> {
+        self.derived("kopialens:recovery-mark:v1").map(|m| m.iter().take(8).map(|b| format!("{b:02x}")).collect())
+    }
+
+    /// Whether this is the password, without opening anything.
+    pub fn fits(&self, password: &str) -> bool {
+        self.by_password(password).is_ok()
     }
 
     /// Takes a data key that was kept elsewhere, unless the vault is open already. Whether it is one.
@@ -343,20 +355,19 @@ impl Vault {
     }
 
     /// Makes a new data key. Refused while there is one: another key would shut out everything encrypted so far.
-    pub fn set_up(&self, password: &str, with_recovery: bool) -> Result<Option<String>, KeyError> {
+    pub fn set_up(&self, password: &str) -> Result<(), KeyError> {
         let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         if self.is_set_up() {
             return Err(KeyError::Damaged);
         }
         let key = random::bytes::<32>();
-        let recovery = with_recovery.then(random::bytes::<32>);
-        self.write(&key, password, recovery.as_ref())?;
+        self.write(&key, password, None)?;
         self.hold(key);
-        Ok(recovery.map(|r| BASE64_STANDARD.encode(r)))
+        Ok(())
     }
 
-    /// Writes the whole keystore in one step, so that a crash leaves the one before it. Without a new recovery
-    /// key, the one there is stays. What it replaces is taken away once the new keystore was read back, or an
+    /// Writes the whole keystore in one step, so that a crash leaves the one before it. An older recovery key that
+    /// isn't given goes on working. What it replaces is taken away once the new keystore was read back, or an
     /// old password would go on opening a file of 1.x.
     fn write(&self, key: &Key, password: &str, recovery: Option<&Key>) -> Result<(), KeyError> {
         let mut by_password = new_stretching();
@@ -391,7 +402,7 @@ impl Vault {
         self.write(&key, new, None)
     }
 
-    /// Sets a new password with the recovery key, which goes on working.
+    /// Sets a new password with an older recovery key, which goes on working.
     pub fn reset_password(&self, recovery: &str, new: &str) -> Result<(), KeyError> {
         let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         if !self.is_set_up() {
@@ -402,13 +413,32 @@ impl Vault {
         self.write(&key, new, Some(&wrapping))
     }
 
-    /// A new recovery key, shown once. The one before it stops working.
-    pub fn new_recovery(&self, password: &str) -> Result<String, KeyError> {
+    /// Sets a new password with the data key itself, which a recovery key has opened.
+    pub fn reset_with(&self, key: &Key, new: &str) -> Result<(), KeyError> {
         let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        let (key, recovery) = (self.by_password(password)?, random::bytes::<32>());
-        self.write(&key, password, Some(&recovery))?;
-        self.hold(key);
-        Ok(BASE64_STANDARD.encode(recovery))
+        if !self.is_set_up() {
+            return Err(KeyError::NotSetUp);
+        }
+        self.write(key, new, None)?;
+        self.hold(*key);
+        Ok(())
+    }
+
+    /// Ends an older recovery key, here and in the copies of the configuration.
+    pub fn drop_old_recovery(&self) {
+        let _turn = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let copies = fs::read_dir(self.folder.join("config-backups")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
+        for folder in std::iter::once(self.folder.clone()).chain(copies) {
+            for (name, field, none) in [("keystore-2.json", "recovery", Value::Null), ("keystore.json", "has_recovery", json!(false))] {
+                let path = folder.join(name);
+                let Some(mut about) = fs::read(&path).ok().and_then(|t| read_json(&t)).filter(|v| !v[field].is_null() && v[field] != none) else { continue };
+                about[field] = none;
+                if let Err(e) = serde_json::to_vec_pretty(&about).map_err(std::io::Error::from).and_then(|t| save(&path, &t)) {
+                    tracing::warn!("{} still knows the older recovery key: {e}", path.display());
+                }
+            }
+            let _ = fs::remove_file(folder.join("keystore-recovery.kdb"));
+        }
     }
 
     // ---- the small files

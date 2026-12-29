@@ -84,9 +84,8 @@
   "useSeparate": "Use a separate password…",
   "useSignIn": "Use my sign-in password…",
   "recoveryKey": "Recovery key",
-  "newRecovery": "New recovery key…",
-  "createRecovery": "Create recovery key…",
-  "hasRecovery": "Unlocks the index if the password is lost.",
+  "openRecovery": "Open…",
+  "hasRecovery": "Unlocks KopiaLens if the password is lost.",
   "noRecovery": "None. Without one, a lost password means starting over.",
   "lock": {
     "name": "Lock now",
@@ -147,10 +146,6 @@
       "title": "Change the encryption level",
       "go": "Change level"
     },
-    "recovery": {
-      "title": "Create a new recovery key?",
-      "go": "Create recovery key"
-    },
     "startOver": {
       "title": "Start over without the password?",
       "go": "Start over"
@@ -179,29 +174,20 @@
     "split": "Encryption now has its own password",
     "join": "One password now does both",
     "encryptionPassword": "Encryption password changed",
+    "encrypt": "Encryption is on. Progress is in the jobs panel.",
     "level": "Changing encryption to {{level}}. Progress is in the jobs panel."
   },
   "notes": {
     "create": "Sign-in turns on. This browser stays signed in.",
     "split": "Your sign-in password stays the same.",
     "join": "Encryption switches to your sign-in password. Changing it later changes both.",
-    "encrypt": "A recovery key is shown next. The data is then encrypted in the background; progress shows in the jobs panel.",
+    "encrypt": "The data is encrypted in the background. Progress shows in the jobs panel.",
     "level": "The data is rewritten in the background. Progress shows in the jobs panel.",
-    "recovery": "The old recovery key stops working.",
     "recoveryWorks": "Your recovery key still works.",
     "separate": "Use separate passwords instead"
   },
   "notRewriting": "Encryption is set up, but rewriting the data didn't start: {{reason}}. Choose the level again in Settings to retry.",
   "notSignIn": "That wasn't your sign-in password, so encryption uses it as a separate password.",
-  "key": {
-    "title": "Save your recovery key",
-    "label": "Recovery key",
-    "download": "Download",
-    "saveFile": "Save as file",
-    "keepFirst": "If you forget your password, this key is the only way to unlock the index. Store it somewhere safe, away from this computer. It won't be shown again.",
-    "keep": "Store it somewhere safe, away from this computer. It unlocks the index if the password is lost, and it won't be shown again.",
-    "file": "KopiaLens recovery key\n\n{{key}}\n\nIt unlocks the KopiaLens index if the password is lost. Keep it somewhere safe, away from this computer.\n"
-  },
   "startOver": {
     "name": "Start over",
     "button": "Start over…",

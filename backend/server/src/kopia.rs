@@ -142,8 +142,15 @@ impl Kopia {
         }
         if !repo.demo {
             *self.asked.lock().unwrap_or_else(PoisonError::into_inner).entry(words.iter().take(2).copied().collect::<Vec<_>>().join(" ")).or_default() += 1;
-            let args = args.iter().map(|a| a.to_string()).chain(["--no-progress".to_owned()]);
-            return Ok(answer(&[self.start(repo)?, args.collect()].concat(), limit));
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).chain(["--no-progress".to_owned()]).collect();
+            let start = self.start(repo)?;
+            let mut reply = answer(&[start.clone(), args.clone()].concat(), limit);
+            if reply.rc != 0
+                && let Some(out) = status_without_room(&args, &reply.err, &connection_file(repo), |show| answer(&[start, show].concat(), limit).out)
+            {
+                reply = Reply { rc: 0, out, err: String::new() };
+            }
+            return Ok(reply);
         }
         let answers = self.sample(&repo.id)?;
         let key: Vec<String> = args.iter().map(|a| a.to_string()).collect();
@@ -162,6 +169,22 @@ impl Kopia {
         samples.insert(repo.to_owned(), Arc::clone(&answers));
         Ok(answers)
     }
+}
+
+/// kopia's `repository status` ends with an error on servers that can't say how much room they have, some for SFTP, although it
+/// has opened the repository. This is what it would have said, as far as the connection's file knows it. `show`: kopia's own
+/// file in the storage.
+pub fn status_without_room(args: &[String], err: &str, file: &Path, show: impl FnOnce(Vec<String>) -> String) -> Option<String> {
+    let is_asked = args.starts_with(&["repository".to_owned(), "status".to_owned()]) && args.iter().any(|a| a == "--json");
+    if !is_asked || !err.contains("storage volume capacity") {
+        return None;
+    }
+    let unique = crate::storage_file::unique_of(show(["blob", "show", "kopia.repository"].map(str::to_owned).to_vec()).as_bytes())?;
+    let connection = read_connection(file);
+    let mut options = connection.as_object()?.clone();
+    let storage = options.shift_remove("storage")?;
+    options.shift_remove("caching");
+    Some(serde_json::json!({"configFile": file, "uniqueIDHex": unique, "clientOptions": options, "storage": storage}).to_string())
 }
 
 /// The folder of the connection that sample data shows.

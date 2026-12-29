@@ -21,8 +21,9 @@ import type {
   NotificationProfiles, Ok, OnlyBackedUp, OpenBody, Opening, OtherComputer, PasswordChanged, PathHolders, PathOnDisk, PathRules, PatreonClaim,
   PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
   PolicyFields, PolicyRestore, PolicyRestoreCommand, PolicySave, Presence, PreviewBody, PriceBody, PriceRequest, ProbeRequest, ProfileName,
-  ProfileRequest, Providers, PruneOutliers, PrunePlan, PrunePrice, PurgePlan, QueuedIndexes, ReadonlyRequest, ReconnectRequest, RecoveryKey,
-  RecoveryRequest, ReleaseNotes, RememberRequest, RemoteAccess, RemoveDetail, RemoveList, RemovePlan, RemovePlanRequest, RemoveScript, RepoBackups,
+  ProfileRequest, Providers, PruneOutliers, PrunePlan, PrunePrice, PurgePlan, QueuedIndexes, ReadonlyRequest, ReconnectRequest, RecoveryAnswer,
+  RecoveryChecked, RecoveryConfirmed, RecoveryFile, RecoveryFound, RecoveryNew, RecoveryNewRequest, RecoveryOff, RecoveryRenewed, RecoveryRenewRequest,
+  RecoveryRequest, RecoveryState, ReleaseNotes, RememberRequest, RemoteAccess, RemoveDetail, RemoveList, RemovePlan, RemovePlanRequest, RemoveScript, RepoBackups,
   RepoEditRequest, RepoRemovePreview, RepoRemoved, RepoRequest, RepoSaved, RepositoryContents, RepositoryStats, ResetPasswordRequest, ResetRequest,
   ResolveBody, RestartAnswer, RestoreBody, RestoreCheck, RestoreCheckStart, RestorePlan, RestorePlanBody, RestoredCheck, RestoredCheckRequest,
   RestoredByBackup, RulePreview, RulePrices, RuleVariants, SampleData, SaveBody, ScriptsChange, ScriptsRequest, SearchPage, SelectionSpace, SessionBody,
@@ -139,12 +140,11 @@ export interface Routes {
   "/api/encryption/change-password": { post: { body: ChangePasswordRequest; answer: EncryptionChange } };
   "/api/encryption/level": { post: { body: LevelRequest; answer: EncryptionLevelStart } };
   "/api/encryption/lock": { post: { answer: EncryptionChange } };
-  "/api/encryption/recovery-key": { post: { body: app__api__encryption__UnlockRequest; answer: RecoveryKey } };
   "/api/encryption/remember": { post: { body: RememberRequest; answer: EncryptionChange } };
   "/api/encryption/reset": { post: { body: ResetRequest; answer: EncryptionReset } };
   "/api/encryption/reset-password": { post: { body: ResetPasswordRequest; answer: EncryptionChange } };
   "/api/encryption/reset-preview": { get: { answer: EncryptionResetPreview } };
-  "/api/encryption/setup": { post: { body: SetupRequest; answer: RecoveryKey } };
+  "/api/encryption/setup": { post: { body: SetupRequest; answer: EncryptionChange } };
   "/api/encryption/status": { get: { answer: EncryptionStatus } };
   "/api/encryption/unlock": { post: { body: app__api__encryption__UnlockRequest; answer: EncryptionChange } };
   "/api/encryption/unlock-recovery": { post: { body: RecoveryRequest; answer: EncryptionChange } };
@@ -196,7 +196,7 @@ export interface Routes {
   "/api/index/backups": { get: { answer: IndexBackups } };
   "/api/index/backups/copy": { post: { answer: Started } };
   "/api/index/backups/look": { get: { query: { dir: string }; answer: CopyOfAll } };
-  "/api/index/backups/take-over": { post: { body: { dir: string }; answer: CopyTakenOver } };
+  "/api/index/backups/take-over": { post: { body: { dir: string; secret?: string }; answer: CopyTakenOver } };
   "/api/index/build": { post: { query: { repo: string; source?: string | null; full?: boolean }; answer: IndexStart } };
   "/api/index/build-all": { post: { answer: IndexAllStart } };
   "/api/index/freshness": { get: { answer: Freshness } };
@@ -265,6 +265,17 @@ export interface Routes {
   "/api/prune/price": { post: { body: PriceRequest; answer: PrunePrice } };
   "/api/repos": { get: { answer: AppState } };
   "/api/repository/limits": { post: { body: LimitsRequest; answer: LimitsSaved } };
+  "/api/recovery": { get: { answer: RecoveryState } };
+  "/api/recovery/check": { post: { body: { key: string }; answer: RecoveryChecked } };
+  "/api/recovery/confirm": { post: { body: { id: string; ending: string; has_file?: boolean; leaked?: boolean }; answer: RecoveryConfirmed } };
+  "/api/recovery/file": { post: { body: { key: string }; answer: RecoveryFile } };
+  "/api/recovery/new": { post: { body: RecoveryNewRequest; answer: RecoveryNew } };
+  "/api/recovery/off": { post: { body: { password?: string; repo?: string }; answer: RecoveryOff } };
+  "/api/recovery/renew": { post: { body: RecoveryRenewRequest; answer: RecoveryRenewed } };
+  "/api/recovery/renew/end": { post: { answer: RecoveryAnswer } };
+  "/api/recovery/repository": { post: { body: { repo: string; to?: "none" | "main"; allow?: boolean }; answer: RecoveryAnswer } };
+  "/api/recovery/skip": { post: { answer: RecoveryAnswer } };
+  "/api/recovery/use": { post: { body: { key?: string; file?: string; repo?: string; folder?: string }; answer: RecoveryFound } };
   "/api/repository/password": { post: { body: app__api__stats__PasswordRequest; answer: PasswordChanged } };
   "/api/restore/check": { post: { body: RestorePlanBody; answer: RestoreCheckStart } };
   "/api/restore/check/{id}": { get: { answer: RestoreCheck } };

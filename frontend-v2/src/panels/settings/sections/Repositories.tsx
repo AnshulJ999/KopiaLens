@@ -12,6 +12,7 @@ import { writeModeQuery } from "@/data/permissions";
 import { addBackblaze, foundBackblazeQuery, kopiaProgramQuery, reloadRepos, savePassword, saveRepo, storageName, whereOf } from "@/data/repoAdmin";
 import { isDeveloperCopy } from "@/boot";
 import * as format from "@/format/format";
+import { UseKeyLink } from "@/panels/recovery/UseKey";
 import { showEditRepository, showAddRepository, showRemoveRepository } from "@/panels/repository/open";
 import { useSample } from "@/panels/repository/useSample";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
@@ -72,6 +73,7 @@ function Repair({ repo, check, onFixed }: { repo: Repo; check: { error: string; 
         <Button type="submit" className="h-[2.125rem]" disabled={!password || fix.isPending}>{t(missing ? "repos:repair.connect" : "repos:repair.save")}</Button>
       </div>
       <Note>{t(!missing ? "repos:repair.passwordNote" : asked.length ? "repos:repair.keysNote" : "repos:repair.fileNote")}</Note>
+      <UseKeyLink repo={repo.id} name={repo.name} isRemote={repo.storage?.type !== "filesystem"} onFound={setPassword} />
     </form>
   );
 }

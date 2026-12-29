@@ -15,6 +15,8 @@ use kopialens_state::backups::{Files, GROUPS, group_of};
 use kopialens_state::document::read_json;
 use kopialens_state::now;
 use kopialens_state::random;
+use kopialens_state::recovery::{RecoveryKey, Typed};
+use kopialens_state::vault::Vault;
 use serde_json::{Value, json};
 
 use crate::asked::Asked;
@@ -22,12 +24,14 @@ use crate::help::apart;
 use crate::own::Own;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
-use crate::{Answer, App, Shared, coexist, connecting, drives, sent, temporary};
+use crate::{Answer, App, Shared, coexist, connecting, drives, recovery, sent, temporary};
 
 const CONFIG: &str = "config";
 const DRIVES: &str = "drives";
 /// How each repository is reached, with its password: only there while KopiaLens encrypts its own data, and locked like that.
 const CONNECTIONS: &str = "connections.json";
+/// What the recovery key opens. It is locked by itself, so it is there without encryption, too.
+const RECOVERY: &str = "recovery-key.json";
 /// Connections from a copy that aren't made again yet, in the data folder.
 const WAITING: &str = "connections-waiting.json";
 /// Seconds between two tries, as a drive may not be plugged in yet, and until nobody tries any more.
@@ -210,6 +214,7 @@ fn stamps(app: &App) -> Stamps {
     };
     let mut out: Stamps = all.filter_map(|e| of(e.file_name().into_string().ok().filter(|n| group_of(n).is_some())?, &e.path())).collect();
     out.extend(indexed(app).iter().filter_map(|r| of(format!("connection of {}", r.id), &coexist::connection_file(r))));
+    out.push((format!("recovery {}", recovery::stamp(app)), SystemTime::UNIX_EPOCH, 0));
     // A password can change without any of these files, so all is looked at once a day anyway
     let day = Duration::from_secs((now() / 86400.0) as u64 * 86400);
     out.push(("day".into(), SystemTime::UNIX_EPOCH + day, u64::from(own.vault.covers_index()) + u64::from(own.vault.is_open())));
@@ -251,6 +256,40 @@ fn write_connections(app: &App, folder: &Path) -> std::io::Result<Option<(usize,
     Ok(Some((count, unknown)))
 }
 
+/// Copies what the recovery key opens. How many repositories it can connect again.
+fn write_recovery(app: &App, folder: &Path) -> std::io::Result<usize> {
+    let to = folder.join(CONFIG).join(RECOVERY);
+    let Some(text) = recovery::for_copy(app) else {
+        return if to.exists() { fs::remove_file(&to).map(|()| 0) } else { Ok(0) };
+    };
+    if fs::read(&to).ok().as_ref() != Some(&text) {
+        kopialens_state::files::save(&to, &text)?;
+    }
+    Ok(read_json(&text).map_or(0, |all| recovery::count(&all)))
+}
+
+/// The same at once, when a key was turned off.
+pub fn sync_recovery(app: &App) {
+    if let Some(folder) = chosen(&app.own).filter(|f| about(f).is_some() && may_write(&app.own, f).is_ok())
+        && let Err(e) = write_recovery(app, &folder)
+    {
+        tracing::warn!("the copy folder still holds what the recovery key opened: {e}");
+    }
+}
+
+/// Whether the copy folder holds what a recovery key opens. One that is away may, too.
+pub fn has_recovery(app: &App) -> bool {
+    let Some(folder) = chosen(&app.own) else { return false };
+    folder.join(CONFIG).join(RECOVERY).exists() || !folder.exists() && statuses(&app.own)[CONFIG]["by_key"].as_u64().unwrap_or(0) > 0
+}
+
+/// When the configuration was copied last into the folder that is chosen now, if that went well.
+pub fn config_copy(app: &App) -> Option<f64> {
+    let (folder, last) = (chosen(&app.own)?, statuses(&app.own)[CONFIG].take());
+    let is_it = last["ok"] == true && last["path"].as_str() == folder.join(CONFIG).to_str();
+    last["at"].as_f64().filter(|_| is_it)
+}
+
 fn write_config(own: &Own, folder: &Path, files: &Files) -> std::io::Result<()> {
     use kopialens_state::files::save;
     let to = folder.join(CONFIG);
@@ -286,13 +325,15 @@ fn sync_config(app: &App) {
     let done = may_write(own, &folder)
         .and_then(|()| own.backups.to_export(&groups).map_err(|e| e.to_string()))
         .and_then(|files| write_config(own, &folder, &files).map_err(|e| e.to_string()))
-        .and_then(|()| write_connections(app, &folder).map_err(|e| e.to_string()));
+        .and_then(|()| Ok((write_connections(app, &folder).map_err(|e| e.to_string())?, write_recovery(app, &folder).map_err(|e| e.to_string())?)));
     if done.is_ok() {
         *COPIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.clone(), seen));
     }
     let path = folder.join(CONFIG);
     let status = match done {
-        Ok(connections) => json!({"at": now(), "path": path, "ok": true, "connections": connections.map(|c| c.0), "without_password": connections.map_or(0, |c| c.1)}),
+        Ok((connections, by_key)) => {
+            json!({"at": now(), "path": path, "ok": true, "connections": connections.map(|c| c.0), "without_password": connections.map_or(0, |c| c.1), "by_key": by_key})
+        }
         Err(why) => {
             tracing::warn!("the configuration couldn't be copied to {}: {why}", path.display());
             json!({"at": now(), "path": path, "ok": false, "error": why.chars().take(300).collect::<String>()})
@@ -541,6 +582,51 @@ fn of_copy(folder: &Path) -> Result<(Value, Files), Refusal> {
     Ok((about, files))
 }
 
+/// What a recovery key opens in a copy.
+fn recovery_in(folder: &Path) -> Value {
+    fs::read(folder.join(CONFIG).join(RECOVERY)).ok().and_then(|t| read_json(&t)).filter(|v| v["main"].is_object() || v["own"].is_object()).unwrap_or(Value::Null)
+}
+
+/// How a copy is opened: with the key to the data of the install that made it, or without one where that wasn't encrypted.
+type Opened = (Option<[u8; 32]>, Option<RecoveryKey>);
+
+/// Tries the password or recovery key somebody gave for a copy, before anything is changed here.
+fn opened_with(app: &App, folder: &Path, by_key: &Value, secret: &str) -> Result<Opened, Refusal> {
+    let refused = |text: &str| Refusal::Said(axum::http::StatusCode::UNAUTHORIZED, text.into());
+    let vault = Vault::new(&folder.join(CONFIG), app.own.settings.clone());
+    let done = match RecoveryKey::read(secret) {
+        _ if secret.trim().is_empty() => return Ok((None, None)),
+        Typed::Key(key) if recovery::is_of(by_key, &key) => return Ok((recovery::data_key(by_key, &key), Some(key))),
+        Typed::Key(_) => return Err(refused("This recovery key doesn't belong to this copy.")),
+        _ if !vault.is_set_up() => return Err(refused(if by_key.is_null() { "This copy isn't encrypted and has no recovery key. Leave the field empty." } else { "This copy opens with its recovery key only. Check it for a typing mistake." })),
+        Typed::Old(old) => vault.unlock_with_recovery(&old),
+        Typed::Mistyped => vault.unlock(secret),
+    };
+    done.map_err(|_| refused("That isn't the password or recovery key of this copy. Check it and try again."))?;
+    Ok((vault.key(), None))
+}
+
+/// Connects the repositories of a copy with what its recovery key opens. Those that were connected, and those that weren't.
+fn connect_with(app: &App, by_key: &Value, key: &RecoveryKey) -> (Vec<String>, Vec<Value>) {
+    let all = recovery::connections(by_key, key);
+    let connect = |(id, connection, passwords): &(String, Value, Vec<String>)| {
+        let mut why = String::new();
+        for password in passwords {
+            match connecting::put_back(app, id, connection, password) {
+                Ok(()) => return (id.clone(), None),
+                Err(e) => why = e,
+            }
+        }
+        (id.clone(), Some(why))
+    };
+    let done: Vec<(String, Option<String>)> = std::thread::scope(|s| {
+        let running: Vec<_> = all.iter().map(|one| s.spawn(|| connect(one))).collect();
+        running.into_iter().filter_map(|r| r.join().ok()).collect()
+    });
+    let (good, bad): (Vec<_>, Vec<_>) = done.into_iter().partition(|(_, why)| why.is_none());
+    (good.into_iter().map(|(id, _)| id).collect(), bad.into_iter().map(|(id, why)| json!({"repo": id, "error": why})).collect())
+}
+
 fn repositories_in(files: &Files) -> Vec<Value> {
     let repos = files.get("repos.json").and_then(|t| read_json(t)).map(|mut r| r["repos"].take());
     repos.and_then(|r| r.as_array().cloned()).unwrap_or_default().into_iter().filter(|r| r["id"].is_string()).collect()
@@ -581,7 +667,7 @@ pub async fn look(app: Shared, asked: Asked) -> Answer {
         Ok::<_, Refusal>(json!({
             "at": about["at"], "computer": about["computer"], "app_version": about["app_version"], "repos": repos, "drives": lists_in(&folder).len(),
             "has_keys": files.keys().any(|n| group_of(n) == Some("keys")), "has_account": files.contains_key("users.json"),
-            "has_connections": folder.join(CONFIG).join(CONNECTIONS).is_file(),
+            "has_connections": folder.join(CONFIG).join(CONNECTIONS).is_file(), "by_key": recovery::count(&recovery_in(&folder)),
             "is_ours": about["install"].is_string() && about["install"].as_str().map(str::to_owned) == app.own.install_id(), "may_take_over": may_take_over(&app, &about),
         }))
     };
@@ -595,6 +681,7 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
     }
     let mut b = asked.body()?;
     let folder = PathBuf::from(b.needed("dir"));
+    let secret = b.text_or_empty("secret");
     b.checked()?;
     let actor = asked.caller().actor;
     let work = move || {
@@ -603,6 +690,8 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
         if app.is_demo || !may_take_over(&app, &about) {
             return Err(Refusal::bad("This KopiaLens has lists of its own already. Only a new install can take over a copy."));
         }
+        let by_key = recovery_in(&folder);
+        let (data, key) = opened_with(&app, &folder, &by_key, &secret)?;
         let marker = app.own.data.join(TAKING);
         let since = serde_json::to_vec(&json!({"install": about["install"], "at": now()})).unwrap_or_default();
         kopialens_state::files::save(&marker, &since).map_err(|e| failed(&e))?;
@@ -633,12 +722,25 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
             files.insert("settings.json".into(), serde_json::to_vec_pretty(&settings).unwrap_or_default());
         }
         let (restored, _) = app.own.backups.put_back(&files, &GROUPS.map(str::to_owned), "before taking over a copy")?;
+        if by_key.is_object() {
+            let text = serde_json::to_vec_pretty(&by_key).unwrap_or_default();
+            kopialens_state::files::save(app.own.recovery.file(), &text).map_err(|e| failed(&e))?;
+        }
         about["install"] = json!(app.own.install_id());
         kopialens_state::files::save(&folder.join(CONFIG).join(ABOUT), &serde_json::to_vec_pretty(&about).unwrap_or_default()).map_err(|e| failed(&e))?;
         fs::remove_file(&marker).map_err(|e| failed(&e))?;
         let summary = json!({"from": folder, "computer": about["computer"], "files": restored, "indexes": indexes, "drives": lists});
         app.own.audit.write(&actor, Entry { event: "config", action: "take-over", summary, ..Entry::default() });
-        Ok(json!({"indexes": indexes, "drives": lists, "restored": restored, "has_connections": has_connections, "restart_needed": true}))
+        let (mut connected, mut left) = (vec![], vec![]);
+        if let Some(data) = data {
+            app.own.vault.give(data);
+            reconnect(&app);
+        } else if let Some(key) = key {
+            (connected, left) = connect_with(&app, &by_key, &key);
+        }
+        Ok(json!({
+            "indexes": indexes, "drives": lists, "restored": restored, "has_connections": has_connections, "restart_needed": true, "is_opened": data.is_some(), "connected": connected, "not_connected": left,
+        }))
     };
     sent(apart(work).await??)
 }

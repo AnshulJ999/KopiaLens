@@ -26,7 +26,7 @@ If setup is already done, use **Add repository…** in the repository list at th
 
 ## 2. Protect KopiaLens
 
-This is a second password, for opening the app. Your backups keep their own. Choose encryption too, and save the recovery key if KopiaLens shows one ([Sign-in and your account](sign-in.md)). You can skip this step.
+This is a second password, for opening the app. Your backups keep their own. Choose encryption too ([Sign-in and your account](sign-in.md)). You can skip this step. Then save the [recovery key](recovery-key.md) KopiaLens offers: if you forget a password, it's the only way to get it back.
 
 ## 3. Choose what to back up
 

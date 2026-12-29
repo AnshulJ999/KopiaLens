@@ -10,6 +10,7 @@ import { shortNameNow, useRepoLabel } from "@/data/repoNames";
 import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { showDocs } from "@/panels/help/openDocs";
+import { UseKeyLink } from "@/panels/recovery/UseKey";
 import { recall, remember } from "@/state/browser";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -144,6 +145,7 @@ function Slow({ repo, slow }: { repo: string; slow: NonNullable<NonNullable<Inde
         <Field label={t("connect:password")} className="min-w-48 flex-1 text-fg"><Input type="password" value={password} data-testid="index-password" onChange={(e) => setPassword(e.target.value)} /></Field>
         <Button type="submit" className="h-[2.125rem] phone:h-10" disabled={!password || save.isPending}>{t(save.isPending ? "indexing:slow.saving" : "indexing:slow.save")}</Button>
       </form>
+      <UseKeyLink repo={repo} name={shortNameNow(repo)} onFound={setPassword} />
       {save.error && <p role="alert" className="mt-1 break-words text-danger">{save.error.message}</p>}
     </Callout>
   );

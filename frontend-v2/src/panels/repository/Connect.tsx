@@ -5,6 +5,7 @@ import { appQuery, type Repo } from "@/data/app";
 import { contentsQuery, foundBackblazeQuery, forgetRepo, reloadRepos, savePassword, saveRepo, sizeRange, storageName, timeRange, whereOf } from "@/data/repoAdmin";
 import * as format from "@/format/format";
 import { showDocs } from "@/panels/help/openDocs";
+import { UseKeyLink } from "@/panels/recovery/UseKey";
 import { i18next } from "@/text/i18n";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
@@ -65,6 +66,7 @@ export function Added({ repo, onRemoved }: { repo: Repo; onRemoved: () => void }
             <Button type="submit" className="h-[2.125rem]" disabled={!password || unlock.isPending}>{t(unlock.isPending ? "connect:added.checking" : "common:tryAgain")}</Button>
           </div>
           <Note>{t("connect:added.passwordNote")}</Note>
+          <UseKeyLink repo={repo.id} name={saved.name} isRemote={type !== "filesystem"} onFound={setPassword} />
         </form>
       )}
       <div className="grid grid-cols-[1fr_9rem] gap-2">

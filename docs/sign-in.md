@@ -52,7 +52,7 @@ Changing your password also signs out every other browser.
 
 On the sign-in page, select **Forgot password?**.
 
-- **With a recovery key.** If your KopiaLens password also unlocks encryption, enter your [recovery key](encryption.md#the-recovery-key) and a new password. The new password replaces the old one for both signing in and encryption, and you're signed in.
+- **With a recovery key.** Enter your [recovery key](recovery-key.md) and a new password. You're signed in, and every other device is signed out. If your KopiaLens password also unlocks encryption, the new one does both.
 - **On the computer running KopiaLens.** Anyone with access to that computer can set a new password:
 
   ```

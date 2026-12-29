@@ -48,19 +48,19 @@
   "sections": {
     "general": "General", "appearance": "Appearance", "desktop": "Desktop app", "notifications": "Notifications",
     "repositories": "Repositories", "indexing": "Indexing", "diskscan": "Disk scanning", "backblaze": "Backblaze",
-    "account": "Account", "encryption": "Encryption", "remote": "Remote access", "permissions": "Permissions", "tokens": "API tokens",
+    "account": "Account", "encryption": "Encryption", "recovery": "Recovery key", "remote": "Remote access", "permissions": "Permissions", "tokens": "API tokens",
     "licence": "Licence", "updates": "Updates", "config": "Config", "advanced": "Advanced", "experimental": "Experimental", "about": "About"
   },
   "words": {
     "general": "numbers dates time format language", "appearance": "theme dark light colour color density font logo layout", "desktop": "tray startup autostart window",
     "notifications": "webhook ntfy alerts email", "repositories": "repo connect kopia path", "indexing": "index schedule memory threads refresh", "diskscan": "disk drives scanner",
-    "backblaze": "bzdata", "account": "password sign in login logout user", "encryption": "password key encrypt unlock", "remote": "network lan https certificate address browser",
+    "backblaze": "bzdata", "account": "password sign in login logout user", "encryption": "password key encrypt unlock", "recovery": "password lost forgot forgotten key emergency", "remote": "network lan https certificate address browser",
     "permissions": "read only write mode", "tokens": "api key token", "licence": "license pro key activate patreon", "updates": "update beta channel version usage statistics",
     "config": "backup export import restore settings file", "advanced": "debug log timeout", "experimental": "notes", "about": "version help support"
   },
   "inside": {
     "notifications": "Webhook address|Extra headers|From kopia|Send a test", "repositories": "Add repository|Add sample data|Check connection|Index now|Read-only connection|Move connection|Run setup again|kopia program",
-    "account": "Sign-in|Username|Password|Sign out|Other devices|Stay signed in for", "encryption": "Level|Unlock automatically|Password|Recovery key|Lock now|Start over",
+    "account": "Sign-in|Username|Password|Sign out|Other devices|Stay signed in for", "encryption": "Level|Unlock automatically|Password|Lock now|Start over", "recovery": "Create recovery key|Check my key|New key|What it opens|Turn off recovery key",
     "remote": "Who can open KopiaLens|Allowed addresses|HTTPS|Certificate file|Behind a reverse proxy|Trusted proxy addresses|Hostnames", "permissions": "All repositories|Per repository|Read-only|Restores allowed|Non-destructive|Full Access",
     "tokens": "New token|Approval requests|Tokens", "licence": "Licence key|Import licence file|Sign in with Patreon|Remove licence", "config": "Backups of these settings|Export to a file|Import from a file|Reset all settings",
     "about": "Version|Data folder|Third-party notices|Diagnostics bundle|Support KopiaLens"
@@ -105,7 +105,7 @@
     "now": "Copy now", "copying": "Copying…", "started": "Copying…", "failed": "Couldn't start the copy: {{reason}}", "older": "Older versions use {{size}} now.",
     "done": "{{repo}}: copied {{when}}", "doneSize": "{{repo}}: copied {{when}}, {{size}}", "couldnt": "{{repo}}: couldn't copy. {{reason}}",
     "config": "Settings and accounts", "drive": "List of {{drive}}", "takeOver": "Choose a copy…",
-    "noPasswords": "Repository passwords stay out of the copy, because encryption is off. You would type them again.",
+    "noPasswords": "Repository passwords stay out of the copy, because encryption is off. With a recovery key, they go in locked.",
     "unknownPasswords_one": "KopiaLens doesn't know the password of {{count}} repository. You would type it again.", "unknownPasswords_other": "KopiaLens doesn't know the passwords of {{count}} repositories. You would type them again.",
     "connecting": "{{repo}}: connecting again…", "notConnected": "{{repo}}: couldn't connect again. {{reason}} KopiaLens tries again every hour."
   },

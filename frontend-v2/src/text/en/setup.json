@@ -175,13 +175,12 @@
     "encryptionDiffer": "The encryption passwords don't match.",
     "docker": "In Docker, the index stays locked after each restart until someone enters the password, and the nightly index waits until then. To unlock on start, give Docker the password in a key file (see the Docker help).",
     "rememberTip": "On: KopiaLens unlocks the index by itself after a restart. Off: someone types the password after every restart.",
-    "keyNext": "Next, you get a recovery key to save. It's the only way back in if you forget the password.",
+    "keyNext": "Next, you can save a recovery key. It's the only way back in if you forget the password.",
     "remote": "Remote access",
     "hosts": "Domain names you open KopiaLens from",
     "hostsNote": "Not needed for an IP address or localhost. Separate several with commas.",
     "skip": "Skip protection",
     "busy": "Setting up…",
-    "noKey": "If you didn't save your recovery key, create a new one in Settings → Encryption.",
     "later": "You can also change these any time in Settings."
   },
   "levelTips": {
@@ -194,7 +193,6 @@
     "note": "You can add a password any time in Settings → Account.",
     "confirm": "Continue without a password"
   },
-  "keySaved": "I've saved my recovery key",
   "start": {
     "title": "Build the index",
     "lead": "KopiaLens reads your snapshots once to build its index. After that it only reads what changed.",

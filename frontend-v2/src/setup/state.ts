@@ -4,6 +4,7 @@ import type { Answer } from "@/api/schema";
 import { type Repo, repoKind, setupQuery } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { designNow } from "@/look/design";
+import type { NewKey } from "@/data/recovery";
 import type { EncryptionLevel } from "@/panels/account/AccountForm";
 
 export type About = Extract<Answer<"/api/onboarding/state", "get">, { setup_unlocked: true }>;
@@ -37,9 +38,10 @@ interface State {
   /** An account was made, though the page it was made on may not be finished. */
   hasAccount: boolean;
   form: Protection;
-  recoveryKey: string;
-  /** Why the key works but the data isn't encrypted yet. */
-  keyNote: string;
+  /** Encryption was set up here, at the level of the form. */
+  hasEncrypted: boolean;
+  /** A recovery key that waits to be confirmed. */
+  draft: NewKey | null;
   /** Whether this computer's keychain took the key. */
   remembered: string;
   auto: boolean;
@@ -48,7 +50,7 @@ interface State {
 
 const EMPTY: Protection = { username: "admin", password: "", again: "", level: "index", same: true, encryption: "", encryptionAgain: "", remember: true, hosts: "" };
 export const useSetup = create<State>()(() => ({
-  about: null, step: "welcome", returns: false, usedKopia: "yes", suggested: false, firstLater: false, added: [], protection: "", hasAccount: false, form: EMPTY, recoveryKey: "", keyNote: "", remembered: "", auto: true, time: "02:00",
+  about: null, step: "welcome", returns: false, usedKopia: "yes", suggested: false, firstLater: false, added: [], protection: "", hasAccount: false, form: EMPTY, hasEncrypted: false, draft: null, remembered: "", auto: true, time: "02:00",
 }));
 const set = useSetup.setState;
 export const setForm = (change: Partial<Protection>): void => set(({ form }) => ({ form: { ...form, ...change } }));

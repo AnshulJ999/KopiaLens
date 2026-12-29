@@ -7,6 +7,7 @@ import { engineQuery } from "@/data/engine";
 import { queryClient } from "@/data/client";
 import { useStartsByItself } from "@/data/firstIndex";
 import { indexStatusQuery, startIndex } from "@/data/indexStatus";
+import { isKeyWanted, recoveryQuery, skipKey } from "@/data/recovery";
 import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, type SnapshotsBack, useTrouble } from "@/data/notices";
 import { EVERY_SOURCE, useSourceName } from "@/data/owners";
 import { useRepoLabel } from "@/data/repoNames";
@@ -14,6 +15,7 @@ import { snapshotListQuery } from "@/data/snapshots";
 import * as format from "@/format/format";
 import { ApprovalBanner } from "@/panels/approvals/Approvals";
 import { showIndexing } from "@/panels/indexing/Indexing";
+import { showNewKey } from "@/panels/recovery/NewKey";
 import { showAddRepository } from "@/panels/repository/open";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { openSettings } from "@/panels/settings/openSettings";
@@ -90,6 +92,19 @@ function NewerData() {
   return <Banner tone="plain" data-testid="newer-data" title={t("newerData.title")} note={t("newerData.note")}><Button look="quiet" onClick={putAway}>{t("common:dismiss")}</Button></Banner>;
 }
 
+/** A recovery key from before the one that opens the backups, too. Asked once. */
+function OlderKey() {
+  const { t } = useTranslation("banners");
+  const { data } = useQuery({ ...recoveryQuery, enabled: !isWebDemo });
+  if (!data?.old_key || !isKeyWanted(data)) return null;
+  return (
+    <Banner tone="plain" data-testid="older-key" title={t("olderKey.title")} note={t("olderKey.note")}>
+      <Button look="primary" data-testid="older-key-new" onClick={() => showNewKey()}>{t("olderKey.create")}</Button>
+      <Button look="quiet" data-testid="older-key-later" onClick={() => void skipKey().catch(notifyFailure)}>{t("olderKey.later")}</Button>
+    </Banner>
+  );
+}
+
 /** What concerns the whole page, above the open tab. `hasAlerts`: the page says itself which backups are in trouble. */
 export function Banners({ open, hasAlerts }: { open: Repo; hasAlerts: boolean }) {
   const { t } = useTranslation(["banners", "common"]);
@@ -105,6 +120,7 @@ export function Banners({ open, hasAlerts }: { open: Repo; hasAlerts: boolean })
       {open.sample && <Banner tone="plain" title={t("sample")}>{!isWebDemo && <Button look="primary" onClick={showAddRepository}>{t("banners:connect")}</Button>}</Banner>}
       <SetupBanner />
       <NewerData />
+      <OlderKey />
       {files.map((n) => (
         <Banner key={n.id} note={n.kept_as && t("file.kept", { name: n.kept_as })}
           title={n.kind === "recovered" ? t("file.recovered", { file: fileName(n.file), when: format.moment(n.backup_at ?? "") }) : t("file.reset", { file: fileName(n.file) })}>

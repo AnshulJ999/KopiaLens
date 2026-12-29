@@ -14,6 +14,7 @@ import { Check, Note } from "@/ui/parts";
 import { useSaving } from "@/ui/useSaving";
 import { Select, SetButton } from "../controls";
 import { reloadSettings } from "../data";
+import { openSettings } from "../openSettings";
 import { useSaved } from "../values";
 
 /** A line with its name, what can be done about it, and what that means. */
@@ -112,7 +113,7 @@ export function Encryption() {
               )}
             </span>
           </Line>
-          <Line name={t("recoveryKey")} note={t(e.has_recovery ? "hasRecovery" : "noRecovery")} warn={!e.has_recovery}><SetButton onClick={() => showAccountForm("recovery")}>{t(e.has_recovery ? "newRecovery" : "createRecovery")}</SetButton></Line>
+          <Line name={t("recoveryKey")} note={t(e.has_recovery ? "hasRecovery" : "noRecovery")} warn={!e.has_recovery}><SetButton data-testid="to-recovery" onClick={() => openSettings("recovery")}>{t("openRecovery")}</SetButton></Line>
           <Line name={t("lock.name")} note={t("lock.note")}><SetButton onClick={() => void lock()}>{t("lock.button")}</SetButton></Line>
         </>
       )}

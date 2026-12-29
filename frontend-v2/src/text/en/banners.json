@@ -23,6 +23,12 @@
     "title": "A newer KopiaLens has used this data",
     "note": "Everything here keeps working. What the newer version added may not show."
   },
+  "olderKey": {
+    "title": "Your recovery key opens KopiaLens, but not your backups",
+    "note": "Create a new key that opens both. The old one works until then.",
+    "create": "Create recovery key…",
+    "later": "Not now"
+  },
   "index": {
     "from": "The index for {{repo}} was damaged. KopiaLens switched to the copy from {{when}}.",
     "last": "The index for {{repo}} was damaged. KopiaLens switched to the last good copy.",

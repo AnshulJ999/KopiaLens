@@ -18,6 +18,7 @@ use axum::http::StatusCode;
 use kopialens_state::audit::Entry;
 use kopialens_state::files;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::asked::Asked;
 use crate::help::apart;
@@ -30,7 +31,9 @@ use crate::{Answer, App, Shared, backups, coexist, connecting, engine, mounts, s
 /// In the order kopia writes them. A repository without special settings for its storage may lack the first.
 const FILES: [&str; 2] = ["kopia.blobcfg", "kopia.repository"];
 const LIMIT: Duration = Duration::from_secs(300);
-const WRONG: &str = "invalid repository password";
+pub const WRONG: &str = "invalid repository password";
+/// For a question somebody waits for: a sleeping disk needs some seconds, a storage that is away would take minutes.
+const LOOK: Duration = Duration::from_secs(60);
 /// Seconds before each try to put the files back: while somebody waits for the answer, and afterwards or after a start.
 const TRIES: [u64; 2] = [0, 5];
 const LATER_TRIES: [u64; 6] = [0, 20, 60, 120, 300, 600];
@@ -42,9 +45,10 @@ fn conflict(text: impl Into<String>) -> Refusal {
 }
 
 /// Runs kopia with passwords that nobody else can see. Without one, kopia takes what it saved.
-fn ask(repo: &Repo, words: &[&str], password: Option<&str>, new: Option<&str>) -> Result<Bytes, String> {
-    let args: Vec<String> = repo.start[1..].iter().cloned().chain(words.iter().map(|w| (*w).to_owned())).collect();
-    let mut command = run::command(&repo.start[0], &args);
+pub fn ask(repo: &Repo, words: &[&str], password: Option<&str>, new: Option<&str>, limit: Duration) -> Result<Bytes, String> {
+    let (program, start) = repo.start.split_first().ok_or("kopia was not found")?;
+    let args: Vec<String> = start.iter().cloned().chain(words.iter().map(|w| (*w).to_owned())).collect();
+    let mut command = run::command(program, &args);
     command.env("KOPIA_CHECK_FOR_UPDATES", "false");
     if let Some(password) = password {
         command.env("KOPIA_PASSWORD", password);
@@ -52,7 +56,7 @@ fn ask(repo: &Repo, words: &[&str], password: Option<&str>, new: Option<&str>) -
     if let Some(new) = new {
         command.env("KOPIA_NEW_PASSWORD", new);
     }
-    let said = run::finish_bytes(command, None, Some(LIMIT)).map_err(|e| e.to_string())?;
+    let said = run::finish_bytes(command, None, Some(limit)).map_err(|e| e.to_string())?;
     if said.code == Some(0) { Ok(said) } else { Err(if said.is_late { "kopia took too long.".into() } else { said.err }) }
 }
 
@@ -60,7 +64,7 @@ fn ask(repo: &Repo, words: &[&str], password: Option<&str>, new: Option<&str>) -
 fn through_kopia(repo: &Repo, password: Option<&str>) -> Result<Pair, String> {
     let mut out = Pair::default();
     for (at, name) in FILES.iter().enumerate().rev() {
-        out[at] = match ask(repo, &["blob", "show", name], password, None) {
+        out[at] = match ask(repo, &["blob", "show", name], password, None, LIMIT) {
             Ok(said) => Some(said.out),
             Err(e) if at == 0 && e.to_lowercase().contains("not found") => None,
             Err(e) => return Err(e),
@@ -98,10 +102,41 @@ fn cache_of(repo: &Repo) -> Option<PathBuf> {
 
 /// Has kopia read both files from the storage again. It keeps them for a quarter of an hour, and would go on with one that
 /// was put back since.
-fn forget_cached(repo: &Repo) {
+pub fn forget_cached(repo: &Repo) {
     if let Some(cache) = cache_of(repo) {
         FILES.iter().for_each(|name| drop(fs::remove_file(cache.join(name))));
     }
+}
+
+/// Both files by their names, read anew.
+pub fn key_files(repo: &Repo, password: &str) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
+    forget_cached(repo);
+    let files = through_kopia(repo, Some(password))?;
+    Ok(FILES.into_iter().zip(files).filter_map(|(name, content)| Some((name, content?))).collect())
+}
+
+/// Whether a password opens the repository now. An error: nobody can say, as it can't be reached.
+pub fn opens(repo: &Repo, password: &str) -> Result<bool, String> {
+    // What kopia kept would still open with a password from before
+    forget_cached(repo);
+    // Not `repository status`: that fails on servers that can't say how much room they have
+    match ask(repo, &["blob", "show", FILES[1]], Some(password), None, LOOK) {
+        Ok(_) => Ok(true),
+        Err(e) if e.contains(WRONG) => Ok(false),
+        Err(e) => Err(web::last_words(&e)),
+    }
+}
+
+/// kopia's own id of the repository.
+pub fn unique(repo: &Repo, password: &str) -> Option<String> {
+    crate::storage_file::unique_of(&ask(repo, &["blob", "show", FILES[1]], Some(password), None, LOOK).ok()?.out)
+}
+
+/// Tells one state of the file with the password from the next, as far as kopia has seen it on this computer. Reads nothing
+/// of the storage, so no disk is woken for it.
+pub fn mark(repo: &Repo) -> Option<String> {
+    let kept = fs::read(cache_of(repo)?.join(FILES[1])).ok()?;
+    Some(Sha256::digest(&kept).iter().take(8).map(|b| format!("{b:02x}")).collect())
 }
 
 /// Writes both files as they were before a change. `true`: the repository opens again with the password it had.
@@ -112,7 +147,7 @@ fn put_back(repo: &Repo, before: &Pair, password: &str) -> bool {
         None => {
             if cache_of(repo).is_some_and(|cache| fs::create_dir_all(&cache).is_ok() && into(&|name| cache.join(name))) {
                 // The first file alone can be enough, so what counts is whether it opens afterwards
-                let _ = ask(repo, &["repository", "change-password"], Some(password), Some(password));
+                let _ = ask(repo, &["repository", "change-password"], Some(password), Some(password), LIMIT);
             }
         }
     }
@@ -185,7 +220,7 @@ fn mend(repo: &Repo, before: &Pair, current: &str, new: &str) -> Outcome {
         Some(files) if files == *before => return Outcome::Unchanged,
         Some(files) if files[1] != before[1] => return Outcome::Changed,
         // Only the first file is new. kopia still remembers both as they were for some minutes, so it can go on from there
-        Some(_) if ask(repo, &["repository", "change-password"], Some(current), Some(new)).is_ok() => return Outcome::Changed,
+        Some(_) if ask(repo, &["repository", "change-password"], Some(current), Some(new), LIMIT).is_ok() => return Outcome::Changed,
         _ => {}
     }
     for pause in TRIES {
@@ -217,7 +252,8 @@ fn change_it(app: &Shared, actor: &str, repo: &Repo, current: &str, new: &str) -
         }
     })?;
     let kept = Kept::new(app, repo, &before).map_err(|e| Refusal::failed(format!("Nothing was changed: {e}")))?;
-    let Err(why) = ask(repo, &["repository", "change-password"], Some(current), Some(new)) else {
+    crate::recovery::before_change(app, repo, current, new);
+    let Err(why) = ask(repo, &["repository", "change-password"], Some(current), Some(new), LIMIT) else {
         kept.discard();
         return Ok(());
     };
@@ -226,6 +262,7 @@ fn change_it(app: &Shared, actor: &str, repo: &Repo, current: &str, new: &str) -
     match mend(repo, &before, current, new) {
         Outcome::Unchanged => {
             kept.discard();
+            crate::recovery::after_no_change(app, repo, current);
             Err(Refusal::Said(StatusCode::BAD_GATEWAY, format!("The password wasn't changed: {why}")))
         }
         Outcome::Changed => {
@@ -371,35 +408,35 @@ pub async fn change(app: Shared, asked: Asked) -> Answer {
     let (repo, current, new) = (b.needed("repo"), b.needed("current"), b.needed("new"));
     b.checked()?;
     let record = backups::needed(&app, &repo)?;
+    let actor = asked.caller().actor;
+    sent(apart(move || give_new(&app, &actor, &record, &current, &new)).await??)
+}
+
+/// Changes a repository's password, after making sure that nobody else has it open.
+pub fn give_new(app: &Shared, actor: &str, record: &Repo, current: &str, new: &str) -> Result<Value, Refusal> {
     if current.is_empty() || new.trim().is_empty() {
         return Err(Refusal::bad("Enter the current password and a new one."));
     }
     if current == new {
         return Err(Refusal::bad("The new password is the same as the current one."));
     }
-    let actor = asked.caller().actor;
-    let work = move || {
-        if coexist::read_connection(&coexist::connection_file(&record))["apiServer"].is_object() {
-            return Err(conflict("This repository is reached through a kopia server. Its password is changed there."));
-        }
-        app.watch.forget();
-        let view = coexist::view(&app, &record);
-        if !view.conflict.is_empty() {
-            return Err(conflict(format!("{} has this repository open. Quit it first, then try again.", view.other())));
-        }
-        let done = change_it(&app, &actor, &record, &current, &new);
-        app.own.audit.write(
-            &actor,
-            Entry {
-                event: "executed",
-                action: "repo-password",
-                repo: Some(&record.id),
-                summary: json!({"ok": done.is_ok()}),
-                code: Some(i64::from(done.is_err())),
-                ..Entry::default()
-            },
-        );
-        done.map(|()| json!({"ok": true, "ask_again": strangers(&view)}))
-    };
-    sent(apart(work).await??)
+    if coexist::read_connection(&coexist::connection_file(record))["apiServer"].is_object() {
+        return Err(conflict("This repository is reached through a kopia server. Its password is changed there."));
+    }
+    app.watch.forget();
+    let view = coexist::view(app, record);
+    if !view.conflict.is_empty() {
+        return Err(conflict(format!("{} has this repository open. Quit it first, then try again.", view.other())));
+    }
+    let done = change_it(app, actor, record, current, new);
+    app.own.audit.write(
+        actor,
+        Entry { event: "executed", action: "repo-password", repo: Some(&record.id), summary: json!({"ok": done.is_ok()}), code: Some(i64::from(done.is_err())), ..Entry::default() },
+    );
+    done?;
+    // kopia reads its file anew here, so that this change isn't taken for another program's later
+    let _ = opens(record, new);
+    crate::recovery::learned(app, &record.id, new, true);
+    crate::recovery::is_renewed(app, &record.id);
+    Ok(json!({"ok": true, "ask_again": strangers(&view)}))
 }

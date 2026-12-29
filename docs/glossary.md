@@ -184,7 +184,7 @@ The password that unlocks KopiaLens's encrypted data. By default it is your Kopi
 
 ### Recovery key
 
-A long code that unlocks KopiaLens's encrypted data if you forget the encryption password. KopiaLens shows it once, when you turn encryption on. See [Encryption](encryption.md#the-recovery-key).
+One key of 32 letters and digits that gets back forgotten passwords, for your repositories and for KopiaLens. It's optional and shown once. See [Recovery key](recovery-key.md).
 
 ### API token
 

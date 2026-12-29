@@ -16,6 +16,7 @@ use kopialens_index::store::{reseal, tidy};
 use kopialens_index::table::{Key, is_encrypted};
 use kopialens_state::audit::Entry;
 use kopialens_state::keychain::{self, Keychain};
+use kopialens_state::recovery::{RecoveryKey, Typed};
 use kopialens_state::settings::truth;
 use kopialens_state::variable;
 use kopialens_state::vault::{KeyError, Level, Sealing, Vault};
@@ -135,12 +136,13 @@ fn entries(folder: &Path) -> Vec<PathBuf> {
 /// Every small file the highest level covers, and whether it is encrypted as a whole or line by line. The
 /// configuration isn't among them: it is read before anybody can unlock.
 fn covered(app: &App) -> Vec<(PathBuf, bool)> {
-    const PLAIN: [&str; 11] = [
+    const PLAIN: [&str; 12] = [
         "settings.json",
         "drives.json",
         "repos.json",
         "keystore.json",
         "keystore-2.json",
+        "recovery-key.json",
         "users.json",
         "ui_state.json",
         "tokens.json",
@@ -204,7 +206,7 @@ pub fn status(app: &App) -> Value {
     let files = covered(app).iter().filter(|(p, _)| Vault::sealing(p) != Some(wanted)).count();
     json!({
         "configured": vault.is_set_up(), "level": level.name(), "enabled": vault.covers_index(), "unlocked": vault.is_open(),
-        "remembered": app.remembering.is_kept.load(Ordering::Acquire), "remember_state": app.remembering.state(), "has_recovery": vault.has_recovery(),
+        "remembered": app.remembering.is_kept.load(Ordering::Acquire), "remember_state": app.remembering.state(), "has_recovery": vault.has_old_recovery() || crate::recovery::has_main(app),
         "pending": pending, "repos": repos, "backblaze": crate::backblaze::sealing(app), "drives_pending": crate::drives::unlike(app, is_wanted).len(),
         "files_pending": files, "set_aside": set_aside(app),
     })
@@ -473,6 +475,7 @@ pub fn look_again(app: &Shared) {
     crate::backblaze::unlocked(app);
     crate::index_copies::reconnect(app);
     crate::helper::tell(app);
+    crate::recovery::look_after(app);
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
         crate::cut_off::take_up(&app);
@@ -491,7 +494,6 @@ pub async fn set_up(app: Shared, asked: Asked) -> Answer {
     ours(&app)?;
     let mut b = asked.body()?;
     let (password, remember) = (b.needed("password"), b.yes("remember"));
-    let recovery = b.value.get("recovery").is_none() || b.yes("recovery");
     let level = b.text_or_empty("level");
     b.checked()?;
     if app.own.vault.is_set_up() {
@@ -500,8 +502,8 @@ pub async fn set_up(app: Shared, asked: Asked) -> Answer {
     long_enough(&password)?;
     let level = if level.is_empty() { Level::Index } else { as_level(&level, "")? };
     let own = app.clone();
-    let recovery = apart(move || -> Result<Option<String>, Refusal> {
-        let recovery = own.own.vault.set_up(&password, recovery).map_err(refused)?;
+    apart(move || -> Result<(), Refusal> {
+        own.own.vault.set_up(&password).map_err(refused)?;
         if remember {
             own.remembering.change(&own.own.vault, true);
         }
@@ -510,10 +512,28 @@ pub async fn set_up(app: Shared, asked: Asked) -> Answer {
         if let Some(account) = own.own.accounts.primary().filter(|a| kopialens_state::accounts::password_fits(&password, &a.password_hash)) {
             own.own.accounts.set_unlocks_encryption(&account.username, true).map_err(|e| Refusal::failed(e.to_string()))?;
         }
-        Ok(recovery)
+        // A key that is there already opens this from now on, too
+        crate::recovery::cover_own(&own);
+        Ok(())
     })
     .await??;
-    sent(json!({"ok": true, "recovery_key": recovery, "status": status(&app)}))
+    changed(&app)
+}
+
+/// Opens KopiaLens's data with a recovery key, a new one or one from before. Gives the data key where a new one did.
+fn open_with(app: &App, given: &str) -> Result<Option<Key>, Refusal> {
+    let vault = &app.own.vault;
+    let unauthorized = |text: &str| Refusal::Said(StatusCode::UNAUTHORIZED, text.into());
+    match RecoveryKey::read(given) {
+        _ if !vault.is_set_up() => Err(refused(KeyError::NotSetUp)),
+        Typed::Old(old) => vault.unlock_with_recovery(&old).map(|()| None).map_err(|_| unauthorized("This recovery key doesn't open KopiaLens.")),
+        Typed::Key(key) => {
+            let data = crate::recovery::data_key(&app.own.recovery.read(), &key).ok_or_else(|| unauthorized("This recovery key doesn't open KopiaLens."))?;
+            vault.give(data);
+            Ok(Some(Key(data)))
+        }
+        Typed::Mistyped => Err(unauthorized("This key has a typing mistake. Check it and try again.")),
+    }
 }
 
 pub async fn unlock(app: Shared, asked: Asked) -> Answer {
@@ -531,7 +551,7 @@ pub async fn unlock_with_recovery(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let recovery = b.needed("recovery_key");
     b.checked()?;
-    let out = with_vault(app.clone(), move |app| app.own.vault.unlock_with_recovery(&recovery).map_err(refused)).await?;
+    let out = with_vault(app.clone(), move |app| open_with(app, &recovery).map(drop)).await?;
     look_again(&app);
     Ok(out)
 }
@@ -567,21 +587,15 @@ pub async fn reset_password(app: Shared, asked: Asked) -> Answer {
     b.checked()?;
     long_enough(&new)?;
     let work = move |app: &App| {
-        app.own.vault.reset_password(&recovery, &new).map_err(refused)?;
+        match open_with(app, &recovery)? {
+            Some(data) => app.own.vault.reset_with(&data.0, &new),
+            None => app.own.vault.reset_password(recovery.trim(), &new),
+        }
+        .map_err(refused)?;
         unlink(app);
         Ok(())
     };
     with_vault(app, work).await
-}
-
-pub async fn new_recovery_key(app: Shared, asked: Asked) -> Answer {
-    ours(&app)?;
-    let mut b = asked.body()?;
-    let password = b.needed("password");
-    b.checked()?;
-    let own = app.clone();
-    let key = apart(move || own.own.vault.new_recovery(&password)).await?.map_err(refused)?;
-    sent(json!({"ok": true, "recovery_key": key, "status": status(&app)}))
 }
 
 pub async fn remember(app: Shared, asked: Asked) -> Answer {
@@ -719,6 +733,7 @@ fn start_over(app: &App, actor: &str, with_copy: bool) -> Value {
     if let Err(e) = choose(app, Level::Off) {
         tracing::error!("the encryption level couldn't be saved: {}", e.sentence());
     }
+    crate::recovery::forget_own(app);
     let data = &app.own.data;
     let time = TimeZone::system().to_datetime(jiff::Timestamp::now()).strftime("%Y%m%d-%H%M%S").to_string();
     let aside = with_copy.then(|| data.join(format!("{ASIDE}{time}")));

@@ -6,6 +6,7 @@ import { appQuery, type Repo } from "@/data/app";
 import { connect, type Provider, providersQuery, storageName, whereOf } from "@/data/repoAdmin";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
+import { UseKeyLink } from "@/panels/recovery/UseKey";
 import { pickFolder } from "@/ui/pickFolder";
 import { Callout, Check, Chips, Field, Input, Note } from "@/ui/parts";
 import { SELECT } from "./look";
@@ -202,7 +203,7 @@ export function Passwords({ c, focus, children }: { c: Connection; focus?: boole
     <div className={cn("grid gap-2", creating && "@md:grid-cols-2")}>
       <Field label={t("password")}><Input type="password" value={c.password} ref={(box) => { if (focus) box?.focus(); }} data-testid="connect-password" onChange={(e) => c.setPassword(e.target.value)} /></Field>
       {creating && <Field label={t("confirmPassword")}><Input type="password" value={c.again} data-testid="connect-again" onChange={(e) => c.setAgain(e.target.value)} /></Field>}
-      <div className={cn(creating && "@md:col-span-2")}>{children}</div>
+      <div className={cn("space-y-1", creating && "@md:col-span-2")}>{children}{!creating && c.key !== "server" && <UseKeyLink isRemote={c.key !== "filesystem"} folder={c.key === "filesystem" ? String(c.fields.path ?? "").trim() : undefined} onFound={c.setPassword} />}</div>
     </div>
   );
 }

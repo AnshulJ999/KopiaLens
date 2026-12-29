@@ -443,6 +443,7 @@ pub fn begin(app: &Shared) {
                     }
                     tick(&app);
                     crate::drives::tick(&app);
+                    crate::recovery::look_after(&app);
                 }
                 follow(&app);
                 if at >= next_storages && !app.is_demo {

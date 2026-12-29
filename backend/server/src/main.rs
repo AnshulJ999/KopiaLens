@@ -75,6 +75,7 @@ mod policy_fields;
 mod programs;
 mod pruning;
 mod refusal;
+mod recovery;
 mod reporting;
 mod repos;
 mod reset;
@@ -95,6 +96,7 @@ mod snapshots;
 mod stand_in;
 mod starting;
 mod stats;
+mod storage_file;
 mod targets;
 mod temporary;
 mod times;
@@ -170,6 +172,7 @@ pub struct App {
     pub removals: deletes::Removals,
     pub stats: stats::Stats,
     pub passwords: password::CutOff,
+    pub recovery: recovery::Running,
     pub saved: saved::Saved,
     pub engine: engine::Engine,
     pub silences: silence::Silences,
@@ -629,7 +632,17 @@ fn routes() -> Router<Shared> {
         .route("/api/encryption/lock", write(encrypting::lock))
         .route("/api/encryption/change-password", write(encrypting::change_password))
         .route("/api/encryption/reset-password", write(encrypting::reset_password))
-        .route("/api/encryption/recovery-key", write(encrypting::new_recovery_key))
+        .route("/api/recovery", read(recovery::show))
+        .route("/api/recovery/new", write(recovery::make))
+        .route("/api/recovery/confirm", write(recovery::begin))
+        .route("/api/recovery/check", write(recovery::check))
+        .route("/api/recovery/file", write(recovery::file))
+        .route("/api/recovery/use", write(recovery::open))
+        .route("/api/recovery/repository", write(recovery::choose))
+        .route("/api/recovery/renew", write(recovery::renew))
+        .route("/api/recovery/renew/end", write(recovery::end_renewing))
+        .route("/api/recovery/skip", write(recovery::skip))
+        .route("/api/recovery/off", write(recovery::turn_off))
         .route("/api/encryption/remember", write(encrypting::remember))
         .route("/api/encryption/level", write(encrypting::change_level))
         .route("/api/encryption/reset-preview", read(encrypting::preview_reset))
@@ -895,6 +908,7 @@ fn made(own: Own, repos: Arc<Repos>, clock: Option<f64>, stand_in: Option<StandI
         removals: deletes::Removals::default(),
         stats: stats::Stats::default(),
         passwords: password::CutOff::default(),
+        recovery: recovery::Running::default(),
         saved,
         engine: engine::Engine::default(),
         silences: silence::Silences::default(),

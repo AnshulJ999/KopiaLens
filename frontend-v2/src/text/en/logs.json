@@ -137,6 +137,13 @@
     "setting": "{{name}}: {{from}} → {{to}}",
     "bothPasswords": "For signing in and for encryption",
     "withRecoveryKey": "With the recovery key",
+    "recovery": {
+      "covers_one": "Opens 1 repository",
+      "covers_other": "Opens {{count}} repositories",
+      "leaked": "The old one may have been seen by someone else",
+      "left_one": "Its file is still in 1 repository",
+      "left_other": "Its files are still in {{count}} repositories"
+    },
     "action": {
       "remove-files": "Remove files",
       "remove-files-chunked": "Remove folder",
@@ -206,7 +213,13 @@
       "index-pause": "Pause indexing",
       "index-resume": "Resume indexing",
       "index-start": "Start indexing",
-      "index-stop": "Stop indexing"
+      "index-stop": "Stop indexing",
+      "recovery-key-create": "Create recovery key",
+      "recovery-key-replace": "New recovery key",
+      "recovery-key-remove": "Turn off recovery key",
+      "recovery-key-use": "Get password with recovery key",
+      "recovery-key-check": "Check recovery key",
+      "recovery-key-allow": "Add recovery file to repository"
     },
     "itemsIn": "{{items}} in {{sources}}",
     "scriptFor": "{{file}}, for {{what}}",

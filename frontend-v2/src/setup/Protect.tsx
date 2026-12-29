@@ -2,20 +2,31 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
+import { queryClient } from "@/data/client";
+import { confirmKey, isKeyWanted, makeKey, recoveryQuery, skipKey } from "@/data/recovery";
 import { type EncryptionLevel, LEVELS } from "@/panels/account/AccountForm";
-
+import { KeyFields, KeyShown, NO_PROOF, useKeyForm } from "@/panels/recovery/KeyForm";
 import { Button } from "@/ui/Button";
 import { ask } from "@/ui/confirm/confirm";
-import { copyText } from "@/ui/copy";
-import { download } from "@/ui/download";
 import { Help } from "@/ui/Help";
+import { notifyWarning } from "@/ui/notice";
 import { Pill } from "@/ui/panel/parts";
-import { Callout, Check, Facts, Field, Input, Note } from "@/ui/parts";
+import { Check, Facts, Field, Input, Note } from "@/ui/parts";
 import { Answer, Hint, Page, Problem, Space } from "./parts";
 import { goOn, goTo, kopiaOnes, saveHosts, setForm, useSetup } from "./state";
 
 const SHORTEST = 8;
 const set = useSetup.setState;
+
+/** On to the recovery key where there is something to recover and nobody has decided about it yet. `password`: KopiaLens's own, typed just now. */
+async function afterProtect(password = ""): Promise<void> {
+  const recovery = await queryClient.fetchQuery({ ...recoveryQuery, staleTime: 0 }).catch(() => undefined);
+  const isWorth = recovery && (recovery.asks_for !== "repositories" || recovery.repos.some((r) => r.state !== "impossible"));
+  if (!isWorth || !isKeyWanted(recovery)) return goOn("protect");
+  // Without what it needs, the page asks for it
+  set({ draft: await makeKey({ password }).catch(() => null) });
+  goTo("key");
+}
 
 /** Who can open KopiaLens, and how its index is stored. */
 function Form() {
@@ -42,14 +53,15 @@ function Form() {
       }
       await saveHosts();
       if (form.level !== "off") {
-        const answer = await api.post("/api/encryption/setup", { password: form.same ? form.password : form.encryption, remember: form.remember, recovery: true, level: form.level }) as { recovery_key?: string; status?: { remember_state?: string } };
-        const keyNote = await api.post("/api/encryption/level", { level: form.level, password: "" }).then(() => "", (e: Error) => t("account:notRewriting", { reason: e.message }));
-        set({ recoveryKey: answer.recovery_key ?? "", keyNote, remembered: answer.status?.remember_state ?? "" });
+        const answer = await api.post("/api/encryption/setup", { password: form.same ? form.password : form.encryption, remember: form.remember, level: form.level }) as { status?: { remember_state?: string } };
+        await api.post("/api/encryption/level", { level: form.level, password: "" }).catch((e: Error) => notifyWarning(t("account:notRewriting", { reason: e.message })));
+        set({ hasEncrypted: true, remembered: answer.status?.remember_state ?? "" });
       }
+      const { password } = form;
       setForm({ password: "", again: "", encryption: "", encryptionAgain: "" });
       // Only now: this page would go away while encryption is still being set up.
       set({ protection: "account" });
-      if (useSetup.getState().recoveryKey) goTo("key"); else goOn("protect");
+      await afterProtect(password);
     },
   });
   const skip = useMutation({
@@ -61,7 +73,7 @@ function Form() {
       await api.post("/api/account/enabled", { on: false, password: "" });
       await saveHosts();
       set({ protection: "skipped" });
-      goOn("protect");
+      await afterProtect();
     },
   });
   if (!about) return null;
@@ -113,17 +125,16 @@ function Form() {
 /** What was chosen already, when coming back to this page. */
 function Chosen() {
   const { t } = useTranslation(["setup", "account", "common"]);
-  const { about, protection, recoveryKey, form } = useSetup();
+  const { about, protection, hasEncrypted, form } = useSetup();
   const was = about?.encryption_level ?? "off";
-  const level: EncryptionLevel = recoveryKey ? form.level : was;
+  const level: EncryptionLevel = hasEncrypted ? form.level : was;
   return (
     <Page title={t("setup:protect.title")} docs={["getting-started", "2-protect-kopialens", t("setup:protect.about")]} data-testid="setup-protected"
-      footer={<><Button onClick={() => goTo("connect")}>{t("common:back")}</Button><Space /><Button look="primary" data-testid="setup-next" onClick={() => goOn("protect")}>{t("setup:continue")}</Button></>}>
+      footer={<><Button onClick={() => goTo("connect")}>{t("common:back")}</Button><Space /><Button look="primary" data-testid="setup-next" onClick={() => void afterProtect()}>{t("setup:continue")}</Button></>}>
       <Facts rows={[
         [t("account:signIn"), <span key="on" className="flex items-center gap-2">{t(protection === "account" ? "setup:on" : "setup:off")}{protection === "skipped" && <Button className="h-5.5" onClick={() => set({ protection: "" })}>{t("setup:change")}</Button>}</span>],
         [t("account:encryption"), t(`account:levels.${level}.name`)],
       ]} />
-      {!recoveryKey && was !== "off" && <p>{t("setup:protect.noKey")}</p>}
       <Note>{t("setup:protect.later")}</Note>
     </Page>
   );
@@ -131,19 +142,35 @@ function Chosen() {
 
 export const Protect = () => (useSetup((s) => s.protection) === "" ? <Form /> : <Chosen />);
 
-/** The only time the recovery key is shown. */
+/** One key for a forgotten password, for the backups and KopiaLens. It can be put off, and stays in Settings. */
 export function SaveKey() {
-  const { t } = useTranslation(["setup", "account", "common"]);
-  const { recoveryKey, keyNote } = useSetup();
-  const [saved, setSaved] = useState(false);
+  const { t } = useTranslation(["recovery", "setup"]);
+  const draft = useSetup((s) => s.draft);
+  const form = useKeyForm();
+  const [hasKey, setHasKey] = useState(false);
+  const [proof, setProof] = useState(NO_PROOF);
+  const made = hasKey ? null : draft;
+  const on = () => { set({ draft: null }); goOn("key"); };
+  const go = useMutation({
+    mutationFn: async () => {
+      if (made) return confirmKey({ id: made.id, ending: proof.ending, has_file: proof.hasFile }).then(on);
+      const next = await form.make.mutateAsync(hasKey);
+      if (!hasKey) return set({ draft: next });
+      return confirmKey({ id: next.id, ending: next.key.slice(-4) }).then(on);
+    },
+  });
+  const skip = useMutation({ mutationFn: () => skipKey(), onSuccess: on });
+  const busy = go.isPending || skip.isPending;
+  const isReady = made ? proof.ending.trim().length === 4 : !!form.recovery && (!hasKey || !!form.key.trim());
   return (
-    <Page title={t("account:key.title")} docs={["encryption", "the-recovery-key", t("account:recoveryKey")]} gap="space-y-3" data-testid="setup-key"
-      footer={<><Space /><Button look="primary" disabled={!saved} data-testid="setup-next" onClick={() => goOn("key")}>{t("setup:continue")}</Button></>}>
-      <Input readOnly value={recoveryKey} aria-label={t("account:key.label")} data-testid="setup-key-value" onFocus={(e) => e.target.select()} className="text-center font-mono" />
-      <div className="flex gap-2"><Button onClick={() => copyText(recoveryKey)}>{t("common:copy")}</Button><Button onClick={() => download("kopialens-recovery-key.txt", t("account:key.file", { key: recoveryKey }))}>{t("account:key.saveFile")}</Button></div>
-      <Callout>{t("account:key.keepFirst")}</Callout>
-      {keyNote && <Callout>{keyNote}</Callout>}
-      <Check checked={saved} data-testid="setup-key-saved" onChange={(e) => setSaved(e.target.checked)}>{t("setup:keySaved")}</Check>
-    </Page>
+    <form onSubmit={(e) => { e.preventDefault(); if (!busy && isReady) go.mutate(); }}>
+      <Page title={t("recovery:save.title")} docs={["recovery-key", "", t("recovery:name")]} lead={`${t("recovery:what")} ${t("recovery:none.note")}`} gap="space-y-3" data-testid="setup-key"
+        footer={<><Space /><Button look="quiet" disabled={busy} data-testid="setup-skip-key" onClick={() => skip.mutate()}>{t("recovery:save.skip")}</Button>
+          <Button type="submit" look="primary" disabled={busy || !isReady} data-testid="setup-next">{t(made ? "recovery:save.continue" : hasKey ? "recovery:form.goHave" : "recovery:form.go")}</Button></>}>
+        {made ? <KeyShown made={made} detailOf={form.detailOf} nameOf={form.nameOf} proof={proof} onProof={setProof} /> : <KeyFields form={form} hasKey={hasKey} />}
+        <Note><button type="button" className="tap text-link underline underline-offset-2" data-testid="recovery-switch" onClick={() => { setHasKey(!hasKey); go.reset(); form.make.reset(); }}>{t(hasKey ? "recovery:form.back" : "recovery:none.have")}</button></Note>
+        {!form.make.error && <Problem of={go.error ?? skip.error} />}
+      </Page>
+    </form>
   );
 }

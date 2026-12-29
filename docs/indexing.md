@@ -98,7 +98,7 @@ Find these in **Settings → Indexing → Copies of KopiaLens's data**.
 
 Indexes are copied after every index run, lists of drives once a day, and settings within a minute of a change. If the folder can't be reached, KopiaLens tries again every hour. It refuses a folder that holds another program's `config` folder or the copy of another KopiaLens, and one inside its own data folder.
 
-**Repository passwords** are only in the copy while KopiaLens encrypts its own data ([Encryption](encryption.md)). They are then locked like the rest, and your KopiaLens password or recovery key opens them. Without encryption, they stay out, and you type them again after a failure.
+**Repository passwords** are never in the copy in the open. If KopiaLens encrypts its own data ([Encryption](encryption.md)), they are locked like the rest, and your KopiaLens password opens them. If you have a [recovery key](recovery-key.md), the passwords it covers are in the copy too, locked with the key. Without either, they stay out, and you type them again after a failure.
 
 ### Go on from a copy
 
@@ -106,8 +106,8 @@ If the disk with KopiaLens's data failed, or you move to another computer:
 
 1. Install KopiaLens. On its first page, select **Go on from the copy**. Later, use **Settings → Indexing → Go on from a copy**. It has to be a new install, without an index of its own.
 2. Choose the folder with the copy and select **Look inside**. KopiaLens shows which computer made it, when, and what it holds.
-3. Select **Go on from this copy**, then restart KopiaLens.
-4. If the copy is encrypted, enter the password or recovery key of the old install.
+3. Enter the password or [recovery key](recovery-key.md) of the old install, if KopiaLens asks for it.
+4. Select **Go on from this copy**, then restart KopiaLens. If the copy is encrypted, KopiaLens asks for the password or recovery key once more.
 
 If it breaks off, for example because the drive was unplugged, select **Go on from this copy** again. KopiaLens continues where it stopped.
 

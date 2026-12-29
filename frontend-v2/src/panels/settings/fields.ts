@@ -2,13 +2,13 @@
 export const GROUPS = [
   ["app", ["general", "appearance", "desktop", "notifications"]],
   ["data", ["repositories", "indexing", "diskscan", "backblaze"]],
-  ["access", ["account", "encryption", "remote", "permissions", "tokens"]],
+  ["access", ["account", "encryption", "recovery", "remote", "permissions", "tokens"]],
   ["more", ["licence", "updates", "config", "advanced", "experimental", "about"]],
 ] as const;
 export type SectionId = (typeof GROUPS)[number][1][number];
 
 /** Small apps of their own rather than lists of settings: a search names them and offers to open them. */
-export const APPS: ReadonlySet<SectionId> = new Set(["notifications", "repositories", "account", "encryption", "remote", "permissions", "tokens", "licence", "config", "about"]);
+export const APPS: ReadonlySet<SectionId> = new Set(["notifications", "repositories", "account", "encryption", "recovery", "remote", "permissions", "tokens", "licence", "config", "about"]);
 
 interface Common {
   in: SectionId;
