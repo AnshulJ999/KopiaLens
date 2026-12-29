@@ -9,7 +9,7 @@ import { Button } from "@/ui/Button";
 import { Section } from "@/ui/panel/parts";
 import { Field, Input, Note } from "@/ui/parts";
 import { Whole } from "@/ui/Whole";
-import { type Start, useNewName } from "./ConnectForm";
+import { type Start, useNewName } from "./fields";
 
 /** In setup: Backblaze waits with its index, and what is about kopia only shows where that makes sense. */
 export interface ForSetup {

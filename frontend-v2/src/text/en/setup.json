@@ -111,7 +111,8 @@
     "about": {
       "b2": "Cloud storage",
       "s3": "AWS, Wasabi, MinIO, Cloudflare R2…",
-      "rclone": "Dropbox, OneDrive, and many more"
+      "rclone": "Dropbox, OneDrive, and many more",
+      "server": "Browse only"
     },
     "folder": "Folder",
     "free": "{{drive}} has {{size}} free.",

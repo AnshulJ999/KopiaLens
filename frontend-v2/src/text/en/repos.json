@@ -25,6 +25,9 @@
     "never": "Not indexed yet"
   },
   "add": {
+    "lose": "Discard what you filled in?",
+    "loseNote": "The repository isn't added yet.",
+    "loseGo": "Discard",
     "button": "Add repository…",
     "title": "Add repository",
     "indexed": "New repositories are indexed at the next scheduled time, or with Index now.",

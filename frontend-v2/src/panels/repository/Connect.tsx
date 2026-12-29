@@ -1,10 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Plus, PlugsConnected } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { appQuery, type Repo } from "@/data/app";
 import { contentsQuery, foundBackblazeQuery, forgetRepo, reloadRepos, savePassword, saveRepo, sizeRange, storageName, timeRange, whereOf } from "@/data/repoAdmin";
 import * as format from "@/format/format";
-import { showDocs } from "@/panels/help/openDocs";
 import { UseKeyLink } from "@/panels/recovery/UseKey";
 import { i18next } from "@/text/i18n";
 import { Button } from "@/ui/Button";
@@ -13,7 +13,9 @@ import { ask } from "@/ui/confirm/confirm";
 import { notifyFailure } from "@/ui/notice";
 import { Pill, Section } from "@/ui/panel/parts";
 import { Field, Input, Note } from "@/ui/parts";
-import { ConnectForm, type Mode, type Start } from "./ConnectForm";
+import { NoFolderAttached } from "./attached";
+import { ConnectForm } from "./ConnectForm";
+import type { Mode, Start } from "./fields";
 import { BackblazeMissing, type ForSetup, FoundList, useFound } from "./Found";
 
 /** Takes a repository that was just added out again; true once it is. */
@@ -79,15 +81,11 @@ export function Added({ repo, onRemoved }: { repo: Repo; onRemoved: () => void }
   );
 }
 
-const Guide = ({ children }: { children?: ReactNode }) => <button type="button" className="text-link underline" onClick={() => showDocs("docker", "folders")}>{children}</button>;
-/** A container sees only the folders that were attached to it. */
-export function NoFolderAttached() {
-  const { t } = useTranslation("connect");
-  return <Note data-testid="connect-no-folder"><Trans t={t} i18nKey="docker" components={{ code: <code translate="no" />, guide: <Guide /> }} /></Note>;
-}
-
-const Tile = ({ title, note, mark, ...rest }: React.ComponentProps<"button"> & { title: string; note: string; mark?: ReactNode }) => (
-  <button type="button" {...rest} className={cn("rounded-md border border-bd p-3 text-left hover:bg-hover", rest.className)}><span className="flex items-center gap-1.5 font-medium">{title}{mark}</span><span className="block text-xs text-muted">{note}</span></button>
+const Tile = ({ icon: Icon, title, note, mark, ...rest }: React.ComponentProps<"button"> & { icon: typeof Plus; title: string; note: string; mark?: ReactNode }) => (
+  <button type="button" {...rest} className={cn("flex items-start gap-2.5 rounded-md border border-bd p-3 text-left hover:bg-hover", rest.className)}>
+    <Icon size={17} className="mt-0.5 shrink-0 text-muted" />
+    <span className="min-w-0"><span className="flex items-center gap-1.5 font-medium">{title}{mark}</span><span className="block text-xs text-muted">{note}</span></span>
+  </button>
 );
 
 interface ConnectProps {
@@ -95,18 +93,21 @@ interface ConnectProps {
   onAdded: (repo: Repo) => void;
   onRemoved: (repo: Repo) => void;
   setup?: ForSetup;
+  /** Opens the form in a place of its own, instead of below. */
+  onForm?: (mode: Mode, start?: Start) => void;
 }
 
 /** Everything about adding repositories: what is on this computer, connecting to one, making one. */
-export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
+export function Connect({ added, onAdded, onRemoved, setup, onForm }: ConnectProps) {
   const { t } = useTranslation("connect");
   const [mode, setMode] = useState<Mode | null>(null);
   const [start, setStart] = useState<Start>();
-  const open = (next: Mode, from?: Start) => { setStart(from); setMode(next); };
+  const open = (next: Mode, from?: Start) => { if (onForm) return onForm(next, from); setStart(from); setMode(next); };
   const found = useFound({ onAdded, onAsk: (from) => open("existing", from), setup });
   const use = useMutation({ mutationFn: found.addTicked });
   const { connections, folders, backblaze, offered, isSearching, container, works, count } = found;
-  const others = added.some((r) => r.kind !== "backblaze");
+  const { data: known = false } = useQuery({ ...appQuery, select: (s) => s.repos.some((r) => r.kind !== "backblaze") });
+  const others = known || added.some((r) => r.kind !== "backblaze");
   if (found.isPending) return <Note aria-live="polite">{t("looking")}</Note>;
   return (
     <div className="space-y-4 text-sm">
@@ -122,8 +123,8 @@ export function Connect({ added, onAdded, onRemoved, setup }: ConnectProps) {
         <Section title={t(connections.length || folders.length || others || isSearching ? "another.title" : "another.none")}>
           {isSearching && <Note aria-live="polite">{t("lookingInside")}</Note>}
           <div className="grid gap-2 sm:grid-cols-2">
-            <Tile title={t("existing.tile")} note={t("existing.note")} data-testid="connect-existing" onClick={() => open("existing")} />
-            <Tile title={t("create.title")} note={t("create.note")} data-testid="connect-create" className={cn(setup?.newcomer && "order-first")} mark={setup?.newcomer && <Pill tone="ok">{t("recommended")}</Pill>} onClick={() => open("create")} />
+            <Tile icon={PlugsConnected} title={t("existing.tile")} note={t("existing.note")} data-testid="connect-existing" onClick={() => open("existing")} />
+            <Tile icon={Plus} title={t("create.title")} note={t("create.note")} data-testid="connect-create" className={cn(setup?.newcomer && "order-first")} mark={setup?.newcomer && <Pill tone="ok">{t("recommended")}</Pill>} onClick={() => open("create")} />
           </div>
           {container?.docker && !container.attached.length && !connections.length && !others && <NoFolderAttached />}
         </Section>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openRepo } from "@/address/view";
 import { useOpenPlace } from "@/address/place";
@@ -19,7 +19,10 @@ import { notify, notifyWarning } from "@/ui/notice";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Check, Facts, Field, Input, Note } from "@/ui/parts";
 import { dropRepository } from "@/panels/policy/drafts";
+import { ask } from "@/ui/confirm/confirm";
 import { Connect } from "./Connect";
+import { ConnectForm, SendButton } from "./ConnectForm";
+import type { Mode, Start } from "./fields";
 import { showMoveConnection } from "./open";
 
 const Cancel = ({ word = "cancel" }: { word?: "cancel" | "close" }) => {
@@ -28,8 +31,14 @@ const Cancel = ({ word = "cancel" }: { word?: "cancel" | "close" }) => {
 };
 
 export function AddRepository({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation(["repos", "common"]);
+  const { t } = useTranslation(["repos", "connect"]);
   const [added, setAdded] = useState<readonly Repo[]>([]);
+  const [at, setAt] = useState<{ mode: Mode; start?: Start | undefined } | null>(null);
+  const isTyped = useRef(false);
+  const form = useId();
+  const go = (next: typeof at) => { isTyped.current = false; setAt(next); };
+  /** Asks before keys and passwords that were just filled in are lost. */
+  const mayLose = async () => !isTyped.current || !!await ask({ title: t("repos:add.lose"), body: t("repos:add.loseNote"), confirm: t("repos:add.loseGo") });
   const { data: hadNone } = useQuery({ ...appQuery, select: (s) => s.repos.length === added.length });
   const close = async () => {
     onClose();
@@ -42,15 +51,19 @@ export function AddRepository({ onClose }: { onClose: () => void }) {
     notify(added.length === 1 ? t("repos:add.one", { name: added[0]?.name ?? "" }) : t("repos:add.several", { count: added.length }));
   };
   return (
-    <Panel id="add-repository" size="medium" title={t("repos:add.title")} onClose={() => void close()} mayClose={(aside) => !aside || !added.length}
-      footer={{ start: added.length > 0 && <Note>{t("repos:add.indexed")}</Note>, end: <CloseAdd done={added.length > 0} /> }}>
-      <div className="p-4"><Connect added={added} onAdded={(repo) => setAdded((all) => [...all, repo])} onRemoved={(repo) => setAdded((all) => all.filter((r) => r.id !== repo.id))} /></div>
+    <Panel id="add-repository" size="medium" title={at ? t(at.mode === "create" ? "connect:create.title" : "connect:existing.title") : t("repos:add.title")} docs="repositories#adding-a-repository" place={at?.mode ?? ""}
+      onClose={() => void close()} mayClose={(aside) => (aside && added.length > 0 ? false : mayLose())} {...(at && { onBack: () => void mayLose().then((may) => { if (may) go(null); }) })}
+      footer={at ? { end: <><Cancel word={added.length ? "close" : "cancel"} /><SendButton mode={at.mode} form={form} /></> } : { start: added.length > 0 && <Note>{t("repos:add.indexed")}</Note>, end: <CloseAdd done={added.length > 0} /> }}>
+      <div className="p-4">
+        {at ? <ConnectForm key={at.mode} mode={at.mode} start={at.start} form={form} onTyped={() => { isTyped.current = true; }} onCancel={() => go(null)} onAdded={(repo) => { go(null); setAdded((all) => [...all, repo]); }} />
+          : <Connect added={added} onForm={(mode, start) => go({ mode, start })} onAdded={(repo) => setAdded((all) => [...all, repo])} onRemoved={(repo) => setAdded((all) => all.filter((r) => r.id !== repo.id))} />}
+      </div>
     </Panel>
   );
 }
 const CloseAdd = ({ done }: { done: boolean }) => {
   const { t } = useTranslation("common");
-  return <Button look="primary" onClick={useClosePanel()}>{t(done ? "done" : "close")}</Button>;
+  return <Button look={done ? "primary" : "normal"} onClick={useClosePanel()}>{t(done ? "done" : "close")}</Button>;
 };
 
 

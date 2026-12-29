@@ -18,8 +18,8 @@ KopiaLens looks for kopia connections already on this computer, including the on
 
 To add a repository that isn't listed, choose one of:
 
-- **Connect to an existing one**: pick the storage type (a folder, SFTP, S3, Backblaze B2, Google Cloud Storage, Azure, WebDAV, Rclone, Google Drive or a kopia server) and fill in its details.
-- **Create a new repository**: the same form, and kopia creates a new, empty repository there. The storage location must be empty.
+- **Connect to an existing one**: choose where it is (a folder, SFTP, S3, Backblaze B2, Google Cloud Storage, Azure, WebDAV, Rclone, Google Drive, or a kopia server) and fill in its details.
+- **Create a new repository**: choose where your backups go, and kopia creates a new, empty repository there. The place must be empty.
 
 Each repository asks for its **repository password**. This is kopia's own password for the repository, not your KopiaLens password. Kopia remembers it after the first connection, so you enter it once.
 

@@ -64,6 +64,9 @@
   "existing": {
     "title": "Connect to an existing repository",
     "tile": "Connect to an existing one",
+    "where": "Where it is",
+    "folder": "A folder",
+    "folderAbout": "On this computer, a USB drive, or a NAS",
     "note": "A folder, B2, S3, SFTP, a kopia server…",
     "go": "Connect",
     "busy": "Connecting…"
@@ -91,7 +94,6 @@
     "blockedMac": "Backblaze is on this Mac, but macOS isn't letting KopiaLens read its data. Allow KopiaLens in System Settings › Privacy & Security › Full Disk Access, then check again.",
     "blocked": "Backblaze's data folder is here, but KopiaLens can't open it. Check that this account can read {{path}}, then check again."
   },
-  "storageType": "Storage type",
   "name": "Name",
   "shortName": "Short name",
   "shortNameTip": "Used where space is tight, like the index strip",
