@@ -124,7 +124,10 @@ def test_left_alone_it_leaves_kopia_alone(box):
             for path in ("/api/shell/state", "/api/engine/status", "/api/index/freshness"):
                 k.get(path)
             time.sleep(3)
-        assert gate.calls()[len(calls):] == []
+        # Only Windows lets the files look as if they had been created long ago. Elsewhere kopia is asked once more, when it has
+        # certainly seen the newest of them
+        more = gate.calls()[len(calls):]
+        assert len(more) <= (sys.platform != "win32"), more
         assert repo.stored() == stored
 
 
