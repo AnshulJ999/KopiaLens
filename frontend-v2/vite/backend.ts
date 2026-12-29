@@ -23,7 +23,7 @@ const HARMLESS = new Set([
   "/api/actions/remove-plan", "/api/actions/remove-detail", "/api/actions/remove-list",
   "/api/actions/folder-reclaim", "/api/actions/batch-detail", "/api/actions/browse-folder",
   "/api/delete/plan", "/api/delete/stats", "/api/prune/plan", "/api/prune/price",
-  "/api/policies/resolve", "/api/policies/preview", "/api/policies/price", "/api/policies/diff",
+  "/api/policies/resolve", "/api/policies/retention-effect", "/api/policies/preview", "/api/policies/price", "/api/policies/diff",
   "/api/policies/multi-plan", "/api/policies/exclusion-targets", "/api/policies/exclusion-variants",
   "/api/simulate", "/api/simulate/all", "/api/snapshots/analyze", "/api/snapshots/analyze-all",
   "/api/restore/plan", "/api/newsnap/measure", "/api/disk-lookup/count", "/api/disk-lookup/stop", "/api/disk-lookup/left",

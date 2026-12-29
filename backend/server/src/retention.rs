@@ -33,20 +33,42 @@ pub struct Policy {
     pub annual: i64,
 }
 
-impl Policy {
-    pub fn asked(b: &mut Body) -> Policy {
+/// Counts to try. One that is left out stays as it is in force, since kopia inherits each by itself.
+#[derive(Serialize, Clone, Copy, Debug, Default)]
+pub struct Tried {
+    latest: Option<i64>,
+    hourly: Option<i64>,
+    daily: Option<i64>,
+    weekly: Option<i64>,
+    monthly: Option<i64>,
+    annual: Option<i64>,
+}
+
+impl Tried {
+    pub fn asked(b: &mut Body) -> Tried {
         let counts = b.value.get("policy").cloned().unwrap_or_default();
-        let count = |name: &str, other: i64| counts.get(name).and_then(serde_json::Value::as_i64).unwrap_or(other);
-        Policy {
-            latest: count("latest", 100),
-            hourly: count("hourly", 96),
-            daily: count("daily", 30),
-            weekly: count("weekly", 52),
-            monthly: count("monthly", 36),
-            annual: count("annual", 5),
-        }
+        let count = |name: &str| counts.get(name).and_then(serde_json::Value::as_i64).map(|n| n.max(0));
+        Tried { latest: count("latest"), hourly: count("hourly"), daily: count("daily"), weekly: count("weekly"), monthly: count("monthly"), annual: count("annual") }
     }
 
+    /// All six are given, and nothing is to be kept by them, which means everything to kopia.
+    pub fn is_all_zero(&self) -> bool {
+        [self.latest, self.hourly, self.daily, self.weekly, self.monthly, self.annual].iter().all(|n| *n == Some(0))
+    }
+
+    pub fn over(&self, base: Policy) -> Policy {
+        Policy {
+            latest: self.latest.unwrap_or(base.latest),
+            hourly: self.hourly.unwrap_or(base.hourly),
+            daily: self.daily.unwrap_or(base.daily),
+            weekly: self.weekly.unwrap_or(base.weekly),
+            monthly: self.monthly.unwrap_or(base.monthly),
+            annual: self.annual.unwrap_or(base.annual),
+        }
+    }
+}
+
+impl Policy {
     pub fn keeps_all(&self) -> bool {
         [self.latest, self.hourly, self.daily, self.weekly, self.monthly, self.annual].iter().all(|n| *n == 0)
     }

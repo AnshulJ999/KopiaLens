@@ -1,8 +1,8 @@
-import { create } from "zustand";
 import { openTab, useView } from "@/address/view";
 import { EVERY_SOURCE, type OwnerFilter, sourcesQuery, useOwnerFilter } from "@/data/owners";
 import { queryClient } from "@/data/client";
 import { appQuery } from "@/data/app";
+import { setTried, type Tried } from "@/data/retention";
 import { useTabQuery } from "@/data/tabQuery";
 import { savePrefs, usePref } from "@/state/prefs";
 import { notifyFailure } from "@/ui/notice";
@@ -45,26 +45,9 @@ export function usePlace(repo: string): Place {
   };
 }
 
-export type Policy = Record<(typeof RULES)[number], number>;
-export const RULES = ["latest", "hourly", "daily", "weekly", "monthly", "annual"] as const;
-
-/** What was simulated last, by repository and source, so that coming back finds it. */
-export interface Run {
-  /** Null: the policy the boxes open with. */
-  policy: Policy | null;
-  /** Works it out again although there is a saved result. */
-  refresh: boolean;
-  /** Tells one press of the button from the next. */
-  at: number;
-}
-export const useRuns = create<Readonly<Record<string, Run>>>()(() => ({}));
-export const runKey = (repo: string, source: string): string => `${repo}|${source}`;
-export const startRun = (repo: string, source: string, policy: Policy | null, refresh = false): void =>
-  useRuns.setState({ [runKey(repo, source)]: { policy, refresh, at: Date.now() } });
-
-/** "Simulate this source", from other screens. */
-export function simulateSource(repo: string, source: string): void {
+/** "Simulate this source", from other screens. It starts from the retention in force, or with some numbers to try. */
+export function simulateSource(repo: string, source: string, tried: Tried = {}): void {
   saveSource(repo, source);
-  startRun(repo, source, null);
+  setTried(repo, source, tried);
   openTab(repo, "snapshots", { source, view: "simulate" });
 }

@@ -71,7 +71,7 @@ export interface AllSourcesSimulation {
   sum_per_source: number;
   shared_between_sources: number;
   shared_between_sources_gb: number;
-  policy: Record<string, number>;
+  policy: Record<string, number | null>;
   cached: boolean;
   computed_at: number;
   note: string | null;
@@ -4551,10 +4551,36 @@ export interface SimRequest {
   policy?: RetentionPolicy;
 }
 
+/** Six counts, by kopia's names for them. */
+export interface RetentionCounts { latest: number; hourly: number; daily: number; weekly: number; monthly: number; annual: number }
+/** The policy each count comes from; "(global)" for Global. */
+export type RetentionOrigins = Record<keyof RetentionCounts, string>;
+
+export interface RetentionEffectRequest {
+  repo: string;
+  /** Only retention fields. */
+  writes: { target: string; fields: Record<string, unknown> }[];
+  /** Also name the snapshots that go. */
+  list?: boolean;
+}
+
+/** What changes of policies do to the snapshots there are. Only sources whose counts change are listed. */
+export interface RetentionEffectAnswer {
+  rows: { source: string; total: number; kept_before: number; kept_after: number; delete: number; reclaim: number; pins: number; before: RetentionCounts; after: RetentionCounts }[];
+  /** The true total: what several sources share is counted once. */
+  combined_reclaim: number;
+  /** The newest first. */
+  snapshots: { id: string; source: string; start_time: string; frees: number | null; description: string }[] | null;
+  /** False when there are too many to name all of them. */
+  is_whole: boolean;
+}
+
 export interface SimulatedSnapshot {
   id: string;
   start_time: string;
   kept: boolean;
+  /** Whether the retention in force keeps it. */
+  kept_now: boolean;
   reasons: string[];
   frees: number | null;
   pins: string[];
@@ -4563,6 +4589,10 @@ export interface SimulatedSnapshot {
 
 export interface SimulatedSource {
   source: string;
+  in_force: RetentionCounts;
+  from: RetentionOrigins;
+  policy: RetentionCounts;
+  keep_now: number;
   total_snapshots: number;
   keep_snapshots: number;
   delete_snapshots: number;
@@ -4735,7 +4765,11 @@ export interface SourceSimulation {
   source: string;
   snapshots: SimulatedSnapshot[];
   frees_ready: boolean;
-  policy: Record<string, number>;
+  /** What was tried on top of what is in force. */
+  policy: RetentionCounts;
+  in_force: RetentionCounts;
+  from: RetentionOrigins;
+  keep_now: number;
   total_snapshots: number;
   keep_snapshots: number;
   delete_snapshots: number;

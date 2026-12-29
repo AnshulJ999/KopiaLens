@@ -536,7 +536,11 @@ impl Job {
     }
 
     fn label_of_kind(&self) -> &'static str {
-        if self.also_deletes { "Excluding and deleting" } else { self.kind.label }
+        match self.also_deletes {
+            true if self.detail["then"] == "snapshot_delete" => "Changing a policy and deleting",
+            true => "Excluding and deleting",
+            false => self.kind.label,
+        }
     }
 
     /// The same with the lines after a place somebody has read up to.

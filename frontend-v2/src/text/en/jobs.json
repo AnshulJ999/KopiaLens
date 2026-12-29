@@ -57,7 +57,7 @@
   "counter": "Counter",
   "value": "Value",
   "global": "Global",
-  "held": "A rule was not added. The delete did not run.",
+  "held": "The policy wasn't changed, so nothing was deleted.",
   "anyway": {
     "button": "Run the delete…",
     "title": "Run the delete without the rule?",

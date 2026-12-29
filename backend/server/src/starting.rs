@@ -360,7 +360,10 @@ fn require_pro(app: &App, kind: &str, repo: &str, params: &Value) -> Result<(), 
         "remove_files" => require(app, Feature::Remove, repo),
         "prune_versions" => require(app, Feature::Prune, repo),
         "policy_write" => {
-            if yes(params, "then") {
+            // Fewer snapshots to keep, and deleting those: each of the two is Free
+            let is_retention = |w: &Value| !yes(w, "add") && !yes(w, "remove") && w["fields"].as_object().is_some_and(|f| f.keys().all(|k| k.starts_with("retention.")));
+            let is_free = params["then"]["kind"] == "snapshot_delete" && params["writes"].as_array().is_some_and(|all| all.iter().all(is_retention));
+            if yes(params, "then") && !is_free {
                 require(app, Feature::ExcludeDelete, repo)?;
             }
             if params["shape"].as_str().is_some_and(|s| SMART.contains(&s)) { require(app, Feature::ExcludeSmart, repo) } else { Ok(()) }

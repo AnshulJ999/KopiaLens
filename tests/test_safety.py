@@ -24,7 +24,7 @@ OPEN = {("post", "/api/auth/login"), ("post", "/api/auth/logout"), ("post", "/ap
 LOOKING = {
     "/api/actions/batch-detail", "/api/actions/browse-folder", "/api/actions/mount-browse", "/api/actions/mount-open", "/api/actions/remove-detail", "/api/actions/remove-list", "/api/actions/remove-plan",
     "/api/actions/unmount", "/api/actions/unmount-all", "/api/config-backups/import", "/api/delete/plan", "/api/delete/stats", "/api/drives/check", "/api/drives/presence", "/api/folder/detail", "/api/help/check-updates",
-    "/api/newsnap/measure", "/api/policies/diff", "/api/policies/exclusion-targets", "/api/policies/exclusion-variants", "/api/policies/multi-plan", "/api/policies/preview", "/api/policies/price", "/api/policies/resolve",
+    "/api/newsnap/measure", "/api/policies/diff", "/api/policies/exclusion-targets", "/api/policies/exclusion-variants", "/api/policies/multi-plan", "/api/policies/preview", "/api/policies/price", "/api/policies/resolve", "/api/policies/retention-effect",
     "/api/prune/plan", "/api/prune/price", "/api/restore/check", "/api/restore/check/{id}/stop", "/api/restore/open", "/api/restore/plan", "/api/search/folder-values", "/api/search/folder-versions", "/api/search/versions",
     "/api/setup/probe", "/api/simulate", "/api/simulate/all", "/api/snapshots/analyze", "/api/snapshots/analyze-all", "/api/tree/holders",
 }

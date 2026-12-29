@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -69,6 +70,47 @@ def test_simulate_keeps_what_kopia_keeps(box, years):
             assert {s["id"] for s in said["snapshots"] if "pinned" in s["reasons"]} == pinned
             if any(numbers):
                 assert {s["id"] for s in said["snapshots"] if s["kept"]} == pinned | {i for i, why in reasons.items() if why}, policy
+
+
+def test_a_changed_retention_lets_go_what_kopia_then_deletes(box):
+    """Folders take each number from the nearest policy that has it, and what is said to go is what kopia expires."""
+    repo = box.repository()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    names = ("a", "a/inner", "b", "c")
+    for name in names:
+        repo.write(f"{name}/x.txt", name)
+    repo.kopia("policy", "set", "--global", *(f"--keep-{k}={n}" for k, n in zip(KEEP, (100, 0, 0, 0, 0, 0))))
+    for i, days in enumerate((400, 200, 100, 65, 64, 40, 33, 20, 9, 8, 5, 3, 2, 1)):
+        at = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S UTC")
+        for name in names:
+            repo.back_up(name, "--start-time", at, "--end-time", at, *(["--pin", "kept"] if (i, name) == (1, "b") else []))
+    repo.kopia("policy", "set", repo.path("a"), "--keep-latest=6", "--keep-monthly=3")
+    repo.kopia("policy", "set", repo.path("c"), "--keep-latest=2", "--keep-daily=1")
+
+    def there() -> dict[str, set[str]]:
+        return {name: {s["id"] for s in repo.snapshots(name)} for name in names}
+
+    with box.kopialens(repo, pro=False) as k:
+        k.index()
+        one = k.post("/api/simulate", {"repo": "1", "source": repo.source("a/inner"), "policy": {"weekly": 2}})
+        assert one["in_force"] == dict(zip(KEEP, (6, 0, 0, 0, 3, 0))) and one["policy"] == {**one["in_force"], "weekly": 2}
+        assert one["from"] == {**dict.fromkeys(KEEP, "(global)"), "latest": repo.source("a"), "monthly": repo.source("a")}
+        writes = [{"target": "global", "fields": {"retention.keepLatest": 3, "retention.keepAnnual": 2}}, {"target": repo.source("a"), "fields": {"retention.keepMonthly": 1}}]
+        said = k.post("/api/policies/retention-effect", {"repo": "1", "writes": writes, "list": True})
+        goes = {name: {s["id"] for s in said["snapshots"] if s["source"] == repo.source(name)} for name in names}
+        assert all(goes[name] for name in ("a", "a/inner", "b", "c"))
+        assert {r["source"]: r["delete"] for r in said["rows"]} == {repo.source(name): len(goes[name]) for name in names}
+        before = there()
+        judge = box.root / "judge"
+        shutil.copytree(repo.storage, judge)
+        k.do("policy_write", {"writes": writes, "then": {"kind": "snapshot_delete", "params": {"snapshot_ids": sorted(goes["b"])}}})
+        assert there() == {**before, "b": before["b"] - goes["b"]}, "the ones that were named are gone at once, and no others"
+        shutil.rmtree(repo.storage)
+        shutil.copytree(judge, repo.storage)
+    repo.kopia("policy", "set", "--global", "--keep-latest=3", "--keep-annual=2")
+    repo.kopia("policy", "set", repo.path("a"), "--keep-monthly=1")
+    repo.kopia("snapshot", "expire", "--all", "--delete")
+    assert there() == {name: before[name] - goes[name] for name in names}
 
 
 def test_the_next_backup_is_when_kopia_makes_it(box):

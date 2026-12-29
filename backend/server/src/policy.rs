@@ -380,6 +380,15 @@ pub fn all_counts(policy: &Value) -> retention::Policy {
     retention::Policy { latest: n("keepLatest"), hourly: n("keepHourly"), daily: n("keepDaily"), weekly: n("keepWeekly"), monthly: n("keepMonthly"), annual: n("keepAnnual") }
 }
 
+/// The policy that each count of the retention in force comes from.
+pub fn counts_from(applied: &Applied) -> Value {
+    let from = |field: &str| applied.origin(field).to_owned();
+    json!({
+        "latest": from("retention.keepLatest"), "hourly": from("retention.keepHourly"), "daily": from("retention.keepDaily"), "weekly": from("retention.keepWeekly"),
+        "monthly": from("retention.keepMonthly"), "annual": from("retention.keepAnnual"),
+    })
+}
+
 // ---- editing
 
 pub fn field(path: &str) -> Option<&'static Field> {

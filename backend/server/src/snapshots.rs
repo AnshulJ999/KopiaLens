@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
+use std::sync::Arc;
 
 use kopialens_index::browse::{largest_new, only_in};
 use kopialens_index::holding::names_below;
@@ -17,8 +18,9 @@ use crate::fresh::{At, Entry, Folder, Reader, Stand, Thing, standing};
 use crate::kopia;
 use crate::listing::{Listing, Snapshot};
 use crate::panels::check_kopia;
+use crate::policy::{self, Defined};
 use crate::refusal::Refusal;
-use crate::retention::{KEEPS_ALL, Policy, kept};
+use crate::retention::{KEEPS_ALL, Tried, kept};
 use crate::{Answer, App, Shared, sent, times};
 
 const GB: f64 = 1_000_000_000.0;
@@ -325,13 +327,16 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let repo = b.needed("repo");
     let source = b.text("source");
-    let policy = Policy::asked(&mut b);
+    let tried = Tried::asked(&mut b);
     b.checked()?;
-    let Some(source) = source else { return simulate_all(app, &repo, policy).await };
+    let Some(source) = source else { return simulate_all(app, &repo, tried).await };
     let listing = app.listing(&repo)?;
     let source = listing.resolve(&source).map_err(Refusal::failed)?.to_owned();
     let all = listing.get(&source).unwrap_or_default().to_vec();
-    let keep = kept(&all, &policy);
+    let now = policy::applied(&*in_force(&app, &repo).await?, &source, None);
+    let base = policy::all_counts(&now.policy);
+    let policy = tried.over(base);
+    let (keep, kept_now) = (kept(&all, &policy), kept(&all, &base).ids);
     let (key, ids, snapshots, list) = (source.clone(), keep.ids.clone(), all.clone(), listing.clone());
     let (given, alone) = app
         .ask(&repo, move |index, _| {
@@ -351,6 +356,7 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
                 "id": s.id,
                 "start_time": s.start,
                 "kept": keep.ids.contains(&s.id),
+                "kept_now": kept_now.contains(&s.id),
                 "reasons": keep.reasons.get(&s.id).unwrap_or(&none),
                 "frees": alone.get(&s.id).and_then(|o| o.only_here()),
                 "pins": if s.pins.is_null() { json!([]) } else { s.pins.clone() },
@@ -365,6 +371,9 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
         // Nothing is worked out later: a snapshot without a figure gets one with the next index
         "frees_ready": true,
         "policy": policy,
+        "in_force": base,
+        "from": policy::counts_from(&now),
+        "keep_now": kept_now.len(),
         "total_snapshots": all.len(),
         "keep_snapshots": all.len() - gone.len(),
         "delete_snapshots": gone.len(),
@@ -381,15 +390,93 @@ pub async fn simulate(app: Shared, asked: Asked) -> Answer {
 pub async fn simulate_every_source(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let repo = b.needed("repo");
-    let policy = Policy::asked(&mut b);
+    let tried = Tried::asked(&mut b);
     b.checked()?;
-    simulate_all(app, &repo, policy).await
+    simulate_all(app, &repo, tried).await
 }
 
-/// The same policy for every source at once. Together they give back more than each alone: contents that
-/// several sources share go when all of them let go.
-async fn simulate_all(app: Shared, repo: &str, policy: Policy) -> Answer {
-    let listing = app.listing(repo)?;
+/// Every policy as it is now, which asks kopia only when nobody has yet.
+async fn in_force(app: &Shared, repo: &str) -> Result<Arc<Defined>, Refusal> {
+    let (state, repo) = (app.clone(), app.repo(repo)?);
+    tokio::task::spawn_blocking(move || crate::policies::defined(&state, &repo)).await.map_err(|e| Refusal::failed(e.to_string()))?
+}
+
+/// The snapshots of a source that a policy lets go, and what that gives back by itself. The places of all snapshots in the
+/// index go to the two lists, for what several sources give back together.
+fn let_go(index: &Index, key: &str, snapshots: &[Snapshot], keep: &HashSet<String>, all_gone: &mut Vec<usize>, all_stay: &mut Vec<usize>) -> Result<u64, Refusal> {
+    let (mut stay, mut gone) = (vec![], vec![]);
+    for (s, stand) in snapshots.iter().zip(standing(index, key, snapshots)?).filter(|(s, _)| s.root.is_some()) {
+        (if keep.contains(&s.id) { &mut stay } else { &mut gone }).extend(stand.map(|s| s.at));
+    }
+    let freed = if gone.is_empty() { 0 } else { given(index, &Reached::by(index, &gone)?, Some(&Reached::by(index, &stay)?), |sources| sources == 1)?.freed };
+    all_stay.append(&mut stay);
+    all_gone.append(&mut gone);
+    Ok(freed)
+}
+
+fn together(index: &Index, gone: &[usize], stay: &[usize]) -> Result<u64, Refusal> {
+    if gone.is_empty() { Ok(0) } else { Ok(given(index, &Reached::by(index, gone)?, Some(&Reached::by(index, stay)?), |_| true)?.freed) }
+}
+
+/// Snapshots that are named one by one in an answer.
+const MOST_NAMED: usize = 5000;
+
+/// What some changes of policies do to the snapshots there are, over every source they reach.
+pub async fn retention_effect(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (repo, writes, is_listed) = (b.needed("repo"), b.objects("writes", |w| (w.needed("target"), w.map("fields"))), b.yes("list"));
+    b.checked()?;
+    let (listing, before) = (app.listing(&repo)?, in_force(&app, &repo).await?);
+    let mut after = (*before).clone();
+    for (target, fields) in &writes {
+        if let Some(other) = fields.keys().find(|f| !f.starts_with("retention.")) {
+            return Err(Refusal::bad(format!("only retention can be tried here, not {other}")));
+        }
+        let key = if target == "global" { policy::GLOBAL } else { target };
+        let edited = policy::edited(after.get(key), fields).map_err(Refusal::bad)?;
+        after.insert(key.to_owned(), edited);
+    }
+    let answer = app
+        .ask(&repo, move |index, stop| {
+            let (mut rows, mut named, mut all_gone, mut all_stay) = (vec![], vec![], vec![], vec![]);
+            for (key, snapshots) in &listing.sources {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(Refusal::Index(kopialens_index::Error::Cancelled));
+                }
+                let of = |defined: &Defined| policy::all_counts(&policy::applied(defined, key, None).policy);
+                let (old, new) = (of(&before), of(&after));
+                let keep = if old == new { HashSet::new() } else { kept(snapshots, &new).ids };
+                if old == new {
+                    // It still holds what it shares with the others
+                    all_stay.extend(standing(index, key, snapshots)?.into_iter().flatten().map(|s| s.at));
+                    continue;
+                }
+                let freed = let_go(index, key, snapshots, &keep, &mut all_gone, &mut all_stay)?;
+                rows.push(json!({
+                    "source": key, "total": snapshots.len(), "kept_before": kept(snapshots, &old).ids.len(), "kept_after": keep.len(), "delete": snapshots.len() - keep.len(),
+                    "reclaim": freed, "pins": snapshots.iter().filter(|s| s.is_pinned()).count(), "before": old, "after": new,
+                }));
+                if is_listed {
+                    let alone = figures_of(index, &listing, std::slice::from_ref(key))?.remove(0);
+                    named.extend(snapshots.iter().filter(|s| !keep.contains(&s.id)).map(|s| {
+                        let frees = alone.get(&s.id).and_then(|o| o.only_here());
+                        json!({"id": s.id, "source": key, "start_time": s.start, "frees": frees, "description": s.description})
+                    }));
+                }
+            }
+            let (count, combined) = (named.len(), together(index, &all_gone, &all_stay)?);
+            named.sort_by(|a, b| b["start_time"].as_str().cmp(&a["start_time"].as_str()));
+            named.truncate(MOST_NAMED);
+            Ok(json!({"rows": rows, "combined_reclaim": combined, "snapshots": is_listed.then_some(named), "is_whole": count <= MOST_NAMED}))
+        })
+        .await?;
+    sent(answer)
+}
+
+/// The same counts tried on every source at once, each on top of what is in force there. Together they give back more than
+/// each alone: contents that several sources share go when all of them let go.
+async fn simulate_all(app: Shared, repo: &str, tried: Tried) -> Answer {
+    let (listing, defined) = (app.listing(repo)?, in_force(&app, repo).await?);
     let (mut rows, combined) = app
         .ask(repo, move |index, stop| {
             let (mut rows, mut all_gone, mut all_stay) = (vec![], vec![], vec![]);
@@ -397,16 +484,19 @@ async fn simulate_all(app: Shared, repo: &str, policy: Policy) -> Answer {
                 if stop.load(std::sync::atomic::Ordering::Relaxed) {
                     return Err(Refusal::Index(kopialens_index::Error::Cancelled));
                 }
+                let now = policy::applied(&defined, key, None);
+                let base = policy::all_counts(&now.policy);
+                let policy = tried.over(base);
                 let keep = kept(snapshots, &policy);
-                let (mut stay, mut gone) = (vec![], vec![]);
-                for (s, stand) in snapshots.iter().zip(standing(index, key, snapshots)?).filter(|(s, _)| s.root.is_some()) {
-                    (if keep.ids.contains(&s.id) { &mut stay } else { &mut gone }).extend(stand.map(|s| s.at));
-                }
-                let freed = if gone.is_empty() { 0 } else { given(index, &Reached::by(index, &gone)?, Some(&Reached::by(index, &stay)?), |sources| sources == 1)?.freed };
+                let freed = let_go(index, key, snapshots, &keep.ids, &mut all_gone, &mut all_stay)?;
                 rows.push((
                     freed,
                     json!({
                         "source": key,
+                        "in_force": base,
+                        "from": policy::counts_from(&now),
+                        "policy": policy,
+                        "keep_now": kept(snapshots, &base).ids.len(),
                         "total_snapshots": snapshots.len(),
                         "keep_snapshots": keep.ids.len(),
                         "delete_snapshots": snapshots.len() - keep.ids.len(),
@@ -415,10 +505,8 @@ async fn simulate_all(app: Shared, repo: &str, policy: Policy) -> Answer {
                         "pins": snapshots.iter().filter(|s| s.is_pinned()).count(),
                     }),
                 ));
-                all_stay.append(&mut stay);
-                all_gone.append(&mut gone);
             }
-            let combined = if all_gone.is_empty() { 0 } else { given(index, &Reached::by(index, &all_gone)?, Some(&Reached::by(index, &all_stay)?), |_| true)?.freed };
+            let combined = together(index, &all_gone, &all_stay)?;
             Ok((rows, combined))
         })
         .await?;
@@ -432,10 +520,10 @@ async fn simulate_all(app: Shared, repo: &str, policy: Policy) -> Answer {
         "sum_per_source": alone,
         "shared_between_sources": shared,
         "shared_between_sources_gb": shared as f64 / GB,
-        "policy": policy,
+        "policy": tried,
         "cached": false,
         "computed_at": app.now(),
-        "note": policy.keeps_all().then_some(KEEPS_ALL),
+        "note": tried.is_all_zero().then_some(KEEPS_ALL),
     }))
 }
 

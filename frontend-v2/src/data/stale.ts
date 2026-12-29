@@ -19,7 +19,7 @@ export function isStaleAfter(event: DataEvent, key: QueryKey): boolean {
   switch (event.type) {
     case "index-published": return source === "index" || source === "snapshots";
     case "snapshots-changed": return source === "snapshots" || (area === "dashboard" && !!event.created);
-    case "policies-changed": return source === "policies";
+    case "policies-changed": return source === "policies" || area === "simulate";
     case "repository-checked": return area === "stats";
     case "backblaze-refreshed": return source === "backblaze";
   }

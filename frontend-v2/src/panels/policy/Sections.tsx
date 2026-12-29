@@ -5,34 +5,44 @@ import { api } from "@/api/client";
 import { inDesktopApp } from "@/boot";
 import { appQuery } from "@/data/app";
 import { engineQuery } from "@/data/engine";
-import { useSourceName } from "@/data/owners";
+import { EVERY_SOURCE } from "@/data/owners";
 import { fieldsQuery } from "@/data/policies";
+import { isRetention, triedOf } from "@/data/retention";
 import { useWhyOff } from "@/data/permissions";
 import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
+import { simulateSource } from "@/screens/snapshots/place";
 import { Button } from "@/ui/Button";
 import { ask } from "@/ui/confirm/confirm";
 import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
+import { closePanels } from "@/ui/panel/open";
 import { Section as Part } from "@/ui/panel/parts";
 import { Callout, Note } from "@/ui/parts";
 import type { Section } from "./drafts";
+import { Effect } from "./Effect";
 import { Fields } from "./FieldRows";
 import { Rules } from "./Rules";
 import type { Editing } from "./useEditing";
 import { valueAt } from "./values";
 
-const SHOWN = 8;
 const NEXT_SHOWN = 5;
 
-/** What a changed retention would keep of the snapshots there are. */
-export function RetentionImpact({ repo, impact }: { repo: string; impact: readonly { source: string; total: number; kept_before: number; kept_after: number }[] }) {
-  const { t } = useTranslation(["policy", "remove"]);
-  const sourceName = useSourceName(repo);
+/** What a changed retention does, and the way to try it on the snapshots themselves. */
+function Retention({ e }: { e: Editing }) {
+  const { t } = useTranslation("policy");
+  const changes = Object.fromEntries(Object.entries(e.draft.fields).filter(([path]) => isRetention(path)));
+  const isSource = !!e.row;
+  const tryIt = () => {
+    closePanels();
+    simulateSource(e.repo, isSource ? e.target : EVERY_SOURCE, triedOf(changes));
+  };
   return (
-    <ul className="space-y-0.5 text-xs">
-      {impact.slice(0, SHOWN).map((r) => <li key={r.source} className="flex items-center gap-2"><span translate="no" className="min-w-0 flex-1 truncate">{sourceName(r.source)}</span><span className="tabular-nums">{t("impact.line", { before: r.kept_before, after: r.kept_after, all: t("remove:snapshots", { count: r.total }) })}</span></li>)}
-    </ul>
+    <div className="space-y-3">
+      <Fields e={e} fields={e.fieldsOf("retention")} />
+      {Object.keys(changes).length > 0 && <Part title={t("impact.title")}><Effect repo={e.repo} writes={[{ target: e.target, fields: changes }]} /><Note>{t("impact.note")}</Note></Part>}
+      <Button data-testid="policy-simulate" onClick={tryIt}>{t(isSource ? "impact.try" : "impact.tryAll")}</Button>
+    </div>
   );
 }
 
@@ -123,11 +133,6 @@ export function SectionBody({ section, e }: { section: Section; e: Editing }) {
     case "advanced": return <Advanced e={e} />;
     case "files": return <Fields e={e} fields={e.fieldsOf("files")} />;
     case "compression": return <><Note className="mb-2">{t("compressionNote")}</Note><Fields e={e} fields={e.fieldsOf("compression")} /></>;
-    case "retention": return (
-      <div className="space-y-3">
-        <Fields e={e} fields={e.fieldsOf("retention")} />
-        {!!e.resolved?.retention_impact?.length && <Part title={t("impact.title")}><RetentionImpact repo={e.repo} impact={e.resolved.retention_impact} /><Note>{t("impact.note")}</Note></Part>}
-      </div>
-    );
+    case "retention": return <Retention e={e} />;
   }
 }

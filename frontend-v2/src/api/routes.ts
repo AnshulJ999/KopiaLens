@@ -27,7 +27,7 @@ import type {
   RepoEditRequest, RepoRemovePreview, RepoRemoved, RepoRequest, RepoSaved, RepositoryContents, RepositoryStats, ResetPasswordRequest, ResetRequest,
   ResolveBody, RestartAnswer, RestoreBody, RestoreCheck, RestoreCheckStart, RestorePlan, RestorePlanBody, RestoredCheck, RestoredCheckRequest,
   RestoredByBackup, RulePreview, RulePrices, RuleVariants, SampleData, SaveBody, ScriptsChange, ScriptsRequest, SearchPage, SelectionSpace, SessionBody,
-  SetReclaimRequest, Settings, SettingsImport, SettingsRestorePlan, SettingsRestored, Setup, SetupBegun, SetupRequest, SimRequest, Simulation,
+  RetentionEffectAnswer, RetentionEffectRequest, SetReclaimRequest, Settings, SettingsImport, SettingsRestorePlan, SettingsRestored, Setup, SetupBegun, SetupRequest, SimRequest, Simulation,
   SnapshotDeleteCommands, SnapshotDeletePreview, SnapshotDeleteRequest, SnapshotDiff, SnapshotFolder, Snapshots, SnapshotsReclaim, SourceFacts,
   SourcePause, SourcePauseState, SourceRequest, Sources, SplitRequest, StartRequest, Started, StopRequest, StorageBreakdown, StoredRulePrices,
   TableLayouts, TakeConnectionRequest, TargetsBody, TaskCancel, TaskDetail, TaskStop, Tasks, TextBody, Tree, UnmountRequest, UnmountedAll,
@@ -257,6 +257,7 @@ export interface Routes {
   "/api/policies/path-status": { get: { query: { repo: string; source?: string; path?: string; is_folder?: boolean }; answer: PathRules } };
   "/api/policies/preview": { post: { body: PreviewBody; answer: RulePreview } };
   "/api/policies/price": { post: { body: PriceBody; answer: RulePrices } };
+  "/api/policies/retention-effect": { post: { body: RetentionEffectRequest; answer: RetentionEffectAnswer } };
   "/api/policies/resolve": { post: { body: ResolveBody; answer: PolicyDraft } };
   "/api/policies/restore": { post: { body: RestoreBody; answer: PolicyRestore } };
   "/api/policies/restore-cmd": { get: { query: { repo: string; name?: string; mode?: string }; answer: PolicyRestoreCommand } };

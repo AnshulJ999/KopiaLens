@@ -25,6 +25,7 @@ import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
 import { PolicyList, useListWidth } from "./PolicyList";
 import { Several } from "./Several";
+import { forgetSeveral, useSeveralStart } from "./severalStart";
 
 /** What the tab's address can say. */
 const POLICIES = { policy: "" };
@@ -45,7 +46,10 @@ export function Policies({ repo }: { repo: string }) {
   const drafts = useDrafts(repo);
   const created = useCreated(repo);
   const [filter, setFilter] = useState("");
-  const [picked, setPicked] = useState<string[] | null>(null);
+  const start = useSeveralStart((all) => all[repo]);
+  const [chosen, setChosen] = useState<readonly string[] | null>(null);
+  const picked = chosen ?? start?.picked ?? null;
+  const endSeveral = () => { setChosen(null); forgetSeveral(repo); };
   const { width, handle } = useListWidth();
   if (!overview) return error ? <ViewError title={t("cantList")} error={error} onRetry={() => void refetch()} /> : <Loading />;
 
@@ -56,9 +60,9 @@ export function Policies({ repo }: { repo: string }) {
     if (target !== open && (!open || await mayLeave(repo, open))) change({ policy: target }, true);
   };
   const several = () => {
-    if (picked) return setPicked(null);
+    if (picked) return endSeveral();
     if (countAll(drafts)) return notifyWarning(t("several.saveFirst"));
-    setPicked([]);
+    setChosen([]);
   };
   const title = [t("sources", { count: overview.sources.length }), overview.global.defined && t("andGlobal")].filter(Boolean).join(" + ");
   const items: ToolItem[] = [
@@ -74,9 +78,9 @@ export function Policies({ repo }: { repo: string }) {
     ...(countAll(drafts) ? [{ id: "drafts", end: true, node: <span className="flex shrink-0 gap-1.5"><DraftButtons repo={repo} /></span> }] : []),
   ];
   const list = (
-    <PolicyList repo={repo} overview={overview} filter={filter} open={open} onOpen={(target) => void go(target)} picked={picked} onPick={(target) => setPicked((all) => all && (all.includes(target) ? all.filter((x) => x !== target) : [...all, target]))} />
+    <PolicyList repo={repo} overview={overview} filter={filter} open={open} onOpen={(target) => void go(target)} picked={picked} onPick={(target) => { if (picked) setChosen(picked.includes(target) ? picked.filter((x) => x !== target) : [...picked, target]); }} />
   );
-  const editor = picked ? <Several repo={repo} picked={picked} onDone={() => setPicked(null)} /> : open && <One repo={repo} target={open} onGo={(target) => void go(target)} />;
+  const editor = picked ? <Several key={start ? "filled" : "empty"} repo={repo} picked={picked} start={start?.values} onDone={endSeveral} /> : open && <One repo={repo} target={open} onGo={(target) => void go(target)} />;
   return (
     <section className="flex h-full flex-col gap-2">
       <Toolbar items={items} label={t("title")} />

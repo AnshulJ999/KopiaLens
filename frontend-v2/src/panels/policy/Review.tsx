@@ -15,7 +15,8 @@ import { Callout, Note } from "@/ui/parts";
 import { changesOf, countOf, draftsNow, dropDrafts } from "./drafts";
 import { FieldChanges } from "./FieldRows";
 import { RuleDiff } from "./RuleDiff";
-import { RetentionImpact } from "./Sections";
+import { isRetention } from "@/data/retention";
+import { Effect } from "./Effect";
 
 /** What adding or removing a rule does to the files, where that is known. */
 function Impact({ rule, price, added }: { rule: string; price: RulePrice | null | undefined; added: boolean }) {
@@ -29,7 +30,7 @@ function Impact({ rule, price, added }: { rule: string; price: RulePrice | null 
 function Changed({ repo, removing, diff }: { repo: string; removing: boolean; diff: PolicyDiff }) {
   const { t } = useTranslation("policy");
   const policyName = usePolicyName(repo);
-  const { errors, field_changes: fields, retention_impact: impact, added, removed, order_changed: moved } = diff;
+  const { errors, field_changes: fields, added, removed, order_changed: moved } = diff;
   const rules = added.length > 0 || removed.length > 0 || moved;
   return (
     <div className="space-y-1.5">
@@ -38,7 +39,7 @@ function Changed({ repo, removing, diff }: { repo: string; removing: boolean; di
       {moved && <Note>{t("review.moved")}</Note>}
       {removing && <Note>{t("review.removes")}</Note>}
       {fields.length > 0 && <FieldChanges repo={repo} changes={fields} />}
-      {impact.length > 0 && <RetentionImpact repo={repo} impact={impact} />}
+
       {rules && <RuleDiff label={policyName(diff.target)} before={diff.current_rules} after={diff.resulting_rules} />}
       {added.map((rule, i) => <Impact key={rule} rule={rule} price={diff.impact.added[i]} added />)}
       {removed.map((rule, i) => <Impact key={rule} rule={rule} price={diff.impact.removed[i]} added={false} />)}
@@ -83,6 +84,7 @@ function Review({ repo, targets, onSaved, onClose }: { repo: string; targets: re
   const [writes] = useState(() => targets.flatMap((target) => { const draft = draftsNow(repo)[target]; return draft ? [{ target, ...changesOf(draft) }] : []; }));
   const answers = useQueries({ queries: writes.map(({ target, ...changes }) => changesQuery(repo, target, changes)) });
   const ready = writes.length > 0 && answers.every((a) => a.data && !a.data.errors.length);
+  const kept = writes.flatMap(({ target, fields }) => { const some = Object.entries(fields).filter(([path]) => isRetention(path)); return some.length ? [{ target, fields: Object.fromEntries(some) }] : []; });
   return (
     <Panel id="policy-review" size="large" title={t("review.title")} onClose={onClose} footer={{ start: <Note className="phone:hidden">{t("review.backup")}</Note>, end: <Save repo={repo} writes={writes} ready={ready} onSaved={onSaved} /> }}>
       <div className="space-y-3 p-4">
@@ -96,6 +98,7 @@ function Review({ repo, targets, onSaved, onClose }: { repo: string; targets: re
             </section>
           );
         })}
+        {kept.length > 0 && <section className="space-y-1.5 rounded-md border border-bd bg-surface2 p-3"><h3 className="text-xs font-medium">{t("impact.title")}</h3><Effect repo={repo} writes={kept} /><Note>{t("impact.note")}</Note></section>}
       </div>
     </Panel>
   );

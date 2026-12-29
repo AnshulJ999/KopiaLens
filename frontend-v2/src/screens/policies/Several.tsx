@@ -2,10 +2,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldsQuery, severalQuery, targetOf } from "@/data/policies";
 import { useWhyOff } from "@/data/permissions";
+import { isRetention } from "@/data/retention";
 import { useTabQuery } from "@/data/tabQuery";
 import { useSettled } from "@/look/settled";
 import { usePolicyName } from "@/panels/exclude/names";
 import { SECTIONS } from "@/panels/policy/drafts";
+import { Effect } from "@/panels/policy/Effect";
 import { FieldInput } from "@/panels/policy/FieldInput";
 import { FieldRow, FieldTable } from "@/panels/policy/FieldRows";
 import { type Field, useShown } from "@/panels/policy/values";
@@ -20,13 +22,13 @@ type Values = Readonly<Record<string, unknown>>;
 const ENOUGH = 2;
 
 /** The same settings for several policies: what to set, and for each of them where it gets written. */
-export function Several({ repo, picked, onDone }: { repo: string; picked: readonly string[]; onDone: () => void }) {
+export function Several({ repo, picked, start, onDone }: { repo: string; picked: readonly string[]; /** What another screen has filled in: it is meant for every policy that was picked there. */ start?: Values | undefined; onDone: () => void }) {
   const { t } = useTranslation("policy");
   const policyName = usePolicyName(repo);
   const { shown } = useShown();
   const off = useWhyOff(repo, "non_destructive");
   const { data: meta } = useTabQuery(fieldsQuery(repo));
-  const [values, setValues] = useState<Values>({});
+  const [values, setValues] = useState<Values>(start ?? {});
   // Ticks the user changed; the others follow from the plan.
   const [ticks, setTicks] = useState<Readonly<Record<string, boolean>>>({});
   const settled = useSettled(JSON.stringify([picked, values]), 300);
@@ -39,7 +41,7 @@ export function Several({ repo, picked, onDone }: { repo: string; picked: readon
 
   const set = (path: string, value: unknown) => setValues((all) => { const { [path]: _before, ...others } = all; const next = value === "" || (Array.isArray(value) && !value.length) ? null : value; return next === undefined ? others : { ...others, [path]: next }; });
   const key = (path: string, target: string) => `${path}|${target}`;
-  const isTicked = (path: string, row: { target: string; inherits: boolean }) => ticks[key(path, row.target)] ?? row.inherits;
+  const isTicked = (path: string, row: { target: string; inherits: boolean }) => ticks[key(path, row.target)] ?? (row.inherits || (!!start && path in start));
   const above = (path: string, parent: string) => key(path, `above:${parent}`);
   const today = (path: string): string => {
     const plan = plans.find((p) => p.field === path);
@@ -54,6 +56,7 @@ export function Several({ repo, picked, onDone }: { repo: string; picked: readon
     if (plan.common_parent && ticks[above(plan.field, plan.common_parent)]) write(targetOf(plan.common_parent), plan.field, plan.value);
   }
   const writes = [...byPolicy].map(([target, changed]) => ({ target, fields: changed }));
+  const kept = writes.flatMap(({ target, fields: all }) => { const some = Object.entries(all).filter(([path]) => isRetention(path)); return some.length ? [{ target, fields: Object.fromEntries(some) }] : []; });
 
   const save = async () => {
     const count = writes.reduce((sum, w) => sum + Object.keys(w.fields).length, 0);
@@ -111,6 +114,7 @@ export function Several({ repo, picked, onDone }: { repo: string; picked: readon
           </section>
         );
       })}
+      {plans.length > 0 && kept.length > 0 && <section className="space-y-2 rounded-md border border-bd bg-surface p-3"><h3 className="text-sm font-medium">{t("impact.title")}</h3><Effect repo={repo} writes={kept} /><Note>{t("impact.note")}</Note></section>}
       {plans.length > 0 && <div className="flex items-center gap-2"><Note className="flex-1">{off ?? t("several.oneJob")}</Note><Button look="primary" data-testid="several-save" disabled={!writes.length || off !== null} onClick={() => void save()}>{t("several.save", { count: writes.length })}…</Button></div>}
     </div>
   );

@@ -765,6 +765,7 @@ fn routes() -> Router<Shared> {
         .route("/api/sources", read(dashboard::sources))
         .route("/api/validate", read(snapshots::validate))
         .route("/api/simulate/all", write(snapshots::simulate_every_source))
+        .route("/api/policies/retention-effect", write(snapshots::retention_effect))
         .route("/api/snapshots/diff", read(snapshots::difference))
         .route("/api/prune/outliers", read(pruning::suggestions))
         .route("/api/restore/plan", write(restoring::plan))
