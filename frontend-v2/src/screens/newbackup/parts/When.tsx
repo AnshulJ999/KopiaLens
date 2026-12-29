@@ -64,11 +64,14 @@ function useDayName(): (day: number) => string {
   return (day) => new Intl.DateTimeFormat(i18n.language, { weekday: "long", timeZone: "UTC" }).format(SUNDAY + day * 86_400_000);
 }
 
-/** When it runs, in words that go on in a sentence: "every Sunday at 22:00". */
+/** When it runs, in words that go on in a sentence: "every Sunday at 10:00 PM". */
 export function useRuns(): (when: Exclude<WhenId, "follow">, at: Pick<Choices, "time" | "day">) => string {
   const { t } = useTranslation("newbackup");
   const dayName = useDayName();
-  return (when, { time, day }) => (when === "week" ? t("runs.week", { day: dayName(day), time }) : when === "day" ? t("runs.day", { time }) : t(`runs.${when}`));
+  return (when, { time: at, day }) => {
+    const time = format.timeOfDay(at);
+    return when === "week" ? t("runs.week", { day: dayName(day), time }) : when === "day" ? t("runs.day", { time }) : t(`runs.${when}`);
+  };
 }
 
 /** A time that is near by the name of its day. */

@@ -4,8 +4,9 @@ import { CaretDown, Pause, Warning } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { TabLink } from "@/address/TabLink";
+import { useApartTip } from "@/address/apartTip";
 import { useTabName } from "@/address/tabNames";
-import { openRepo } from "@/address/view";
+import { openedApart, openRepo } from "@/address/view";
 import { useTranslation } from "react-i18next";
 import type { Place, Tab } from "@/address/places";
 import { type Repo, repoKind } from "@/data/app";
@@ -62,6 +63,7 @@ export function TabStrip({ open, tabs, repos }: Props) {
 
   const where = usePref("repo_status");
   const switches = usePref("repo_chip_click") === "switch";
+  const apartTip = useApartTip();
   const here = repos.find((r) => r.id === open.repo);
   const kind = here && repoKind(here);
   const nameOf = useTabName(kind);
@@ -149,8 +151,9 @@ export function TabStrip({ open, tabs, repos }: Props) {
             {paused.map((what) => plan.pauses !== "none" && <span key={what}>{pauseChip(what, plan.pauses)}</span>)}
             {plan.repos.map(({ id, form }) => {
               const says = <>{of(id).error && <Warning size={12} />}{words(of(id), form)}</>;
-              if (switches && id !== open.repo) return <Chip key={id} tone={toneOf(of(id))} title={t("status.switch")} onClick={() => openRepo(id)}>{says}</Chip>;
-              return <StatusPopover key={id} of={[of(id)]} openRepo={open.repo} chip={<Chip tone={toneOf(of(id))}>{says}</Chip>} />;
+              const apart = (e: Parameters<typeof openedApart>[0]) => openedApart(e, id);
+              if (switches && id !== open.repo) return <Chip key={id} tone={toneOf(of(id))} title={`${t("status.switch")}. ${apartTip}`} onAuxClick={apart} onClick={(e) => { if (!apart(e)) openRepo(id); }}>{says}</Chip>;
+              return <StatusPopover key={id} of={[of(id)]} openRepo={open.repo} chip={<Chip tone={toneOf(of(id))} title={apartTip} onAuxClick={apart} onClick={apart}>{says}</Chip>} />;
             })}
             {plan.restRepos.length > 0 && (
               <StatusPopover of={plan.restRepos.map(of)} openRepo={open.repo} chip={<Chip tone="quiet">{t("chip.rest", { count: plan.restRepos.length })}</Chip>} />

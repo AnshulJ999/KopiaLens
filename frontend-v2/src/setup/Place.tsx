@@ -78,13 +78,13 @@ function Make({ about, offer, places }: { about: About; offer: Offer; places: Pl
       const repo = await c.send(spot ? { path: folder.trim() } : {}, t("setup:place.name"));
       if (!repo) return;
       // What is ticked comes along, so nobody ends without it. The page changes once the new one is known.
-      const problem = await found.addTicked().then(() => null, (e: Error) => e);
+      const { asks, problem } = await found.addTicked().then((still) => ({ asks: still, problem: null }), (e: Error) => ({ asks: true, problem: e }));
       keepRepo(repo);
       if (problem) notifyFailure(problem);
-      else goOn("connect");
+      if (!asks) goOn("connect");
     },
   });
-  const use = useMutation({ mutationFn: async (goes: boolean) => { await found.addTicked(); if (goes) goOn("connect"); } });
+  const use = useMutation({ mutationFn: async (goes: boolean) => { const asks = await found.addTicked(); if (goes && !asks) goOn("connect"); } });
   const busy = make.isPending || use.isPending;
   const pick = (next: string) => { setChosen(next); c.choose(spots.some((s) => s === next) ? "filesystem" : next); make.reset(); };
 

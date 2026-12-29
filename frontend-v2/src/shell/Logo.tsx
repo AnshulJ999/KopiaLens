@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { helpQuery, versionName } from "@/data/help";
 import { licenceQuery } from "@/data/permissions";
+import { usePref } from "@/state/prefs";
 
 const DARK = "#0f766e";
 const K = ({ stem, mid, leg }: { stem: string; mid: string; leg: string }) => (
@@ -32,7 +33,8 @@ const MARK = "-ml-1 self-start text-[0.59375rem] leading-3.5 font-semibold track
 /** Pro while a licence is active, Beta on a test version. */
 function Marks() {
   const { t } = useTranslation("shell");
-  const { data: hidden } = useQuery({ ...appQuery, select: (s) => s.settings.kopialens?.show_pro_badge === false });
+  const hidden = usePref("show_pro_badge") === false;
+  const hidesBeta = usePref("show_beta_badge") === false;
   const { data: licence } = useQuery(licenceQuery);
   const { data: update } = useQuery({ ...helpQuery, select: (h) => h.update });
   return (
@@ -40,7 +42,7 @@ function Marks() {
       {licence?.state === "active" && !hidden && (
         <span title={[licence.plan, ...(licence.name ? [t("header.licensedTo", { name: licence.name })] : [])].join(", ")} className={`${MARK} text-ok`}>Pro</span>
       )}
-      {update?.beta && <span data-testid="beta-mark" title={t("header.beta", { version: versionName(update) })} className={`${MARK} text-warn`}>Beta</span>}
+      {update?.beta && !hidesBeta && <span data-testid="beta-mark" title={t("header.beta", { version: versionName(update) })} className={`${MARK} text-warn`}>Beta</span>}
     </>
   );
 }

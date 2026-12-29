@@ -1,10 +1,10 @@
 {
   "holds": "Repository holds",
   "holdsTip": "Everything this repository stores, with shared data counted once",
-  "toolbar": "Dashboard",
+  "toolbar": "Sources",
   "help": "Double-click a row to see its snapshots. Right-click a row for more; right-click a column header for alignment, widths and columns.",
   "refresh": "Read new snapshots from kopia and recompute these numbers",
-  "refreshLabel": "Refresh the Dashboard",
+  "refreshLabel": "Refresh Sources",
   "owners": {
     "label": "Whose backups to show",
     "all": "All computers",
@@ -37,7 +37,7 @@
   },
   "empty": "Nothing to show",
   "noBackups": "No backups here yet. Click {{button}} to make the first one.",
-  "failed": "Couldn't load the Dashboard",
+  "failed": "Couldn't load your sources",
   "columns": {
     "source": "Source",
     "owner": "Owner",

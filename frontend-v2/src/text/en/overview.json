@@ -102,7 +102,12 @@
     "behindSince": "The last one was finished {{when}}.",
     "behindNever": "Backblaze hasn't finished a backup yet",
     "behindNeverNote": "The first one can take weeks. Until it's done, some files have no copy.",
-    "hide": "Hide details"
+    "hide": "Hide details",
+    "maintenance_one": "{{repo}} had no full maintenance for {{count}} day",
+    "maintenance_other": "{{repo}} had no full maintenance for {{count}} days",
+    "noMaintenance": "{{repo}} never had full maintenance",
+    "maintenanceNote": "Space from deleted backups is freed once it runs.",
+    "runMaintenance": "Run maintenance…"
   },
   "dismissed": {
     "title": "No new problems",
@@ -199,6 +204,7 @@
     "never": "never",
     "off": "switched off",
     "isOff": "switched off now",
+    "due": "due now",
     "failed": "failed {{when}}",
     "notYet": "not yet"
   }

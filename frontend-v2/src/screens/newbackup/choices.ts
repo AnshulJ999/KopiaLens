@@ -79,8 +79,8 @@ export function takeSet(set: readonly string[]): string | null {
   choose({ folders: [...fresh, ...own], byHand: own });
   return null;
 }
-/** Whether a set is what was taken, whatever was added by hand. */
+/** Whether a set is what was taken. Some of its folders can have been there already, added by hand. */
 export function isTaken({ folders, byHand }: Pick<Choices, "folders" | "byHand">, set: readonly string[]): boolean {
   const rest = folders.filter((f) => !byHand.includes(f));
-  return rest.length === set.length && set.length > 0 && set.every((path) => rest.some((f) => isSame(f, path)));
+  return rest.length > 0 && rest.every((f) => set.some((path) => isSame(f, path))) && set.every((path) => holderOf(path, folders) !== undefined);
 }

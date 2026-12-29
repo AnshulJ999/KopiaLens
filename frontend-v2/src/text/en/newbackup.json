@@ -46,6 +46,7 @@
     },
     "home": "Your user folder",
     "none": "Pick a suggestion above, or add a folder.",
+    "noneAtAll": "Add a folder to back up.",
     "here_one": "Backed up here already ({{count}} snapshot). This adds to it.",
     "here_other": "Backed up here already ({{count}} snapshots). This adds to them.",
     "within": "The backup of {{folder}} has it too.",

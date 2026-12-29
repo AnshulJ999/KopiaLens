@@ -10,6 +10,7 @@ import * as format from "@/format/format";
 import { startJob } from "@/panels/job/job";
 import { Button } from "@/ui/Button";
 import { ask } from "@/ui/confirm/confirm";
+import { useNow } from "@/look/now";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Facts, Named, Note, Segments } from "@/ui/parts";
@@ -35,7 +36,10 @@ function useMaintenance(repo: string, kind: Kind, safety: Safety) {
   const { data: name = repo } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo)?.name });
   const { data, error } = useQuery(statsQuery(repo));
   const { maintenance: info, capacity, available } = data?.parsed ?? {};
+  const now = useNow(60_000);
   const when = (time: string) => format.time(time, true).shown;
+  const at = info?.next_full ? format.toDate(info.next_full).getTime() : 0;
+  const next = info?.full_enabled === false ? t("facts.off") : at <= 0 || !info?.next_full ? null : at > now ? when(info.next_full) : t("facts.due");
   const facts: Fact[] = [
     [t("facts.repository"), name], [t("facts.type"), t(`type.${kind}`)], [t("facts.safety"), t(`safety.${safety}`)], [t("facts.owner"), info?.owner || t("facts.unknown")],
     ...(info?.last_quick ? [[t("facts.lastQuick"), when(info.last_quick)] as const] : []),
@@ -43,7 +47,7 @@ function useMaintenance(repo: string, kind: Kind, safety: Safety) {
     ...(info?.last_run && !info.last_quick && !info.last_full ? [[t("facts.lastRun"), when(info.last_run)] as const] : []),
     ...(capacity ? [[t("facts.disk"), t("facts.free", { free: format.size(available ?? 0), all: format.size(capacity) })] as const] : []),
   ];
-  return { name, facts, next: info?.next_full ? when(info.next_full) : null, owner: info?.owner_match === false ? info.owner || "?" : null, loading: !data && !error, error };
+  return { name, facts, next, owner: info?.owner_match === false ? info.owner || "?" : null, loading: !data && !error, error };
 }
 
 function Buttons({ repo, kind, safety, facts, off }: { repo: string; kind: Kind; safety: Safety; facts: readonly Fact[]; off: boolean }) {

@@ -2327,6 +2327,7 @@ export interface KopiaLensSettings {
   logo: string;
   tray_icon: string;
   show_pro_badge: boolean;
+  show_beta_badge: boolean;
   repo_labels: "short" | "full";
   retention_chips: "kopiaui" | "uniform" | "custom";
   retention_chip_color: string;
@@ -2362,6 +2363,7 @@ export interface KopiaLensSettings {
   tree_mode: "full" | "changed" | "reclaimable" | "all";
   tree_view: "list" | "tree";
   tree_dedupe: boolean;
+  tree_up_row: boolean;
   search_sort: string;
   search_dir: "asc" | "desc";
   search_dedupe: boolean;
@@ -2611,6 +2613,7 @@ export interface MaintenanceFacts {
   owner: string | null;
   owner_match: boolean;
   full_enabled: boolean;
+  quick_enabled?: boolean;
   next_full: string | null;
   next_quick: string | null;
   last_run: string | null;
@@ -3908,6 +3911,8 @@ export interface RepositoryStats {
   audit_size: number;
   blob_stats: string | null;
   computed_at: number;
+  /** Newer facts are being read. */
+  refreshing: boolean;
 }
 
 export interface ResetPasswordRequest {
@@ -4283,6 +4288,7 @@ export interface ServedKopiaLensSettings {
   logo: string;
   tray_icon: string;
   show_pro_badge: boolean;
+  show_beta_badge: boolean;
   repo_labels: "short" | "full";
   retention_chips: "kopiaui" | "uniform" | "custom";
   retention_chip_color: string;
@@ -4316,6 +4322,7 @@ export interface ServedKopiaLensSettings {
   tree_mode: "full" | "changed" | "reclaimable" | "all";
   tree_view: "list" | "tree";
   tree_dedupe: boolean;
+  tree_up_row: boolean;
   search_sort: string;
   search_dir: "asc" | "desc";
   search_dedupe: boolean;

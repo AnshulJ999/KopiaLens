@@ -34,8 +34,8 @@ export function useFound({ onAdded, onAsk, setup }: { onAdded: (repo: Repo) => v
   const offered = !!backblaze?.found && !backblaze.added;
   const wantsBackblaze = offered && !skipBackblaze;
 
-  /** Adds all that is ticked. What couldn't be added is said at the end, once the rest is in. */
-  const addTicked = async (): Promise<void> => {
+  /** Adds all that is ticked. What couldn't be added is said at the end, once the rest is in. Whether one of them still asks for its password. */
+  const addTicked = async (): Promise<boolean> => {
     const failed: string[] = [];
     const chosen = connections.filter((c) => picked.includes(c.config_file));
     const vault = chosen.find((c) => c.folder === "blinkdisk");
@@ -50,6 +50,7 @@ export function useFound({ onAdded, onAsk, setup }: { onAdded: (repo: Repo) => v
     // A vault's password lives in BlinkDisk's own store, so it is asked for.
     if (vault) onAsk({ provider: vault.type, fields: vault.config, name: "BlinkDisk" });
     if (failed.length) throw new Error(failed.join("\n"));
+    return vault !== undefined;
   };
   return {
     isPending: found.isPending, isSearching, container, connections, folders, backblaze, works, offered, wantsBackblaze, picked, addTicked,

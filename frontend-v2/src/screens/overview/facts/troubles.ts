@@ -15,6 +15,8 @@ export type Trouble =
   | { kind: "backblaze"; place: BackupPlace; error: string }
   /** Backblaze hasn't finished a backup for a while, or never has. */
   | { kind: "behind"; place: BackupPlace; last: number | null }
+  /** No full maintenance for a week or longer. */
+  | { kind: "maintenance"; place: BackupPlace; last: string | null }
   | { kind: "paused"; until: number | null };
 
 const STOPPED: ReadonlySet<string> = new Set(["blocked", "failed"]);
@@ -45,6 +47,7 @@ export function useTroubles(places: readonly BackupPlace[], now: number): Troubl
       if (error) return [{ kind: isBackblaze ? "backblaze" : "index", place, error }];
       return isBehind(place, now) ? [{ kind: "behind", place, last: place.last }] : [];
     }),
+    ...here.filter((p) => p.needsMaintenance).map((place): Trouble => ({ kind: "maintenance", place, last: place.maintenance?.last_full ?? null })),
     ...(pause?.on ? [{ kind: "paused", until: pause.until ?? null } as const] : []),
   ];
 }

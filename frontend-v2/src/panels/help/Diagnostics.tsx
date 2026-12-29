@@ -47,7 +47,7 @@ function Diagnostics({ onClose }: { onClose: () => void }) {
   return (
     <Panel id="diagnostics" size="wide" tall title={t("diagnostics:title")} subtitle={id && t("diagnostics:bundle", { id })} onClose={onClose} footer={{
       start: mailed ? <Note>{t("diagnostics:noMail")} <button type="button" className="text-link underline" onClick={() => copyText(mail)}>{mail}</button></Note> : <Note>{t("diagnostics:attach")}</Note>,
-      end: <><Button data-testid="diagnostics-download" disabled={!data || isFetching} onClick={download}>{t("diagnostics:download")}</Button><Button disabled={!id || !help?.links.repo} onClick={() => window.open(issueUrl(help?.links.repo ?? "", version, { logs: t("diagnostics:attached", { id }) }), "_blank", "noopener")}>{t("diagnostics:issue")}</Button>{help?.pro && <Button disabled={!id} onClick={email}>{t("diagnostics:email")}</Button>}</>,
+      end: <><Button data-testid="diagnostics-download" disabled={!data || isFetching} onClick={download}>{t("diagnostics:download")}</Button><Button disabled={!id || !help?.links.repo} onClick={() => window.open(issueUrl(help?.links.repo ?? "", version, { logs: t("diagnostics:attached", { id }) }), "_blank", "noopener")}>{t("diagnostics:issue")}</Button><Button disabled={!id || !mail} onClick={email}>{t("diagnostics:email")}</Button></>,
     }}>
       <div className="flex h-full phone:flex-col">
         <div className="w-60 shrink-0 space-y-3 overflow-auto border-r border-bd p-4 phone:w-full phone:border-r-0 phone:border-b">

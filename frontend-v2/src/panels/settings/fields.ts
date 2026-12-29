@@ -74,6 +74,7 @@ export const FIELDS = {
   retention_chips: { in: "appearance", kind: "pick", of: ["uniform", "kopiaui", "custom"] },
   retention_chip_color: { in: "appearance", kind: "text" },
   show_pro_badge: { in: "appearance", kind: "switch", seen: true },
+  show_beta_badge: { in: "appearance", kind: "switch", seen: true, otherwise: true },
 
   desktop_signin: { in: "desktop", kind: "switch" },
   tray_click: { in: "desktop", kind: "pick", of: ["window", "menu"] },

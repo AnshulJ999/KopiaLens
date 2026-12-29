@@ -1,3 +1,4 @@
+import { boot, inDesktopApp } from "@/boot";
 import { appQuery, repoKind } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { saveLastRepo } from "@/state/prefs";
@@ -24,6 +25,18 @@ export function openRepo(repo: string): void {
     keepView(repo, "search", { ...view, ...(q !== undefined && { q }) });
   }
   openTab(repo, twinOf(open.tab, repoKind(to)));
+}
+
+/**
+ * A click with Ctrl, Cmd, or the middle button opens a repository in a window of its own, which in a
+ * browser is a new tab. Whether it was one: then nothing else is to happen.
+ */
+export function openedApart(event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "button" | "preventDefault"> & { preventBaseUIHandler?: () => void }, repo: string): boolean {
+  if (event.button !== 1 && !(event.button === 0 && (event.ctrlKey || event.metaKey))) return false;
+  event.preventDefault();
+  event.preventBaseUIHandler?.();
+  window.open(`${location.origin}${boot.page}/?${new URLSearchParams({ repo, ...(inDesktopApp && { "new-window": "1" }) }).toString()}`, "_blank", "noopener");
+  return true;
 }
 
 /**

@@ -25,6 +25,16 @@ export function parentOf(path: string): string | null {
   return isTop ? null : whole.slice(0, at);
 }
 
+/** Whether two folders are the same or one lies in the other, so that a way leads from one to the other. */
+export function isOneWay(a: string, b: string): boolean {
+  const [one, other] = [a, b].map((path) => {
+    const end = separatorOf(path);
+    const whole = withoutEnd(path);
+    return whole === "/" ? whole : (end === "\\" ? whole.toLowerCase() : whole) + end;
+  }) as [string, string];
+  return one.startsWith(other) || other.startsWith(one);
+}
+
 /** "mkv" of "Film.mkv"; empty for a name without one. */
 export const extensionOf = (name: string): string => /\.([^.\\/]+)$/.exec(name)?.[1] ?? "";
 

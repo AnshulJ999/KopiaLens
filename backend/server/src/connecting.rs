@@ -162,6 +162,12 @@ fn own_folder(app: &App) -> PathBuf {
     app.own.data.join("configs")
 }
 
+/// Whether a repository's connection file is in KopiaLens's folder already.
+pub fn is_own(app: &App, repo: &Repo) -> bool {
+    let file = coexist::connection_file(repo);
+    file.parent().is_some_and(|p| same(&p.display().to_string()) == same(&own_folder(app).display().to_string()))
+}
+
 /// Six letters of this copy's data folder, so that two copies never pick one name.
 fn tag(app: &App) -> String {
     Sha256::digest(same(&app.own.data.display().to_string()).as_bytes()).iter().take(3).map(|b| format!("{b:02x}")).collect()
@@ -1006,7 +1012,7 @@ fn move_preview(app: &App, id: &str) -> Done<Value> {
     if let Some(other) = shared_with(&file).filter(|o| !users.contains(o)) {
         users.push(other);
     }
-    let is_ours = file.parent().is_some_and(|p| same(&p.display().to_string()) == same(&own_folder(app).display().to_string()));
+    let is_ours = is_own(app, &repo);
     Ok(
         json!({"repo": id, "from": file, "to": new_file(app, id, "data", "")?, "ours": is_ours, "default": file.file_name().is_some_and(|n| n == "repository.config"), "used_by": users}),
     )

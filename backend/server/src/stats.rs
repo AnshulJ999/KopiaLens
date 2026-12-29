@@ -31,6 +31,10 @@ const DRIVE_LIMIT: Duration = Duration::from_millis(500);
 const SAMPLE: f64 = 3600.0;
 const SAMPLES: usize = 24 * 90;
 const DAY: f64 = 86400.0;
+/// Days without maintenance that are nothing to worry about.
+const WEEK: f64 = 7.0;
+/// Seconds until it is worth looking again whether anything changed.
+const LOOKED: f64 = 60.0;
 const MAINTENANCE_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
@@ -38,6 +42,8 @@ pub struct Stats {
     /// The output of the last `blob stats` somebody asked for.
     blobs: Mutex<HashMap<String, String>>,
     refreshing: Mutex<HashSet<String>>,
+    /// When each repository was last compared with the answer that is kept.
+    looked: Mutex<HashMap<String, f64>>,
     /// Two repositories read at once must not lose each other's sizes.
     growing: Mutex<()>,
 }
@@ -61,6 +67,10 @@ fn text(app: &App, repo: &Repo, args: &[&str]) -> String {
     }
 }
 
+fn maintenance_name(repo: &Repo) -> String {
+    format!("maintenance_repo{}", repo.id)
+}
+
 /// Who and where the repository is, as kopia says.
 pub fn status(app: &App, repo: &Repo) -> Option<Value> {
     read(app, repo, &["repository", "status", "--json"])
@@ -73,13 +83,13 @@ pub fn read_maintenance(app: &App, repo: &Repo) -> Value {
     let info = reply.ok().filter(|r| r.rc == 0).and_then(|r| serde_json::from_str(&r.out).ok());
     app.kopia.touches.keep(repo, Question::Maintenance, before.filter(|_| info.is_some()));
     let info = info.unwrap_or(json!({}));
-    app.saved.put(&format!("maintenance_repo{}", repo.id), &info);
+    app.saved.put(&maintenance_name(repo), &info);
     info
 }
 
 /// Reads them again if they can have changed.
 pub fn look_at_maintenance(app: &Shared, repo: &Repo) {
-    let name = format!("maintenance_repo{}", repo.id);
+    let name = maintenance_name(repo);
     // One that counts as old by itself was given before a maintenance run
     let ago = app.saved.get(&name).filter(|(at, _)| *at > 0.0).map(|(at, _)| app.now() - at);
     if ago.is_some_and(|ago| app.kopia.touches.is_same(repo, Question::Maintenance, ago)) {
@@ -170,9 +180,10 @@ fn as_written(value: &Value) -> Option<String> {
 fn maintenance(app: &App, repo: &Repo, info: &Value, status: &Value) -> (Value, Vec<Value>) {
     let mut health = vec![];
     let schedule = &info["schedule"];
-    let is_enabled = info["full"].get("enabled").is_none_or(kopialens_state::settings::truth);
+    let is_on = |kind: &str| info[kind].get("enabled").is_none_or(kopialens_state::settings::truth);
+    let is_enabled = is_on("full");
     let mut card = json!({
-        "owner": info.get("owner"), "full_enabled": is_enabled, "next_full": schedule.get("nextFullMaintenance"), "next_quick": schedule.get("nextQuickMaintenance"),
+        "owner": info.get("owner"), "full_enabled": is_enabled, "quick_enabled": is_on("quick"), "next_full": schedule.get("nextFullMaintenance"), "next_quick": schedule.get("nextQuickMaintenance"),
         "last_run": null, "last_run_success": null,
     });
     // kopia doesn't say which kind a run was. Some tasks belong to a full one only, and what else ran around the same
@@ -219,35 +230,37 @@ fn maintenance(app: &App, repo: &Repo, info: &Value, status: &Value) -> (Value, 
     match identity_check(app, repo) {
         Some(names) if names.is_to_connect => health.push(json!({
             "id": "identity-case", "status": "warn", "title": "Snapshots here use a different spelling of this computer's name",
-            "detail": format!("Snapshots were made as {}; this connection is {}. A snapshot from here starts a separate history. Fix it under Who runs backups on the Dashboard.", names.suggested, names.current),
+            "detail": format!("Snapshots were made as {}; this connection is {}. A snapshot from here starts a separate history. Fix it under Who runs backups in Sources.", names.suggested, names.current),
             "fix_command": command(repo, &["repository", "set-client", &format!("--hostname={}", names.host), &format!("--username={}", names.user)]),
         })),
         Some(coexist::Names { merge_from: Some(from), suggested, .. }) => health.push(json!({
             "id": "identity-case", "status": "warn", "title": "Snapshots here are stored under two spellings of this computer's name",
-            "detail": format!("{from} and {suggested} each have their own histories. Merge them under Who runs backups on the Dashboard."),
+            "detail": format!("{from} and {suggested} each have their own histories. Merge them under Who runs backups in Sources."),
         })),
         _ => {}
     }
-    if !is_enabled {
-        health.push(json!({
-            "id": "maintenance-full-disabled", "status": "warn", "title": "Full maintenance is disabled",
-            "detail": "Without a full pass, deleted snapshots and removed files are never actually rewritten away - the repository only ever grows.",
-            "fix_command": command(repo, &["maintenance", "set-params", "--help"]),
-        }));
-    }
-    let age = latest.get("any").map(|(r, _)| ((app.now() - r.start.as_microsecond() as f64 / 1e6) / DAY * 10.0).round() / 10.0);
-    card["last_run_age_days"] = json!(age);
-    let fix = command(repo, &["maintenance", "run", "--full"]);
-    match age {
-        None => health.push(json!({
-            "id": "maintenance-never", "status": "warn", "title": "Maintenance has never run on this repository",
-            "detail": "No maintenance runs are recorded. Space from deleted data is not being freed.", "fix_command": fix,
-        })),
-        Some(days) if days > 7.0 => health.push(json!({
-            "id": "maintenance-stale", "status": "warn", "title": format!("Last maintenance ran {days:?} days ago"),
-            "detail": "Quick maintenance normally runs about hourly. A gap this long usually means an owner mismatch, a disabled schedule, or a machine that is rarely on.", "fix_command": fix,
-        })),
-        _ => {}
+    let age = |kind: &str| latest.get(kind).map(|(r, _)| ((app.now() - r.start.as_microsecond() as f64 / 1e6) / DAY * 10.0).round() / 10.0);
+    card["last_run_age_days"] = json!(age("any"));
+    // Only a full run frees space, whoever starts it: a script can do what the schedule doesn't
+    let why = if is_enabled {
+        "Only a full run frees the space of deleted data. A gap this long usually means that the computer that owns the maintenance was off."
+    } else {
+        "Only a full run frees the space of deleted data. Scheduled full runs are switched off in kopia, so somebody has to start them."
+    };
+    let found = match (age("any"), age("full")) {
+        (None, _) => Some(("maintenance-never", "Maintenance has never run on this repository".to_owned(), "No maintenance runs are recorded. The space of deleted data isn't freed.")),
+        (Some(days), _) if days > WEEK => Some((
+            "maintenance-stale",
+            format!("Last maintenance ran {} days ago", days.floor()),
+            "Quick maintenance normally runs about every hour. A gap this long usually means that the computer that owns it was off, or that its schedule is switched off.",
+        )),
+        (_, Some(days)) if days > WEEK => Some(("maintenance-full-late", format!("No full maintenance for {} days", days.floor()), why)),
+        // Where it is switched on, the first one is still to come
+        (_, None) if !is_enabled => Some(("maintenance-full-late", "Full maintenance has never run on this repository".to_owned(), why)),
+        _ => None,
+    };
+    if let Some((id, title, detail)) = found {
+        health.push(json!({"id": id, "status": "warn", "title": title, "detail": detail, "fix_command": command(repo, &["maintenance", "run", "--full"])}));
     }
     (card, health)
 }
@@ -324,6 +337,18 @@ fn details(status: &Value) -> Value {
         "splitter": word(&status["objectFormat"], "splitter"), "ecc": if ecc.is_empty() { String::new() } else { format!("{ecc} ({}% overhead)", content["eccOverheadPercent"]) },
         "format_version": content.get("version"), "index_version": content.get("indexVersion"), "max_pack_size": content.get("maxPackSize"), "epochs": content["epochParameters"]["Enabled"] == true,
     })
+}
+
+/// Puts maintenance facts that were read later than the rest into an answer. What `maintenance` finds stands first.
+fn with_later_maintenance(app: &App, repo: &Repo, info: &Value, out: &mut Value) {
+    if !out["repository_status"].is_object() || !out["parsed"].is_object() {
+        return;
+    }
+    let (card, mut health) = maintenance(app, repo, info, &out["repository_status"]);
+    out["parsed"]["maintenance"] = card;
+    let is_other = |h: &Value| h["id"].as_str().is_some_and(|id| !id.starts_with("maintenance-") && id != "identity-case");
+    health.extend(out["health"].take().as_array().into_iter().flatten().filter(|h| is_other(h)).cloned());
+    out["health"] = json!(health);
 }
 
 /// Asks kopia for everything and keeps the answer.
@@ -426,6 +451,7 @@ fn refresh_if(app: &Shared, repo: &Repo, is_needed: fn(&App, &Repo) -> bool) {
         if is_needed(&app, &repo) {
             compute(&app, &repo);
         }
+        app.stats.looked.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), app.now());
         app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
     });
 }
@@ -443,9 +469,29 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
             (app.now(), tokio::task::spawn_blocking(move || compute(&state, &of)).await.map_err(|e| Refusal::failed(e.to_string()))?)
         }
     };
-    if app.now() - at > if is_beside_others { FRESH_WHEN_SAME } else { FRESH } {
+    let is_looked_at = app.stats.looked.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).is_some_and(|t| app.now() - t < LOOKED);
+    if !is_looked_at && app.now() - at > if is_beside_others { FRESH_WHEN_SAME } else { FRESH } {
         refresh_if(&app, &repo, |app, repo| age(app, repo).is_none_or(|age| age > FRESH_WHEN_SAME || !app.kopia.touches.is_same(repo, Question::Facts, age)));
     }
+    // Maintenance runs far more often than the rest changes. Where the repository's files can't tell, asking costs a kopia run
+    let facts = app.saved.get(&maintenance_name(&repo));
+    if is_beside_others && !repo.demo {
+        let good_for = if app.kopia.touches.can_tell(&repo) { FRESH } else { FRESH_WHEN_SAME };
+        if facts.as_ref().is_none_or(|(read, _)| app.now() - read > good_for) {
+            app.look_again(&repo);
+        }
+    }
+    if let Some((_, info)) = facts.filter(|(read, info)| *read > at && info.as_object().is_some_and(|i| !i.is_empty())) {
+        let (state, of) = (app.clone(), repo.clone());
+        out = tokio::task::spawn_blocking(move || {
+            with_later_maintenance(&state, &of, &info, &mut out);
+            out
+        })
+        .await
+        .map_err(|e| Refusal::failed(e.to_string()))?;
+    }
+    let is_refreshing = app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).contains(&repo.id);
+    out["refreshing"] = json!(is_refreshing || app.is_behind(&format!("maintenance {}", repo.id)));
     if let Some(cut_off) = app.passwords.check(&repo) {
         let others = out["health"].take();
         out["health"] = std::iter::once(cut_off).chain(others.as_array().cloned().unwrap_or_default()).collect();

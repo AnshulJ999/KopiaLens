@@ -48,10 +48,10 @@ export const freshnessQuery = queryOptions({
   refetchInterval: ({ state }) => (state.data?.repos.some((r) => r.running || r.pending || (r.kind === "kopia" && !r.via_server && !r.last_index)) ? BUSY : QUIET),
 });
 
-/** Older than a day and a half: a run was missed. An old Backblaze index is normal until there is newer data. */
+/** Older than a day and a half: a run was missed. One that was never indexed is new, not late, and an old Backblaze index is normal until there is newer data. */
 export function isLate({ kind, via_server, running, pending, last_index }: Freshness, now = Date.now()): boolean {
   if (via_server || running) return false;
-  return kind === "backblaze" ? !!pending : !last_index || now / 1000 - last_index > LATE;
+  return kind === "backblaze" ? !!pending : !!last_index && now / 1000 - last_index > LATE;
 }
 
 export const hasNews = (f: Freshness): boolean => !!f.error || !!f.pending || isLate(f);

@@ -1,11 +1,11 @@
-import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { openTab } from "@/address/view";
 import { viewNow } from "@/address/views";
 import { repoKey } from "@/data/areas";
 import { queryClient } from "@/data/client";
-import { nameOf, separatorOf, trail, withoutEnd } from "@/format/paths";
+import { isOneWay, nameOf, separatorOf, trail, withoutEnd } from "@/format/paths";
 import { notifyFailure } from "@/ui/notice";
 
 export type Drives = Answer<"/api/excluded/drives", "get">;
@@ -37,7 +37,8 @@ export const drivesQuery = (repo: string) => queryOptions({
 export const listQuery = (repo: string, folder: string, drive: string) => queryOptions({
   queryKey: repoKey("excluded", repo, "list", folder, drive),
   queryFn: ({ signal }) => api.get("/api/excluded/list", { query: { path: folder, ...(drive && { drive }) }, signal }),
-  placeholderData: keepPreviousData,
+  // The folder before stays, dimmed, until the next one is there. One from another drive would pass for this one.
+  placeholderData: (before, last) => (last?.queryKey[4] === drive && isOneWay(String(last.queryKey[3]), folder) ? before : undefined),
   refetchInterval: ({ state: { data } }) => (data && (data.counting || data.scans.length) ? AGAIN : false),
 });
 const reload = (repo: string) => queryClient.invalidateQueries({ queryKey: repoKey("excluded", repo) });

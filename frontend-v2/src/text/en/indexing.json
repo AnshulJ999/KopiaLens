@@ -55,7 +55,7 @@
   },
   "stages": {
     "index": "Index snapshots",
-    "dashboard": "Dashboard numbers",
+    "dashboard": "Numbers for Sources",
     "analysis": "Snapshot analysis",
     "churn": "Churn",
     "folders": "Folder reclaimable space",

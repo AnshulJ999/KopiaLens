@@ -31,9 +31,12 @@ export function measurer(host: HTMLElement, weight?: string): (text: string) => 
 
 const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
+/** Figures are drawn with digits of one width, that of a 0. */
+const evenly = (text: string): string => text.replace(/\d/g, "0");
+
 /** The room a mark takes beside a time or a size. */
 const markWidth = ({ sign, label }: Pill, measure: (text: string) => number, unit: number): number =>
-  (sign ? SIGN * unit : measure(" ") + measure(label) * PILL_TEXT + PILL_AROUND * unit);
+  (sign ? SIGN * unit : measure(" ") + measure(evenly(label)) * PILL_TEXT + PILL_AROUND * unit);
 
 /**
  * The width each column needs for what it holds, in pixels: worked out from a sample of the rows, so
@@ -59,21 +62,20 @@ export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<R
         content = Math.max(content, buttons + (status ? measure(status.label) * BOLDER + (status.progress === undefined ? 0.5 : 1.75) * unit : 0));
       }
     } else {
-      // Only the longest texts can be the widest. In a column of figures every digit takes as much room
-      // as a 0, so a 1 is measured as one.
-      const texts = new Set(sample.map((row) => (isNumber(column) ? cellText(cell, row).replace(/\d/g, "0") : cellText(cell, row))));
+      // Only the longest texts can be the widest.
+      const texts = new Set(sample.map((row) => (isNumber(column) ? evenly(cellText(cell, row)) : cellText(cell, row))));
       let longest = 0;
       for (const text of texts) longest = Math.max(longest, text.length);
       content = 0;
       for (const text of texts) if (text.length >= longest - CLOSE) content = Math.max(content, measure(text));
       if (cell.kind === "pills") content += unit;
       if (cell.kind === "time" && cell.mark) {
-        for (const row of sample) { const mark = cell.mark(row); if (mark) content = Math.max(content, measure(cellText(cell, row)) + markWidth(mark, measure, unit)); }
+        for (const row of sample) { const mark = cell.mark(row); if (mark) content = Math.max(content, measure(evenly(cellText(cell, row))) + markWidth(mark, measure, unit)); }
       }
       if (cell.kind === "bar") content += 5 * unit;
       if (cell.kind === "name" || (cell.kind === "path" && cell.mark)) content += 1.75 * unit;
       if (cell.kind === "size" && cell.before) {
-        for (const row of sample) { const marks = cell.before(row); if (marks.length) content = Math.max(content, marks.reduce((sum, m) => sum + markWidth(m, measure, unit), measure(cellText(cell, row)))); }
+        for (const row of sample) { const marks = cell.before(row); if (marks.length) content = Math.max(content, marks.reduce((sum, m) => sum + markWidth(m, measure, unit), measure(evenly(cellText(cell, row))))); }
       }
     }
     const wanted = Math.max(title, content + CELL_EXTRA * unit);

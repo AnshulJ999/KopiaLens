@@ -2,7 +2,8 @@ import { Menu } from "@base-ui/react/menu";
 import { CaretDown, Check, Eye, Lock } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { openRepo } from "@/address/view";
+import { useApartTip } from "@/address/apartTip";
+import { openedApart, openRepo } from "@/address/view";
 import { type Repo, repoKind } from "@/data/app";
 import { writeModeQuery } from "@/data/permissions";
 import { useDesign } from "@/look/design";
@@ -45,6 +46,7 @@ export const RepoPickerSize = ({ open }: { open: Repo }) => <span className={cn(
 export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo }) {
   const { t } = useTranslation(["shell", "actions"]);
   const kindName = useKindName();
+  const apartTip = useApartTip();
   const { data: modes } = useQuery(writeModeQuery);
   const short = useDesign<"today" | "short">("repomenu", "today") === "short";
   const mode = modes?.repos[open.id]?.mode;
@@ -52,7 +54,7 @@ export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo
   const entries: MenuEntry[] = [
     ...(!short && kopia && mode && mode !== "full" ? [{ id: "permissions", label: t("repoMenu.permissions", { level: t(`actions:level.${mode}`) }), run: () => openSettings("permissions") }] : []),
     { id: "add", label: t("repoMenu.add"), testId: "menu-add-repository", run: showAddRepository },
-    ...(!short && kopia && !open.demo ? [{ id: "move", label: t("repoMenu.move"), run: () => showMoveConnection(open) }] : []),
+    ...(!short && kopia && !open.demo && !open.own_connection ? [{ id: "move", label: t("repoMenu.move"), run: () => showMoveConnection(open) }] : []),
     { id: "manage", label: t("repoMenu.manage"), testId: "menu-manage-repositories", run: () => openSettings("repositories") },
   ];
   return (
@@ -66,7 +68,7 @@ export function RepoPicker({ repos, open }: { repos: readonly Repo[]; open: Repo
           <Menu.Popup className="kl-pop max-h-(--available-height) w-max max-w-[min(26rem,var(--available-width))] min-w-64 overflow-auto rounded-lg border border-bd bg-surface py-1 text-sm shadow-lg outline-none">
             <Menu.RadioGroup value={open.id} onValueChange={openRepo}>
               {repos.map((repo) => (
-                <Menu.RadioItem key={repo.id} value={repo.id} closeOnClick className="flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-highlighted:bg-hover touch:py-2.5">
+                <Menu.RadioItem key={repo.id} value={repo.id} closeOnClick title={apartTip} onClick={(e) => void openedApart(e, repo.id)} onAuxClick={(e) => void openedApart(e, repo.id)} className="flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-highlighted:bg-hover touch:py-2.5">
                   <span className="grid w-4 place-items-center text-ok"><Menu.RadioItemIndicator><Check size={14} /></Menu.RadioItemIndicator></span>
                   <span className="flex-1 truncate" translate="no">{repo.name}</span><Mark repo={repo} />
                   <span className="text-(length:--fs-xs) text-muted">{kindName(repo)}</span>

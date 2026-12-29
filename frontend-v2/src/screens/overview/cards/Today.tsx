@@ -76,7 +76,7 @@ function Lanes({ rows, now }: { rows: readonly { place: BackupPlace; marks: read
                   ))}
                 </ul>
               ) : <span className="kl-late absolute inset-0 flex items-center text-muted">{t("today.reading")}</span>}
-              <span aria-hidden style={{ left: at(now) }} className="absolute -inset-y-px w-px bg-fg" />
+              {marks && <span aria-hidden style={{ left: at(now) }} className="absolute -inset-y-px w-px bg-fg" />}
             </div>
           </div>
         ))}

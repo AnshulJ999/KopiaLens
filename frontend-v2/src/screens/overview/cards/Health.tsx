@@ -8,15 +8,16 @@ import { type BackupPlace, ms } from "../facts/places";
 import type { CardProps } from "./cards";
 
 /** What was done last, and under it what comes next. */
-function Cell({ last, next, bad, now }: { last: string; next?: string | null; bad?: boolean; now?: string }) {
-  return <span className="min-w-0" title={now}><span className={cn("block truncate", bad && "text-warn")}>{last}</span>{next && <span className="block truncate text-(length:--fs-xs) text-muted phone:whitespace-normal">{next}</span>}</span>;
+function Cell({ last, next, bad }: { last: string; next?: string | null; bad?: boolean }) {
+  return <span className="min-w-0" title={[last, next].filter(Boolean).join(" · ")}><span className={cn("block truncate", bad && "text-warn")}>{last}</span>{next && <span className="block truncate text-(length:--fs-xs) text-muted phone:whitespace-normal">{next}</span>}</span>;
 }
 
 function Place({ place, label, now }: { place: BackupPlace; label: string; now: number }) {
   const { t } = useTranslation("overview");
   const { maintenance: m, indexed, away, isLoading } = place;
   const ago = (time: string | number | null | undefined) => { const at = ms(time); return at === null ? null : format.ago(Math.min(at, now) / 1000, now); };
-  const next = (time: string | null | undefined) => { const at = ms(time); return at !== null && at > now ? t("next", { when: format.ago(at / 1000, now) }) : null; };
+  // A new repository has the year 1 there.
+  const next = (time: string | null | undefined) => { const at = ms(time); return at === null || at <= 0 ? null : at > now ? t("next", { when: format.ago(at / 1000, now) }) : t("health.due"); };
   const isKopia = place.kind === "kopia";
   // Older kopia versions only say when maintenance last ran, not which kind.
   const quick = ago(m?.last_quick ?? (m?.last_full ? null : m?.last_run));
@@ -28,7 +29,7 @@ function Place({ place, label, now }: { place: BackupPlace; label: string; now: 
       <TabLink repo={place.id} tab={isKopia ? "repository" : "health"} className="tap grid grid-cols-[minmax(3.5rem,1fr)_repeat(3,minmax(0,1.6fr))] items-start gap-x-3 px-1 py-1.5 text-xs hover:bg-hover">
         <span className="truncate font-medium" title={place.name} translate="no">{label}</span>
         {isKopia
-          ? <Cell last={quick ?? t(waiting ? "health.reading" : "health.never")} next={next(m?.next_quick)} bad={m?.last_quick_success === false} />
+          ? <Cell last={quick ?? t(waiting ? "health.reading" : "health.never")} next={m?.quick_enabled === false ? null : next(m?.next_quick)} bad={m?.last_quick_success === false} />
           : <span aria-hidden className="text-faint">–</span>}
         {isKopia
           ? <Cell last={(failed && full && t("health.failed", { when: full })) || (full ?? t(waiting ? "health.reading" : m && !m.full_enabled ? "health.off" : "health.never"))} next={m && !m.full_enabled ? full && t("health.isOff") : next(m?.next_full)} bad={failed} />

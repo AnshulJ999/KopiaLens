@@ -40,6 +40,7 @@ export function TreeToolbar({ repo, ask, inPlace, oneSnapshot, snapshots, crumbs
   const { data: host } = useTabQuery(hostQuery);
   const remembered = usePref("tree_source_by_repo") as Record<string, string> | undefined;
   const weeks = useWeeks();
+  const showsUp = usePref("tree_up_row") !== false;
   const every = ask.source === EVERY_SOURCE;
   const save = (prefs: Record<string, unknown>) => savePrefs(prefs).catch(notifyFailure);
   const path = <Breadcrumbs crumbs={crumbs} onOpen={(folder) => openFolder(repo, folder)} />;
@@ -82,6 +83,7 @@ export function TreeToolbar({ repo, ask, inPlace, oneSnapshot, snapshots, crumbs
     ...(oneSnapshot && ask.snapshot ? [{
       id: "mount-snapshot", label: t(host?.can_open ? "mountBrowse" : "mountSnapshot"), testId: "tree-mount", run: () => void mountItem({ repo, source: ask.source, path: ask.folder, folder: true, snapshot: ask.snapshot }),
     }] : []),
+    { id: "up-row", label: t("upRow"), testId: "tree-up-row", checked: showsUp, run: () => void save({ tree_up_row: !showsUp }) },
     exportCsv, layout,
   ];
   return (

@@ -63,6 +63,7 @@ The other sections are described below.
 | **Logo** | The mark next to the KopiaLens name |
 | **Retention chips** | The colours of retention reasons in the Snapshots tab: **One colour**, **By type, like KopiaUI**, or **Custom colour** |
 | **Pro badge** | The small Pro mark next to the KopiaLens name while a licence is active |
+| **Beta badge** | The small Beta mark next to the KopiaLens name in a test version |
 
 **Logo** picks the mark next to the KopiaLens name in the header and on the browser tab: Disc (the default), K, Ring or Tile. None hides it.
 
@@ -91,7 +92,7 @@ These apply to the KopiaLens desktop app and its tray icon.
 | **Full rebuild** | | **Rebuild full index** reads every snapshot again. Rarely needed, and much slower |
 | **Copies of KopiaLens's data** | | Older versions of the index, a copy of everything KopiaLens needs in another folder, and going on from such a copy ([Copies of KopiaLens's data](indexing.md#copies-of-kopialenss-data)) |
 | **Quick refresh** | 1 hour, while you use KopiaLens | How often next snapshot times are brought up to date. **While you use KopiaLens** skips it when nobody has used KopiaLens in that time; **Off, nightly only** leaves it to the nightly run. Repository details refresh once a day, and when you open them |
-| **Dashboard auto-refresh** | 30 minutes | How often an open Dashboard checks for new numbers |
+| **Sources auto-refresh** | 30 minutes | How often **Sources** checks for new numbers while it's open |
 
 ## Disk scanning
 

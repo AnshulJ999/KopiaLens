@@ -136,7 +136,7 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
       { id: "files_latest", title: "dashboard:columns.files", tip: "dashboard:tips.files", cell: { kind: "count", value: (r) => r.files_latest } },
       { id: "files_distinct", title: "dashboard:columns.filesAll", tip: "dashboard:tips.filesAll", cell: { kind: "count", value: (r) => r.files_distinct } },
       { id: "physical", title: "dashboard:columns.physicalAll", tip: "dashboard:tips.physicalAll", cell: { kind: "size", value: (r) => r.physical } },
-      { id: "accum", title: "dashboard:columns.accum", tip: "dashboard:tips.accum", cell: { kind: "ratio", value: (r) => r.accum } },
+      { id: "accum", title: "dashboard:columns.accum", tip: "dashboard:tips.accum", cell: { kind: "ratio", value: (r) => r.accum || null } },
       { id: "repo_pct", title: "dashboard:columns.share", tip: "dashboard:tips.share", cell: { kind: "percent", value: (r) => r.repo_pct } },
       { id: "freeable", title: "dashboard:columns.reclaimable", tip: "dashboard:tips.reclaimable", cell: { kind: "size", value: (r) => r.freeable } },
       { id: "dedup", title: "dashboard:columns.dedup", tip: "dashboard:tips.dedup", cell: { kind: "ratio", digits: 0, value: (r) => r.dedup } },

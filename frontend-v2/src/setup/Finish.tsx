@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 import type { Repo } from "@/data/app";
 import { contentsQuery, sizeRange, timeRange, whereOf } from "@/data/repoAdmin";
+import * as format from "@/format/format";
 import { designNow } from "@/look/design";
 import { showDocs } from "@/panels/help/openDocs";
 import { showWhoRuns, whoRunsQuery } from "@/panels/repository/WhoRuns";
@@ -143,7 +144,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
     const [hours = 0, minutes = 0] = time.split(":").map(Number);
     const at = new Date();
     at.setHours(hours, minutes, 0, 0);
-    return t(at > new Date() ? "setup:skipIndex.today" : "setup:skipIndex.tomorrow", { time });
+    return t(at > new Date() ? "setup:skipIndex.today" : "setup:skipIndex.tomorrow", { time: format.timeOfDay(time) });
   };
   const skip = async () => {
     if (await ask({ title: t("setup:skipIndex.title"), body: t("setup:skipIndex.body"), note: auto ? t("setup:skipIndex.starts", { when: nextRun() }) : t("setup:skipIndex.never"), confirm: t("setup:skipIndex.confirm") })) finish.mutate(false);
@@ -164,7 +165,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
 
     ...(kopia.length ? [
       [t(isEmpty ? "setup:summary.madeBy" : "setup:backups.title"), kopia.map((r) => (isEmpty && kopia.length === 1 ? engineOf(r) : `${r.name}: ${engineOf(r)}`)).join(", "), isEmpty ? null : "start"] as [string, string, Step | null],
-      [t("setup:summary.updates"), auto ? t(`setup:summary.${mode}`, { time }) : t("setup:off"), isEmpty ? null : "start"] as [string, string, Step | null],
+      [t("setup:summary.updates"), auto ? t(`setup:summary.${mode}`, { time: format.timeOfDay(time) }) : t("setup:off"), isEmpty ? null : "start"] as [string, string, Step | null],
     ] : []),
   ];
   const starts: [page: string, name: string][] = [
@@ -179,7 +180,7 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
         <Button look="primary" disabled={busy || first?.isReady === false} data-testid="setup-finish" onClick={() => finish.mutate(!sample)}>{t(first ? busy ? "setup:starting" : "setup:first.start" : toPage ? "setup:next.first" : sample || isEmpty ? busy ? "setup:opening" : "setup:open" : busy ? "setup:starting" : "setup:startIndexing")}</Button></>}>
       <Facts rows={[
         ...rows.map(([name, value, step]) => [name, (
-          <span key={name} className="flex min-w-0 items-center gap-2"><Whole>{value}</Whole>
+          <span key={name} className="flex min-w-0 items-center gap-2"><Whole className="flex-1">{value}</Whole>
             {step === "above" ? null : step ? <Button className="h-5.5" disabled={busy} data-testid={`setup-change-${step}`} onClick={() => change(step)}>{t("setup:change")}</Button> : <Note className="shrink-0">{t("setup:inSettings")}</Note>}</span>
         )] as const),
         ...(estimate ? [[t("setup:summary.time"), <span key="time" className="inline-block first-letter:uppercase">{estimate.time}</span>] as const] : []),

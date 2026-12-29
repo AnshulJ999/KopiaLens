@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Pause as PauseIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { openRepo } from "@/address/view";
+import { openRepo, openTab } from "@/address/view";
 import type { ComponentProps, ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useBackupsLine } from "@/actions/backupsLine";
@@ -10,11 +10,12 @@ import type { Repo } from "@/data/app";
 import { queryClient } from "@/data/client";
 import { engineQuery, resumeBackups } from "@/data/engine";
 import { type Freshness, freshnessQuery, hasNews, isLate } from "@/data/freshness";
-import { startAllIndexes, startIndex } from "@/data/indexStatus";
+import { startIndex } from "@/data/indexStatus";
 import * as format from "@/format/format";
 import { i18next } from "@/text/i18n";
 import { cn } from "@/ui/cn";
 import { notify, notifyFailure } from "@/ui/notice";
+import { StatusFacts } from "./StatusFacts";
 
 /** "2h ago" and what stands in its place, in as few letters as a chip has room for. */
 export function useAge(): (f: Freshness) => string {
@@ -82,8 +83,8 @@ function BackupsLine({ repo }: { repo: string }) {
   return line && <p title={line.tip} data-field="backups" className={cn("mt-0.5 text-xs text-muted", line.tone === "warn" && "text-warn", line.tone === "danger" && "text-danger")}>{line.text}</p>;
 }
 
-/** What the app knows about one repository, with what can be done about it. */
-function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
+/** What the app knows about one repository, with what can be done about it. `whole`: it is the only one here, so there is room for more. */
+function RepoLine({ f, open, whole }: { f: Freshness; open: boolean; whole: boolean }) {
   const { t } = useTranslation("shell");
   const age = useAge();
   const indexNow = () => startIndex(f.repo).then(() => notify(t("status.started", { name: f.name })), notifyFailure);
@@ -96,21 +97,17 @@ function RepoLine({ f, open }: { f: Freshness; open: boolean }) {
       </p>
       {f.kind !== "backblaze" && <BackupsLine repo={f.repo} />}
       {f.error && <p className="mt-1 text-xs break-words text-danger">{f.error}</p>}
-      <div className="mt-1.5 flex gap-1.5 touch:my-3 touch:gap-3">
+      {whole && !f.via_server && !!f.last_index && <StatusFacts f={f} />}
+      <div className="mt-1.5 flex flex-wrap gap-1.5 touch:my-3 touch:gap-3">
         {!f.via_server && f.kind !== "backblaze" && !f.running && <button type="button" className={BUTTON} onClick={() => void indexNow()}>{t("status.indexNow")}</button>}
+        {whole && open && <button type="button" className={BUTTON} onClick={() => openTab(f.repo, f.kind === "backblaze" ? "drives" : "sources")}>{t(f.kind === "backblaze" ? "status.openDrives" : "status.open")}</button>}
         {!open && <button type="button" className={BUTTON} onClick={() => openRepo(f.repo)}>{t("status.switch")}</button>}
       </div>
     </div>
   );
 }
 
-/** Every index in one go, where there is more than one. */
-function AllIndexes() {
-  const { t } = useTranslation("shell");
-  const { data: count = 0 } = useQuery({ ...freshnessQuery, select: (s) => s.repos.filter((r) => !r.via_server).length });
-  const start = () => startAllIndexes().then((n) => notify(t("status.allStarted", { count: n })), notifyFailure);
-  return count > 1 && <div className="py-2 first:pt-0 last:pb-0"><button type="button" data-testid="index-all" className={BUTTON} onClick={() => void start()}>{t("status.indexAll")}</button></div>;
-}
+
 
 /** One chip for every repository, where there is no room for a chip each. */
 export function AllReposChip({ repos, open }: { repos: readonly Repo[]; open: string }) {
@@ -128,10 +125,9 @@ export function StatusPopover({ of, paused = [], openRepo, chip }: { of: readonl
       <Popover.Trigger render={chip} />
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-          <Popover.Popup className={cn("kl-pop max-h-(--available-height) w-72 divide-y divide-bd-soft overflow-auto rounded-lg border border-bd bg-surface p-3 text-sm shadow-lg outline-none")}>
+          <Popover.Popup className={cn("kl-pop max-h-(--available-height) w-72 divide-y divide-bd-soft overflow-auto rounded-lg border border-bd bg-surface p-3 text-sm shadow-lg outline-none", of.length === 1 && "w-84")}>
             <PauseRows of={paused} />
-            {of.map((f) => <RepoLine key={f.repo} f={f} open={f.repo === openRepo} />)}
-            <AllIndexes />
+            {of.map((f) => <RepoLine key={f.repo} f={f} open={f.repo === openRepo} whole={of.length === 1} />)}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

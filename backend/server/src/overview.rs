@@ -90,6 +90,7 @@ pub fn described(app: &App, repo: &Repo, sample: Option<&Value>) -> Value {
             "captured_at": all.get("status_at").filter(|t| truth(t)).cloned().unwrap_or(json!(0)),
         },
         "via_server": connection.is_through_server, "kopia_readonly": connection.is_read_only, "demo": is_shown_as_sample, "sample": truth(&all["sample"]),
+        "own_connection": repo.kind == "kopia" && !repo.demo && crate::connecting::is_own(app, repo),
     });
     if repo.demo && !is_shown_as_sample {
         out["demo_badge"] = json!(sample.is_some_and(|s| s["show"]["badge"] == true));

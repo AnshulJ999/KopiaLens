@@ -74,18 +74,21 @@ export function What({ repo, folders, choices }: Plan) {
   // A backup that holds its own repository copies every earlier backup again.
   const around = held ? choices.folders.find((f) => isSame(held, f) || isInside(held, f)) : undefined;
   const rule = held && around !== undefined && !isSame(held, around) ? ruleFor(held, around) : null;
+  const sets = setsOf(places);
+  // A bigger set can be what was taken as well, once the rest of it was added by hand.
+  const taken = sets.findLast((s) => isTaken(choices, s.folders));
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap gap-1.5">
-        {setsOf(places).map((s) => (
-          <Pick key={s.id + s.name} on={isTaken(choices, s.folders)} data-testid={`set-${s.id}`} title={t(`newbackup:what.about.${s.id}`, { path: s.name })} onClick={() => { const outer = takeSet(s.folders); setProblem(outer ? t("newbackup:what.covered", { folder: outer }) : ""); }}>
+        {sets.map((s) => (
+          <Pick key={s.id + s.name} on={s === taken} data-testid={`set-${s.id}`} title={t(`newbackup:what.about.${s.id}`, { path: s.name })} onClick={() => { const outer = takeSet(s.folders); setProblem(outer ? t("newbackup:what.covered", { folder: outer }) : ""); }}>
             {t(`newbackup:what.set.${s.id}`, { path: s.name })}
           </Pick>
         ))}
       </div>
       {folders.length > 0
         ? <ul className="rounded-md border border-bd">{folders.map((f) => <Folder key={f.path} folder={f} places={places} />)}</ul>
-        : <p className="rounded-md border border-dashed border-bd px-3 py-3 text-xs text-muted">{t("newbackup:what.none")}</p>}
+        : <p className="rounded-md border border-dashed border-bd px-3 py-3 text-xs text-muted">{t(sets.length ? "newbackup:what.none" : "newbackup:what.noneAtAll")}</p>}
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); add(typed); }}>
         <Input value={typed} onChange={(e) => { setTyped(e.target.value); setProblem(""); }} aria-label={t("newbackup:what.path")} data-testid="backup-path" spellCheck={false}
           placeholder={t(windows ? "newbackup:what.hintWindows" : "newbackup:what.hint")} className="h-8 max-w-sm font-mono" />

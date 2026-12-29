@@ -55,7 +55,7 @@ export function DashboardToolbar({ repo, spec, rows, total, owners, pageSize, re
     { id: "help", end: true, node: <Help docs="sources">{t("help")}</Help> },
     { id: "refresh", end: true, button: t("refreshLabel"), iconOnly: true, icon: ArrowClockwise, tip: t("refresh"), busy: refreshing, testId: "dashboard-refresh", run: onRefresh },
   ];
-  const { exportCsv, layout } = tableEntries(spec, rows, { name: t("shell:tabs.dashboard"), repo: here });
+  const { exportCsv, layout } = tableEntries(spec, rows, { name: t("shell:tabs.sources"), repo: here });
   const menu: MenuEntry[] = [
     exportCsv,
     { id: "command", label: t("sources:command.open"), run: () => void showCommand(repo, "sources") },

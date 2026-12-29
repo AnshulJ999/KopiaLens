@@ -5,7 +5,7 @@ import { bzStatusQuery } from "@/data/backblaze";
 import { engineQuery, type RepoEngine } from "@/data/engine";
 import { type Freshness, freshnessQuery } from "@/data/freshness";
 import { type Job, jobsQuery, percentOf } from "@/data/jobs";
-import { keptStatsQuery as storageQuery, type RepositoryStats } from "@/data/stats";
+import { keptStatsQuery as storageQuery, LATE_MAINTENANCE, type RepositoryStats } from "@/data/stats";
 import { useFitted, useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { statsQuery as backblazeQuery } from "@/screens/backblaze/queries";
@@ -58,6 +58,8 @@ export interface BackupPlace {
   sizes: readonly (readonly number[])[];
   /** Undefined while unknown and for Backblaze. */
   maintenance: RepositoryStats["parsed"]["maintenance"];
+  /** Full maintenance is overdue, by the server's judgement. */
+  needsMaintenance: boolean;
   /** When its index was last brought up to date, in milliseconds. */
   indexed: number | null;
 }
@@ -106,7 +108,7 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
   const storage = useQueries({ queries: indexed.map((r) => fit(storageQuery(r.id))) });
   const backblaze = all.find((r) => repoKind(r) === "backblaze")?.id;
   const { data: bz, error: bzFailed } = useTabQuery({ ...bzStatusQuery(backblaze ?? ""), enabled: !!backblaze });
-  const { data: bzStats, isError: bzStatsFailed } = useTabQuery({ ...backblazeQuery(backblaze ?? ""), enabled: !!backblaze });
+  const { data: bzStats, error: bzStatsFailed } = useTabQuery({ ...backblazeQuery(backblaze ?? ""), enabled: !!backblaze });
   if (!repos) return undefined;
 
   return repos.map((repo): BackupPlace => {
@@ -114,7 +116,7 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
     const news = fresh.find((f) => f.repo === repo.id);
     const base = {
       id: repo.id, name: repo.name, kind, demo: !!repo.demo || !!repo.sample, where: repo.storage?.config?.path ?? null, isNew: false, first: null, away: null,
-      growth: undefined, sizes: [], maintenance: undefined, indexed: ms(news?.last_index),
+      growth: undefined, sizes: [], maintenance: undefined, needsMaintenance: false, indexed: ms(news?.last_index),
     };
     if (kind === "backblaze") {
       const left = bzStats?.remaining ?? bz?.remaining;
@@ -124,7 +126,7 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
         uploading: files > 0 ? { files, bytes: Number(left?.remaining_bytes ?? 0) } : null,
         // Only a backup that was finished counts: Backblaze also looks at the drives without one.
         held: bzStats?.grand_bytes ?? null, disk: null, last: ms(Number(bzStats?.last_completed.gmt_millis ?? 0) / 1000 || null), next: null,
-        late: [], isLoading: (!bz && !bzFailed) || (!bzStats && !bzStatsFailed), failed: bzFailed?.message ?? bz?.last_error ?? null,
+        late: [], isLoading: (!bz && !bzFailed) || (!bzStats && !bzStatsFailed), failed: bzFailed?.message ?? bz?.last_error ?? bzStatsFailed?.message ?? null,
       };
     }
     const engine = engines?.find((e) => e.repo === repo.id);
@@ -139,6 +141,7 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
       ...base, isNew, first: isNew ? firstOf(repo.id, jobs) : null, engine, sources: rows, drives: null, uploading: null, held: data?.union_total ?? null,
       disk: facts?.capacity && facts.available !== null && facts.available !== undefined ? { size: facts.capacity, free: facts.available } : null,
       growth: facts?.growth_7d, sizes: facts?.growth ?? [], maintenance: facts?.maintenance,
+      needsMaintenance: !base.demo && !!storage[at]?.data?.health.some((h) => LATE_MAINTENANCE.has(h.id)),
       last: before(now, latest([...(rows ?? []).map((r) => ms(r.last_time)), ms(engine?.evidence?.last_snapshot)])),
       next: engine?.state === "paused" ? null : soonest([...(rows ?? []).map((r) => ms(r.next_snapshot)), ms(engine?.next)], now),
       late: base.demo ? [] : (rows ?? []).filter((r) => isLate(r, now)),

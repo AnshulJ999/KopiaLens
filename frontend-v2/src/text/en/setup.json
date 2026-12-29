@@ -209,7 +209,7 @@
     "docs": "Who runs your backups",
     "tip": "The app that takes snapshots on schedule. One app per repository should do it.",
     "by": "run by {{app}}",
-    "note": "Who takes snapshots on schedule. Change it any time from the Dashboard's Backups button.",
+    "note": "Who takes snapshots on schedule. Change it any time with the Backups button in Sources.",
     "checking": "Checking…",
     "unknown": "Couldn't check",
     "nothing": "Nothing yet"

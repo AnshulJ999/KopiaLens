@@ -78,6 +78,12 @@ export function stamp(time: string | number): string {
 /** A time of day alone. */
 export const clock = (d: Date): string => dateFormats(`|clock|${styles().hour12}`).format(d);
 
+/** A time of day that is kept as "22:00". */
+export function timeOfDay(time: string): string {
+  const [hours = 0, minutes = 0] = time.split(":").map(Number);
+  return clock(new Date(2000, 0, 1, hours, minutes));
+}
+
 /** When something began that still goes on: the time alone if that was today. */
 export function began(seconds: number): string {
   const at = toDate(seconds);

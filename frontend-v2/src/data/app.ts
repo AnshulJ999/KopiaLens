@@ -15,6 +15,8 @@ export interface Repo {
   demo?: boolean;
   /** The invented repository KopiaLens makes for a first look. */
   sample?: boolean;
+  /** Its connection file is in KopiaLens's own folder, where no other app looks. */
+  own_connection?: boolean;
   /** Where kopia keeps it; `type` and the fields of `config` are kopia's own names. */
   storage?: { type?: string; config?: { path?: string } };
 }

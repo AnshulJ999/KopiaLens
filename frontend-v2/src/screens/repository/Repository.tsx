@@ -1,11 +1,12 @@
-import { ArrowClockwise, CaretRight, CheckCircle, Info, Warning } from "@phosphor-icons/react";
+import { ArrowClockwise, CaretRight, CheckCircle, Info, Warning, X } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMaintenanceNow } from "@/actions/maintenanceNow";
 import { limitsInWords } from "@/actions/speedLimits";
 import { api } from "@/api/client";
 import { appQuery } from "@/data/app";
+import { checkName, checksOf, useDismissed } from "@/data/dismissed";
 import { jobsQuery } from "@/data/jobs";
 import { useWhyOff } from "@/data/permissions";
 import { useRefresh } from "@/data/refresh";
@@ -18,7 +19,8 @@ import { showMaintenance } from "@/panels/maintenance/Maintenance";
 import { showChangePassword } from "@/panels/repository/ChangePassword";
 import { showSpeedLimits } from "@/panels/repository/SpeedLimits";
 import { showVerify } from "@/panels/verify/Verify";
-import { Button } from "@/ui/Button";
+import { useNow } from "@/look/now";
+import { Button, IconButton } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { ask } from "@/ui/confirm/confirm";
 import { copyText } from "@/ui/copy";
@@ -39,25 +41,38 @@ const when = (time: string | number) => format.time(time, true).shown;
 
 const LOOK = { warn: [Warning, "border-warn-bd bg-warn-bg text-warn"], ok: [CheckCircle, "border-ok-bd bg-ok-bg text-ok"], info: [Info, "border-bd-soft bg-surface2 text-muted"] } as const;
 
-function Health({ checks }: { checks: readonly Check[] }) {
-  const { t } = useTranslation("repository");
-  const warnings = checks.filter((c) => c.status === "warn").length;
+/** What is wrong with the repository. A dismissed check comes back once it is about something new. */
+function Health({ repo, stats }: { repo: string; stats: RepositoryStats }) {
+  const { t } = useTranslation(["repository", "overview", "common"]);
+  const { isLoading, isDismissed, names, dismiss, bringBack } = useDismissed();
+  const [showsGone, setShowsGone] = useState(false);
+  const lastFull = stats.parsed.maintenance?.last_full ?? null;
+  const nameOf = (check: Check) => checkName(repo, check, lastFull);
+  const gone = isLoading ? [] : stats.health.filter((c) => isDismissed(nameOf(c)));
+  const open = stats.health.filter((c) => !gone.includes(c));
+  const warnings = open.filter((c) => c.status === "warn").length;
+  // One that was put right meanwhile is news when it happens again.
+  const over = checksOf(repo, names).filter((name) => !gone.some((c) => nameOf(c) === name)).join("\n");
+  useEffect(() => { if (!isLoading && over) bringBack(over.split("\n")); }, [isLoading, over, bringBack]);
+  const line = (check: Check, isGone: boolean) => {
+    const { id, status, title, detail, fix_command: fix } = check;
+    const [Icon, look] = LOOK[isGone ? "info" : status];
+    return (
+      <li key={id} data-testid={`check-${id}`} className={cn("flex items-start gap-2 rounded border p-2 text-xs", look)}>
+        <Icon size={15} className="mt-px shrink-0" />
+        <div className="min-w-0 flex-1 break-words"><p className={cn("font-medium", !isGone && "text-fg")}>{title}</p><p className="text-muted">{detail}</p></div>
+        {fix && !isGone && <Button className={SMALL} title={t("repository:health.fixTip", { command: fix })} onClick={() => copyText(fix)}>{t("repository:health.fix")}</Button>}
+        {isGone ? <Button look="quiet" className={SMALL} onClick={() => bringBack([nameOf(check)])}>{t("overview:dismissed.back")}</Button>
+          : <IconButton icon={X} size={14} label={t("common:dismiss")} className="-my-1" onClick={() => dismiss([nameOf(check)])} />}
+      </li>
+    );
+  };
   return (
     <section className={BOX} data-testid="repository-health">
-      <h2 className="mb-2 flex items-baseline gap-2 text-sm font-medium">{t("health.title")}{warnings > 0 && <span className="text-(length:--fs-xs) font-normal text-muted">{t("health.warnings", { count: warnings })}</span>}</h2>
-      {!checks.length && <p className="flex items-center gap-1 text-xs text-ok"><CheckCircle size={14} />{t("health.fine")}</p>}
-      <ul className="space-y-1.5">
-        {checks.map(({ id, status, title, detail, fix_command: fix }) => {
-          const [Icon, look] = LOOK[status];
-          return (
-            <li key={id} className={cn("flex items-start gap-2 rounded border p-2 text-xs", look)}>
-              <Icon size={15} className="mt-px shrink-0" />
-              <div className="min-w-0 flex-1 break-words"><p className="font-medium text-fg">{title}</p><p className="text-muted">{detail}</p></div>
-              {fix && <Button className={SMALL} title={t("health.fixTip", { command: fix })} onClick={() => copyText(fix)}>{t("health.fix")}</Button>}
-            </li>
-          );
-        })}
-      </ul>
+      <h2 className="mb-2 flex items-baseline gap-2 text-sm font-medium">{t("repository:health.title")}{warnings > 0 && <span className="text-(length:--fs-xs) font-normal text-muted">{t("repository:health.warnings", { count: warnings })}</span>}
+        {gone.length > 0 && <button type="button" aria-expanded={showsGone} data-testid="show-dismissed" onClick={() => setShowsGone(!showsGone)} className="tap text-(length:--fs-xs) font-normal text-muted underline underline-offset-2 hover:text-fg">{t("overview:dismissed.count", { count: gone.length })}</button>}</h2>
+      {!open.length && <p className={cn("flex items-center gap-1 text-xs", gone.length ? "text-muted" : "text-ok")}><CheckCircle size={14} />{t(gone.length ? "overview:dismissed.title" : "repository:health.fine")}</p>}
+      <ul className="space-y-1.5 not-first:mt-1.5 empty:hidden">{open.map((c) => line(c, false))}{showsGone && gone.map((c) => line(c, true))}</ul>
     </section>
   );
 }
@@ -97,6 +112,13 @@ function Content({ parsed: { content, growth_7d: growth } }: { parsed: Parsed })
 function MaintenanceBox({ repo, parsed: { maintenance: m } }: { repo: string; parsed: Parsed }) {
   const { t } = useTranslation("repository");
   const now = useMaintenanceNow(repo);
+  const clock = useNow(60_000);
+  // A new repository has the year 1 there.
+  const next = (time: string | null | undefined, isOn: boolean) => {
+    const at = isOn && time ? format.toDate(time).getTime() : 0;
+    return at <= 0 || !time ? null : at > clock ? when(time) : t("maintenance.due");
+  };
+  const [quick, full] = [next(m?.next_quick, m?.quick_enabled !== false), next(m?.next_full, m?.full_enabled !== false)];
   return (
     <Box id="maintenance" title={t("maintenance.title")}>
       {now && <p data-testid="maintenance-now" className="font-medium text-warn">{now}</p>}
@@ -104,8 +126,8 @@ function MaintenanceBox({ repo, parsed: { maintenance: m } }: { repo: string; pa
       {m?.last_quick && <p>{t("maintenance.lastQuick", { when: when(m.last_quick) })}</p>}
       {m?.last_full && <p className={cn(m.last_full_success === false && "text-warn")}>{t(m.last_full_success === false ? "maintenance.lastFullFailed" : "maintenance.lastFull", { when: when(m.last_full) })}</p>}
       {m?.last_run && !m.last_quick && !m.last_full && <p>{t("maintenance.lastRun", { when: when(m.last_run) })}</p>}
-      {m?.next_quick && <p className="text-(length:--fs-xs) text-muted">{t("maintenance.nextQuick", { when: when(m.next_quick) })}</p>}
-      {m?.next_full && <p className="text-(length:--fs-xs) text-muted">{t("maintenance.nextFull", { when: when(m.next_full) })}</p>}
+      {quick && <p className="text-(length:--fs-xs) text-muted">{t("maintenance.nextQuick", { when: quick })}</p>}
+      {(full ?? m?.full_enabled === false) && <p className="text-(length:--fs-xs) text-muted">{full ? t("maintenance.nextFull", { when: full }) : t("maintenance.fullOff")}</p>}
       <Button className={cn(SMALL, "mt-1.5")} data-testid="open-maintenance" onClick={() => showMaintenance(repo)}>{t("maintenance.run")}</Button>
     </Box>
   );
@@ -207,7 +229,7 @@ function Loaded({ repo, stats }: { repo: string; stats: RepositoryStats }) {
   return (
     <>
       {issue && <p data-testid="retention-issue" className="text-xs text-warn">{issue}</p>}
-      <Health checks={stats.health} />
+      <Health repo={repo} stats={stats} />
       <div className="grid gap-3 @min-[44rem]:grid-cols-2 @min-[72rem]:grid-cols-4">
         <Storage parsed={parsed} /><Content parsed={parsed} /><MaintenanceBox repo={repo} parsed={parsed} /><IndexBox parsed={parsed} auditSize={stats.audit_size} />
       </div>

@@ -37,6 +37,8 @@
     "lastFull": "Last full run",
     "lastRun": "Last run",
     "nextFull": "Next scheduled full",
+    "off": "Switched off",
+    "due": "Due now",
     "disk": "Disk",
     "free": "{{free}} free of {{all}}"
   },

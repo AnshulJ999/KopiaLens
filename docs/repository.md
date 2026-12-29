@@ -10,13 +10,13 @@ The **Health** card lists anything that needs attention. **All checks passed.** 
 
 - This connection can't run maintenance, because another user or computer is the [maintenance owner](glossary.md#maintenance-owner).
 - Snapshots in the repository use a different spelling of this computer's name, or two spellings.
-- Full maintenance is turned off, has never run, or hasn't run for many days. Space from deleted data isn't freed until it runs.
+- Maintenance has never run, or there was no full maintenance for more than 7 days. Space from deleted data isn't freed until it runs. It doesn't matter who starts it: full maintenance from a script counts too.
 - The repository has no KopiaLens index yet.
 - The drive or volume holding the repository is nearly full.
 - The repository grew a lot in the past week.
 - KopiaLens's retention check disagrees with kopia for some sources.
 
-Where a fix is a kopia command, **Copy fix** copies it.
+Where a fix is a kopia command, **Copy fix** copies it. The **X** dismisses a warning until something new happens. Dismissed ones stay behind the **dismissed** link beside the title.
 
 ## The cards
 

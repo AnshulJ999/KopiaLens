@@ -2,6 +2,7 @@ import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { repoKey } from "@/data/areas";
+import { isOneWay } from "@/format/paths";
 
 /** What each page asks for. All of it comes from KopiaLens's own index of Backblaze's lists. */
 type Row<A> = A extends { rows: readonly (infer R)[] } ? R : never;
@@ -36,11 +37,11 @@ export const foldersQuery = (repo: string, ask: Filters & { depth: number; top: 
   placeholderData: keepPreviousData,
 });
 
-/** What is in one folder. The folder before stays, dimmed, until the next one is there. */
+/** What is in one folder. The folder before stays, dimmed, until the next one is there, unless it is somewhere else altogether. */
 export const folderQuery = (repo: string, prefix: string) => queryOptions({
   queryKey: repoKey("backblaze", repo, "folder", prefix),
   queryFn: ({ signal }) => api.get("/api/backblaze/folder", { query: { prefix }, signal }),
-  placeholderData: keepPreviousData,
+  placeholderData: (before, last) => (isOneWay(String(last?.queryKey[3]), prefix) ? before : undefined),
 });
 
 export const coverageDrivesQuery = (repo: string) => queryOptions({
@@ -51,7 +52,7 @@ export const coverageDrivesQuery = (repo: string) => queryOptions({
 export const coverageQuery = (repo: string, prefix: string) => queryOptions({
   queryKey: repoKey("backblaze", repo, "coverage", prefix),
   queryFn: ({ signal }) => api.get("/api/backblaze/excluded/list", { query: { prefix }, signal }),
-  placeholderData: keepPreviousData,
+  placeholderData: (before, last) => (isOneWay(String(last?.queryKey[3]), prefix) ? before : undefined),
 });
 
 /** What Kopia backs up of the same folder. It takes longer, so the list doesn't wait for it. */

@@ -40,6 +40,8 @@
     "lastRun": "Last run {{when}}",
     "nextQuick": "Next quick run {{when}}",
     "nextFull": "Next full run {{when}}",
+    "fullOff": "Scheduled full runs are switched off",
+    "due": "due now",
     "run": "Run maintenance…"
   },
   "index": {

@@ -346,6 +346,11 @@ impl App {
         });
     }
 
+    /// Whether something is being found out behind an answer.
+    pub fn is_behind(&self, what: &str) -> bool {
+        self.behind.lock().unwrap_or_else(PoisonError::into_inner).contains(what)
+    }
+
     /// The snapshots kopia lists, from memory if they were read before.
     pub fn listing(&self, repo: &str) -> Result<Arc<Listing>, Refusal> {
         let repo = self.repo(repo)?;

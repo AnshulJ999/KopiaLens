@@ -26,7 +26,7 @@ export function SameDrive({ drive, canChoose }: { drive: string; canChoose?: boo
 export const useRoom = (repo: string): number | null => useTabQuery({ ...statsQuery(repo), select: (s) => s.parsed?.available ?? null }).data ?? null;
 
 /** What could make this backup worth little: it goes to the drive it comes from, or there may be too little room. */
-export function Warnings({ plan, canChoose }: { plan: Plan; canChoose?: boolean }) {
+export function Warnings({ plan }: { plan: Plan }) {
   const { t } = useTranslation("newbackup");
   const { repo, folders, figures: { left } } = plan;
   const { data: to = "" } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo)?.storage?.config?.path ?? "" });
@@ -37,7 +37,7 @@ export function Warnings({ plan, canChoose }: { plan: Plan; canChoose?: boolean 
   const isTight = folders.some((f) => !f.snapshots) && left !== null && free !== null && left > free;
   return (
     <>
-      {drive && folders.some((f) => driveOf(f.path, drives) === drive) && <SameDrive drive={drive} canChoose={!!canChoose} />}
+      {drive && folders.some((f) => driveOf(f.path, drives) === drive) && <SameDrive drive={drive} />}
       {isTight && <Callout data-testid="too-tight">{t("warn.tight", { need: format.size(left), free: format.size(free) })}</Callout>}
     </>
   );

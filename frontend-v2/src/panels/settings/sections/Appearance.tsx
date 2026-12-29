@@ -136,10 +136,15 @@ function ChipColour() {
   return <input type="color" value={typed ?? String(value)} aria-label={t("labels.retention_chip_color")} className="h-8 w-10 rounded-md border border-bd bg-surface2" onChange={(e) => choose(e.target.value)} />;
 }
 
-export function Appearance() {
+/** A small mark beside the KopiaLens name, shown or not. */
+function Badge({ name }: { name: "show_pro_badge" | "show_beta_badge" }) {
   const { t } = useTranslation("settings");
+  const isShown = useValue(name).value !== false;
+  return <SetButton aria-pressed={isShown} data-testid={`set-${name}`} className={cn(!isShown && "text-muted")} onClick={() => void saveSetting(name, !isShown)}>{t(isShown ? "shown" : "hidden")}</SetButton>;
+}
+
+export function Appearance() {
   const { value: chips } = useValue("retention_chips");
-  const { value: badge } = useValue("show_pro_badge");
   const plain: readonly Key[] = ["panel_layout", "hide_overdue", "docs_view", "policy_layout", "policy_leave", "repo_labels", "repo_status", "repo_chip_click"];
   return (
     <>
@@ -156,9 +161,8 @@ export function Appearance() {
       <Row name="retention_chips" also={chips === "custom" ? ["retention_chip_color"] : []}>
         <span className="flex items-center gap-2">{chips === "custom" && <ChipColour />}<Setting name="retention_chips" /></span>
       </Row>
-      <Row name="show_pro_badge">
-        <SetButton aria-pressed={badge !== false} className={cn(badge === false && "text-muted")} onClick={() => void saveSetting("show_pro_badge", badge === false)}>{t(badge === false ? "hidden" : "shown")}</SetButton>
-      </Row>
+      <Row name="show_pro_badge"><Badge name="show_pro_badge" /></Row>
+      <Row name="show_beta_badge"><Badge name="show_beta_badge" /></Row>
     </>
   );
 }

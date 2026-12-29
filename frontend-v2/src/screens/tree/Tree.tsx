@@ -76,7 +76,7 @@ export function Tree({ repo }: { repo: string }) {
 
   const steps = trail(ask.folder, top);
   const crumbs = [{ id: top, label: top ? withoutEnd(top) : t("allSources") }, ...steps.map((path) => ({ id: path, label: parentOf(path) === null ? withoutEnd(path) : nameOf(path) }))];
-  const above = crumbs.at(-2);
+  const above = usePref("tree_up_row") === false ? undefined : crumbs.at(-2);
   const build = {
     repo, tree, source: merged ? null : ask.source, snapshot: ask.mode === "full" && oneSnapshot ? ask.snapshot : null, columns: treeTable.columns, sort,
     opened: inPlace ? opened : null, levels, shown, showMore: (folder: string, count: number) => setMore({ about, shown: { ...shown, [folder]: count } }),

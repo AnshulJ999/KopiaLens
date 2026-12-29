@@ -43,6 +43,7 @@
   "mountSnapshot": "Mount this snapshot",
   "open": "Open",
   "upTo": "Up to {{folder}}",
+  "upRow": "Show the \"Up to…\" row",
   "more": "Show {{next}} more ({{left}} left)",
   "cantOpen": "Couldn't load this folder. Click to try again.",
   "emptyFolder": "Empty",

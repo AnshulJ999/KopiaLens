@@ -72,7 +72,7 @@ export function Recent({ places, runs, now }: CardProps) {
         <li key={id} className="border-b border-bd-soft last:border-b-0">
           <button type="button" onClick={open} className="flex w-full items-center gap-2.5 rounded px-1 py-1.5 text-left text-xs hover:bg-hover touch:min-h-11">
             <ItemIcon size={14} className={cn("shrink-0", tone)} />
-            <span className="min-w-0 flex-1 truncate" title={text}>{text}</span>
+            <span className="min-w-0 flex-1 truncate phone:[overflow-wrap:anywhere] phone:whitespace-normal" title={text}>{text}</span>
             {detail && <span className="shrink-0 text-muted tabular-nums phone:hidden">{detail}</span>}
             <span title={format.moment(at / 1000)} className="w-24 shrink-0 text-right text-muted">{format.ago(Math.min(at, now) / 1000, now)}</span>
           </button>

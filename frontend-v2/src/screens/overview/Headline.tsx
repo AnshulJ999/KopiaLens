@@ -1,4 +1,4 @@
-import { CheckCircle, CircleNotch, Info, Pause, Plugs, Warning, X, XCircle } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, Info, Pause, Plugs, Warning, Wrench, X, XCircle } from "@phosphor-icons/react";
 import { createContext, type ReactNode, use, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { snapshotNow } from "@/actions/backups";
@@ -10,6 +10,7 @@ import { useWhyOff } from "@/data/permissions";
 import * as format from "@/format/format";
 import { showIndexing } from "@/panels/indexing/Indexing";
 import { openJob } from "@/panels/job/job";
+import { showMaintenance } from "@/panels/maintenance/Maintenance";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import type { DashboardRow } from "@/screens/dashboard/data";
 import { Button, IconButton } from "@/ui/Button";
@@ -19,7 +20,7 @@ import { notify, notifyFailure } from "@/ui/notice";
 import { useFirstWords } from "./cards/Places";
 import { countFolders } from "./facts/folders";
 import type { Alerts } from "./facts/dismissed";
-import type { BackupPlace } from "./facts/places";
+import { type BackupPlace, ms } from "./facts/places";
 import { DAY } from "./facts/runs";
 import type { Trouble } from "./facts/troubles";
 
@@ -76,6 +77,15 @@ function One({ trouble, now }: { trouble: Trouble; now: number }) {
       return (
         <Line tone="warn" icon={Warning} text={last === null ? t("overview:trouble.behindNever") : t("overview:trouble.behind", { count: days })} more={last === null ? t("overview:trouble.behindNeverNote") : t("overview:trouble.behindSince", { when: format.moment(last / 1000) })}>
           <Button onClick={() => openTab(place.id, "health")}>{t("overview:trouble.show")}</Button>
+        </Line>
+      );
+    }
+    case "maintenance": {
+      const { place } = trouble;
+      const last = ms(trouble.last);
+      return (
+        <Line tone="warn" icon={Wrench} text={last === null ? t("overview:trouble.noMaintenance", { repo: place.name }) : t("overview:trouble.maintenance", { count: Math.floor((now - last) / DAY), repo: place.name })} more={t("overview:trouble.maintenanceNote")}>
+          <Button onClick={() => showMaintenance(place.id)}>{t("overview:trouble.runMaintenance")}</Button>
         </Line>
       );
     }

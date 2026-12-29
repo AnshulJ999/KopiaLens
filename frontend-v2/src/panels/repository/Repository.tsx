@@ -75,7 +75,7 @@ export function EditRepository({ repo, onClose }: { repo: Repo; onClose: () => v
           <Field label={t("repos:edit.name")}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label={t("repos:edit.short")}><Input value={short} maxLength={12} onChange={(e) => setShort(e.target.value)} /></Field>
         </div>
-        {!repo.demo && (
+        {!repo.demo && !repo.own_connection && (
           <div className="flex items-center gap-3 border-t border-bd-soft pt-3">
             <Note className="flex-1">{t(isBackblaze ? "repos:edit.backblaze" : "repos:edit.connection")}</Note>
             <Button onClick={() => { onClose(); if (isBackblaze) openSettings("backblaze"); else showMoveConnection(repo); }}>{t(isBackblaze ? "repos:edit.toBackblaze" : "repos:move.button")}</Button>
