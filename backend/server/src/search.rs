@@ -60,36 +60,35 @@ pub fn filter_date(name: &str, text: &str) -> Result<i64, Refusal> {
     read.ok_or_else(|| Refusal::bad(format!("{name}: {text:?} isn't a date")))
 }
 
-fn question(q: &mut Query) -> Result<Question, Refusal> {
-    let deleted_only = q.yes("deleted_only");
-    let largest = q.yes("largest");
-    let over_gb = q.number("over_gb", 0.0);
-    let (min_gb, max_gb) = (q.number("min_gb", 0.0), q.number("max_gb", 0.0));
-    let min_versions = q.count("min_versions", 0) as u32;
-    let at_paths = q.count("shared_min", 0) as u32;
-    let dedupe = q.yes("dedupe");
+/// Which files are meant. `min_gb`, `max_gb`: what their sizes are called, since a list of folders has sizes of its own.
+fn filter(q: &mut Query, min_gb: &str, max_gb: &str) -> Result<Filter, Refusal> {
     let bytes = |gb: f64| (gb * GB) as u64;
-    let mut min_size = if min_gb != 0.0 { bytes(min_gb) } else { bytes(over_gb) };
-    if largest && min_size == 0 {
-        min_size = 1;
+    let (over_gb, min_gb, max_gb) = (q.number("over_gb", 0.0), q.number(min_gb, 0.0), q.number(max_gb, 0.0));
+    Ok(Filter {
+        text: q.text_or("q", ""),
+        deleted_only: q.yes("deleted_only"),
+        latest_only: false,
+        min_size: if min_gb != 0.0 { bytes(min_gb) } else { bytes(over_gb) },
+        max_size: bytes(max_gb),
+        sources: q.text("source").map(|list| list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()),
+        extensions: split_extensions(&q.text_or("ext", "")),
+        without_extensions: split_extensions(&q.text_or("ext_exclude", "")),
+        min_versions: q.count("min_versions", 0) as u32,
+        at_paths: q.count("shared_min", 0) as u32,
+        seen_from: date(q, "date_from")?,
+        seen_to: date(q, "date_to")?,
+        first_from: date(q, "first_from")?,
+    })
+}
+
+fn question(q: &mut Query) -> Result<Question, Refusal> {
+    let (largest, dedupe) = (q.yes("largest"), q.yes("dedupe"));
+    let mut filter = filter(q, "min_gb", "max_gb")?;
+    if largest && filter.min_size == 0 {
+        filter.min_size = 1;
     }
-    let sources = q.text("source").map(|list| list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect());
     Ok(Question {
-        filter: Filter {
-            text: q.text_or("q", ""),
-            deleted_only,
-            latest_only: false,
-            min_size,
-            max_size: bytes(max_gb),
-            sources,
-            extensions: split_extensions(&q.text_or("ext", "")),
-            without_extensions: split_extensions(&q.text_or("ext_exclude", "")),
-            seen_from: date(q, "date_from")?,
-            seen_to: date(q, "date_to")?,
-            first_from: date(q, "first_from")?,
-            min_versions,
-            at_paths,
-        },
+        filter,
         rows: match (dedupe, q.text_or("dedupe_by", "path").as_str()) {
             (false, _) => Rows::Each,
             (true, "content") => Rows::ByContent,
@@ -376,15 +375,8 @@ fn folders_asked(q: &mut Query, min_gb: &str, min_files: &str) -> Folders {
 }
 
 /// The source filter of folder lists is a single one, taken as it is written.
-fn folder_filter(q: &Query) -> Filter {
-    Filter {
-        text: q.text_or("q", ""),
-        deleted_only: false,
-        sources: q.text("source").map(|s| vec![s]),
-        extensions: split_extensions(&q.text_or("ext", "")),
-        without_extensions: split_extensions(&q.text_or("ext_exclude", "")),
-        ..Default::default()
-    }
+fn for_folders(q: &Query, filter: Filter) -> Filter {
+    Filter { sources: q.text("source").map(|s| vec![s]), ..filter }
 }
 
 #[derive(Serialize)]
@@ -433,8 +425,7 @@ fn folder_line(index: &Index, g: &Group) -> FolderLine {
 pub async fn folders(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let repo = q.needed("repo");
-    let mut filter = folder_filter(&q);
-    filter.deleted_only = q.yes("deleted_only");
+    let filter = filter(&mut q, "file_min_gb", "file_max_gb");
     let mut asks = folders_asked(&mut q, "min_gb", "min_files");
     asks.wanted.limit = q.count("limit", 500);
     asks.wanted.by = match q.text_or("sort", "physical").as_str() {
@@ -444,6 +435,7 @@ pub async fn folders(app: Shared, asked: Asked) -> Answer {
     };
     asks.wanted.descending = q.text_or("direction", "desc") != "asc";
     q.checked()?;
+    let filter = for_folders(&q, filter?);
     let wanted = asks.wanted;
     let rows = app.ask(&repo, move |index, stop| Ok(group(index, &filter, &wanted, stop)?.iter().map(|g| folder_line(index, g)).collect::<Vec<_>>())).await?;
     sent(json!({"rows": rows, "depth": asks.depth, "mode": asks.mode}))
@@ -551,11 +543,10 @@ pub async fn mixed(app: Shared, asked: Asked) -> Answer {
     let repo = q.needed("repo");
     let mut asks = folders_asked(&mut q, "folder_min_gb", "folder_min_files");
     let (limit, offset) = (q.count("limit", 500), q.count("offset", 0));
-    let mut filter = folder_filter(&q);
     let question = question(&mut q);
     q.checked()?;
     let question = question?;
-    filter.deleted_only = question.filter.deleted_only;
+    let filter = for_folders(&q, question.filter.clone());
     let descending = q.text_or("dir", "desc") != "asc";
     asks.wanted.by = match question.sort.as_str() {
         "size" => By::Size,

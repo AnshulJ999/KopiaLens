@@ -1,5 +1,5 @@
 import { Check as Tick } from "@phosphor-icons/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
@@ -85,12 +85,12 @@ function Done({ sent: { way, file, blocked, mail } }: { sent: Sent }) {
   );
 }
 
-function Buttons({ report, pro }: { report: ReturnType<typeof useReport>; pro: boolean }) {
+function Buttons({ report }: { report: ReturnType<typeof useReport> }) {
   const { t } = useTranslation(["help", "common"]);
   return (
     <>
       <Button onClick={useClosePanel()}>{t(report.data ? "common:close" : "common:cancel")}</Button>
-      {pro && <Button disabled={report.isPending} onClick={() => report.mutate("email")}>{t("help:report.email")}</Button>}
+      <Button disabled={report.isPending} data-testid="report-email" onClick={() => report.mutate("email")}>{t("help:report.email")}</Button>
       <Button look="primary" data-testid="report-issue" disabled={report.isPending} onClick={() => report.mutate("issue")}>{t(report.isPending ? "help:report.preparing" : "help:report.issue")}</Button>
     </>
   );
@@ -98,14 +98,13 @@ function Buttons({ report, pro }: { report: ReturnType<typeof useReport>; pro: b
 
 function Report({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation("help");
-  const { data: help } = useQuery(helpQuery);
   const [what, setWhat] = useState("");
   const [expected, setExpected] = useState("");
   const [attach, setAttach] = useState(true);
   const report = useReport(what, expected, attach);
   const optional = <span className="font-normal text-muted">{t("optional")}</span>;
   return (
-    <Panel id="report" size="question" title={t("report.title")} onClose={onClose} mayClose={(aside) => !aside || !what.trim() || !!report.data} footer={{ end: <Buttons report={report} pro={!!help?.pro} /> }}>
+    <Panel id="report" size="question" title={t("report.title")} onClose={onClose} mayClose={(aside) => !aside || !what.trim() || !!report.data} footer={{ end: <Buttons report={report} /> }}>
       <div className="space-y-3 p-4">
         <Field label={t("report.what")}><TextArea rows={4} value={what} onChange={(e) => setWhat(e.target.value)} /></Field>
         <Field label={<span>{t("report.expected")} {optional}</span>}><TextArea rows={2} value={expected} onChange={(e) => setExpected(e.target.value)} /></Field>

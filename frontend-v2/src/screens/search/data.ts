@@ -35,13 +35,18 @@ export interface Filters {
   dedupeBy: string;
 }
 
-export const filterQuery = ({ view: v, recent, dedupe, dedupeBy }: Filters) => ({
+const shared = ({ view: v, recent }: Pick<Filters, "view" | "recent">) => ({
   q: v.q, deleted_only: v.deleted, over_gb: v.big ? 1 : 0, source: v.source && v.source !== EVERY_REPO ? v.source : undefined,
-  ext: v.ext || undefined, ext_exclude: v.hide || undefined, min_gb: number(v.minGb), max_gb: number(v.maxGb), date_from: v.from || undefined, date_to: v.to || undefined,
+  ext: v.ext || undefined, ext_exclude: v.hide || undefined, date_from: v.from || undefined, date_to: v.to || undefined,
   min_versions: number(v.versions), shared_min: number(v.shared),
   first_from: number(recent) ? new Date(Date.now() - Number(recent) * DAY).toISOString().slice(0, 10) : undefined,
-  ...(dedupe && { dedupe: true, dedupe_by: dedupeBy }),
 });
+
+export const filterQuery = ({ dedupe, dedupeBy, ...rest }: Filters) => ({
+  ...shared(rest), min_gb: number(rest.view.minGb), max_gb: number(rest.view.maxGb), ...(dedupe && { dedupe: true, dedupe_by: dedupeBy }),
+});
+/** The same files for a folder list, where `min_gb` is the least a folder has to take. */
+export const filesInFolders = (of: Pick<Filters, "view" | "recent">) => ({ ...shared(of), file_min_gb: number(of.view.minGb), file_max_gb: number(of.view.maxGb) });
 
 export interface FolderChoice {
   depth: number;
@@ -99,12 +104,11 @@ export const searchQuery = (repo: string, ask: Ask) => queryOptions({
   placeholderData: keepPreviousData,
 });
 
-export const foldersQuery = (repo: string, { view, folders }: Ask) => queryOptions({
-  queryKey: repoKey("search", repo, "folders", view, folders),
+export const foldersQuery = (repo: string, { view, recent, folders }: Ask) => queryOptions({
+  queryKey: repoKey("search", repo, "folders", view, recent, folders),
   queryFn: ({ signal }) => api.get("/api/search/group-by-folder", {
     query: {
-      repo, q: view.q, source: view.source || undefined, ext: view.ext || undefined, ext_exclude: view.hide || undefined, deleted_only: view.deleted,
-      min_gb: number(view.folderGb), min_files: number(view.folderFiles), depth: folders.depth, min_depth: folders.minDepth, loose: folders.loose, mode: folders.mode,
+      repo, ...filesInFolders({ view, recent }), min_gb: number(view.folderGb), min_files: number(view.folderFiles), depth: folders.depth, min_depth: folders.minDepth, loose: folders.loose, mode: folders.mode,
       sort: "physical", direction: "desc", limit: 500,
     },
     signal,

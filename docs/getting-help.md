@@ -10,7 +10,7 @@ Everything below lives in the **?** menu at the top right of KopiaLens.
 2. Select **Open a GitHub issue**. KopiaLens saves a diagnostics file to your downloads and opens a new GitHub issue with your text filled in.
 3. Drag the diagnostics file into the issue.
 
-The diagnostics file has file and folder names hidden. **Preview** shows what's in it. To send only your text, clear **Attach a diagnostics file**. Pro users can select **Email support** instead of opening an issue.
+The diagnostics file has file and folder names hidden. **Preview** shows what's in it. To send only your text, clear **Attach a diagnostics file**. To write to us privately instead of opening an issue, select **Email support**.
 
 Before reporting, check whether the same thing happens in KopiaUI or the `kopia` command. If it does, it's most likely a kopia problem, and the [kopia project](https://github.com/kopia/kopia/issues) is the right place for it.
 

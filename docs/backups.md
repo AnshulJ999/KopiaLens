@@ -49,4 +49,4 @@ When more than one computer backs up into a repository, the filter in **Sources*
 
 ## Checking backups
 
-**Verify backups…** in the Repository tab checks that every snapshot's folders and file lists can be read. Choose a percentage of files to also download and check their contents. That catches damaged data, but takes longer and costs download traffic on cloud storage.
+**Verify backups…** in the Repository tab checks that every snapshot's folders and file lists can be read. Choose a percentage of files to also download and check their contents. That catches damaged data, but takes longer and costs download traffic on cloud storage. Everything is read from the repository itself. Kopia's own `snapshot verify` can answer from its cache on this computer, and then misses damage in the repository.

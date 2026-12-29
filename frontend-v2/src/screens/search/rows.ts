@@ -5,7 +5,7 @@ import { type Filled, forgetFilled, useFill } from "@/data/fill";
 import { folderKey, folderOf, ownerOf } from "@/data/owners";
 import { useFolderVersions } from "@/screens/tree/extras";
 import { NOT_YET, NOTHING, type Value } from "@/ui/table/columns";
-import type { FileHit, FolderHit, MixedHit, SearchView } from "./data";
+import { type FileHit, type Filters, filesInFolders, type FolderHit, type MixedHit } from "./data";
 
 /** A file or folder that was found. */
 export interface SearchRow {
@@ -47,10 +47,7 @@ interface FolderValues {
   withCopies?: Value<number>;
 }
 
-/** What the filters leave of a folder is what its figures are about, so they belong to the key. */
-const folderFilters = (view: SearchView) => ({
-  q: view.q, deleted_only: view.deleted, ...(view.source && { source: view.source }), ...(view.ext && { ext: view.ext }), ...(view.hide && { ext_exclude: view.hide }),
-});
+type Files = Pick<Filters, "view" | "recent">;
 
 const isFolder = (hit: MixedHit | FileHit): hit is Extract<MixedHit, { kind: "folder" }> => "kind" in hit && hit.kind === "folder";
 
@@ -61,9 +58,10 @@ const FOLDERS = "search-folders";
 /** Works a folder's figures out again, for when they couldn't be the first time. */
 export const againFor = (repo: string, folder: { path: string; loose: boolean }): void => forgetFilled(repoKey("rowValues", repo, FOLDERS), idOfFolder(folder));
 
-export function useFolderValues<Row>(repo: string, view: SearchView, folderIn: (row: Row) => { path: string; loose: boolean } | null) {
+export function useFolderValues<Row>(repo: string, files: Files, folderIn: (row: Row) => { path: string; loose: boolean } | null) {
   const id = idOfFolder;
-  const filters = folderFilters(view);
+  // What the filters leave of a folder is what its figures are about, so they belong to the key
+  const filters = filesInFolders(files);
   const fill = useFill<Row, FolderValues>({
     key: repoKey("rowValues", repo, FOLDERS, filters),
     idOf: (row) => { const folder = folderIn(row); return folder ? id(folder) : ""; },
@@ -84,7 +82,7 @@ export function useFolderValues<Row>(repo: string, view: SearchView, folderIn: (
 }
 
 /** The rows of a list that has files, with the figures that are worked out as they come into view. */
-export function useRows(repo: string, view: SearchView, hits: readonly (MixedHit | FileHit)[], names: { source: (source: string) => string; repo: (id: string) => string }) {
+export function useRows(repo: string, files: Files, hits: readonly (MixedHit | FileHit)[], names: { source: (source: string) => string; repo: (id: string) => string }) {
   const sizes = useFill<SearchRow, { stored: Value<number>; frees: Value<number> }>({
     key: repoKey("rowValues", repo, "search-files"),
     idOf: (row) => row.id,
@@ -99,7 +97,7 @@ export function useRows(repo: string, view: SearchView, hits: readonly (MixedHit
       return Object.fromEntries(found.flat());
     },
   });
-  const folders = useFolderValues<SearchRow>(repo, view, (row) => (row.item.folder && (row.stored === undefined || row.physical === undefined) ? { path: row.item.path, loose: row.loose } : null));
+  const folders = useFolderValues<SearchRow>(repo, files, (row) => (row.item.folder && (row.stored === undefined || row.physical === undefined) ? { path: row.item.path, loose: row.loose } : null));
   const versions = useFolderVersions<SearchRow>(repo, (row) => (row.item.folder && !row.loose && row.versions === undefined ? row.item.path : null));
 
   const sourceNameOf = (source: string | null, count: number) => (source ? names.source(source) : count ? null : "");
@@ -153,8 +151,8 @@ export interface FolderRow {
   lastSeen: string | null;
 }
 
-export function useFolderRows(repo: string, view: SearchView, hits: readonly FolderHit[], repoName: string) {
-  const values = useFolderValues<FolderRow>(repo, view, (row) => ([row.physical, row.physicalAll, row.reclaimable].includes(undefined) ? { path: row.item.path, loose: row.loose } : null));
+export function useFolderRows(repo: string, files: Files, hits: readonly FolderHit[], repoName: string) {
+  const values = useFolderValues<FolderRow>(repo, files, (row) => ([row.physical, row.physicalAll, row.reclaimable].includes(undefined) ? { path: row.item.path, loose: row.loose } : null));
   const versions = useFolderVersions<FolderRow>(repo, (row) => (!row.loose && row.versions === undefined ? row.item.path : null));
   const rows = hits.map((hit): FolderRow => {
     const later = values.valuesOf(hit.folder, hit.loose);

@@ -38,11 +38,12 @@ export function DashboardToolbar({ repo, spec, rows, total, owners, pageSize, re
   const newBackup = useNewBackupName();
   const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const { data: allPaused = false } = useTabQuery({ ...engineQuery, select: (s) => !!s.pause?.on });
+  const { data: runsNone = false } = useTabQuery({ ...engineQuery, select: (s) => !s.repos.some((r) => r.choice === "kopialens") });
   const line = useBackupsLine(repo);
   const demo = !!here?.demo;
   const pauses: MenuEntry[] = allPaused
     ? [{ id: "resume-all", label: t("backups:pause.resumeAll"), run: () => void resumeBackups(null).then(() => notify(t("shell:chip.backupsResumed")), notifyFailure) }]
-    : [{ heading: t("backups:pause.allHeading") }, ...pauseChoices.map(({ id, label }) => ({ id, label: say(label), run: () => void pauseAll(id) }))];
+    : [{ heading: t(runsNone ? "backups:pause.runsNone" : "backups:pause.allHeading") }, ...pauseChoices.map(({ id, label }) => ({ id, label: say(label), off: runsNone ? t("backups:pause.runsNone") : null, run: () => void pauseAll(id) }))];
   const items: ToolItem[] = [
     ...(demo ? [] : [{ id: "new", button: t(newBackup), testId: "new-snapshot", leaves: 4, run: () => openNewBackup(repo) }]),
     ...(demo || !line ? [] : [{ id: "backups", menu: line.text, tip: line.tip, tone: line.tone, testId: "backups-chip", leaves: 2, entries: [{ id: "who-runs", label: t("backups:whoRuns"), testId: "who-runs", run: () => showWhoRuns(repo) }, "line" as const, ...pauses] }]),

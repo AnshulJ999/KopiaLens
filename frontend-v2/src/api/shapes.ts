@@ -1641,6 +1641,14 @@ export interface FolderValuesRequest {
   ext?: string | null;
   ext_exclude?: string | null;
   deleted_only?: boolean;
+  over_gb?: number;
+  file_min_gb?: number;
+  file_max_gb?: number;
+  date_from?: string | null;
+  date_to?: string | null;
+  first_from?: string | null;
+  min_versions?: number;
+  shared_min?: number;
 }
 
 export interface FolderVersionCounts {

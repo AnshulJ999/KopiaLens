@@ -96,6 +96,43 @@ pub fn clear_left_over() {
     }
 }
 
+/// For a command that must see what the storage itself holds. kopia otherwise answers from what it keeps on this
+/// computer, and damage in the storage goes unnoticed.
+pub struct Uncached {
+    folder: Folder,
+    /// How such a command begins.
+    pub start: Vec<String>,
+    password: Option<String>,
+}
+
+impl Uncached {
+    pub fn of(repo: &Repo) -> std::io::Result<Uncached> {
+        let folder = Folder::new(FOR_READING)?;
+        let original = coexist::connection_file(repo);
+        if let (Some(program), Some(password), Ok(mut copy)) = (repo.start.first(), saved_password(&original), connection(&original)) {
+            copy["readonly"] = json!(true);
+            // Without a folder kopia keeps nothing. Sizes of 0 make it crash
+            if let Some(caching) = copy.get_mut("caching").and_then(Value::as_object_mut) {
+                caching.remove("cacheDirectory");
+            }
+            let file = folder.0.join("repository.config");
+            fs::write(&file, copy.to_string())?;
+            let start = vec![program.clone(), "--config-file".into(), file.display().to_string()];
+            return Ok(Uncached { folder, start, password: Some(password) });
+        }
+        // kopia finds the password only for the real connection, so that one gets an empty folder of its own
+        Ok(Uncached { folder, start: repo.start.clone(), password: None })
+    }
+
+    pub fn prepare(&self, command: &mut std::process::Command) {
+        const FOLDER: &str = "KOPIA_CACHE_DIRECTORY";
+        match &self.password {
+            Some(password) => command.env("KOPIA_PASSWORD", password).env_remove(FOLDER),
+            None => command.env(FOLDER, self.folder.0.join("cache")),
+        };
+    }
+}
+
 pub struct Temporary {
     server: Mutex<Child>,
     pub client: Client,

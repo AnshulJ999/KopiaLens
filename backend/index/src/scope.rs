@@ -128,7 +128,8 @@ pub enum Per {
     Path,
 }
 
-/// One file, made of the rows that count as it. The largest value of any of them stands for it.
+/// One file, made of the rows that count as it. Its size is that of the row backed up last; of everything else the
+/// largest value of any of them stands for it.
 #[derive(Clone, Copy, Debug)]
 pub struct File {
     pub folder: u32,
@@ -142,6 +143,8 @@ pub struct File {
     pub latest: bool,
     /// The first of its sources in alphabetical order.
     pub source_rank: u32,
+    /// The source its size is from.
+    sized_by: u32,
 }
 
 /// Puts rows that come in the index's order together into files.
@@ -175,6 +178,7 @@ impl<'a> Merger<'a> {
             last_seen: rows.last_seen.get(row),
             latest: rows.latest[row] != 0,
             source_rank: self.index.source_rank[source as usize],
+            sized_by: self.index.source_rank[source as usize],
         };
         let owner = match self.per {
             Per::Source => return done(&one),
@@ -183,8 +187,10 @@ impl<'a> Merger<'a> {
         };
         match self.open.iter_mut().find(|(o, _)| *o == owner) {
             Some((_, f)) => {
-                f.size = f.size.max(one.size);
-                f.packed = f.packed.max(one.packed);
+                // The same choice as `newest_of`
+                if (one.last_seen, one.sized_by) > (f.last_seen, f.sized_by) {
+                    (f.size, f.packed, f.sized_by) = (one.size, one.packed, one.sized_by);
+                }
                 f.versions = f.versions.max(one.versions);
                 f.first_seen = f.first_seen.min(one.first_seen);
                 f.last_seen = f.last_seen.max(one.last_seen);

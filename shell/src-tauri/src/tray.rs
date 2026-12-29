@@ -349,7 +349,8 @@ fn build_menu(app: &AppHandle, h: Health, state: Option<&Value>) -> tauri::Resul
                     menu.append(&MenuItem::with_id(app, "bresume", "Resume backups", true, None::<&str>)?)?;
                 }
                 None => {
-                    let sub = Submenu::new(app, "Pause backups", true)?;
+                    let runs_some = repos(st).iter().any(|r| backups(st, &repo_key(r)).is_some_and(|b| s(&b, "choice") == "kopialens"));
+                    let sub = Submenu::new(app, if runs_some { "Pause backups" } else { "Pause backups (KopiaLens runs none)" }, runs_some)?;
                     for (h, label) in PAUSE_CHOICES {
                         sub.append(&MenuItem::with_id(app, format!("bpause:{h}"), label, true, None::<&str>)?)?;
                     }

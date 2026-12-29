@@ -9,6 +9,8 @@ type Kept = {
   "kl-jobseen": string[]; "kl-jobmode": "clean" | "raw"; "kl-indexmode": "clean" | "raw"; "kl-diffmode": "changes" | "full"; "kl-pol-rail": string; "kl-kopia-newer-seen": string; "kl-update-offered": string;
   /** The tab that was open last, for people who want to start where they left off. */
   "kl-last-tab": string;
+  /** The version of a newer data folder whose notice was put away. */
+  "kl-newer-data-seen": string;
   /** Somebody put off setting up the lists of the drives. */
   "kl-drives-later": string;
   [zoomOfAWindow: `kl-zoom-${string}`]: string;

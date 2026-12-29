@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isWebDemo } from "@/boot";
 import { appQuery, type Repo, repoKind } from "@/data/app";
@@ -18,6 +18,7 @@ import { showAddRepository } from "@/panels/repository/open";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import { openSettings } from "@/panels/settings/openSettings";
 import { showDeleteOldCopies, showDeleteSnapshots } from "@/panels/snapshots/DeleteSnapshots";
+import { recall, remember } from "@/state/browser";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { notifyFailure } from "@/ui/notice";
@@ -79,6 +80,16 @@ function CameBack({ notice: { id, repo, kind, snapshots: ids }, children }: { no
   );
 }
 
+/** A newer KopiaLens has used this data. It goes on working here, so this is said once and never stands in the way. */
+function NewerData() {
+  const { t } = useTranslation(["banners", "common"]);
+  const { data } = useQuery({ ...appQuery, select: (s) => s.data });
+  const [seen, setSeen] = useState(() => recall("kl-newer-data-seen", ""));
+  if (!data?.newer || seen === String(data.version)) return null;
+  const putAway = () => { remember("kl-newer-data-seen", String(data.version)); setSeen(String(data.version)); };
+  return <Banner tone="plain" data-testid="newer-data" title={t("newerData.title")} note={t("newerData.note")}><Button look="quiet" onClick={putAway}>{t("common:dismiss")}</Button></Banner>;
+}
+
 /** What concerns the whole page, above the open tab. `hasAlerts`: the page says itself which backups are in trouble. */
 export function Banners({ open, hasAlerts }: { open: Repo; hasAlerts: boolean }) {
   const { t } = useTranslation(["banners", "common"]);
@@ -93,6 +104,7 @@ export function Banners({ open, hasAlerts }: { open: Repo; hasAlerts: boolean })
     <div className="flex shrink-0 flex-col gap-2 empty:hidden not-empty:pb-2 phone:max-h-[40vh] phone:overflow-auto">
       {open.sample && <Banner tone="plain" title={t("sample")}>{!isWebDemo && <Button look="primary" onClick={showAddRepository}>{t("banners:connect")}</Button>}</Banner>}
       <SetupBanner />
+      <NewerData />
       {files.map((n) => (
         <Banner key={n.id} note={n.kept_as && t("file.kept", { name: n.kept_as })}
           title={n.kind === "recovered" ? t("file.recovered", { file: fileName(n.file), when: format.moment(n.backup_at ?? "") }) : t("file.reset", { file: fileName(n.file) })}>

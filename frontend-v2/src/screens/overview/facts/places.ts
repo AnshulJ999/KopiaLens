@@ -5,7 +5,7 @@ import { bzStatusQuery } from "@/data/backblaze";
 import { engineQuery, type RepoEngine } from "@/data/engine";
 import { type Freshness, freshnessQuery } from "@/data/freshness";
 import { type Job, jobsQuery, percentOf } from "@/data/jobs";
-import { type RepositoryStats, statsQuery as storageQuery } from "@/data/stats";
+import { keptStatsQuery as storageQuery, type RepositoryStats } from "@/data/stats";
 import { useFitted, useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { statsQuery as backblazeQuery } from "@/screens/backblaze/queries";

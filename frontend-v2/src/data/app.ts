@@ -21,6 +21,8 @@ export interface Repo {
 
 export interface AppState {
   repos: Repo[];
+  /** The data folder: whether a newer KopiaLens has used it, and that one's version of it. */
+  data?: { newer: boolean; version: number };
   settings: { last_repo?: string; kopialens?: Record<string, unknown>; backblaze?: { collapse_prefixes?: string[] } };
 }
 

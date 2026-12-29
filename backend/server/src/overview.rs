@@ -111,10 +111,7 @@ fn without_secrets(value: &Value) -> Value {
 fn data_format(app: &App) -> Value {
     let version = crate::home::stamp(&app.own.data);
     let is_newer = version.is_some_and(|v| v > FORMAT);
-    let detail = format!(
-        "This data folder was written by a newer KopiaLens (version {}; this app writes {FORMAT}). Nothing will be migrated and the version stamp is left untouched; use the newer app, or point KopiaLens at a different data folder.",
-        version.unwrap_or_default()
-    );
+    let detail = format!("A newer KopiaLens has used this data folder (version {}; this app writes {FORMAT}). What it added may not show here.", version.unwrap_or_default());
     json!({
         "version": version.unwrap_or(1), "app_version": FORMAT, "unversioned": version.is_none(), "newer": is_newer, "pending": [], "running": false, "last": null, "error": "",
         "detail": if is_newer { detail } else { String::new() },

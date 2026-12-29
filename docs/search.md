@@ -81,7 +81,7 @@ Active filters show as chips above the results. Select **×** on a chip to clear
 
 ### Folder filters
 
-In **Folders** view, these filters apply:
+The filters above also apply to folders: a folder's numbers count only the files that match, and folders without a match aren't listed. **Folders** and **Both** have these as well:
 
 - **Min depth** and **Max depth**: how deep in the folder structure to rank.
 - **Min GB** and **Min files**: hide small folders.

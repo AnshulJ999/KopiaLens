@@ -23,8 +23,10 @@ use crate::{Answer, App, Shared, kopia, sent};
 
 /// Seconds an answer is good for. An older one is still shown, while a new one is fetched.
 const FRESH: f64 = 3600.0;
-/// And where nothing was written to the repository since: free space on its drive can have changed all the same.
+/// And where nothing was written to the repository since, or a page only shows a few of the figures beside others.
 const FRESH_WHEN_SAME: f64 = 22.0 * 3600.0;
+/// How long the drive gets to say how full it is.
+const DRIVE_LIMIT: Duration = Duration::from_millis(500);
 /// Sizes are noted once an hour, for 90 days.
 const SAMPLE: f64 = 3600.0;
 const SAMPLES: usize = 24 * 90;
@@ -430,7 +432,7 @@ fn refresh_if(app: &Shared, repo: &Repo, is_needed: fn(&App, &Repo) -> bool) {
 
 pub async fn stats(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
-    let (repo, is_new) = (q.needed("repo"), q.yes("refresh"));
+    let (repo, is_new, is_beside_others) = (q.needed("repo"), q.yes("refresh"), q.yes("kept"));
     q.checked()?;
     let repo = app.repo(&repo)?;
     let kept = if is_new { None } else { app.saved.get(&name(&repo)) };
@@ -441,7 +443,7 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
             (app.now(), tokio::task::spawn_blocking(move || compute(&state, &of)).await.map_err(|e| Refusal::failed(e.to_string()))?)
         }
     };
-    if app.now() - at > FRESH {
+    if app.now() - at > if is_beside_others { FRESH_WHEN_SAME } else { FRESH } {
         refresh_if(&app, &repo, |app, repo| age(app, repo).is_none_or(|age| age > FRESH_WHEN_SAME || !app.kopia.touches.is_same(repo, Question::Facts, age)));
     }
     if let Some(cut_off) = app.passwords.check(&repo) {
@@ -453,6 +455,13 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
         let file = coexist::connection_file(&repo);
         details.insert("limits".into(), crate::limits::of(&coexist::read_connection(&file)));
         details.insert("shared_with".into(), json!(crate::connecting::shared_with(&file).filter(|_| !repo.demo)));
+    }
+    // The drive tells that without kopia
+    if let Some(path) = out["parsed"]["storage_path"].as_str().filter(|_| !repo.demo && out["parsed"]["storage_type"] == "filesystem").map(str::to_owned) {
+        let look = tokio::task::spawn_blocking(move || crate::host::space(Path::new(&path)));
+        if let Ok(Ok(Some((all, free)))) = tokio::time::timeout(DRIVE_LIMIT, look).await {
+            (out["parsed"]["capacity"], out["parsed"]["available"]) = (json!(all), json!(free));
+        }
     }
     out["blob_stats"] = json!(app.stats.blobs.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id));
     out["computed_at"] = json!(at);

@@ -25,6 +25,7 @@ use crate::repos::Repo;
 use crate::returned::{Gone, last_ones};
 use crate::run::{self, From, Running};
 use crate::silence::Watch;
+use crate::temporary::Uncached;
 use crate::unfinished::{self, Begun};
 use crate::{App, Shared, cut_off, fresh, kopia, playback};
 
@@ -1600,6 +1601,18 @@ fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lin
 /// Runs one command and hands each of its lines to the job. The last complaint becomes the error's text.
 fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: &mut Option<Lines>, handle: &tokio::runtime::Handle) -> (i32, String) {
     let mut complaint = String::new();
+    let uncached = (job.kind.name == "snapshot_verify" && !job.repo.demo).then(|| Uncached::of(&job.repo));
+    let uncached = match uncached {
+        Some(Ok(uncached)) => {
+            job.say(log, "Reading everything from the repository itself, not from kopia's cache.");
+            Some(uncached)
+        }
+        Some(Err(e)) => {
+            job.say(log, &format!("Kopia's cache couldn't be left out ({e}). Damage to data that is in it can go unnoticed."));
+            None
+        }
+        None => None,
+    };
     // `restore <from> <to>`
     let restore = args.get(1).zip(args.get(2)).filter(|_| job.kind.name == "restore");
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -1647,7 +1660,12 @@ fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: 
             let watched = job.clone();
             Watch::begin(app, &job.repo, &job.id, move || watched.now().counters.as_ref().map(Value::to_string).unwrap_or_default())
         });
-        let whole: Vec<String> = [job.repo.start.as_slice(), args, &flags(job, number)].concat();
+        let start = uncached.as_ref().map_or(&job.repo.start, |u| &u.start);
+        let whole: Vec<String> = [start.as_slice(), args, &flags(job, number)].concat();
+        let mut command = run::command(&whole[0], &whole[1..]);
+        if let Some(uncached) = &uncached {
+            uncached.prepare(&mut command);
+        }
         let started = |running: Running| {
             *job.program.lock().unwrap_or_else(PoisonError::into_inner) = Some(running.clone());
             // Whoever stopped the job just before found no program to end
@@ -1655,7 +1673,7 @@ fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: 
                 running.kill();
             }
         };
-        run::stream(run::command(&whole[0], &whole[1..]), started, each)
+        run::stream(command, started, each)
     };
     if let Some(last) = job.now().last_progress.take()
         && let Some(log) = log

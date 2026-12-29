@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
 import { folderKey, sourcesQuery, useSourceName } from "@/data/owners";
-import { statsQuery } from "@/data/stats";
+import { keptStatsQuery as statsQuery } from "@/data/stats";
 import { startJob } from "@/panels/job/job";
 import { Button } from "@/ui/Button";
 import { Choice } from "@/ui/Choice";

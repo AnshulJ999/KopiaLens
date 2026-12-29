@@ -1,6 +1,6 @@
 import { Trans, useTranslation } from "react-i18next";
 import { appQuery } from "@/data/app";
-import { statsQuery } from "@/data/stats";
+import { keptStatsQuery as statsQuery } from "@/data/stats";
 import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { Callout } from "@/ui/parts";

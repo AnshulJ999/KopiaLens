@@ -279,7 +279,7 @@ export interface Routes {
   "/api/search/export": { get: { query: { repo: string; q?: string; deleted_only?: boolean; largest?: boolean; over_gb?: number; source?: string | null; ext?: string | null; ext_exclude?: string | null; sort?: string; dir?: string; min_gb?: number; max_gb?: number; date_from?: string | null; date_to?: string | null; first_from?: string | null; min_versions?: number; shared_min?: number; dedupe?: boolean; dedupe_by?: string; filename?: string } } };
   "/api/search/folder-values": { post: { body: FolderValuesRequest; answer: FolderValues } };
   "/api/search/folder-versions": { post: { body: FolderVersionsRequest; answer: FolderVersionCounts } };
-  "/api/search/group-by-folder": { get: { query: { repo: string; depth?: number; q?: string; source?: string | null; ext?: string | null; ext_exclude?: string | null; deleted_only?: boolean; min_gb?: number; min_files?: number; sort?: string; direction?: string; limit?: number; min_depth?: number; loose?: boolean; mode?: string }; answer: FolderGroups } };
+  "/api/search/group-by-folder": { get: { query: { repo: string; depth?: number; q?: string; source?: string | null; ext?: string | null; ext_exclude?: string | null; deleted_only?: boolean; over_gb?: number; file_min_gb?: number; file_max_gb?: number; date_from?: string | null; date_to?: string | null; first_from?: string | null; min_versions?: number; shared_min?: number; min_gb?: number; min_files?: number; sort?: string; direction?: string; limit?: number; min_depth?: number; loose?: boolean; mode?: string }; answer: FolderGroups } };
   "/api/search/mixed": { get: { query: { repo: string; depth?: number; folder_min_gb?: number; folder_min_files?: number; min_depth?: number; q?: string; deleted_only?: boolean; largest?: boolean; over_gb?: number; source?: string | null; ext?: string | null; ext_exclude?: string | null; sort?: string; dir?: string; limit?: number; offset?: number; min_gb?: number; max_gb?: number; date_from?: string | null; date_to?: string | null; first_from?: string | null; min_versions?: number; shared_min?: number; dedupe?: boolean; dedupe_by?: string; loose?: boolean; mode?: string }; answer: MixedSearchPage } };
   "/api/search/versions": { post: { body: VersionsRequest; answer: FilesSpace }; get: { query: { repo: string; source?: string | null; full_path?: string | null }; answer: FileVersions } };
   "/api/settings": { post: { body: Record<string, unknown>; answer: Settings } };
@@ -320,7 +320,7 @@ export interface Routes {
   "/api/snapshots/diff": { get: { query: { repo: string; id1?: string | null; id2?: string | null; run?: boolean }; answer: SnapshotDiff } };
   "/api/snapshots/set-reclaim": { post: { body: SetReclaimRequest; answer: SnapshotsReclaim } };
   "/api/sources": { get: { query: { repo: string; force?: boolean }; answer: Sources } };
-  "/api/stats": { get: { query: { repo: string; refresh?: boolean }; answer: RepositoryStats } };
+  "/api/stats": { get: { query: { repo: string; refresh?: boolean; kept?: boolean }; answer: RepositoryStats } };
   "/api/stats/description": { post: { body: app__api__stats__DescriptionRequest; answer: DescriptionSaved } };
   "/api/tasks": { get: { query: { repo?: string; limit?: number }; answer: Tasks } };
   "/api/tasks/cancel": { post: { body: TaskCancel; answer: TaskStop } };

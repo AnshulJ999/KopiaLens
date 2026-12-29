@@ -279,11 +279,21 @@ pub async fn folder_values(app: Shared, asked: Asked) -> Answer {
     let mut b = asked.body()?;
     let (repo, path) = (b.needed("repo"), b.needed("folder"));
     let loose = b.yes("loose");
+    let bytes = |b: &mut crate::asked::Body, name: &str| if b.value[name].is_null() { 0 } else { (b.number(name, 0.0) * 1e9) as u64 };
+    let date = |b: &mut crate::asked::Body, name: &str| b.text(name).map(|text| crate::search::filter_date(name, &text)).transpose();
+    let (over, min, max) = (bytes(&mut b, "over_gb"), bytes(&mut b, "file_min_gb"), bytes(&mut b, "file_max_gb"));
     let filter = Filter {
         text: b.text("q").unwrap_or_default(),
         deleted_only: b.yes("deleted_only"),
+        min_size: if min > 0 { min } else { over },
+        max_size: max,
         extensions: split_extensions(&b.text("ext").unwrap_or_default()),
         without_extensions: split_extensions(&b.text("ext_exclude").unwrap_or_default()),
+        seen_from: date(&mut b, "date_from")?,
+        seen_to: date(&mut b, "date_to")?,
+        first_from: date(&mut b, "first_from")?,
+        min_versions: b.count("min_versions", 0) as u32,
+        at_paths: b.count("shared_min", 0) as u32,
         ..only_source(&b.text("source"))
     };
     b.checked()?;

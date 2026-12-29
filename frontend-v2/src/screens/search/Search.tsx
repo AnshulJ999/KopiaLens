@@ -177,7 +177,7 @@ function Files({ repo, asked }: { repo: string; asked: Asked }) {
   const query = useTabQuery(searchQuery(repo, ask));
   const { data } = query;
   const names = { source: useSourceName(repo), repo: useRepoLabel() };
-  const { rows, onVisible } = useRows(repo, ask.view, data?.hits ?? NO_HITS, names);
+  const { rows, onVisible } = useRows(repo, ask, data?.hits ?? NO_HITS, names);
   const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const { data: building } = useTabQuery({ ...indexStatusQuery(repo), select: (s) => !!s.building });
   const may = usePermissions(repo);
@@ -226,7 +226,7 @@ function Folders({ repo, asked }: { repo: string; asked: Asked }) {
   const query = useTabQuery(foldersQuery(repo, ask));
   const { data } = query;
   const label = useRepoLabel();
-  const { rows, onVisible } = useFolderRows(repo, ask.view, data?.rows ?? [], label(repo));
+  const { rows, onVisible } = useFolderRows(repo, ask, data?.rows ?? [], label(repo));
   const { data: here } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => r.id === repo) });
   const may = usePermissions(repo);
   const [picked, setPicked] = useState<FolderRow[]>([]);
@@ -239,7 +239,7 @@ function Folders({ repo, asked }: { repo: string; asked: Asked }) {
       <SearchToolbar repo={repo} asked={asked} total={null} exports={tableEntries(spec, rows, { name: t("folders.title"), repo: here, about: ask.view.q.trim() })} />
       <FolderChoices view={ask.view} change={change} folders={ask.folders} />
       <TableLine>{data && [t("folders.line", { count: rows.length, depth: data.depth }), impossible && t("folders.impossible")].filter(Boolean).join(" · ")}</TableLine>
-      <Table spec={spec} rows={rows} may={may} about={JSON.stringify([ask.view, ask.folders])} onVisible={onVisible} onSelect={setPicked} cleared={cleared} waiting={query.isPlaceholderData || query.isPending} />
+      <Table spec={spec} rows={rows} may={may} about={JSON.stringify([ask.view, ask.recent, ask.folders])} onVisible={onVisible} onSelect={setPicked} cleared={cleared} waiting={query.isPlaceholderData || query.isPending} />
       <SelectionBar rows={picked} actions={spec.actions} may={may} onClear={() => setCleared((n) => n + 1)} />
     </>
   );

@@ -36,6 +36,7 @@
     "pausedRepo": "Backups paused for this repository",
     "allHeading": "Pause all backups",
     "all": "Pause all backups",
+    "runsNone": "KopiaLens doesn't run any backups. Pause them in the app that does.",
     "one": "Pause backups of {{folder}}",
     "folder": "Pause this folder's backups?",
     "button": "Pause backups",
