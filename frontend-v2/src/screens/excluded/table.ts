@@ -1,4 +1,4 @@
-import { Calculator, Copy, FolderOpen, Info, Prohibit, SlidersHorizontal, UploadSimple } from "@phosphor-icons/react";
+import { Calculator, ClockCounterClockwise, Copy, FolderOpen, Info, Prohibit, SlidersHorizontal, UploadSimple } from "@phosphor-icons/react";
 import type { Action } from "@/actions/action";
 import { nameOf, separatorOf, withoutEnd } from "@/format/paths";
 import * as format from "@/format/format";
@@ -10,6 +10,7 @@ import { say, type Text } from "@/text/text";
 import { copyText } from "@/ui/copy";
 import { type Branch, type Column, NOTHING, type Pill, type TableSpec, type Tone } from "@/ui/table/columns";
 import { type BackedUpAs, countSize, type Drive, type Entry, openLocation, type Shown, unfold } from "./data";
+import { openEarlier } from "./days";
 import { type Place, reasonsTip, type WhyLook, whyLine } from "./why";
 
 /** A drive, an added place, a folder or a file, and how much of it is in a backup. */
@@ -55,11 +56,7 @@ export const rowIdOf = ({ drive, path, part }: Pick<Row, "drive" | "path" | "par
 
 const UNKNOWN = ["counting", "not_counted", "other_disk", "not_indexed", "damaged"] as const;
 const unknownOf = (state: string, counting = false): Row["unknown"] => (counting ? "counting" : UNKNOWN.find((u) => u === state) ?? null);
-const join = (folder: string, name: string) => { const separator = separatorOf(folder); const start = withoutEnd(folder); return start.endsWith(separator) ? start + name : start + separator + name; };
-
-
-
-
+export const join = (folder: string, name: string): string => { const separator = separatorOf(folder); const start = withoutEnd(folder); return start.endsWith(separator) ? start + name : start + separator + name; };
 
 export const driveRow = (d: Drive): Row => ({
   drive: d.computer ? d.drive ?? "" : "", computer: d.computer?.name ?? null, states: d.states, reasons: d.reasons ?? null, rule: null, state: null, limit: null, listed: d.states ? d.counted_at : null, branch: null, part: null,
@@ -116,6 +113,7 @@ export function excludedTable({ repo, drives, scanning, lists, look, late }: { r
   const isHere = ([row]: readonly Row[]) => !!row && !row.computer && !row.part;
   const open: Action<Row> = { id: "open", icon: FolderOpen, label: () => ({ key: "tree:open" }), applies: ([row]) => !!row?.folder && !row.part, run: one((row) => openLocation(repo, row.path, row.drive)) };
   const details: Action<Row> = { id: "details", icon: Info, label: () => ({ key: "files:details" }), applies: isThing, run: one((row) => showExcludedDetails(repo, row)) };
+  const earlier: Action<Row> = { id: "earlier", icon: ClockCounterClockwise, label: () => ({ key: "excluded:days.menu" }), applies: ([row]) => row?.status === "drive" && row.listed !== null, run: one((row) => openEarlier(repo, row.path, row.drive)) };
   const countIt: Action<Row> = { id: "count-size", icon: Calculator, label: () => ({ key: "excluded:actions.count" }), applies: ([row]) => scanning && !!row?.folder && !row.states, run: one((row) => countSize(repo, row.path)) };
   const backUp: Action<Row> = { id: "back-up", icon: UploadSimple, label: () => ({ key: "excluded:actions.backUp" }), applies: isHere, run: one((row) => showBackUp(row.path)) };
   const exclude: Action<Row> = {
@@ -144,7 +142,7 @@ export function excludedTable({ repo, drives, scanning, lists, look, late }: { r
     // With reasons below them, the rows come in their order (`Excluded`).
     ...(lists && { order: "given" as const }),
     open: (row) => { if (row.part) openRule(repo, row.part.places); else if (row.folder) openLocation(repo, row.path, row.drive); else showExcludedDetails(repo, row); },
-    actions: [open, details, countIt, openPolicy, copyRule, null, backUp, exclude, policy],
+    actions: [open, details, earlier, countIt, openPolicy, copyRule, null, backUp, exclude, policy],
     copy: { path: (r) => (r.part ? null : r.path), name: (r) => (r.part ? r.rule : nameOf(r.path)) },
     columns: [
       { id: "name", title: "excluded:columns.name", card: "title", grows: true, min: 15, max: 70,

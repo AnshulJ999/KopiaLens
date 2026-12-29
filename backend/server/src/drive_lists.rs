@@ -3,13 +3,13 @@
 //!
 //! A list is loaded when somebody asks for it and let go a few minutes later, as the indexes are.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use kopialens_disk::compare::{Compared, Covered, Layer, Limit, Limits, Reason, STATES, Side, State, Sum, Sums, compare};
-use kopialens_disk::history::{FOLDER_ROW, STILL, between};
+use kopialens_disk::history::{FOLDER_ROW, STILL, Stays, between, pruned};
 use kopialens_disk::list::{ELSEWHERE, IN_CLOUD, List, UNREADABLE};
 use kopialens_disk::record::{AsOf, Manifest, Record};
 use kopialens_index::Error;
@@ -95,9 +95,10 @@ pub struct Loaded {
     pub computer: Option<Computer>,
     used: Mutex<Instant>,
     compared: Kept<Stamp, Comparison>,
-    past: Kept<u32, AsOf>,
+    /// The last two that were asked for, so that they can be compared.
+    past: Mutex<Vec<(u32, Arc<AsOf>)>>,
     past_compared: Kept<(u32, Stamp), Comparison>,
-    between: Kept<(u32, u32), List>,
+    between: Kept<(u32, u32), Changes>,
 }
 
 /// Every file of a list beside the backups.
@@ -806,18 +807,24 @@ fn needed(app: &App, id: &str) -> Result<Arc<Loaded>, Refusal> {
     get(app, id)?.ok_or_else(|| Refusal::missing("This drive has no list."))
 }
 
-/// What a snapshot held. The last one that was asked for stays at hand.
+/// What a snapshot held.
 fn as_of(app: &App, l: &Loaded, number: u32) -> Result<Arc<AsOf>, Refusal> {
     if !l.manifest.snapshots.iter().any(|s| s.number == number) {
         return Err(Refusal::missing("This snapshot of the drive isn't there any more."));
     }
-    if let Some((_, known)) = held(&l.past).as_ref().filter(|p| p.0 == number) {
-        return Ok(known.clone());
+    let known = || held(&l.past).iter().find(|p| p.0 == number).map(|p| p.1.clone());
+    if let Some(known) = known() {
+        return Ok(known);
     }
     let _turn = held(&app.drives.lists.reading);
+    if let Some(known) = known() {
+        return Ok(known);
+    }
     let record = Record::open(&drives::folder(app, &l.id), drives::key(app, &l.id)?)?.ok_or(Error::NoIndex)?;
     let new = Arc::new(record.snapshot(number, &l.list)?);
-    *held(&l.past) = Some((number, new.clone()));
+    let mut past = held(&l.past);
+    past.insert(0, (number, new.clone()));
+    past.truncate(2);
     Ok(new)
 }
 
@@ -850,15 +857,7 @@ pub async fn browse(app: Shared, asked: Asked) -> Answer {
         let at = list.find(way_of(&path), l.fold()).ok_or_else(|| Refusal::missing("This folder wasn't there then."))?;
         let kept_out = |f: u32| held.binary_search_by_key(&f, |h| h.0).ok().map(|i| held[i]);
         // What lies below, with folders of which only the sum is known
-        let below = |f: u32| {
-            let files = list.files_below(f);
-            let mut sum = (files.len() as u64, files.map(|i| list.size.get(i)).sum::<u64>());
-            let from = held.partition_point(|h| h.0 < f);
-            for h in held[from..].iter().take_while(|h| h.0 < list.folders.end[f as usize]) {
-                sum = (sum.0 + h.1, sum.1 + h.2);
-            }
-            sum
-        };
+        let below = |f: u32| weight(list, held, f);
         let mut items: Vec<Value> = list
             .subfolders(at)
             .map(|f| {
@@ -877,6 +876,94 @@ pub async fn browse(app: Shared, asked: Asked) -> Answer {
     sent(apart(work).await??)
 }
 
+/// A folder whose files one of two snapshots doesn't name: what it held in each, where it was there.
+struct Unnamed {
+    way: Vec<String>,
+    /// The way as text, for finding what lies below a folder.
+    key: String,
+    before: Option<(u64, u64)>,
+    after: Option<(u64, u64)>,
+}
+
+/// The way between two snapshots of a drive.
+struct Changes {
+    /// Files that came, went, or changed. Nothing in the folders below.
+    rows: List,
+    unnamed: Vec<Unnamed>,
+    /// Folders that hold a kopia repository that wasn't gone into on one of the two days, so their sums say nothing.
+    unknown: Vec<Unnamed>,
+}
+
+/// Files and bytes of a folder as a snapshot knows them, with or without their names.
+fn weight(list: &List, sums: &[(u32, u64, u64)], folder: u32) -> (u64, u64) {
+    let files = list.files_below(folder);
+    let mut sum = (files.len() as u64, files.map(|i| list.size.get(i)).sum::<u64>());
+    let from = sums.partition_point(|h| h.0 < folder);
+    for h in sums[from..].iter().take_while(|h| h.0 < list.folders.end[folder as usize]) {
+        sum = (sum.0 + h.1, sum.1 + h.2);
+    }
+    sum
+}
+
+fn key_of<'a>(way: impl IntoIterator<Item = &'a str>, fold: bool) -> String {
+    let key = way.into_iter().fold(String::new(), |k, name| k + name + "/");
+    if fold { key.to_lowercase() } else { key }
+}
+
+fn changes(old: (&List, &[(u32, u64, u64)]), new: (&List, &[(u32, u64, u64)]), fold: bool) -> Changes {
+    let ways = |(list, sums): (&List, &[(u32, u64, u64)])| -> Vec<Vec<String>> { sums.iter().map(|h| list.way(h.0).into_iter().map(str::to_owned).collect()).collect() };
+    let mut all: Vec<(String, Vec<String>)> = ways(old).into_iter().chain(ways(new)).map(|way| (key_of(way.iter().map(String::as_str), fold), way)).collect();
+    all.sort();
+    // The topmost ones hold the others
+    all.dedup_by(|next, top| next.0.starts_with(&top.0));
+    let rows = between(old.0, new.0);
+    let inside: HashSet<u32> = all.iter().filter_map(|(_, way)| rows.find(way.iter().map(String::as_str), fold)).collect();
+    let rows = if inside.is_empty() { rows } else { pruned(&rows, |f| if inside.contains(&f) { Stays::Empty } else { Stays::Whole }) };
+    let of = |(list, sums): (&List, &[(u32, u64, u64)]), way: &[String]| list.find(way.iter().map(String::as_str), fold).map(|f| weight(list, sums, f));
+    let closed: Vec<(&List, Vec<u32>)> = [old.0, new.0].map(|list| (list, list.closed_repositories().collect())).into();
+    let has_closed = |u: &Unnamed| {
+        closed.iter().any(|(list, some)| {
+            let folder = list.find(u.way.iter().map(String::as_str), fold);
+            folder.is_some_and(|f| some[some.partition_point(|r| *r < f)..].first().is_some_and(|r| *r < list.folders.end[f as usize]))
+        })
+    };
+    let all = all.into_iter().map(|(key, way)| Unnamed { before: of(old, &way), after: of(new, &way), way, key }).filter(|u| u.before != u.after);
+    let (unknown, unnamed) = all.partition(|u| u.before.is_some() && u.after.is_some() && has_closed(u));
+    Changes { rows, unnamed, unknown }
+}
+
+/// Files and bytes that came, went, and changed. `unnamed`: by how much folders grew or shrank of which only that is known.
+#[derive(Default, PartialEq)]
+struct Tally {
+    came: (u64, u64),
+    went: (u64, u64),
+    changed: (u64, u64),
+    unnamed: (i64, i64),
+}
+
+impl Tally {
+    fn json(&self) -> Value {
+        let two = |n: (u64, u64)| [n.0, n.1];
+        json!({"came": two(self.came), "went": two(self.went), "changed": two(self.changed), "unnamed": [self.unnamed.0, self.unnamed.1]})
+    }
+}
+
+impl Changes {
+    /// All that is different below a folder. `folder`: its number among the rows, where it has any.
+    fn below(&self, folder: Option<u32>, key: &str) -> Tally {
+        let mut out = folder.map_or_else(Tally::default, |f| tally(&self.rows, self.rows.files_below(f)));
+        for u in self.unnamed.iter().filter(|u| u.key.starts_with(key)) {
+            match (u.before, u.after) {
+                (Some(b), Some(a)) => out.unnamed = (out.unnamed.0 + a.0 as i64 - b.0 as i64, out.unnamed.1 + a.1 as i64 - b.1 as i64),
+                (Some(b), None) => out.went = (out.went.0 + b.0, out.went.1 + b.1),
+                (None, Some(a)) => out.came = (out.came.0 + a.0, out.came.1 + a.1),
+                (None, None) => {}
+            }
+        }
+        out
+    }
+}
+
 /// What came, went, and changed between two snapshots of a drive, by what is directly in a folder.
 pub async fn differences(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
@@ -884,26 +971,43 @@ pub async fn differences(app: Shared, asked: Asked) -> Answer {
     q.checked()?;
     let work = move || {
         let l = needed(&app, &id)?;
+        let old = as_of(&app, &l, from)?;
+        let new = if to == 0 { None } else { Some(as_of(&app, &l, to)?) };
+        let (then, now) = ((&old.list, old.held.as_slice()), new.as_ref().map_or((&l.list, [].as_slice()), |n| (&n.list, n.held.as_slice())));
         let known = held(&l.between).as_ref().filter(|b| b.0 == (from, to)).map(|b| b.1.clone());
-        let all = match known {
-            Some(all) => all,
-            None => {
-                let old = as_of(&app, &l, from)?;
-                let new = if to == 0 { None } else { Some(as_of(&app, &l, to)?) };
-                let all = Arc::new(between(&old.list, new.as_ref().map_or(&l.list, |n| &n.list)));
-                *held(&l.between) = Some(((from, to), all.clone()));
-                all
+        let changes = known.unwrap_or_else(|| {
+            let new = Arc::new(changes(then, now, l.fold()));
+            *held(&l.between) = Some(((from, to), new.clone()));
+            new
+        });
+        let (all, way) = (&changes.rows, way_of(&path));
+        let key = key_of(way.iter().copied(), l.fold());
+        let at = all.find(way.iter().copied(), l.fold());
+        // Folders that are there, or have a difference below them
+        let (there_then, there_now) = (then.0.find(way.iter().copied(), l.fold()), now.0.find(way.iter().copied(), l.fold()));
+        let named = |list: &'_ List, folder: Option<u32>| -> BTreeMap<String, (String, u32)> {
+            let all = folder.into_iter().flat_map(|f| list.subfolders(f));
+            all.map(|f| (key_of([list.folder_name(f)], l.fold()), (list.folder_name(f).to_owned(), f))).collect()
+        };
+        let (was, is, mut rows) = (named(then.0, there_then), named(now.0, there_now), named(all, at));
+        let is_different = |k: &String| was.contains_key(k) != is.contains_key(k);
+        let mut names: BTreeMap<String, String> = was.iter().chain(&is).filter(|(k, _)| is_different(k)).chain(&rows).map(|(k, v)| (k.clone(), v.0.clone())).collect();
+        for u in changes.unnamed.iter().chain(&changes.unknown).filter(|u| u.key.len() > key.len() && u.key.starts_with(&key)) {
+            let name = &u.way[way.len()];
+            names.entry(key_of([name.as_str()], l.fold())).or_insert_with(|| name.clone());
+        }
+        let mut items = vec![];
+        for (k, name) in names {
+            let own = format!("{key}{k}");
+            let sum = changes.below(rows.remove(&k).map(|r| r.1), &own);
+            let (was, is) = (was.contains_key(&k), is.contains_key(&k));
+            let is_unknown = changes.unknown.iter().any(|u| u.key == own);
+            if sum != Tally::default() || was != is || is_unknown {
+                let names_kept = !changes.unnamed.iter().any(|u| u.key == own);
+                items.push(json!({"name": name, "is_dir": true, "sum": sum.json(), "was": was, "is": is, "names_kept": names_kept, "is_unknown": is_unknown}));
             }
-        };
-        let Some(at) = all.find(way_of(&path), l.fold()) else {
-            return Ok(json!({"drive": id, "path": path, "from": from, "to": to, "items": [], "count": 0, "sum": tally(&all, 0..0)}));
-        };
-        let mut items: Vec<Value> = all
-            .subfolders(at)
-            .map(|f| json!({"name": all.folder_name(f), "is_dir": true, "sum": tally(&all, all.files_below(f))}))
-            .filter(|i| i["sum"] != tally(&all, 0..0))
-            .collect();
-        let here = all.files_in(at);
+        }
+        let here = at.map_or(0..0, |at| all.files_in(at));
         let mut file = here.start;
         while file < here.end {
             let end = (file..here.end).find(|f| all.name[*f] != all.name[file]).unwrap_or(here.end);
@@ -911,20 +1015,25 @@ pub async fn differences(app: Shared, asked: Asked) -> Answer {
             let about = |f: Option<usize>| f.map(|f| json!({"bytes": all.size.get(f), "changed": all.changed.get(f)}));
             let (before, after) = (of(false), of(true));
             if before.is_some() || after.is_some() {
-                items.push(json!({"name": all.names.get(all.name[file]), "is_dir": false, "sum": tally(&all, file..end), "before": about(before), "after": about(after)}));
+                items.push(json!({
+                    "name": all.names.get(all.name[file]), "is_dir": false, "sum": tally(all, file..end).json(), "before": about(before), "after": about(after),
+                    "was": before.is_some(), "is": after.is_some(), "names_kept": true,
+                }));
             }
             file = end;
         }
         let count = items.len();
         items.truncate(MOST);
-        Ok::<_, Refusal>(json!({"drive": id, "path": path, "from": from, "to": to, "items": items, "count": count, "sum": tally(&all, all.files_below(at))}))
+        Ok::<_, Refusal>(json!({
+            "drive": id, "path": path, "from": from, "to": to, "items": items, "count": count, "sum": changes.below(at, &key).json(), "was": there_then.is_some(), "is": there_now.is_some(),
+        }))
     };
     sent(apart(work).await??)
 }
 
-/// Files and bytes that came, went, and changed among some rows of differences.
-fn tally(all: &List, rows: Range<usize>) -> Value {
-    let (mut came, mut went, mut changed) = ((0u64, 0u64), (0u64, 0u64), (0u64, 0u64));
+/// What some rows of differences come to.
+fn tally(all: &List, rows: Range<usize>) -> Tally {
+    let mut out = Tally::default();
     let mut at = rows.start;
     while at < rows.end {
         let folder_end = all.folders.first[all.folder_of(at) as usize + 1] as usize;
@@ -937,12 +1046,12 @@ fn tally(all: &List, rows: Range<usize>) -> Value {
         };
         let (old, new): ((u64, u64), (u64, u64)) = (of(false), of(true));
         let to = match (old.0, new.0) {
-            (0, _) => &mut came,
-            (_, 0) => &mut went,
-            _ => &mut changed,
+            (0, _) => &mut out.came,
+            (_, 0) => &mut out.went,
+            _ => &mut out.changed,
         };
         (to.0, to.1) = (to.0 + old.0.max(new.0), to.1 + if new.0 > 0 { new.1 } else { old.1 });
         at = end;
     }
-    json!({"came": [came.0, came.1], "went": [went.0, went.1], "changed": [changed.0, changed.1]})
+    out
 }

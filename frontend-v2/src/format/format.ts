@@ -48,6 +48,8 @@ const dateFormats = kept((key) => {
   const clock = { minute: "2-digit", ...(hour12 !== undefined && { hour12 }) } as const;
   if (what === "clock") return new Intl.DateTimeFormat(undefined, { hour: "2-digit", ...clock });
   if (what === "short") return new Intl.DateTimeFormat(locale(tag), { month: "short", day: "numeric" });
+  if (what === "hour") return new Intl.DateTimeFormat(locale(tag), { hour: "numeric", ...clock });
+  if (what === "weekday") return new Intl.DateTimeFormat(locale(tag), { weekday: "short", month: "short", day: "numeric", hour: "numeric", ...clock });
   return new Intl.DateTimeFormat(locale(tag), what === "day" ? DAY : { ...DAY, hour: "numeric", ...clock });
 });
 
@@ -59,6 +61,16 @@ export function moment(time: string | number): string {
   if (isoDates) return `${isoDay(d)} ${dateFormats(`|clock|${hour12}`).format(d)}`;
   return dateFormats(`${dates ?? ""}|moment|${hour12}`).format(d);
 }
+
+/** A date with its time to choose it by: with the weekday, and the year only if it is another one. */
+export function dayTime(time: string | number): string {
+  const d = toDate(time);
+  const { dates, isoDates, hour12 } = styles();
+  return isoDates || d.getFullYear() !== new Date().getFullYear() ? moment(time) : dateFormats(`${dates ?? ""}|weekday|${hour12}`).format(d);
+}
+
+/** The time of day as it stands in such a date. */
+export const hourOf = (time: string | number): string => dateFormats(`${styles().dates ?? ""}|hour|${styles().hour12}`).format(toDate(time));
 
 const stamps = kept((key) => {
   const [tag = "", iso, h12] = key.split("|");

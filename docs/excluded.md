@@ -33,6 +33,25 @@ The buttons at the top filter the list:
 
 **Scan now** lists the open drive again, or all of them on **Locations**. On Windows and macOS, opening the tab also brings the list up to date, because the system can tell what changed. That runs behind the page and makes no snapshot.
 
+## A drive on an earlier day
+
+Each scan of a drive is also a snapshot of what was on it, so you can look back. Open a drive or a folder, then choose a day in the list that says **Now**, or go back one snapshot at a time with the arrows beside it. On **Locations**, right-click a drive and select **Earlier days**.
+
+| Column | What it means |
+|---|---|
+| **Name** | The folder or file that was there |
+| **Now** | What became of it: **the same**, **changed**, or **gone** |
+| **Since then** | How much is new, changed, and deleted in it since that day |
+| **Size**, **Files**, **Modified** | As they were on that day |
+
+- **Only what changed** leaves out everything that is the same, and adds what has come since.
+- **Compare two dates…**, at the end of the list, compares an earlier day with another one instead of with now.
+- **Back to now** returns to the comparison with your backups. Drive snapshots only hold names, sizes, and dates, so they can't say what was backed up that day.
+
+Folders kept as **Latest only**, such as caches, have no file names for earlier days. They show their size and number of files, and by how much these grew or shrank. [Lists of your drives](disk-scanning.md#lists-of-your-drives) explains how long snapshots are kept and how to keep the full history of a folder.
+
+This shows which files there were. It can't bring them back: for that, restore them from a backup ([Restore](restore.md)).
+
 ## What it shows
 
 | Column | What it means |

@@ -401,9 +401,11 @@ pub fn tidied(mut list: List) -> List {
 /// What is different between two lists: rows that are only in the second have no end, those only in the first have one. A
 /// file that changed stands there twice.
 pub fn between(old: &List, new: &List) -> List {
-    let (all, ..) = compared(old, new, 1, (&[], &[]));
+    // Higher than any number the rows have already
+    const LAST: u32 = STILL - 2;
+    let (all, ..) = compared(old, new, LAST, (&[], &[]));
     // Where only an attribute changed there is one row, and nothing went
-    keep_rows(&all, |_, r| r.until != STILL || r.from == 2)
+    keep_rows(&all, |_, r| r.until != STILL || r.from > LAST)
 }
 
 /// Compares a list with the one before it, gives each row of it the first snapshot that holds its version, and returns

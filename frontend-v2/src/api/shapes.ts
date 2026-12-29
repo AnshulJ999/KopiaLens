@@ -5324,6 +5324,8 @@ export interface DriveChanges {
   came: FilesAndBytes;
   went: FilesAndBytes;
   changed: FilesAndBytes;
+  /** By how much folders grew or shrank of which an earlier day has only the sum. */
+  unnamed: [files: number, bytes: number];
 }
 
 export interface DriveDifferences {
@@ -5333,7 +5335,15 @@ export interface DriveDifferences {
   to: number;
   count: number;
   sum: DriveChanges;
-  items: { name: string; is_dir: boolean; sum: DriveChanges; before?: { bytes: number; changed: number } | null; after?: { bytes: number; changed: number } | null }[];
+  /** Whether the folder was there on the first of the two days, and on the second. */
+  was: boolean;
+  is: boolean;
+  items: {
+    name: string; is_dir: boolean; sum: DriveChanges; was: boolean; is: boolean; names_kept: boolean;
+    /** It holds a kopia repository that wasn't gone into on both days, so nobody knows. */
+    is_unknown?: boolean;
+    before?: { bytes: number; changed: number } | null; after?: { bytes: number; changed: number } | null;
+  }[];
 }
 
 export interface LostWithDrive {

@@ -171,6 +171,57 @@ def test_a_drive_as_it_was(box):
         assert [then(k, drive, n) for n in snapshots] == [first, second]
 
 
+def test_what_changed_between_two_days(box):
+    """The differences are those of the disk, also where a folder's earlier names aren't kept: its size and count still are."""
+    repo = box.usual()
+    install = box.kopialens(repo, disk_paths=[{"path": str(repo.files)}])
+    for n in range(30):
+        repo.write(f"docs/kept short/{n}.tmp", b"t" * 100)
+        repo.write(f"docs/soon gone/{n}.tmp", b"g" * 10)
+
+    def on_disk() -> dict[str, int]:
+        return {p.relative_to(repo.files).as_posix(): p.stat().st_size for p in repo.files.rglob("*") if p.is_file()}
+
+    def a_day_passes() -> None:
+        for path in (install.data / "drives").glob("*/manifest.json"):
+            said = json.loads(path.read_text(encoding="utf-8"))
+            for s in said["snapshots"]:
+                s["at"] -= 86400
+            path.write_text(json.dumps(said), encoding="utf-8")
+
+    days = []
+    with install as k:
+        short = [{"path": repo.path(f"docs/{name}"), "keep": "latest"} for name in ("kept short", "soon gone")]
+        drive = set_up(k, folders=short)[0]["id"]
+        days.append(on_disk())
+    for day in (1, 2):
+        a_day_passes()
+        repo.write(f"docs/came {day}.txt", b"n" * 70)
+        repo.write("docs/a.txt", b"other " * day)
+        for n in range(5):
+            repo.write(f"docs/kept short/new {day} {n}.tmp", b"t" * 1000)
+        if day == 2:
+            os.chmod(repo.files / "docs" / "came 1.txt", 0o444)     # not another version of it
+            for p in (repo.files / "docs" / "soon gone").iterdir():
+                p.unlink()
+            (repo.files / "docs" / "soon gone").rmdir()
+        with install as k:
+            scan(k)
+            days.append(on_disk())
+    with install as k:
+        numbers = sorted(s["number"] for s in k.get("/api/drives/snapshots", drive=drive)["snapshots"])
+        for old, new, to in ((0, 1, numbers[1]), (1, 2, numbers[2]), (1, 2, 0), (0, 2, 0)):
+            said = k.get("/api/drives/differences", drive=drive, **{"from": numbers[old], "to": to})["sum"]
+            before, after = ({p: s for p, s in days[d].items() if "kept short" not in p} for d in (old, new))
+            tell = lambda paths, sizes: [len(paths), sum(sizes[p] for p in paths)]
+            assert said["came"] == tell([p for p in after if p not in before], after), (old, new)
+            assert said["went"] == tell([p for p in before if p not in after], before), (old, new)
+            assert said["changed"] == tell([p for p in after if p in before and before[p] != after[p]], after), (old, new)
+            assert said["unnamed"] == [5 * (new - old), 5000 * (new - old)], (old, new)
+        inside = {i["name"]: i for i in k.get("/api/drives/differences", drive=drive, path="docs", **{"from": numbers[0]})["items"]}
+        assert (inside["soon gone"]["was"], inside["soon gone"]["is"], inside["kept short"]["names_kept"]) == (True, False, False)
+
+
 def test_a_damaged_list_is_made_again(box):
     repo, second = box.usual(), box.root / "second drive"
     second.mkdir()

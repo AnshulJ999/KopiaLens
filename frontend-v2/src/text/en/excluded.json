@@ -55,6 +55,67 @@
     "rest_one": "{{count}} more reason",
     "rest_other": "{{count}} more reasons"
   },
+  "days": {
+    "now": "Now",
+    "today": "Today, {{time}}",
+    "yesterday": "Yesterday, {{time}}",
+    "week": "Last 7 days",
+    "month": "Last 30 days",
+    "older": "Older",
+    "gone": "Earlier day",
+    "tip": "Show this drive as it was on an earlier day",
+    "menu": "Earlier days",
+    "earlier": "Earlier",
+    "later": "Later",
+    "noEarlier": "No earlier snapshot",
+    "noLater": "This is the newest",
+    "compare": "Compare two dates…",
+    "compareTitle": "Compare two dates",
+    "compareNow": "Compare",
+    "from": "From",
+    "to": "To"
+  },
+  "then": {
+    "title": "{{drive}} as it was on {{when}}",
+    "titleYesterday": "{{drive}} as it was yesterday at {{time}}",
+    "titleToday": "{{drive}} as it was today at {{time}}",
+    "with": "compared with {{when}}",
+    "back": "Back to now",
+    "onlyChanged": "Only what changed",
+    "help": "Each scan of a drive is also a snapshot of what was on it. This shows one of them, and what has changed since.",
+    "showNow": "Show as it is now",
+    "onlySum": "only its size was kept",
+    "sumOnly": "Of this folder, earlier snapshots keep only the totals: {{files}} files, {{size}}.",
+    "goneNow": "This folder isn't on the drive any more.",
+    "goneLater": "This folder wasn't there any more on the second date.",
+    "failed": "Couldn't compare the two dates: {{reason}}",
+    "sizes": "{{before}} → {{after}}",
+    "new": "{{size}} new",
+    "changed": "{{size}} changed",
+    "deleted": "{{size}} deleted",
+    "more": "{{size}} more",
+    "less": "{{size}} less",
+    "state": {
+      "same": "the same",
+      "changed": "changed",
+      "gone": "gone",
+      "new": "new since",
+      "repository": "kopia repository"
+    },
+    "columns": {
+      "now": "Now",
+      "later": "Later",
+      "since": "Since then",
+      "size": "Size"
+    },
+    "tips": {
+      "now": "What became of it",
+      "later": "What became of it by the second date",
+      "since": "What came, changed, and went after that day",
+      "size": "Its size on that day",
+      "modified": "When it was last changed, as of that day"
+    }
+  },
   "show": {
     "label": "Show",
     "excluded": "Not backed up",

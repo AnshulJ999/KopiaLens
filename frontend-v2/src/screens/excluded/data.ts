@@ -18,13 +18,17 @@ export type DiskLookup = Drives["disk_lookup"];
 export type BackedUpAs = NonNullable<Drive["backed_up_as"]>;
 
 /** What the tab's address can say. No folder: the drives, and the places added in Settings. */
-export const EXCLUDED = { folder: "", show: "", /** The drive of another computer the folder is on. */ drive: "", /** "setup": which drives have a list. */ page: "" };
+export const EXCLUDED = {
+  folder: "", show: "", /** The drive of another computer the folder is on. */ drive: "", /** "setup": which drives have a list. */ page: "",
+  /** The number of an earlier day to show, and of the one it is compared with. 0: now. */ day: 0, to: 0, /** "changed": only what is different. */ only: "",
+};
 export const SHOWN = ["excluded", "backed", "all"] as const;
 export type Shown = (typeof SHOWN)[number];
 
-export const openLocation = (repo: string, folder: string, drive = ""): void => {
-  const { folder: _folder, drive: _drive, page: _page, ...view } = viewNow(repo, "excluded");
-  openTab(repo, "excluded", { ...view, ...(folder && { folder }), ...(folder && drive && { drive }) });
+/** `isEarlier`: stays on the day that is open. */
+export const openLocation = (repo: string, folder: string, drive = "", isEarlier = false): void => {
+  const { folder: _folder, drive: _drive, page: _page, day, to, only, ...view } = viewNow(repo, "excluded");
+  openTab(repo, "excluded", { ...view, ...(folder && { folder }), ...(folder && drive && { drive }), ...(isEarlier && { ...(day && { day }), ...(to && { to }), ...(only && { only }) }) });
 };
 
 // While something is counted, the figures come in one by one. Asking again only reads what is there.

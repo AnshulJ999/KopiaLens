@@ -18,6 +18,8 @@ export type MenuEntry =
     off?: string | null | undefined;
     /** One of a set of choices, or something that is on or off. */
     checked?: boolean | undefined;
+    /** A figure at the end of its line. */
+    aside?: string | undefined;
     testId?: string | undefined;
     /** It is part of Pro, which this licence isn't. */
     pro?: boolean | undefined;
@@ -57,7 +59,8 @@ export function MenuEntries({ entries }: { entries: readonly MenuEntry[] }) {
     if (entry.checked !== undefined) {
       return (
         <Menu.CheckboxItem key={id} {...common} checked={entry.checked} closeOnClick onCheckedChange={entry.run} className={MENU_ITEM}>
-          <span className="grid w-4 shrink-0 place-items-center text-ok"><Menu.CheckboxItemIndicator><Check size={14} /></Menu.CheckboxItemIndicator></span>{label}
+          <span className="grid w-4 shrink-0 place-items-center text-ok"><Menu.CheckboxItemIndicator><Check size={14} /></Menu.CheckboxItemIndicator></span>
+          {entry.aside ? <><span className="flex-1">{label}</span><span className="pl-6 text-xs text-muted tabular-nums">{entry.aside}</span></> : label}
         </Menu.CheckboxItem>
       );
     }

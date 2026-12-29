@@ -248,7 +248,9 @@ fn maintenance(app: &App, repo: &Repo, info: &Value, status: &Value) -> (Value, 
         "Only a full run frees the space of deleted data. Scheduled full runs are switched off in kopia, so somebody has to start them."
     };
     let found = match (age("any"), age("full")) {
-        (None, _) => Some(("maintenance-never", "Maintenance has never run on this repository".to_owned(), "No maintenance runs are recorded. The space of deleted data isn't freed.")),
+        (None, _) => {
+            Some(("maintenance-never", "Maintenance has never run on this repository".to_owned(), "No maintenance runs are recorded. The space of deleted data isn't freed."))
+        }
         (Some(days), _) if days > WEEK => Some((
             "maintenance-stale",
             format!("Last maintenance ran {} days ago", days.floor()),

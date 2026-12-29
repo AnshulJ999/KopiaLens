@@ -1,10 +1,9 @@
-import { ArrowsClockwise, HardDrives } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
 import { appQuery } from "@/data/app";
-import { allDrives, drivesStateQuery, scanNow } from "@/data/drives";
+import { drivesStateQuery } from "@/data/drives";
 import { usePermissions } from "@/data/permissions";
 import { useFitted, useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
@@ -24,6 +23,9 @@ import { Table } from "@/ui/table/Table";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
 import { crumbsOf, type DiskLookup, type Drives, drivesQuery, EXCLUDED, leaveScans, type Listing, listQuery, openLocation, reasonsQuery, type Scan, SHOWN, stopCounting, useUnfolded } from "./data";
+import { Timeline, useDays, useDriveTools } from "./DayTools";
+import { onDrive } from "./days";
+import { Earlier } from "./Earlier";
 import { ListsStatus } from "./Lists";
 import { Setup } from "./setup/Setup";
 import { asText, driveRow, entryRow, excludedTable, type Row, rowIdOf, shows } from "./table";
@@ -102,7 +104,7 @@ function useWithReasons(repo: string, rows: readonly Row[], columns: ReturnType<
 
 /** The tab, or the page that sets up its lists: by itself until somebody has done that or put it off. */
 export function Excluded({ repo }: { repo: string }) {
-  const [{ page }, change] = useView(repo, "excluded", EXCLUDED);
+  const [{ page, folder, day }, change] = useView(repo, "excluded", EXCLUDED);
   const { data: state, error } = useTabQuery(drivesStateQuery);
   const [isLater, setIsLater] = useState(() => recall("kl-drives-later", "") !== "");
   if (!state && !error) return <Loading />;
@@ -110,7 +112,7 @@ export function Excluded({ repo }: { repo: string }) {
     const later = () => { remember("kl-drives-later", "yes"); setIsLater(true); change({ page: "" }); };
     return <Setup state={state} onDone={() => change({ page: "" }, true)} onLater={later} />;
   }
-  return <Comparison repo={repo} />;
+  return folder && day && state?.set_up ? <Earlier repo={repo} /> : <Comparison repo={repo} />;
 }
 
 /** What is on the disks but in no backup, folder by folder, against every repository. */
@@ -134,6 +136,10 @@ function Comparison({ repo }: { repo: string }) {
   const late = useDesign<"status" | "figures">("whyplace", "status") === "figures";
   const spec = useMemo(() => excludedTable({ repo, drives, scanning, lists, look, late }), [repo, drives, scanning, lists, look, late]);
   const [{ sort = spec.sort }] = useLayout(spec.id);
+  const on = useMemo(() => (state?.set_up && folder ? onDrive(state, folder, drive) : null), [state, folder, drive]);
+  const goTo = (day: number, to = 0) => change({ day, to }, true);
+  const { days, tools, timeline } = useDays(repo, on, 0, goTo);
+  const driveTools = useDriveTools(state, drives ? null : listed.data?.drive, drives, () => change({ page: "setup" }, true));
   const { line, tip } = useLine(listed.data, top.data, folder);
   const asked = drives ? top : listed;
   const answer = drives ? undefined : listed.data;
@@ -146,15 +152,13 @@ function Comparison({ repo }: { repo: string }) {
   // Until it is known, the table waits for its rows like any other.
   const canRead = top.data?.everything_ok ?? true;
   const path = <Breadcrumbs crumbs={[{ id: "", label: t("excluded:locations") }, ...crumbsOf(top.data?.drives ?? [], folder, drive)]} onOpen={(to) => openLocation(repo, to, drive)} />;
-  // The drive that is open, or all of them.
-  const here = answer?.drive;
-  const mayScan = lists && (here !== undefined || (drives && !!state && allDrives(state).some((d) => d.on)));
+
   const items: ToolItem[] = [
     { id: "show", choice: t("excluded:show.label"), beside: true, testId: "excluded-show", leaves: 2, value: show, choices: SHOWN.map((id) => ({ id, label: t(`excluded:show.${id}`) })), onChoose: (next) => change({ show: next }) },
     ...(phone ? [] : [{ id: "path", least: 13, node: path }]),
     { id: "line", end: true, leaves: 1, tip, text: line, info: line },
-    ...(mayScan ? [{ id: "scan", end: true, leaves: 3, button: t("drives:scan"), icon: ArrowsClockwise, tip: t("drives:scanTip"), testId: "scan-now", run: () => void scanNow(here ? [here] : []) }] : []),
-    ...(state?.available ? [{ id: "drives", end: true, leaves: 4, button: t(lists ? "drives:title.later" : "drives:setUp"), icon: HardDrives, testId: "drives-setup-open", run: () => change({ page: "setup" }, true) }] : []),
+    ...tools,
+    ...driveTools,
     { id: "help", end: true, node: <Help docs="excluded">{t("excluded:help")}</Help> },
   ];
   const { exportCsv, layout } = tableEntries(spec, rows, { name: t("shell:tabs.excluded"), repo: opened, about: folder, as: "excluded" });
@@ -162,6 +166,7 @@ function Comparison({ repo }: { repo: string }) {
     <section className="flex h-full flex-col gap-2">
       <Toolbar items={items} menu={canRead ? [exportCsv, layout] : []} label={t("shell:tabs.excluded")} />
       {phone && path}
+      {timeline && on && <Timeline days={days} open={0} go={goTo} />}
       {lists && state && <ListsStatus state={state} without={answer?.without ?? top.data?.without ?? []} />}
       {answer?.gone && <p className="shrink-0 px-1 text-sm">{t("drives:gone")}</p>}
       {answer?.is_repository && <p data-testid="in-repository" className="shrink-0 px-1 text-sm">{t("excluded:inRepository")}</p>}
