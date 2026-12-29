@@ -33,7 +33,27 @@
     "noneFile": "No repository backs up the folder this file is in.",
     "noRule": "No rule leaves it out",
     "openPolicy": "Open policy",
+    "copyRule": "Copy rule",
     "missedAbout": "It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, or it was moved here later and kept its old date."
+  },
+  "reason": {
+    "too_large": "Too large",
+    "cache": "Cache folder",
+    "nowhere": "No source",
+    "missed": "Not known",
+    "rules_one": "{{count}} rule",
+    "rules_other": "{{count}} rules",
+    "more": "{{first}} +{{more}}",
+    "in": "in {{where}}",
+    "by": "left out: {{reason}}"
+  },
+  "reasonFull": {
+    "too_large": "Larger than the policy allows",
+    "cache": "In a folder marked as a cache",
+    "nowhere": "No repository backs this up",
+    "missed": "Missing from the last backup, though no rule leaves it out",
+    "rest_one": "{{count}} more reason",
+    "rest_other": "{{count}} more reasons"
   },
   "show": {
     "label": "Show",
@@ -110,7 +130,7 @@
     "backblaze": "Also in BZ",
     "modified": "Modified",
     "why": "Why",
-    "listed": "Listed"
+    "listed": "Scanned"
   },
   "tips": {
     "total": "Size on disk",
@@ -120,7 +140,7 @@
     "lastBacked": "When it was last backed up",
     "repo": "The repositories that hold it",
     "backblaze": "What Backblaze holds of it",
-    "why": "Why it isn't in a backup, or not as it is now",
+    "why": "What keeps it out of your backups",
     "listed": "When KopiaLens last read this drive"
   },
   "actions": {

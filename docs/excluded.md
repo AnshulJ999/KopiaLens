@@ -39,7 +39,7 @@ The buttons at the top filter the list:
 |---|---|
 | **Name** | The folder or file |
 | **Status** | See the table below |
-| **Why** | For a file, the rule that leaves it out, or another reason. For a folder, how much is in it for each reason |
+| **Why** | What keeps it out of your backups: the rule, **Too large** or **Cache folder** (limits of the policy), **No source** (no repository backs it up), or **Not known** (it should be in the last backup and isn't). A folder shows its biggest reason and how many more there are |
 | **Total** | Its size on disk |
 | **Backed Up**, **Excluded** | How much of it is backed up and how much isn't |
 | **% Excl** | The share that isn't backed up |
@@ -48,7 +48,7 @@ The buttons at the top filter the list:
 | **Repo** | The repository that holds it |
 | **Also in BZ** | How much of it Backblaze holds |
 | **Modified** | When it last changed on disk |
-| **Listed** | On **Locations**: when KopiaLens last read this drive |
+| **Scanned** | On **Locations**: when KopiaLens last read this drive |
 
 | Status | What it means |
 |---|---|
@@ -61,6 +61,8 @@ The buttons at the top filter the list:
 | **kopia repository** | The folder holds backups itself, so it isn't counted as missing |
 | **only in the cloud** | The file isn't on this disk, for example with OneDrive. KopiaLens never downloads it |
 | **couldn't be read** | KopiaLens isn't allowed to open the folder |
+
+**Which rules leave out parts of a folder.** The arrow before a folder shows them below it, the biggest first, each with its files, its size, the repository, and the policy it stands in. What is new or changed since the last backup follows. Double-click a rule, or right-click it and select **Open policy**, to go to that policy. The arrow keys fold and unfold a folder as well.
 
 Open a file, or right-click and select **Details**, to see which rule of which policy leaves it out, for each repository. **Open policy** leads to it.
 

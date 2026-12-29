@@ -5,6 +5,7 @@
  */
 const FEWEST = 3; // letters worth showing before the "…"
 const BESIDE = 6; // pixels between a path and what stands beside it
+const LEVEL = 1.125; // rem that each level moves a name in (table.css)
 const SPARE = 1; // pixels: the browser rounds, and half a pixel too little costs the last folder three letters
 
 /** How many letters of `text` fit in this room. */
@@ -30,12 +31,14 @@ export function cutPaths(cells: readonly HTMLElement[], width: number, measure: 
   if (inside <= 0) return;
   // The browser draws the "…" by itself, so it is measured by itself: a font sets some pairs closer.
   const dots = measure("…");
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   // What stands beside a path in its cell, its icon or a mark, takes room of its own.
   const found = cells.flatMap((cell) => {
     const path = cell.querySelector<HTMLElement>(".kl-path");
     if (!path) return [];
     const beside = path.parentElement === cell ? 0 : [...path.parentElement?.children ?? []].reduce((sum, e) => (e === path ? sum : sum + e.getBoundingClientRect().width + BESIDE), 0);
-    return [{ path, room: inside - beside }];
+    const level = Number(path.parentElement?.style.getPropertyValue("--level")) || 0;
+    return [{ path, room: inside - beside - level * LEVEL * rem }];
   });
   for (const { path, room } of found) {
     const [start, end] = path.children;

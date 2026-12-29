@@ -696,6 +696,7 @@ fn routes() -> Router<Shared> {
         .route("/api/drives/lost", read(drive_questions::lost))
         .route("/api/drives/check-by-backup", read(drive_questions::check_by_backup))
         .route("/api/excluded/why", read(drive_questions::why))
+        .route("/api/excluded/reasons", read(drive_lists::reasons))
         .route("/api/drives/only-backed-up", read(drive_questions::only_backed_up))
         .route("/api/drives/beside-backblaze", read(drive_questions::beside_backblaze))
         .route("/api/drives/presence", write(drive_questions::presence))

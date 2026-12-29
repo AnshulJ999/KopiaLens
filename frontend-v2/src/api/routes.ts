@@ -31,7 +31,7 @@ import type {
   SnapshotDeleteCommands, SnapshotDeletePreview, SnapshotDeleteRequest, SnapshotDiff, SnapshotFolder, Snapshots, SnapshotsReclaim, SourceFacts,
   SourcePause, SourcePauseState, SourceRequest, Sources, SplitRequest, StartRequest, Started, StopRequest, StorageBreakdown, StoredRulePrices,
   TableLayouts, TakeConnectionRequest, TargetsBody, TaskCancel, TaskDetail, TaskStop, Tasks, TextBody, Tree, UnmountRequest, UnmountedAll,
-  UpdateCheck, UsagePreview, UsernameRequest, VariantsBody, VersionsRequest, WhyNotBackedUp, WriteModes, app__api__account__CreateRequest,
+  UpdateCheck, UsagePreview, UsernameRequest, VariantsBody, VersionsRequest, WhyNotBackedUp, WriteModes, ReasonsOfFolder, app__api__account__CreateRequest,
   app__api__account__PasswordRequest, app__api__appconfig__PauseRequest, app__api__deleteplan__PlanBody, app__api__encryption__UnlockRequest,
   app__api__engine__DescriptionRequest, app__api__engine__PauseRequest, app__api__help__SkipRequest, app__api__onboarding__SkipRequest,
   app__api__setup__CreateRequest, app__api__setup__UnlockRequest, app__api__stats__DescriptionRequest, app__api__stats__PasswordRequest,
@@ -165,6 +165,7 @@ export interface Routes {
   "/api/excluded/include-cmds": { get: { query: { path?: string }; answer: IncludeCommands } };
   "/api/excluded/list": { get: { query: { path?: string; drive?: string }; answer: ExcludedList } };
   "/api/excluded/why": { get: { query: { path: string; is_folder?: boolean; drive?: string }; answer: WhyNotBackedUp } };
+  "/api/excluded/reasons": { get: { query: { path: string; drive?: string }; answer: ReasonsOfFolder } };
   "/api/folder/contents": { get: { query: { repo: string; prefix?: string; source?: string | null; limit?: number }; answer: FolderContents } };
   "/api/folder/detail": { post: { body: FolderDetailRequest; answer: FolderDetail } };
   "/api/folder/policy": { get: { query: { repo: string; source?: string; prefix?: string }; answer: FolderPolicy } };

@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { create } from "zustand";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { openTab } from "@/address/view";
@@ -41,6 +42,21 @@ export const listQuery = (repo: string, folder: string, drive: string) => queryO
   placeholderData: (before, last) => (last?.queryKey[4] === drive && isOneWay(String(last.queryKey[3]), folder) ? before : undefined),
   refetchInterval: ({ state: { data } }) => (data && (data.counting || data.scans.length) ? AGAIN : false),
 });
+/** What keeps parts of a folder out of the backups, and where each rule stands. */
+export const reasonsQuery = (repo: string, path: string, drive: string) => queryOptions({
+  queryKey: repoKey("excluded", repo, "reasons", path, drive),
+  queryFn: ({ signal }) => api.get("/api/excluded/reasons", { query: { path, ...(drive && { drive }) }, signal }),
+});
+export type Reasons = Answer<"/api/excluded/reasons", "get">;
+
+/** The folders whose reasons are unfolded, by their row. Kept while other tabs are open. */
+export const useUnfolded = create<{ rows: ReadonlySet<string> }>()(() => ({ rows: new Set() }));
+export function unfold(row: string): void {
+  const rows = new Set(useUnfolded.getState().rows);
+  if (!rows.delete(row)) rows.add(row);
+  useUnfolded.setState({ rows });
+}
+
 const reload = (repo: string) => queryClient.invalidateQueries({ queryKey: repoKey("excluded", repo) });
 
 export const countSize = (repo: string, path: string): Promise<void> => api.post("/api/disk-lookup/count", { path }).then(() => reload(repo), notifyFailure);

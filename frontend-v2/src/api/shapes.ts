@@ -1230,6 +1230,7 @@ export interface ExcludedDrive {
   computer?: { id: string; name: string; host: string };
   here?: boolean;
   states?: Partial<Record<FileState, FilesAndBytes>>;
+  reasons?: ExcludedReasons | null;
   without?: NotCompared[];
 }
 
@@ -1266,6 +1267,8 @@ export interface ExcludedEntry {
   is_uncounted?: boolean;
   /** On a drive with a list: files and bytes by what they are to the backups, only the states there are. */
   states?: Partial<Record<FileState, FilesAndBytes>>;
+  /** Folders only: why parts of it aren't in a backup. */
+  reasons?: ExcludedReasons | null;
   /** Files only: what it is, the rule that leaves it out, or the limit of the policy that does. */
   state?: FileState;
   rule?: string | null;
@@ -5424,6 +5427,29 @@ export interface RestoredByBackup {
 }
 
 /** Why something isn't backed up. Without any source it is in no backup at all. */
+/** What keeps files out of every backup: a rule, a limit of the policy, nothing that is known, or that no backup covers them. */
+export interface ExcludedReason {
+  kind: "rule" | "too_large" | "cache" | "missed" | "nowhere";
+  rule: string | null;
+  files: number;
+  bytes: number;
+}
+
+/** The biggest reasons of a folder, how many there are, and how many of them are rules. */
+export interface ExcludedReasons {
+  count: number;
+  rules: number;
+  top: ExcludedReason[];
+}
+
+export interface ReasonsOfFolder {
+  path: string;
+  /** `repos`: where the rule stands. */
+  reasons: (ExcludedReason & { example: string; repos: WhyNotBackedUp["repos"] })[];
+  rest: { count: number; files: number; bytes: number };
+  without: NotCompared[];
+}
+
 export interface WhyNotBackedUp {
   path: string;
   repos: {

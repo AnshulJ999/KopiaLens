@@ -45,6 +45,17 @@ const CACHE: u32 = NO_RULE - 2;
 /// The file that marks a cache folder, and the size it has at least.
 const CACHE_MARK: (&str, u64) = ("CACHEDIR.TAG", 43);
 
+/// What keeps a file out of every backup.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reason {
+    Rule(u32),
+    Limit(Limit),
+    /// Nothing does, and still it isn't there.
+    Missed,
+    /// No backup covers its folder.
+    Nowhere,
+}
+
 fn packed(state: State, rule: u32) -> u32 {
     (state as u32) << RULE_BITS | rule.min(NO_RULE)
 }
@@ -128,6 +139,50 @@ impl Compared {
             CACHE => Some(Limit::Cache),
             _ => None,
         }
+    }
+
+    fn reason(value: u32) -> Option<Reason> {
+        match (STATES[(value >> RULE_BITS) as usize], value & NO_RULE) {
+            (State::LeftOut, TOO_LARGE) => Some(Reason::Limit(Limit::TooLarge)),
+            (State::LeftOut, CACHE) => Some(Reason::Limit(Limit::Cache)),
+            (State::LeftOut, rule) => Some(Reason::Rule(rule)),
+            (State::Missed, _) => Some(Reason::Missed),
+            (State::Nowhere, _) => Some(Reason::Nowhere),
+            _ => None,
+        }
+    }
+
+    /// Every reason that keeps some of these files out of the backups, with what it keeps out and one of its files. The one
+    /// with the most bytes comes first.
+    pub fn reasons(&self, list: &List, files: Range<usize>) -> Vec<(Reason, Sum, usize)> {
+        const PART: usize = 1 << 16;
+        type Found = AHashMap<u32, (Sum, usize)>;
+        let add = |all: &mut Found, value: u32, sum: Sum, file: usize| {
+            let (of, _) = all.entry(value).or_insert((Sum::default(), file));
+            (of.files, of.bytes) = (of.files + sum.files, of.bytes + sum.bytes);
+        };
+        let one = |range: Range<usize>| {
+            let mut out = Found::default();
+            // Files beside each other mostly have the same reason
+            let mut at = range.start;
+            while at < range.end {
+                let value = self.states[at];
+                let end = (at..range.end).find(|i| self.states[*i] != value).unwrap_or(range.end);
+                if Self::reason(value).is_some() {
+                    add(&mut out, value, Sum { files: (end - at) as u64, bytes: (at..end).map(|i| list.size.get(i)).sum() }, at);
+                }
+                at = end;
+            }
+            out
+        };
+        let parts = files.len().div_ceil(PART);
+        let all = (0..parts).into_par_iter().map(|p| one(files.start + p * PART..files.end.min(files.start + (p + 1) * PART))).reduce(Found::default, |mut a, b| {
+            b.into_iter().for_each(|(value, (sum, file))| add(&mut a, value, sum, file));
+            a
+        });
+        let mut out: Vec<_> = all.into_iter().filter_map(|(value, (sum, file))| Some((Self::reason(value)?, sum, file))).collect();
+        out.sort_unstable_by_key(|(_, sum, file)| (std::cmp::Reverse((sum.bytes, sum.files)), *file));
+        out
     }
 
     /// Files of a kopia repository. One that a backup holds all the same stays backed up.

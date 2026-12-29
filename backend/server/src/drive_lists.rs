@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use kopialens_disk::compare::{Compared, Covered, Layer, Limit, Limits, STATES, Side, State, Sums, compare};
+use kopialens_disk::compare::{Compared, Covered, Layer, Limit, Limits, Reason, STATES, Side, State, Sum, Sums, compare};
 use kopialens_disk::history::{FOLDER_ROW, STILL, between};
 use kopialens_disk::list::{ELSEWHERE, IN_CLOUD, List, UNREADABLE};
 use kopialens_disk::record::{AsOf, Manifest, Record};
@@ -36,6 +36,9 @@ pub const LOOKED: Duration = Duration::from_secs(300);
 const LOOKED_AT_RULES: Duration = Duration::from_secs(30);
 /// Entries of one folder in an answer.
 const MOST: usize = 20_000;
+/// Reasons of one folder that are named in a listing, and when somebody asks about it.
+const TOP_REASONS: usize = 4;
+const MOST_REASONS: usize = 12;
 const DAMAGED: &str = "The list of this drive is damaged. KopiaLens is making it again now.";
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -515,6 +518,36 @@ fn by_state(sums: &Sums) -> Value {
     Value::Object(all)
 }
 
+fn word_of(limit: Limit) -> &'static str {
+    match limit {
+        Limit::TooLarge => "too_large",
+        Limit::Cache => "cache",
+    }
+}
+
+impl Comparison {
+    fn reason(&self, (reason, sum, _): &(Reason, Sum, usize)) -> Value {
+        let (kind, rule) = match reason {
+            Reason::Rule(r) => ("rule", self.rules.get(*r as usize)),
+            Reason::Limit(l) => (word_of(*l), None),
+            Reason::Missed => ("missed", None),
+            Reason::Nowhere => ("nowhere", None),
+        };
+        json!({"kind": kind, "rule": rule, "files": sum.files, "bytes": sum.bytes})
+    }
+
+    /// Why some files aren't in a backup: how many reasons there are, how many of them are rules, and the biggest ones.
+    /// Null where nothing is missing without being new.
+    fn reasons(&self, list: &List, sums: &Sums, files: Range<usize>) -> Value {
+        if [State::LeftOut, State::Missed, State::Nowhere].iter().all(|s| sums[*s as usize].files == 0) {
+            return Value::Null;
+        }
+        let all = self.states.reasons(list, files);
+        let rules = all.iter().filter(|(r, ..)| matches!(r, Reason::Rule(_))).count();
+        json!({"count": all.len(), "rules": rules, "top": all.iter().take(TOP_REASONS).map(|r| self.reason(r)).collect::<Vec<_>>()})
+    }
+}
+
 /// Files and bytes that are in a backup, and those that should be in one and aren't.
 fn told_apart(sums: &Sums) -> ((u64, u64), (u64, u64)) {
     let of = |some: &[State]| some.iter().fold((0, 0), |a, s| (a.0 + sums[*s as usize].files, a.1 + sums[*s as usize].bytes));
@@ -572,6 +605,7 @@ impl Loaded {
                     IN_CLOUD => "in_cloud",
                     _ => status_of(&sums),
                 });
+                out["reasons"] = c.reasons(list, &sums, files);
                 out["is_uncounted"] = json!(self.repositories.iter().any(|r| r.0 == f && r.2 == 0));
                 out["mtime"] = json!(shown_time(list.folders.changed.get(f as usize)));
             }
@@ -586,10 +620,7 @@ impl Loaded {
                 out["state"] = json!(name_of(state));
                 out["mtime"] = json!(shown_time(list.changed.get(file)));
                 out["rule"] = json!(c.states.rule(file).map(|r| &c.rules[r as usize]));
-                out["limit"] = json!(c.states.limit(file).map(|l| match l {
-                    Limit::TooLarge => "too_large",
-                    Limit::Cache => "cache",
-                }));
+                out["limit"] = json!(c.states.limit(file).map(word_of));
             }
         }
         out
@@ -672,7 +703,47 @@ pub fn whole(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
     Ok(Some(json!({
         "total_size": all.1, "total_files": all.0, "backed_bytes": backed.1, "backed_files": backed.0, "excluded_bytes": missing.1, "excluded_files": missing.0,
         "states": by_state(&sums), "counted_at": l.manifest.fresh, "state": "counted", "counting": false, "without": c.without,
+        "reasons": c.reasons(&l.list, &sums, l.list.files_below(0)),
     })))
+}
+
+/// Everything that keeps parts of a folder out of the backups, and where each rule stands in each repository.
+pub async fn reasons(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (path, drive) = (q.needed("path"), q.text("drive"));
+    q.checked()?;
+    let work = move || {
+        let (l, way) = within(&app, &path, drive.as_deref())?.ok_or_else(|| Refusal::missing("This folder isn't on a drive that has a list."))?;
+        let list = &l.list;
+        let at = list.find(way, l.fold()).ok_or_else(|| Refusal::missing("This folder isn't in the list."))?;
+        let c = compared(&app, &l)?;
+        let sides = sides(&app, &l)?;
+        let all = c.states.reasons(list, list.files_below(at));
+        let separator = l.manifest.separator;
+        let about = |r: &(Reason, Sum, usize)| {
+            let mut out = c.reason(r);
+            let file = r.2;
+            let example = format!("{}{separator}{}", l.path(list.folder_of(file)).trim_end_matches(separator), list.names.get(list.name[file]));
+            // Only the backups that this very rule keeps it out of
+            let is_it = |s: &Value| s["why"]["rule"] == out["rule"];
+            let repos: Vec<Value> = if out["rule"].is_null() { vec![] } else { sides.why(&l.inside_backups(&example), false) }
+                .into_iter()
+                .filter_map(|mut repo| {
+                    let sources: Vec<Value> = repo["sources"].as_array()?.iter().filter(|s| is_it(s)).cloned().collect();
+                    (!sources.is_empty()).then(|| {
+                        repo["sources"] = json!(sources);
+                        repo
+                    })
+                })
+                .collect();
+            (out["example"], out["repos"]) = (json!(example), json!(repos));
+            out
+        };
+        let reasons: Vec<Value> = all.iter().take(MOST_REASONS).map(about).collect();
+        let rest = all.iter().skip(MOST_REASONS).fold((0, 0, 0), |a, (_, s, _)| (a.0 + 1, a.1 + s.files, a.2 + s.bytes));
+        Ok::<_, Refusal>(json!({"path": path, "reasons": reasons, "rest": {"count": rest.0, "files": rest.1, "bytes": rest.2}, "without": sides.without}))
+    };
+    sent(apart(work).await??)
 }
 
 // ---- instead of a search on the disk
