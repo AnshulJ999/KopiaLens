@@ -54,14 +54,20 @@ pub fn remember_address(url: &str) -> Result<(), Failed> {
 
 #[cfg(windows)]
 mod place {
-    use keyring::{Entry, Error};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use keyring_core::{CredentialStore, Entry, Error};
+    use windows_native_keyring_store::Store;
 
     use super::{Failed, SERVICE};
 
     const NAME: &str = "Windows Credential Manager";
+    const USER: &str = "token";
 
     fn entry(url: &str) -> Result<Entry, Error> {
-        Entry::new_with_target(&format!("{SERVICE}:{url}"), SERVICE, "token")
+        let store: Arc<CredentialStore> = Store::new()?;
+        Entry::new_in_store_with_modifiers(&store, SERVICE, USER, &HashMap::from([("target", format!("{SERVICE}:{url}").as_str())]))
     }
 
     pub fn token(url: &str) -> Option<String> {
@@ -70,7 +76,7 @@ mod place {
 
     pub fn store(url: &str, token: Option<&str>) -> Result<String, Failed> {
         let done = entry(url).and_then(|e| match token {
-            Some(token) => e.set_secret(token.as_bytes()),
+            Some(token) => e.set_secret(token.as_bytes()).and_then(|()| e.update_attributes(&HashMap::from([("username", USER)]))),
             None => match e.delete_credential() {
                 Err(Error::NoEntry) => Ok(()),
                 other => other,

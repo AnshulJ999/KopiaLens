@@ -7,7 +7,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use aes_gcm::aead::Aead;
-use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+use aes_gcm::{Aes256Gcm, KeyInit};
 use bytes::Bytes;
 use parquet::file::metadata::{ParquetMetaData, ParquetMetaDataReader};
 
@@ -23,7 +23,7 @@ fn unlock<'a>(cipher: &Aes256Gcm, sealed: &'a [u8]) -> Option<(Vec<u8>, &'a [u8]
     let (length, rest) = sealed.split_first_chunk::<4>()?;
     let (part, after) = rest.split_at_checked(u32::from_le_bytes(*length) as usize)?;
     let (nonce, text) = part.split_at_checked(NONCE)?;
-    cipher.decrypt(Nonce::from_slice(nonce), text).ok().map(|plain| (plain, after))
+    cipher.decrypt(nonce.try_into().ok()?, text).ok().map(|plain| (plain, after))
 }
 
 fn cipher(key: &Key) -> Aes256Gcm {

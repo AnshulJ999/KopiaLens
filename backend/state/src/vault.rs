@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use aes_gcm::Aes256Gcm;
 use aes_gcm::aead::{Aead, KeyInit};
-use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -103,13 +103,13 @@ fn cipher(key: &Key) -> Aes256Gcm {
 fn sealed(with: &Aes256Gcm, content: &[u8]) -> Option<Vec<u8>> {
     let nonce = random::bytes::<NONCE>();
     let mut out = nonce.to_vec();
-    out.extend(with.encrypt(Nonce::from_slice(&nonce), content).ok()?);
+    out.extend(with.encrypt(&nonce.into(), content).ok()?);
     Some(out)
 }
 
 fn opened(with: &Aes256Gcm, content: &[u8]) -> Option<Vec<u8>> {
     let (nonce, rest) = content.split_at_checked(NONCE)?;
-    with.decrypt(Nonce::from_slice(nonce), rest).ok()
+    with.decrypt(nonce.try_into().ok()?, rest).ok()
 }
 
 fn decoded(text: &str) -> Option<Key> {
@@ -150,14 +150,12 @@ fn from_database(file: &Path, wrapping: &Key) -> Result<Key, KeyError> {
     let (salt, known, nonce, tag) = (part(8, 16)?, part(24, 8)?, part(32, NONCE)?, part(44, TAG)?);
     let key: Key = Sha256::new().chain_update(salt).chain_update(wrapping).finalize().into();
     let with = cipher(&key);
-    let refused = |_| KeyError::Wrong;
-    if with.decrypt(Nonce::from_slice(nonce), [known, tag].concat().as_slice()).map_err(refused)? != b"DUCKKEY\0" {
+    if opened(&with, &[nonce, known, tag].concat()).as_deref() != Some(b"DUCKKEY\0") {
         return Err(KeyError::Wrong);
     }
     for block in content.get(BLOCKS..).unwrap_or_default().as_chunks::<BLOCK>().0 {
         let (start, body) = block.split_at(BLOCK_START);
-        let sealed = [body, &start[NONCE..NONCE + TAG]].concat();
-        let Ok(plain) = with.decrypt(Nonce::from_slice(&start[..NONCE]), sealed.as_slice()) else { continue };
+        let Some(plain) = opened(&with, &[&start[..NONCE], body, &start[NONCE..NONCE + TAG]].concat()) else { continue };
         // 32 bytes as text: 43 letters and one sign that fills up
         let found = plain.windows(44).find(|w| w[43] == b'=' && w[..43].iter().all(|b| b.is_ascii_alphanumeric() || b"+/".contains(b)));
         if let Some(key) = found.and_then(|w| decoded(std::str::from_utf8(w).ok()?)) {

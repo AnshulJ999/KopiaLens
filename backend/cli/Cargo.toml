@@ -14,7 +14,8 @@ serde_json.workspace = true
 ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls"] }
 
 [target.'cfg(windows)'.dependencies]
-keyring = { version = "3", default-features = false, features = ["windows-native"] }
+keyring-core = "1"
+windows-native-keyring-store = { version = "1", default-features = false }
 
 [lints]
 workspace = true

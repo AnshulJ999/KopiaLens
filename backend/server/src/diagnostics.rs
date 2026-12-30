@@ -12,7 +12,7 @@ use std::time::Duration;
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
 use fancy_regex::{Captures, Regex};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use kopialens_state::licences::State;
 use kopialens_state::random;
 use kopialens_state::settings::truth;
@@ -86,7 +86,7 @@ impl Mask {
 
     fn mark(&self, kind: &str, value: &str) -> String {
         let mut code = [0; 32];
-        if let Ok(mut hash) = <Hmac<Sha256> as Mac>::new_from_slice(self.salt.as_bytes()) {
+        if let Ok(mut hash) = <Hmac<Sha256> as KeyInit>::new_from_slice(self.salt.as_bytes()) {
             hash.update(value.to_lowercase().as_bytes());
             code = hash.finalize().into_bytes().into();
         }

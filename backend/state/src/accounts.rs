@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -286,7 +286,7 @@ fn is_named(account: &Value, name: &str) -> bool {
 
 pub fn sign(key: &[u8], text: &[u8]) -> Vec<u8> {
     // Any length of key is allowed here, so making one can't fail
-    <Hmac<Sha256> as Mac>::new_from_slice(key).map(|m| m.chain_update(text).finalize().into_bytes().to_vec()).unwrap_or_default()
+    <Hmac<Sha256> as KeyInit>::new_from_slice(key).map(|m| m.chain_update(text).finalize().into_bytes().to_vec()).unwrap_or_default()
 }
 
 /// Whether two texts are equal, taking the same time wherever they differ.

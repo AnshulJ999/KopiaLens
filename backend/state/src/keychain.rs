@@ -1,13 +1,15 @@
 //! The system's keychain, for secrets that shouldn't stand in a file. Entries are found, and written, where
 //! versions before this one had them.
 
+#[cfg(windows)]
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use base64::prelude::{BASE64_STANDARD, Engine as _};
-use keyring::{Entry, Error};
+use keyring_core::{CredentialStore, Entry, Error};
 
 const SERVICE: &str = "KopiaLens";
 /// On a Linux desktop a question can open a window and wait for a person. Nobody else waits for that longer.
@@ -130,7 +132,7 @@ pub fn of_another_program(items: Vec<String>, user: String) -> Option<String> {
     }
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = send.send(items.iter().find_map(|item| saved_by_another(item, &user)));
+        let _ = send.send(saved_by_another(&items, &user));
     });
     let text = receive.recv_timeout(OTHERS_PATIENCE).inspect_err(|_| tracing::info!("the keychain hasn't answered, so kopia's saved password isn't used")).ok()??;
     let decoded = text.strip_prefix("go-keyring-base64:").and_then(|t| String::from_utf8(BASE64_STANDARD.decode(t).ok()?).ok());
@@ -138,14 +140,23 @@ pub fn of_another_program(items: Vec<String>, user: String) -> Option<String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn saved_by_another(item: &str, user: &str) -> Option<String> {
-    let entry = if cfg!(windows) { Entry::new_with_target(&format!("{item}:{user}"), item, user) } else { Entry::new(item, user) };
-    String::from_utf8(entry.ok()?.get_secret().ok()?).ok()
+fn saved_by_another(items: &[String], user: &str) -> Option<String> {
+    let store = store().ok()?;
+    #[cfg(windows)]
+    let entry = |item: &String| under(&store, &format!("{item}:{user}"), item, user);
+    #[cfg(not(windows))]
+    let entry = |item: &String| Entry::new_in_store(&store, item, user);
+    items.iter().find_map(|item| String::from_utf8(entry(item).ok()?.get_secret().ok()?).ok())
+}
+
+#[cfg(target_os = "macos")]
+fn saved_by_another(items: &[String], user: &str) -> Option<String> {
+    items.iter().find_map(|item| saved_by_security(item, user))
 }
 
 /// macOS lets only the program that saved an entry read it without asking the person, and kopia saves with this one.
 #[cfg(target_os = "macos")]
-fn saved_by_another(item: &str, user: &str) -> Option<String> {
+fn saved_by_security(item: &str, user: &str) -> Option<String> {
     use std::process::{Command, Stdio};
     let mut asked = Command::new("/usr/bin/security")
         .args(["find-generic-password", "-s", item, "-a", user, "-w"])
@@ -173,19 +184,37 @@ fn found<T>(answer: Result<T, Error>) -> Result<Option<T>, Error> {
     }
 }
 
-/// Windows names an entry by one text. The first one of a service has the service's name, and the others have the
-/// account before it, so whose the first one is has to be looked at.
+/// Opened anew for each question: a Linux desktop may bring its keychain up only after KopiaLens has started, or start
+/// it once more.
+fn store() -> Result<Arc<CredentialStore>, Error> {
+    #[cfg(windows)]
+    return Ok(windows_native_keyring_store::Store::new_with_configuration(&HashMap::from([("divider", "@")]))?);
+    #[cfg(target_os = "macos")]
+    return Ok(apple_native_keyring_store::keychain::Store::new()?);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    return Ok(zbus_secret_service_keyring_store::Store::new()?);
+}
+
+/// An entry by the one text Windows knows it by.
+#[cfg(windows)]
+fn under(store: &Arc<CredentialStore>, name: &str, service: &str, account: &str) -> Result<Entry, Error> {
+    Entry::new_in_store_with_modifiers(store, service, account, &HashMap::from([("target", name)]))
+}
+
+/// The first entry of a service has the service's name, and the others have the account before it, so whose the first
+/// one is has to be looked at.
 #[cfg(windows)]
 fn places(service: &str, account: &str) -> Result<Vec<Entry>, Error> {
-    let first = Entry::new_with_target(service, service, account)?;
+    let store = store()?;
+    let first = under(&store, service, service, account)?;
     let is_ours = found(first.get_attributes())?.is_some_and(|about| about.get("username").is_some_and(|name| name == account));
-    let own = Entry::new_with_target(&format!("{account}@{service}"), service, account)?;
+    let own = Entry::new_in_store(&store, service, account)?;
     Ok(if is_ours { vec![first, own] } else { vec![own] })
 }
 
 #[cfg(not(windows))]
 fn places(service: &str, account: &str) -> Result<Vec<Entry>, Error> {
-    Ok(vec![Entry::new(service, account)?])
+    Ok(vec![Entry::new_in_store(&store()?, service, account)?])
 }
 
 fn read(service: &str, account: &str) -> Result<Option<String>, Error> {
