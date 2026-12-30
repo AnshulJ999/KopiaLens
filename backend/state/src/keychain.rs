@@ -1,7 +1,7 @@
 //! The system's keychain, for secrets that shouldn't stand in a file. Entries are found, and written, where
 //! versions before this one had them.
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -212,9 +212,25 @@ fn places(service: &str, account: &str) -> Result<Vec<Entry>, Error> {
     Ok(if is_ours { vec![first, own] } else { vec![own] })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn places(service: &str, account: &str) -> Result<Vec<Entry>, Error> {
     Ok(vec![Entry::new_in_store(&store()?, service, account)?])
+}
+
+/// Linux allows several entries of one name, and version 1 made a second one beside an entry without its mark.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn places(service: &str, account: &str) -> Result<Vec<Entry>, Error> {
+    let one = Entry::new_in_store(&store()?, service, account)?;
+    Ok(match one.get_attributes() {
+        Err(Error::Ambiguous(all)) => all,
+        _ => vec![one],
+    })
+}
+
+/// The mark by which version 1 finds an entry it may replace.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn mark(entry: &Entry) {
+    let _ = entry.update_attributes(&HashMap::from([("application", "Python keyring library")]));
 }
 
 fn read(service: &str, account: &str) -> Result<Option<String>, Error> {
@@ -227,7 +243,13 @@ fn read(service: &str, account: &str) -> Result<Option<String>, Error> {
 }
 
 fn write(service: &str, account: &str, secret: &str) -> Result<(), Error> {
-    places(service, account)?.first().map_or(Err(Error::NoEntry), |place| place.set_password(secret))
+    let places = places(service, account)?;
+    let (first, others) = places.split_first().ok_or(Error::NoEntry)?;
+    first.set_password(secret)?;
+    #[cfg(not(any(windows, target_os = "macos")))]
+    mark(first);
+    // Nobody may find an older secret there
+    others.iter().try_for_each(|place| found(place.delete_credential()).map(drop))
 }
 
 fn delete(service: &str, account: &str) -> Result<(), Error> {
