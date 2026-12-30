@@ -70,7 +70,12 @@ function useDeletion(repo: string, rows: readonly PickedSnapshot[], { haveNewer 
     callout: pinned || retained ? t("snapshots:delete.chosen") : "",
     note: t("snapshots:delete.others"),
   };
-  return { deletion, newestFirst, sources, pinned, retained, freed, isLow, isExact: space ? space.exact : null, isPending };
+  const nameOf = new Map(sources);
+  const bare = ([["bare", false], ["bareStopped", true]] as const).flatMap(([text, isStopped]) => {
+    const some = (space?.bare ?? []).filter((b) => b.stopped > 0 === isStopped);
+    return some.length ? [t(`snapshots:delete.${text}`, { count: some.length, folders: some.map((b) => nameOf.get(b.source) ?? b.source).join(", ") })] : [];
+  });
+  return { deletion, newestFirst, sources, pinned, retained, freed, isLow, isExact: space ? space.exact : null, isPending, bare };
 }
 
 function BiggestFiles({ repo, ids }: { repo: string; ids: readonly string[] }) {
@@ -96,7 +101,7 @@ function BiggestFiles({ repo, ids }: { repo: string; ids: readonly string[] }) {
 function DeleteSnapshots({ repo, rows, which, onClose }: { repo: string; rows: readonly PickedSnapshot[]; which: Which; onClose: () => void }) {
   const { t } = useTranslation(["remove", "snapshots"]);
   const count = rows.length;
-  const { deletion: d, newestFirst, sources, pinned, retained, freed, isLow, isExact, isPending } = useDeletion(repo, rows, which);
+  const { deletion: d, newestFirst, sources, pinned, retained, freed, isLow, isExact, isPending, bare } = useDeletion(repo, rows, which);
   const spaceNote = isPending ? "working" : isLow ? "low" : isExact === null ? "sum" : isExact ? null : "estimate";
   return (
     <Panel id="delete-snapshots" size="large" title={t("remove:deleteSnapshots", { count })} help={t("snapshots:delete.help")} docs="delete-snapshots" subtitle={<span translate="no">{sources.map(([, name]) => name).join(" · ")}</span>} onClose={onClose}
@@ -109,6 +114,7 @@ function DeleteSnapshots({ repo, rows, which, onClose }: { repo: string; rows: r
           <Card field="retained" look={retained ? "warn" : "plain"} name={t("remove:cards.retained")} tip={t("remove:cards.retainedTip")} value={format.count(retained)} />
         </Cards>
         {spaceNote && <Note aria-live="polite">{t(`snapshots:delete.${spaceNote}`)}</Note>}
+        {bare.map((line) => <Callout key={line} data-testid="delete-bare">{line}</Callout>)}
         {(pinned > 0 || retained > 0) && <Callout>{t("snapshots:delete.chosenToo")}</Callout>}
         <Section title={t("remove:snapshotsGone")} count={t("remove:newestFirst", { shown: format.count(count) })}>
           <List className="max-h-38">

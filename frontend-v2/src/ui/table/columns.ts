@@ -38,6 +38,12 @@ export interface Pill {
   as?: "code" | "text";
 }
 
+/** A time that needs a look: drawn in the colour of a warning over a dotted line. A click says more beside it. */
+export interface Flag {
+  tip: string;
+  open?: (from: DOMRect) => void;
+}
+
 /** A row that isn't a thing: "Up to Photos", "Show 300 more". Only its text shows, and it can't be picked. */
 export interface PlainRow {
   text: string;
@@ -85,7 +91,7 @@ export type Cell<Row> =
   /** A share of the whole, drawn as a bar behind the number. */
   | { kind: "bar"; value: Read<Row, number> }
   /** `fresh`: the time says how recent something is, so the automatic format counts back from now. */
-  | { kind: "time"; value: Read<Row, string | number>; fresh?: boolean; as?: TimeAs; /** The date alone. */ day?: boolean; mark?: (row: Row) => Pill | null; tip?: (row: Row) => string | null }
+  | { kind: "time"; value: Read<Row, string | number>; fresh?: boolean; as?: TimeAs; /** The date alone. */ day?: boolean; mark?: (row: Row) => Pill | null; tip?: (row: Row) => string | null; /** Something is wrong with it. */ flag?: (row: Row) => Flag | null }
   | { kind: "duration"; value: Read<Row, number> }
   /** `open`: a click says more, beside the cell it was on; null for a row without more. `more`: how much isn't shown. */
   | { kind: "pills"; value: Read<Row, readonly Pill[]>; open?: (row: Row) => ((from: DOMRect) => void) | null; more?: (row: Row) => string | null }

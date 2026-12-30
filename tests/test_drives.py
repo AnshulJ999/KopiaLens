@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import time
 from datetime import datetime
+from pathlib import Path
 
 from support.server import until
 
 CACHE = b"Signature: 8a477f597d28d172789f06886806bc55\n# a cache\n"
-BEST = ("backed", "changed", "new", "left_out", "missed", "nowhere", "repository")
+BEST = ("backed", "changed", "new", "missed", "left_out", "nowhere", "repository")
 FOLD = str.lower if os.name == "nt" else str
 
 
@@ -114,7 +116,7 @@ def test_every_file_has_the_state_kopia_gives_it(box):
         assert why == {"docs/both.never": "*.never", "docs/fresh.never": "*.never", "docs/sub/node_modules/m.js": "node_modules/", "docs/ignore/a.skip": "*.skip", "docs/ignore/deep/b.skip": "*.skip",
                        **{p: "cache" for p in wanted if p.startswith("docs/a cache/") and wanted[p] == "left_out"}, **{p: "too_large" for p in wanted if p.startswith("docs/small only/") and wanted[p] == "left_out"}}
         for state in ("new", "changed", "missed"):
-            listed_ones = {f["path"] for f in k.get("/api/drives/files", state=state)["files"]}
+            listed_ones = {f["path"] for f in (k.get("/api/drives/missing/files") if state == "missed" else k.get("/api/drives/files", state=state))["files"]}
             assert {one.path(p) if os.name != "nt" else str(one.files / p) for p, is_so in wanted.items() if is_so == state} == listed_ones, state
         lost = k.get("/api/drives/only-backed-up", path=one.path("docs"))["repos"]
         assert [(r["repo"], [i["name"] for i in r["items"]]) for r in lost] == [("1", ["gone.txt"]), ("2", ["gone.txt"])]
@@ -135,6 +137,55 @@ def test_a_folder_with_a_backup_of_its_own_names_its_own_rules(box):
         assert {path: row["rule"] for path, row in rows(k, repo.files).items() if row["state"] == "left_out"} == {"docs/own/noise.log": "*.log", "docs/own/deep/noise.log": "*.log"}
         found = k.get("/api/excluded/reasons", path=repo.path("docs"))["reasons"]
         assert [(r["rule"], r["files"]) for r in found] == [("*.log", 2)]
+
+
+def test_missing_files_stand_with_the_backup_that_lacks_them(box):
+    """Also where the backup around it leaves the folder to its own. The reason is what kopia noted, or none."""
+    repo = box.repository()
+    for i in range(8):
+        repo.write(f"docs/halfway/{i}.bin", random.Random(i).randbytes(1_500_000))
+    for name in ("removed/kept.txt", "removed/away.zip", "ruled/kept.txt", "ruled/game.iso", "plain.txt"):
+        repo.write(f"docs/{name}", name.encode() * 300)
+    repo.kopia("policy", "set", repo.path("docs"), *(w for f in ("halfway", "removed", "ruled") for w in ("--add-ignore", f)))
+    repo.kopia("policy", "set", repo.path("docs/ruled"), "--add-ignore", "*.iso")
+    for folder in ("docs", "docs/removed", "docs/ruled"):
+        repo.back_up(folder)
+    repo.kopia("snapshot", "create", repo.path("docs/halfway"), "--upload-limit-mb", "3", "--parallel", "1", may_fail=True)
+    repo.kopia("snapshot", "fix", "remove-files", "--filename", "away.zip", "--commit")
+    repo.kopia("policy", "set", repo.path("docs/ruled"), "--remove-ignore", "*.iso")
+    [half] = [s for s in json.loads(repo.kopia("snapshot", "list", "--all", "--json", "--incomplete")) if s.get("incomplete")]
+    held = half["rootEntry"]["summ"]["files"]
+    assert 0 < held < 8
+
+    def groups():
+        return {FOLD(g["source"].split("docs", 1)[1][1:]): g for g in k.get("/api/drives/missing")["groups"]}
+
+    def on_the_dashboard():
+        sums = until(lambda: k.get("/api/drives/sums"), lambda s: s["drives"] and not s["refreshing"], 60)["drives"]
+        return [sum(s["states"].get("missed", [0])[0] for s in sums.values()), sum(s["aside"][0] for s in sums.values())]
+
+    with box.kopialens(repo, disk_paths=[{"path": str(repo.files)}]) as k:
+        k.index()
+        set_up(k)
+        there = groups()
+        assert {name: (g["files"], (g["why"] or {}).get("kind")) for name, g in there.items()} == {"halfway": (8 - held, "stopped"), "removed": (1, "removed"), "ruled": (1, None)}
+        assert there["halfway"]["why"]["last"] is None and there["halfway"]["last"] is None
+        assert on_the_dashboard() == [10 - held, 0]
+        # What is fine without a backup stays that way through later backups, and only another file is news
+        of = {f: there["ruled"][f] for f in ("drive", "repo", "source")}
+        assert k.post("/api/drives/missing/aside", {"aside": True, "items": [{**of, "paths": []}]})["files"] == 1
+        assert on_the_dashboard() == [10 - held, 1]
+        out = [w for rule in ("*.iso", "kept.txt") for w in ("{}", rule)]
+        repo.kopia("policy", "set", repo.path("docs/ruled"), *(w.format("--add-ignore") for w in out))
+        repo.back_up("docs/ruled")
+        repo.kopia("policy", "set", repo.path("docs/ruled"), *(w.format("--remove-ignore") for w in out))
+        k.index()
+        scan(k)
+        ruled = groups()["ruled"]
+        assert (ruled["files"], ruled["aside"][0]) == (1, 1)
+        assert [Path(f["path"]).name for f in k.get("/api/drives/missing/files", **of)["files"]] == ["kept.txt"]
+        k.post("/api/drives/missing/aside", {"aside": False, "items": [{**of, "paths": [repo.path("docs/ruled/game.iso")]}]})
+        assert groups()["ruled"]["files"] == 2
 
 
 

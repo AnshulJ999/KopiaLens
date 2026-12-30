@@ -4658,6 +4658,8 @@ export interface Snapshot {
   /** kopia's reasons for keeping it, such as "daily-1". */
   retention: string[];
   description: string;
+  /** Why its backup didn't come to its end, in kopia's word. */
+  stopped?: string | null;
   /** With Pro. */
   root?: string | null;
   /** Equal for identical snapshots. */
@@ -4744,6 +4746,8 @@ export interface SnapshotsReclaim {
   sources: string[];
   /** False across several sources: an upper bound. */
   exact: boolean;
+  /** Sources that would have no backup left that came to its end, and how many stopped ones stay. */
+  bare?: { source: string; stopped: number }[];
 }
 
 export interface SourceFacts {
@@ -5432,6 +5436,8 @@ export interface DriveSums {
     /** In no newest snapshot, but with Backblaze, and with neither. */
     backblaze: FilesAndBytes;
     nowhere: FilesAndBytes;
+    /** Missed ones that somebody said are fine. */
+    aside?: FilesAndBytes;
     /** Backblaze backs up this computer. */
     has_backblaze: boolean;
   }>;
@@ -5549,6 +5555,41 @@ export interface UnsavedFiles {
   files: { path: string; bytes: number; changed: number; drive: string; computer: string | null }[];
   count: number;
   bytes: number;
+}
+
+/** Folders whose last backup lacks files that no rule leaves out. */
+export interface MissingFolders {
+  groups: {
+    drive: string;
+    computer: string | null;
+    repo: string;
+    source: string;
+    /** The folder on its drive. */
+    path: string;
+    files: number;
+    bytes: number;
+    /** Those that somebody said are fine; not among the others. */
+    aside: FilesAndBytes;
+    /** Null: Backblaze isn't used on that computer. */
+    backblaze: FilesAndBytes | null;
+    /** Only what is certain. */
+    why: { kind: "stopped"; by: string; start: string; end: string; files: number; last: string | null } | { kind: "removed" | "skipped"; start: string; files: number } | null;
+    /** The last backup that came to its end. */
+    last: string | null;
+  }[];
+}
+
+export interface MissingFiles {
+  /** The biggest ones. */
+  files: { path: string; bytes: number; changed: number; drive: string; computer: string | null; repo: string; source: string; backblaze: boolean | null }[];
+  count: number;
+  bytes: number;
+}
+
+export interface MissingAside {
+  aside: boolean;
+  /** No paths: all that the folder's backup lacks now. */
+  items: { drive: string; repo: string; source: string; paths: string[] }[];
 }
 
 export interface IncludePlanRequest {

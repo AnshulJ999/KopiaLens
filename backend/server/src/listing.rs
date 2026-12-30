@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::kopia::Kopia;
 use crate::refusal::Refusal;
@@ -41,11 +41,53 @@ pub struct Snapshot {
     pub root_changed: String,
     /// Why it was cut short, or empty.
     pub incomplete: String,
+    /// The files it had when it was made. Fewer now means that some were taken out of it.
+    pub files_when_made: u64,
+    /// What kopia couldn't read when it made it.
+    pub unread: u64,
 }
 
 impl Snapshot {
     pub fn is_pinned(&self) -> bool {
         self.pins.as_array().is_some_and(|p| !p.is_empty())
+    }
+
+    /// Whether its backup came to its end.
+    pub fn is_whole(&self) -> bool {
+        self.incomplete.is_empty()
+    }
+
+    /// When it ended, or began when nobody knows its end.
+    pub fn ended(&self) -> &str {
+        if self.end.is_empty() { &self.start } else { &self.end }
+    }
+}
+
+/// kopia notes how far a long backup is about every 45 minutes. One that is younger than this can still go on, in microseconds.
+const NOTED: i64 = 60 * 60 * 1_000_000;
+
+/// A source whose last backup was stopped before its end.
+pub struct Stopped<'a> {
+    pub snapshot: &'a Snapshot,
+    /// The last one that came to its end.
+    pub last: Option<&'a Snapshot>,
+}
+
+/// `snapshots`: of one source, the oldest first. `now`: in microseconds since 1970.
+pub fn stopped(snapshots: &[Snapshot], now: i64) -> Option<Stopped<'_>> {
+    let snapshot = snapshots.last().filter(|s| !s.is_whole())?;
+    let goes_on = snapshot.incomplete == "checkpoint" && times::read(snapshot.ended()).is_some_and(|at| now - at < NOTED);
+    (!goes_on).then(|| Stopped { snapshot, last: last_whole(snapshots) })
+}
+
+pub fn last_whole(snapshots: &[Snapshot]) -> Option<&Snapshot> {
+    snapshots.iter().rev().find(|s| s.is_whole())
+}
+
+impl Stopped<'_> {
+    pub fn shown(&self) -> Value {
+        let s = self.snapshot;
+        json!({"by": s.incomplete, "start": s.start, "end": s.ended(), "files": s.files, "last": self.last.map(Snapshot::ended)})
     }
 }
 
@@ -315,6 +357,10 @@ fn parse(text: &str) -> serde_json::Result<Listing> {
     struct Stats {
         #[serde(rename = "totalSize")]
         size: u64,
+        #[serde(rename = "cachedFiles")]
+        cached: u64,
+        #[serde(rename = "nonCachedFiles")]
+        read: u64,
     }
     #[derive(Deserialize, Default)]
     #[serde(default)]
@@ -322,6 +368,10 @@ fn parse(text: &str) -> serde_json::Result<Listing> {
         files: u64,
         dirs: u64,
         size: u64,
+        #[serde(rename = "numFailed")]
+        failed: Option<u64>,
+        #[serde(rename = "numIgnoredErrors")]
+        ignored: Option<u64>,
     }
     #[derive(Deserialize, Default)]
     #[serde(default)]
@@ -367,7 +417,8 @@ fn parse(text: &str) -> serde_json::Result<Listing> {
             started: times::read(&e.start_time),
             start: e.start_time,
             end: e.end_time,
-            size: e.stats.size,
+            // kopia writes no total into some of those that were stopped
+            size: if e.stats.size == 0 { about.size } else { e.stats.size },
             files: about.files,
             dirs: about.dirs,
             pins: e.pins,
@@ -377,6 +428,8 @@ fn parse(text: &str) -> serde_json::Result<Listing> {
             root_size: about.size,
             root_changed: e.root_entry.mtime.unwrap_or_default(),
             incomplete: e.incomplete.unwrap_or_default(),
+            files_when_made: e.stats.cached + e.stats.read,
+            unread: about.failed.unwrap_or(0) + about.ignored.unwrap_or(0),
         });
     }
     out.sources.iter_mut().for_each(|(_, s)| s.sort_by(|a, b| a.end.cmp(&b.end)));

@@ -19,6 +19,8 @@ export interface DashboardRow {
   logical_latest: number | null;
   physical_latest: number | null;
   last_time: string | null;
+  /** The last backup didn't come to its end. `last`: when one did, or null. */
+  stopped?: { by: string; start: string; end: string; files: number; last: string | null } | null;
   next_snapshot: string | null;
   /** The slot that passed without a backup. */
   missed_at?: string | null;

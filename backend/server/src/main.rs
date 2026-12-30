@@ -60,6 +60,7 @@ mod logging;
 mod memory;
 mod mounts;
 mod not_restored;
+mod missing;
 mod notes;
 mod notify;
 mod overview;
@@ -700,6 +701,9 @@ fn routes() -> Router<Shared> {
         .route("/api/drives/lost", read(drive_questions::lost))
         .route("/api/drives/sums", read(drive_sums::sums))
         .route("/api/drives/files", read(drive_sums::files))
+        .route("/api/drives/missing", read(missing::groups))
+        .route("/api/drives/missing/files", read(missing::files))
+        .route("/api/drives/missing/aside", write(missing::put_aside))
         .route("/api/drives/check-by-backup", read(drive_questions::check_by_backup))
         .route("/api/excluded/why", read(drive_questions::why))
         .route("/api/excluded/reasons", read(drive_lists::reasons))

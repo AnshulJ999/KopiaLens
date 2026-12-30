@@ -15,6 +15,7 @@ import { notifyFailure } from "@/ui/notice";
 import { Table } from "@/ui/table/Table";
 import { askAnew, dashboardQuery } from "./data";
 import { type OverdueAs, useRows } from "./rows";
+import { StoppedWindow } from "./StoppedWindow";
 import { dashboardTable } from "./table";
 import { DashboardToolbar } from "./toolbar";
 
@@ -45,6 +46,7 @@ export function Dashboard({ repo }: { repo: string }) {
   return (
     <section className="flex h-full flex-col gap-2">
       <DashboardToolbar repo={repo} spec={spec} rows={rows} total={data.union_total} owners={owners} pageSize={pageSize} refreshing={refresh.isPending} onRefresh={() => refresh.mutate()} />
+      <StoppedWindow />
       <Table spec={spec} rows={rows} may={may} {...(!data.rows.length && { empty: t("dashboard:noBackups", { button: t(newBackup) }) })} />
     </section>
   );

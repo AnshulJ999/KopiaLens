@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::asked::Asked;
 use crate::cron::{next_and_missed, next_backup};
 use crate::layers::who;
-use crate::listing::{Listing, Snapshot};
+use crate::listing::{Listing, Snapshot, last_whole, stopped};
 use crate::panels::check_kopia;
 use crate::policies::local_time;
 use crate::refusal::Refusal;
@@ -83,13 +83,9 @@ fn space(index: &Index, lists: &[(usize, Vec<usize>)]) -> Result<(HashMap<String
     Ok((by_source, all))
 }
 
-/// When a snapshot ended, or began when nobody knows its end.
-fn ended(s: &Snapshot) -> &str {
-    if s.end.is_empty() { &s.start } else { &s.end }
-}
-
+/// When a source's last backup that came to its end did so.
 fn last_moment(snapshots: &[Snapshot]) -> Option<i64> {
-    snapshots.last().and_then(|s| times::read(ended(s)))
+    last_whole(snapshots).and_then(|s| times::read(s.ended()))
 }
 
 /// When each source's next backup is due, and which didn't come.
@@ -119,11 +115,13 @@ impl<'a> Plans<'a> {
     fn due(&self, key: &str, snapshots: &[Snapshot]) -> Due {
         let (nothing, now) = (Value::Null, self.now);
         let schedule = self.policies.get(key).and_then(|p| p.get("scheduling")).unwrap_or(&nothing);
-        let last = snapshots.last().and_then(|s| s.started).and_then(|t| local_time(self.app, Some(t))).unwrap_or(now);
+        // One that never came to its end has been waited for since the first try
+        let last = last_whole(snapshots).or(snapshots.first()).and_then(|s| s.started).and_then(|t| local_time(self.app, Some(t))).unwrap_or(now);
         let (next, slot) = next_and_missed(schedule, last, now);
         let slot = slot.and_then(|s| Some((s, as_moment(s)?)));
         let missed = slot.filter(|(_, at)| last_moment(snapshots).is_none_or(|l| l < *at) && next_backup(schedule, now, now).is_some());
-        let is_quiet = missed.is_some_and(|(_, at)| self.newest.get(who(key)).is_some_and(|n| *n >= at));
+        let was_tried = |at: i64| snapshots.iter().any(|s| !s.is_whole() && times::read(s.ended()).is_some_and(|t| t >= at));
+        let is_quiet = missed.is_some_and(|(_, at)| self.newest.get(who(key)).is_some_and(|n| *n >= at) && !was_tried(at));
         Due { next, missed: missed.map(|m| m.0), is_quiet, is_overdue: !is_quiet && missed.is_some_and(|(_, at)| at < self.moment - GRACE) }
     }
 }
@@ -132,7 +130,7 @@ impl<'a> Plans<'a> {
 /// From memory, as pages ask for this all the time. A list that grows old is read again behind the answer.
 pub fn evidence(app: &App, repo: &Repo) -> Value {
     let Some((listing, true_at)) = app.dated_listing(repo) else { return json!({}) };
-    let newest = listing.sources.iter().filter_map(|(key, s)| Some((ended(s.last()?), who(key)))).max();
+    let newest = listing.sources.iter().filter_map(|(key, s)| Some((last_whole(s)?.ended(), who(key)))).max();
     let policies = crate::policies::known_to_apply(app, repo, &listing);
     let is_late = |at: f64| Plans::new(app, &listing, &policies, at).is_some_and(|plans| listing.sources.iter().any(|(key, snapshots)| plans.due(key, snapshots).is_overdue));
     let is_overdue = is_late(true_at);
@@ -164,7 +162,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
         })
         .await?;
 
-    let ended = |s: &Snapshot| if s.end.is_empty() { s.start.clone() } else { s.end.clone() };
+    let moment = (app.now() * 1e6) as i64;
     let plans = |at: f64| Plans::new(&app, &listing, &policies, at).ok_or_else(|| Refusal::failed("the clock can't be read"));
     let (now, known) = (plans(app.now())?, plans(true_at)?);
     // A backup that seems late now can have been made since the list was read. The page asks again until that is known
@@ -198,7 +196,8 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
                 "first": days.first().unwrap_or(&"?"),
                 "last": days.last().unwrap_or(&"?"),
                 "first_time": snapshots.first().map(|s| s.start.as_str()).unwrap_or_default(),
-                "last_time": snapshots.last().map(ended).unwrap_or_default(),
+                "last_time": snapshots.last().map(Snapshot::ended).unwrap_or_default(),
+                "stopped": stopped(snapshots, moment).map(|s| s.shown()),
                 "next_snapshot": shown(next),
                 "status": null,
                 "files_latest": files_now,

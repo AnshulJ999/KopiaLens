@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 from datetime import datetime, timedelta, timezone
 
@@ -134,3 +135,33 @@ def test_the_next_backup_is_when_kopia_makes_it(box):
         kopias = {s["source"]: minute(s["next"]) for s in k.get("/api/engine/sources", repo="1")["sources"]}
     assert set(ours) == {repo.source(name) for name in ways}
     assert ours == kopias
+
+
+def test_a_stopped_backup_is_not_taken_for_a_finished_one(box):
+    """A folder whose backup breaks off has to be reported as late, whatever else was backed up in the meantime."""
+    repo, now = box.repository(), datetime.now()
+    at = lambda **ago: (now - timedelta(**ago)).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    for i in range(6):
+        repo.write(f"breaks off/{i}.bin", bytes([i]) * 100 + os.urandom(1_500_000))
+    for name in ("unchanged", "other"):
+        repo.write(f"{name}/a.txt", name)
+    for name in ("breaks off", "unchanged"):
+        repo.back_up(name, "--start-time", at(hours=26), "--end-time", at(hours=26))
+        repo.kopia("policy", "set", repo.path(name), "--snapshot-time", (now - timedelta(minutes=40)).strftime("%H:%M"))
+    for i in range(6):
+        repo.write(f"breaks off/{i}.bin", os.urandom(1_500_000))
+    repo.kopia("snapshot", "create", repo.path("breaks off"), "--upload-limit-mb", "2", "--parallel", "1", "--start-time", at(minutes=20), "--end-time", at(minutes=19), may_fail=True)
+    repo.back_up("other", "--start-time", at(minutes=10), "--end-time", at(minutes=10))
+    [whole], [half] = repo.snapshots("breaks off"), [s for s in json.loads(repo.kopia("snapshot", "list", "--all", "--json", "--incomplete")) if s.get("incomplete")]
+    with box.kopialens(repo) as k:
+        k.index()
+        rows = {r["source"]: r for r in k.get("/api/dashboard", repo="1")["rows"]}
+        broken = rows[repo.source("breaks off")]
+        assert (broken["overdue"], broken["stopped"]["last"], broken["stopped"]["files"]) == (True, whole["endTime"], half["rootEntry"]["summ"]["files"])
+        assert broken["logical_latest"] == half["rootEntry"]["summ"]["size"]
+        assert not rows[repo.source("unchanged")]["overdue"], "kopia saves nothing where nothing changed"
+        assert [s["stopped"] for n in ("unchanged", "other") for s in [rows[repo.source(n)]]] == [None, None]
+        left = lambda *ids: k.post("/api/snapshots/set-reclaim", {"repo": "1", "snapshot_ids": list(ids)})["bare"]
+        assert left(whole["id"]) == [{"source": repo.source("breaks off"), "stopped": 1}]
+        assert left(whole["id"], half["id"]) == [{"source": repo.source("breaks off"), "stopped": 0}]
+        assert left(half["id"]) == []

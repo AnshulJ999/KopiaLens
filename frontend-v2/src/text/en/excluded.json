@@ -127,7 +127,7 @@
       "changed": "Changed files"
     },
     "about": {
-      "missing": "They are older than the last backup of their folder, and no rule leaves them out. They may have been open or unreadable then.",
+
       "fresh": "They came after the last backup of their folder. The next one takes them.",
       "changed": "The backup has an older version. The next one takes them."
     },
@@ -136,6 +136,68 @@
     "file": "File",
     "computer": "Computer",
     "show": "Show in Excluded"
+  },
+  "missing": {
+    "about": "not in the last backup of their folder",
+    "view": "How to list them",
+    "by": {
+      "folder": "By folder",
+      "file": "All files"
+    },
+    "folder": "Folder",
+    "inBackblaze": "In Backblaze",
+    "all": "all",
+    "none": "none",
+    "some": "{{some}} of {{shown}}",
+    "yes": "yes",
+    "no": "no",
+    "changed": "changed {{when}}",
+    "more_one": "{{shown}} more file",
+    "more_other": "{{shown}} more files",
+    "biggest": "These are the {{shown}} biggest.",
+    "reading": "Looking up the files…",
+    "nothing": "No files are missing",
+    "noneAside": "No files are marked as fine",
+    "kind": {
+      "stopped": "stopped",
+      "removed": "removed",
+      "skipped": "skipped"
+    },
+    "why": {
+      "stoppedAlways": "Never finished, last tried {{when}}",
+      "stoppedSince": "Stopped {{when}}, last finished {{last}}",
+      "removed": "Taken out of the backups after {{when}}",
+      "skipped_one": "The last backup couldn't read {{shown}} file",
+      "skipped_other": "The last backup couldn't read {{shown}} files",
+      "none": "No rule leaves them out. Last backup {{when}}"
+    },
+    "picked_one": "{{shown}} file selected",
+    "picked_other": "{{shown}} files selected",
+    "leaveOut": "Leave out for good…",
+    "fine": "Fine as is",
+    "backUp": "Back up now…",
+    "bringBack": "Bring back",
+    "isAside_one": "{{shown}} file marked as fine",
+    "isAside_other": "{{shown}} files marked as fine",
+    "isBack_one": "{{shown}} file is listed as missing again",
+    "isBack_other": "{{shown}} files are listed as missing again",
+    "asideCount_one": "{{shown}} file marked as fine",
+    "asideCount_other": "{{shown}} files marked as fine",
+    "asideTitle": "Marked as fine",
+    "asideAbout": "Not in a backup, and fine that way",
+    "toMissing": "Back to missing files",
+    "ask_one": "Back up this folder now?",
+    "ask_other": "Back up these {{count}} folders now?",
+    "takes": "Missing files it takes",
+    "askNote": "It also takes what is new or changed in there.",
+    "off": {
+      "pick": "Select files or folders first",
+      "one": "Select a single file or folder",
+      "computer": "These are on another computer",
+      "whole": "Open the folder and select files",
+      "many": "Select up to {{most}} files",
+      "repos": "Select files of one repository"
+    }
   },
   "show": {
     "label": "Show",

@@ -21,7 +21,7 @@ export interface DriveFacts {
   nowhere: FilesAndBytes;
   /** Kopia's own files, where a repository lies on it. */
   repository: FilesAndBytes;
-  /** Should be in the last backup and isn't. */
+  /** Should be in the last backup and isn't, without what somebody said is fine. */
   missing: FilesAndBytes;
   fresh: FilesAndBytes;
   changed: FilesAndBytes;
@@ -45,13 +45,13 @@ export function useDrives(): Drives {
   const known = listed.flatMap((d) => { const sums = data?.drives[d.id]; return sums ? [{ d, sums }] : []; });
   return {
     is: listed.length || allWork(state).length ? "ready" : "unset", isPartial: !data || known.length < listed.length, hasBackblaze: known.some(({ sums }) => sums.has_backblaze),
-    drives: known.map(({ d, sums: { states, backblaze, nowhere } }): DriveFacts => {
+    drives: known.map(({ d, sums: { states, backblaze, nowhere, aside = NONE } }): DriveFacts => {
       const of = (state: keyof typeof states): FilesAndBytes => states[state] ?? NONE;
-      const [backed, changed] = [of("backed"), of("changed")];
+      const [backed, changed, missed] = [of("backed"), of("changed"), of("missed")];
       return {
         id: d.id, path: d.path, name: withoutEnd(d.path) || d.path, computer: state.computers.find((c) => c.drives.some((x) => x.id === d.id))?.name ?? null,
         size: d.total, free: d.total !== null && d.used !== null ? d.total - d.used : null,
-        kopia: [backed[0] + changed[0], backed[1] + changed[1]], backblaze, nowhere, repository: of("repository"), missing: of("missed"), fresh: of("new"), changed,
+        kopia: [backed[0] + changed[0], backed[1] + changed[1]], backblaze, nowhere, repository: of("repository"), missing: [missed[0] - aside[0], missed[1] - aside[1]], fresh: of("new"), changed,
       };
     }),
   };

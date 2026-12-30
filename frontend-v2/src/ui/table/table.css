@@ -89,6 +89,10 @@ html.dark { --folder-ic: #f0b93a; --ft-image: #22d3ee; --ft-audio: #c084fc; --ft
 .kl-mark.kl-danger { color: var(--danger); }
 html.dark .kl-mark.kl-warn { color: #fbbf24; }
 
+/* A time that needs a look. A line below the text takes no room. */
+.kl-flag { color: var(--warn); text-decoration: underline dotted; text-underline-offset: 3px; }
+button.kl-flag:hover { text-decoration-style: solid; }
+
 /* Something is running. */
 .kl-circle { flex: none; width: 0.9375rem; height: 0.9375rem; rotate: -90deg; animation: kl-breathe 1.8s ease-in-out infinite; }
 .kl-circle.kl-turns { animation: kl-turn 1.8s linear infinite; }

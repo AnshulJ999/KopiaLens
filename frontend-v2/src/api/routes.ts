@@ -19,7 +19,7 @@ import type {
   KopiaPathRequest, KopiaProgram, KopiaPrograms, LevelRequest, Licence, LimitsRequest, LimitsSaved, LostWithDrive, MeasureBody, MixedSearchPage,
   ModeRequest, MountOpenRequest, Mounts, MultiBody, MultiPolicyPlan, NameFixed, NewApiToken, NewMount, NewPolicyBackup, NewSnapshotCheck,
   NotificationProfiles, Ok, OnlyBackedUp, OpenBody, Opening, OtherComputer, PasswordChanged, PathHolders, PathOnDisk, PathRules, PatreonClaim,
-  IncludePlan, IncludePlanRequest, UnsavedFiles, PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
+  IncludePlan, IncludePlanRequest, MissingAside, MissingFiles, MissingFolders, UnsavedFiles, PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
   PolicyFields, PolicyRestore, PolicyRestoreCommand, PolicySave, Presence, PreviewBody, PriceBody, PriceRequest, ProbeRequest, ProfileName,
   ProfileRequest, Providers, PruneOutliers, PrunePlan, PrunePrice, PurgePlan, QueuedIndexes, ReadonlyRequest, ReconnectRequest, RecoveryAnswer,
   RecoveryChecked, RecoveryConfirmed, RecoveryFile, RecoveryFound, RecoveryNew, RecoveryNewRequest, RecoveryOff, RecoveryRenewed, RecoveryRenewRequest,
@@ -137,7 +137,10 @@ export interface Routes {
   "/api/drives/snapshots": { get: { query: { drive: string }; answer: DriveSnapshots } };
   "/api/drives/stop": { post: { body: { id: number; computer?: string }; answer: { stopped: boolean } } };
   "/api/drives/sums": { get: { answer: DriveSums } };
-  "/api/drives/files": { get: { query: { state: "missed" | "new" | "changed"; drive?: string }; answer: UnsavedFiles } };
+  "/api/drives/files": { get: { query: { state: "new" | "changed"; drive?: string }; answer: UnsavedFiles } };
+  "/api/drives/missing": { get: { answer: MissingFolders } };
+  "/api/drives/missing/files": { get: { query: { drive?: string; repo?: string; source?: string; aside?: boolean }; answer: MissingFiles } };
+  "/api/drives/missing/aside": { post: { body: MissingAside; answer: { files: number; bytes: number } } };
   "/api/drives/trust": { post: { body: { drive: string; snapshot: number }; answer: DrivesState } };
   "/api/encryption/change-password": { post: { body: ChangePasswordRequest; answer: EncryptionChange } };
   "/api/encryption/level": { post: { body: LevelRequest; answer: EncryptionLevelStart } };

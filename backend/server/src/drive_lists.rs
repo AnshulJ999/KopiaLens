@@ -105,9 +105,26 @@ pub struct Loaded {
 pub struct Comparison {
     states: Compared,
     rules: Vec<String>,
+    /// The backed-up folders of the drive, in the order the comparison numbers them.
+    pub sources: Vec<Backed>,
     /// Repositories that couldn't be asked.
     pub without: Vec<Value>,
     _held: Vec<(Arc<Defined>, Arc<Vec<IgnoreFile>>)>,
+}
+
+/// A folder of a drive with a backup.
+pub struct Backed {
+    pub repo: String,
+    /// The key of its source.
+    pub source: String,
+    /// In the list; its top where the backup begins above the drive.
+    pub folder: u32,
+}
+
+impl Backed {
+    pub fn is(&self, repo: Option<&str>, source: Option<&str>) -> bool {
+        repo.is_none_or(|r| r == self.repo) && source.is_none_or(|s| s == self.source)
+    }
 }
 
 /// Whether an answer failed because a drive's list can't be read.
@@ -244,6 +261,12 @@ impl Loaded {
         if way.is_empty() { self.top.clone() } else { format!("{}{separator}{}", self.top.trim_end_matches(separator), way.join(&separator.to_string())) }
     }
 
+    /// The path of a file of the list.
+    pub fn path_of(&self, file: usize) -> String {
+        let separator = self.manifest.separator;
+        format!("{}{separator}{}", self.path(self.list.folder_of(file)).trim_end_matches(separator), self.list.names.get(self.list.name[file]))
+    }
+
     /// What the list doesn't have of the repositories in some folders. The files at the top of each are in it already.
     fn unlisted(&self, folders: Range<u32>) -> impl Iterator<Item = (u32, u64, u64)> + '_ {
         let here = self.repositories.iter().filter(move |r| folders.contains(&r.0));
@@ -310,8 +333,6 @@ pub struct Beside {
 /// Everything a list can be compared with, and the repositories that can't be asked.
 pub struct Sides {
     pub all: Vec<Beside>,
-    /// Whether a file counts as missed when any backup would take it, also where another one leaves it out.
-    pub takes_first: bool,
     top: String,
     pub without: Vec<Value>,
 }
@@ -400,7 +421,7 @@ pub fn sides(app: &App, l: &Loaded) -> Result<Sides, Refusal> {
         all.push(Beside { repo, index, book, computer });
     }
     app.wait(async { app.indexes.asked() });
-    Ok(Sides { all, takes_first: false, top: top.to_owned(), without })
+    Ok(Sides { all, top: top.to_owned(), without })
 }
 
 pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
@@ -418,19 +439,21 @@ pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
 pub fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Comparison {
     let start = Instant::now();
     let mut rules = Rules::default();
-    let mut sides = vec![];
+    let (mut sides, mut sources) = (vec![], vec![]);
     for b in &beside.all {
-        sides.push(Side { any_snapshot, ..side(l, list, b, &beside.top, &mut rules) });
+        let (side, keys) = side(l, list, b, &beside.top, &mut rules);
+        sources.extend(keys.into_iter().zip(&side.covered).map(|(source, c)| Backed { repo: b.repo.id.clone(), source, folder: c.folder }));
+        sides.push(Side { any_snapshot, ..side });
     }
     let is_newest = std::ptr::eq(list, &l.list);
     let first_seen = l.first_seen();
-    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, kopialens_state::now() as i64, beside.takes_first);
+    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, kopialens_state::now() as i64);
     for folder in kopialens_disk::groups::repositories(list) {
         states.mark_repository(list.files_below(folder));
     }
     tracing::info!("compared drive {} with {} repositories in {} ms", l.id, beside.all.len(), start.elapsed().as_millis());
     let held = beside.all.iter().map(|b| (b.book.defined.clone(), b.book.files.clone())).collect();
-    Comparison { states, rules: rules.written, without: beside.without, _held: held }
+    Comparison { states, rules: rules.written, sources, without: beside.without, _held: held }
 }
 
 impl Comparison {
@@ -445,6 +468,11 @@ impl Comparison {
 
     pub fn limit_of(&self, file: usize) -> Option<Limit> {
         self.states.limit(file)
+    }
+
+    /// For a missed file: which of [`Self::sources`] should have it.
+    pub fn missed_by(&self, file: usize) -> Option<usize> {
+        self.states.missed_by(file)
     }
 }
 
@@ -482,10 +510,11 @@ fn limits_of(defined: &Defined, target: &str) -> Limits {
     Limits { largest: policy["files"]["maxFileSize"].as_u64().filter(|m| *m > 0), skips_caches: policy["files"]["ignoreCacheDirs"] != false }
 }
 
-fn side<'a>(l: &Loaded, list: &List, b: &'a Beside, top: &str, rules: &mut Rules) -> Side<'a> {
+/// One repository for the comparison, and the keys of the sources it covers folders for.
+fn side<'a>(l: &Loaded, list: &List, b: &'a Beside, top: &str, rules: &mut Rules) -> (Side<'a>, Vec<String>) {
     let index = b.index.as_ref();
     let is_ours = |host: &str| b.computer.is_empty() || host == b.computer;
-    let (known, mut covered) = (Known::default(), vec![]);
+    let (known, mut covered, mut keys) = (Known::default(), vec![], vec![]);
     let view = b.book.view(&known);
     for (s, source) in index.sources.iter().enumerate().filter(|(_, s)| is_ours(&s.host)) {
         let Some(newest) = index.snapshots.of(s).next().map(|i| index.snapshots.start[i].div_euclid(1_000_000)) else { continue };
@@ -526,17 +555,19 @@ fn side<'a>(l: &Loaded, list: &List, b: &'a Beside, top: &str, rules: &mut Rules
             }
         }
         covered.push(Covered { folder, way, out, newest, layers, limits });
+        keys.push(source.key.clone());
     }
-    Side {
+    let side = Side {
         index,
         tops: Scope::folder(index, top).areas.iter().map(|a| a.folders.start).collect(),
         counts: index.sources.iter().map(|s| is_ours(&s.host)).collect(),
         covered,
         any_snapshot: false,
-    }
+    };
+    (side, keys)
 }
 
-const NAMES: [&str; STATES.len()] = ["backed", "changed", "new", "left_out", "missed", "nowhere", "repository"];
+const NAMES: [&str; STATES.len()] = ["backed", "changed", "new", "missed", "left_out", "nowhere", "repository"];
 
 fn name_of(state: State) -> &'static str {
     NAMES[state as usize]
@@ -749,11 +780,9 @@ pub async fn reasons(app: Shared, asked: Asked) -> Answer {
         let c = compared(&app, &l)?;
         let sides = sides(&app, &l)?;
         let all = c.states.reasons(list, list.files_below(at));
-        let separator = l.manifest.separator;
         let about = |r: &(Reason, Sum, usize)| {
             let mut out = c.reason(r);
-            let file = r.2;
-            let example = format!("{}{separator}{}", l.path(list.folder_of(file)).trim_end_matches(separator), list.names.get(list.name[file]));
+            let example = l.path_of(r.2);
             // Only the backups that this very rule keeps it out of
             let is_it = |s: &Value| s["why"]["rule"] == out["rule"];
             let repos: Vec<Value> = if out["rule"].is_null() { vec![] } else { sides.why(&l.inside_backups(&example), false) }

@@ -94,6 +94,7 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, pick, cleared = 0, o
         if (id === "branch" && cell?.kind === "name") return cell.toggle?.(row);
         if (id === "link" && cell?.kind === "link") return cell.open(row);
         if (id === "opens" && cell?.kind === "pills") return cell.open?.(row)?.(from);
+        if (id === "flag" && cell?.kind === "time") return cell.flag?.(row)?.open?.(from);
         const inRow = cell?.kind === "actions" ? cell.actions : [];
         void (byId(inRow, id) ?? byId(spec.actions, id))?.run([row]);
       },

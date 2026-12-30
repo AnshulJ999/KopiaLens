@@ -10,6 +10,7 @@ import { useFitted, useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { statsQuery as backblazeQuery } from "@/screens/backblaze/queries";
 import { type DashboardRow, dashboardQuery } from "@/screens/dashboard/data";
+import { lastWhole } from "@/screens/dashboard/stopped";
 
 /** A repository's very first backup, while it runs. */
 export interface FirstBackup {
@@ -144,7 +145,7 @@ export function usePlaces(now: number): BackupPlace[] | undefined {
       disk: facts?.capacity && facts.available !== null && facts.available !== undefined ? { size: facts.capacity, free: facts.available } : null,
       growth: facts?.growth_7d, sizes: facts?.growth ?? [], maintenance: facts?.maintenance, check: facts?.last_check,
       needsMaintenance: !base.demo && !!storage[at]?.data?.health.some((h) => LATE_MAINTENANCE.has(h.id)),
-      last: before(now, latest([...(rows ?? []).map((r) => ms(r.last_time)), ms(engine?.evidence?.last_snapshot)])),
+      last: before(now, latest([...(rows ?? []).map((r) => ms(lastWhole(r))), ms(engine?.evidence?.last_snapshot)])),
       next: engine?.state === "paused" ? null : soonest([...(rows ?? []).map((r) => ms(r.next_snapshot)), ms(engine?.next)], now),
       late: base.demo ? [] : (rows ?? []).filter((r) => isLate(r, now)),
       isLoading: (kind === "kopia" && isPending) || (!engines && !enginesFailed), failed: isNew ? null : error?.message ?? null,

@@ -22,6 +22,8 @@ use crate::refusal::Refusal;
 use crate::{App, LARGEST_BODY, Shared, web};
 
 const FILES: [&str; 4] = ["notes-starter.js", "notes-widget.js", "notes-widget.css", "kopialens-notes.js"];
+/// A menu for comparing looks. Only a developer's own build has it beside the widget.
+const DESIGN: [&str; 3] = ["design-widget.css", "design-widget.js", "kopialens-design.js"];
 const PATH: &str = "/api/devnotes";
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -68,22 +70,29 @@ fn place(app: &App) -> Option<Place> {
 pub fn markup(app: &App, base: &str) -> String {
     let Some((place, folder)) = place(app).zip(folder()) else { return String::new() };
     let changed = |f: &&str| fs::metadata(folder.join(f)).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs());
-    let version = FILES.iter().filter_map(changed).max().unwrap_or_default();
+    let version = FILES.iter().chain(&DESIGN).filter_map(changed).max().unwrap_or_default();
     let name = if place.name.is_empty() { "copy" } else { &place.name };
     let own = json!({"instance": name, "build": crate::version::VERSION, "endpoint": format!("{base}{PATH}")});
     let files: Vec<String> = ["notes-widget.css", "notes-widget.js", "kopialens-notes.js"].map(|f| format!("{base}/devnotes/{f}")).into();
     let starter = json!({"state": format!("{base}{PATH}/state"), "v": version, "files": files});
     let inside = crate::pages::in_script;
+    let at = crate::pages::escaped(base);
+    // Deferred: it looks at the page, and has to be done before the page draws itself
+    let design = if DESIGN.iter().all(|f| folder.join(f).is_file()) {
+        let [style, menu, rows] = DESIGN.map(|f| format!("{at}/devnotes/{f}?v={version}"));
+        format!("<link rel=\"stylesheet\" href=\"{style}\"><script defer src=\"{menu}\"></script><script defer src=\"{rows}\"></script>")
+    } else {
+        String::new()
+    };
     format!(
-        "<script>window.__KL_DEVNOTES = {}; window.NotesStarterConfig = {};</script><script src=\"{}/devnotes/notes-starter.js?v={version}\"></script>",
+        "<script>window.__KL_DEVNOTES = {}; window.NotesStarterConfig = {};</script>{design}<script src=\"{at}/devnotes/notes-starter.js?v={version}\"></script>",
         inside(&own),
-        inside(&starter),
-        crate::pages::escaped(base)
+        inside(&starter)
     )
 }
 
 pub async fn part(State(app): State<Shared>, Name(name): Name<String>) -> Response {
-    let found = FILES.contains(&name.as_str()).then(|| place(&app).and(folder())).flatten().and_then(|d| fs::read(d.join(&name)).ok());
+    let found = FILES.iter().chain(&DESIGN).any(|f| *f == name).then(|| place(&app).and(folder())).flatten().and_then(|d| fs::read(d.join(&name)).ok());
     let Some(content) = found else { return Refusal::missing("Not found").into_response() };
     let kind = if Path::new(&name).extension().is_some_and(|e| e == "css") { "text/css; charset=utf-8" } else { "text/javascript; charset=utf-8" };
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], content).into_response()

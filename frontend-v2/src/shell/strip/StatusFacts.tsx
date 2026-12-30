@@ -5,6 +5,7 @@ import { keptStatsQuery } from "@/data/stats";
 import * as format from "@/format/format";
 import { statsQuery as backblazeQuery } from "@/screens/backblaze/queries";
 import { dashboardQuery } from "@/screens/dashboard/data";
+import { lastWhole } from "@/screens/dashboard/stopped";
 import { cn } from "@/ui/cn";
 
 interface Fact { name: string; value: string | null | undefined; tip?: string; isTight?: boolean }
@@ -24,7 +25,7 @@ function OfKopia({ repo }: { repo: string }) {
   const { t } = useTranslation("shell");
   const { data: sources, isError: noSources } = useQuery(dashboardQuery(repo));
   const { data: stats, isError: noStats } = useQuery({ ...keptStatsQuery(repo), select: (s) => s.parsed });
-  const last = sources?.rows.map((r) => r.last_time ?? "").reduce((a, b) => (a && (!b || format.toDate(a) > format.toDate(b)) ? a : b), "");
+  const last = sources?.rows.map((r) => lastWhole(r) ?? "").reduce((a, b) => (a && (!b || format.toDate(a) > format.toDate(b)) ? a : b), "");
   const { available: free, capacity: all, maintenance } = stats ?? {};
   const full = maintenance?.last_full;
   const none = (failed: boolean) => (failed ? null : undefined);

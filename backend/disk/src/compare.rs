@@ -23,21 +23,23 @@ pub enum State {
     Changed,
     /// It came after the newest snapshot.
     New,
+    /// A backup of its folder would take it, and still it isn't there. That counts also where another backup leaves it out,
+    /// such as the one of the whole drive around a folder with a backup of its own.
+    Missed,
     /// A rule leaves it out, or a limit of the policy.
     LeftOut,
-    /// It lies in a backed-up folder, no rule leaves it out, and still it isn't there.
-    Missed,
     /// No backup covers its folder.
     Nowhere,
     /// It is part of a kopia repository, which nobody expects in a backup.
     Repository,
 }
 
-pub const STATES: [State; 7] = [State::BackedUp, State::Changed, State::New, State::LeftOut, State::Missed, State::Nowhere, State::Repository];
+pub const STATES: [State; 7] = [State::BackedUp, State::Changed, State::New, State::Missed, State::LeftOut, State::Nowhere, State::Repository];
 /// Files and bytes in each state, in the order of [`STATES`].
 pub type Sums = [Sum; STATES.len()];
-/// A state and the number of a rule in one value, so that the smaller one is the better one. While files are compared, the
-/// bits between them say how far above a file the backed-up folder begins whose rule it is: the closest one counts.
+/// A state and the number of a rule in one value, so that the smaller one is the better one; for a missed file, the number of
+/// the backed-up folder. While files are compared, the bits between them say how far above a file that folder begins: the
+/// closest one counts.
 const RULE_BITS: u32 = 24;
 const STATE_AT: u32 = 29;
 const FARTHEST: u32 = (1 << (STATE_AT - RULE_BITS)) - 1;
@@ -63,16 +65,13 @@ fn packed(state: State, rule: u32) -> u32 {
     (state as u32) << STATE_AT | rule.min(NO_RULE)
 }
 
-/// The same with [`State::LeftOut`] and [`State::Missed`] in each other's place.
-fn swapped(value: u32) -> u32 {
-    let (left_out, missed) = (State::LeftOut as u32, State::Missed as u32);
-    let state = value >> STATE_AT;
-    if state == left_out || state == missed { value ^ (left_out ^ missed) << STATE_AT } else { value }
+/// `depth`: how many folders of the list lie above the backed-up one.
+fn from_above(state: State, number: u32, depth: usize) -> u32 {
+    packed(state, number) | (FARTHEST - depth.min(FARTHEST as usize) as u32) << RULE_BITS
 }
 
-/// `depth`: how many folders of the list lie above the backed-up one.
 fn left_out(rule: u32, depth: usize) -> u32 {
-    packed(State::LeftOut, rule) | (FARTHEST - depth.min(FARTHEST as usize) as u32) << RULE_BITS
+    from_above(State::LeftOut, rule, depth)
 }
 
 /// What a policy leaves out besides its rules.
@@ -144,16 +143,29 @@ impl Compared {
 
     /// The rule that leaves it out.
     pub fn rule(&self, file: usize) -> Option<u32> {
-        Some(self.states[file] & NO_RULE).filter(|r| *r < CACHE)
+        match Self::reason(self.states[file]) {
+            Some(Reason::Rule(rule)) if rule != NO_RULE => Some(rule),
+            _ => None,
+        }
     }
 
     /// The limit that leaves it out where no rule does.
     pub fn limit(&self, file: usize) -> Option<Limit> {
-        match self.states[file] & NO_RULE {
-            TOO_LARGE => Some(Limit::TooLarge),
-            CACHE => Some(Limit::Cache),
+        match Self::reason(self.states[file]) {
+            Some(Reason::Limit(limit)) => Some(limit),
             _ => None,
         }
+    }
+
+    /// For a missed file: the closest backed-up folder that should have it, by its place among those of all sides.
+    pub fn missed_by(&self, file: usize) -> Option<usize> {
+        (self.state(file) == State::Missed).then(|| (self.states[file] & NO_RULE) as usize)
+    }
+
+    /// The value of a file without what tells one missed file from another.
+    fn plain(&self, file: usize) -> u32 {
+        let value = self.states[file];
+        if value >> STATE_AT == State::Missed as u32 { packed(State::Missed, NO_RULE) } else { value }
     }
 
     fn reason(value: u32) -> Option<Reason> {
@@ -181,8 +193,8 @@ impl Compared {
             // Files beside each other mostly have the same reason
             let mut at = range.start;
             while at < range.end {
-                let value = self.states[at];
-                let end = (at..range.end).find(|i| self.states[*i] != value).unwrap_or(range.end);
+                let value = self.plain(at);
+                let end = (at..range.end).find(|i| self.plain(*i) != value).unwrap_or(range.end);
                 if Self::reason(value).is_some() {
                     add(&mut out, value, Sum { files: (end - at) as u64, bytes: (at..end).map(|i| list.size.get(i)).sum() }, at);
                 }
@@ -232,9 +244,7 @@ impl Compared {
 
 /// `rules`: all rules of all repositories, each text once. `first_seen`: when the list first had a file, since one that was
 /// copied from elsewhere can have old dates only. `now`: no file can have changed later than that, whatever its date says.
-/// `takes_first`: a file that some backup would take counts as missed, also where another backup leaves it out, such as the
-/// one of the whole drive around a folder with a backup of its own.
-pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(dyn Fn(usize) -> i64 + Sync), now: i64, takes_first: bool) -> Compared {
+pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(dyn Fn(usize) -> i64 + Sync), now: i64) -> Compared {
     let states: Vec<AtomicU32> = (0..list.files()).into_par_iter().map(|_| AtomicU32::new(packed(State::Nowhere, NO_RULE))).collect();
     // All that is backed up first: the rules are only asked about the rest
     for side in sides {
@@ -243,17 +253,17 @@ pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(d
     let by_name = ByName::new(&list.names, rules);
     let covered: Vec<&Covered> = sides.iter().flat_map(|s| &s.covered).collect();
     let mark = list.names.find(CACHE_MARK.0);
-    covered.par_iter().with_max_len(1).for_each(|covered| {
+    covered.par_iter().with_max_len(1).enumerate().for_each(|(number, covered)| {
         let active = covered.layers.iter().enumerate().filter(|(_, l)| l.folder == covered.folder).map(|(i, l)| Active::new(i, l.from)).collect();
         let layers = covered.layers.iter().map(|l| ReadyLayer::new(l, rules)).collect();
-        let all = Rules { list, rules, by_name: &by_name, covered, depth: list.way(covered.folder).len(), layers, states: &states, first_seen, mark, takes_first };
+        let depth = list.way(covered.folder).len();
+        let all = Rules { list, rules, by_name: &by_name, covered, depth, missed: from_above(State::Missed, number as u32, depth), layers, states: &states, first_seen, mark };
         match covered.out {
             Some(rule) => all.all(list.files_below(covered.folder), left_out(rule, all.depth)),
             None => all.enter(covered.folder, &mut covered.way.clone(), active, Limits::default()),
         }
     });
-    let whole = |s: AtomicU32| if takes_first { swapped(s.into_inner()) } else { s.into_inner() };
-    Compared { states: states.into_iter().map(|s| whole(s) & !(FARTHEST << RULE_BITS)).collect() }
+    Compared { states: states.into_iter().map(|s| s.into_inner() & !(FARTHEST << RULE_BITS)).collect() }
 }
 
 /// The number each name of a list has in an index, [`NONE`] where it isn't there.
@@ -513,11 +523,12 @@ struct Rules<'a> {
     covered: &'a Covered,
     /// How many folders of the list lie above the covered one.
     depth: usize,
+    /// What this backup says of a file that it should have.
+    missed: u32,
     layers: Vec<ReadyLayer>,
     states: &'a [AtomicU32],
     first_seen: &'a (dyn Fn(usize) -> i64 + Sync),
     mark: Option<u32>,
-    takes_first: bool,
 }
 
 impl Rules<'_> {
@@ -557,12 +568,10 @@ impl Rules<'_> {
         out
     }
 
-    fn say(&self, of: &AtomicU32, state: u32) {
-        of.fetch_min(if self.takes_first { swapped(state) } else { state }, Ordering::Relaxed);
-    }
-
     fn all(&self, files: Range<usize>, state: u32) {
-        self.states[files].par_iter().with_min_len(1 << 14).for_each(|s| self.say(s, state));
+        self.states[files].par_iter().with_min_len(1 << 14).for_each(|s| {
+            s.fetch_min(state, Ordering::Relaxed);
+        });
     }
 
     /// `path`: the way from the backed-up folder, with `/` before each name. `active`: the layers that hold above here.
@@ -596,9 +605,10 @@ impl Rules<'_> {
             let what = match self.out(&active, path, list.name[file], false) {
                 Some(rule) => left_out(rule, self.depth),
                 None if limits.largest.is_some_and(|most| list.size.get(file) > most) => left_out(TOO_LARGE, self.depth),
-                None => packed(if is_new { State::New } else { State::Missed }, NO_RULE),
+                None if is_new => packed(State::New, NO_RULE),
+                None => self.missed,
             };
-            self.say(state, what);
+            state.fetch_min(what, Ordering::Relaxed);
         }
         let mut open = vec![];
         for sub in list.subfolders(folder) {

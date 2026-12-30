@@ -98,6 +98,7 @@ fn line(app: &App, source: &str, s: &Snapshot, own: Option<&Own>, with_ids: bool
         "pins": s.pins,
         "retention": s.retention,
         "description": s.description,
+        "stopped": (!s.is_whole()).then_some(&s.incomplete),
         // Equal for equal snapshots, and says nothing else
         "same": s.root.as_ref().map(|r| format!("{:012x}", app.disguise.hash_one(r) >> 16)),
         "physical": (packed > 0).then_some(packed),
@@ -245,8 +246,17 @@ pub async fn set_reclaim(app: Shared, asked: Asked) -> Answer {
     let mut affected: Vec<String> = listing.sources.iter().filter(|(_, s)| s.iter().any(|s| ids.contains(&s.id))).map(|(k, _)| k.clone()).collect();
     affected.sort_unstable();
     if affected.is_empty() {
-        return sent(json!({"reclaim": 0, "reclaim_gb": 0.0, "delete_snapshots": 0, "sources": [], "exact": true}));
+        return sent(json!({"reclaim": 0, "reclaim_gb": 0.0, "delete_snapshots": 0, "sources": [], "exact": true, "bare": []}));
     }
+    // Folders that lose their last backup that came to its end, or everything
+    let bare: Vec<Value> = affected
+        .iter()
+        .filter_map(|source| {
+            let (go, stay): (Vec<&Snapshot>, Vec<&Snapshot>) = listing.get(source)?.iter().partition(|s| ids.contains(&s.id));
+            let is_bare = stay.is_empty() || go.iter().any(|s| s.is_whole()) && !stay.iter().any(|s| s.is_whole());
+            is_bare.then(|| json!({"source": source, "stopped": stay.len()}))
+        })
+        .collect();
     let asks = affected.clone();
     let (freed, deleted, stay) = app
         .ask(&repo, move |index, _| {
@@ -265,7 +275,7 @@ pub async fn set_reclaim(app: Shared, asked: Asked) -> Answer {
             Ok((given(index, &gone, Some(&left), |sources| sources <= most)?.freed, count.0, count.1))
         })
         .await?;
-    sent(json!({"reclaim": freed, "reclaim_gb": freed as f64 / GB, "delete_snapshots": deleted, "kept_snapshots": stay, "sources": affected, "exact": affected.len() == 1}))
+    sent(json!({"reclaim": freed, "reclaim_gb": freed as f64 / GB, "delete_snapshots": deleted, "kept_snapshots": stay, "sources": affected, "exact": affected.len() == 1, "bare": bare}))
 }
 
 /// The largest files that came with some snapshots, or, exactly, those that go with a single one.

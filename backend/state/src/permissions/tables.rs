@@ -194,6 +194,7 @@ pub const WRITES: &[(&str, &str, Rule)] = &[
     ("PATCH", "/api/devnotes/notes/{note_id}", Rule::App),
     ("DELETE", "/api/devnotes/notes/{note_id}", Rule::App),
     ("POST", "/api/devnotes/backup", Rule::App),
+    ("POST", "/api/devnotes/design", Rule::App),
     ("PUT", "/api/devnotes/reviews/{slug}/verdicts/{card}", Rule::Person),
     ("DELETE", "/api/devnotes/reviews/{slug}/verdicts/{card}", Rule::Person),
     ("POST", "/api/devnotes/round", Rule::Person),

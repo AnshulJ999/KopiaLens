@@ -44,6 +44,7 @@
     "id": "ID"
   },
   "tips": {
+    "stopped": "This backup was stopped before it finished",
     "reclaimable": "Space you get back by deleting this. It comes back after the next full maintenance."
   },
   "card": {
@@ -124,6 +125,10 @@
     "others": "Files also in other snapshots stay.",
     "chosen": "Pinned and retained snapshots are restore points you chose to keep.",
     "chosenToo": "Pinned and retained snapshots are restore points you chose to keep. Deleting removes them, and any pins with them.",
+    "bare_one": "{{folders}} has no backup left after this.",
+    "bare_other": "These have no backup left after this: {{folders}}.",
+    "bareStopped_one": "{{folders}} has only a stopped backup left after this. No finished one stays.",
+    "bareStopped_other": "These have only stopped backups left after this: {{folders}}.",
     "working": "Working out the exact space this frees…",
     "atLeast": "At least {{size}}",
     "notKnown": "Not known yet",

@@ -1,4 +1,4 @@
-import { ClockCounterClockwise, Flask, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Flask, Pause, Play, SlidersHorizontal, Stop, Trash, TreeStructure, UploadSimple, WarningCircle } from "@phosphor-icons/react";
 import { openTab } from "@/address/view";
 import type { Action } from "@/actions/action";
 import { pauseChoices, pauseOne, resumeOne, snapshotNow, stopBackup } from "@/actions/backups";
@@ -15,6 +15,8 @@ import { notifyFailure } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import type { Pill, TableSpec } from "@/ui/table/columns";
 import type { OverdueAs, SourceRow } from "./rows";
+import { stoppedLines } from "./stopped";
+import { showStopped } from "./StoppedWindow";
 
 const uploading = ({ live, job }: SourceRow) => live?.status === "UPLOADING" || !!job;
 const paused = ({ live }: SourceRow) => live?.paused ?? null;
@@ -70,6 +72,15 @@ const overdue = (as: OverdueAs) => (row: SourceRow): Pill | null => {
   return pill({ key: "dashboard:overdue.nobody", values: { when: format.moment(row.missed_at) } });
 };
 
+/** A stopped backup looks like any other until someone restores from it. One that runs right now is only not done yet. */
+const wasStopped = (row: SourceRow): boolean => !!row.stopped && !uploading(row);
+const stoppedTip = (row: SourceRow): string => stoppedLines(row).join("\n");
+/** Where a row's last backup is written, for a window that opens from the row's menu. */
+function placeOf(row: SourceRow): DOMRect {
+  const drawn = [...document.querySelectorAll<HTMLElement>("[data-row]")].find((e) => e.dataset.row === row.source && e.offsetParent);
+  return (drawn?.querySelector(".kl-flag") ?? drawn?.querySelector("[data-column=last_time]") ?? drawn ?? document.body).getBoundingClientRect();
+}
+
 const noChanges = (row: SourceRow): string | null => {
   if (row.live || !row.missed_at || !quietly(row)) return null;
   return row.last_time ? say({ key: "dashboard:noChanges", values: { when: format.moment(row.last_time) } }) : say({ key: "dashboard:noChangesEver" });
@@ -100,6 +111,9 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
     id: "resume", icon: Play, label: () => ({ key: "dashboard:actions.resume" }),
     applies: ([row]) => !!row && !!paused(row), run: one((row) => resumeOne(repo, row.source)),
   };
+  const seeStopped: Action<SourceRow> = {
+    id: "stopped", icon: WarningCircle, label: () => ({ key: "dashboard:actions.stopped" }), applies: ([row]) => !!row && wasStopped(row), run: one((row) => showStopped(row, placeOf(row))),
+  };
   const openPolicy: Action<SourceRow> = { id: "open-policy", icon: SlidersHorizontal, label: () => ({ key: "dashboard:actions.openPolicy" }), run: one((row) => showPolicy(repo, row.source)) };
 
   const deleteSource: Action<SourceRow> = {
@@ -126,7 +140,7 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
     open: (row) => openTab(repo, "snapshots", { source: row.source }),
     empty: "dashboard:empty",
     ...(pageSize && { pageSize }),
-    actions: [showSnapshots, showInTree, simulate, null, now, pause, resume, openPolicy, null, deleteSource],
+    actions: [showSnapshots, showInTree, simulate, null, seeStopped, now, pause, resume, openPolicy, null, deleteSource],
     copy: { path: (r) => folderOf(r.source), source: (r) => r.source },
     columns: [
       { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
@@ -142,7 +156,11 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
       { id: "dedup", title: "dashboard:columns.dedup", tip: "dashboard:tips.dedup", cell: { kind: "ratio", digits: 0, value: (r) => r.dedup } },
       { id: "logical_latest", title: "dashboard:columns.size", tip: "dashboard:tips.size", card: "value", cell: { kind: "size", value: (r) => r.logical_latest } },
       { id: "physical_latest", title: "dashboard:columns.physical", tip: "dashboard:tips.physical", cell: { kind: "size", value: (r) => r.physical_latest } },
-      { id: "last_time", title: "dashboard:columns.last", tip: "dashboard:tips.last", card: "note", cell: { kind: "time", fresh: true, value: (r) => r.last_time } },
+      { id: "last_time", title: "dashboard:columns.last", tip: "dashboard:tips.last", card: "note",
+        cell: {
+          kind: "time", fresh: true, value: (r) => r.last_time, flag: (r) => (wasStopped(r) && !r.isPutAside ? { tip: stoppedTip(r), open: (from) => showStopped(r, from) } : null),
+          tip: (r) => (wasStopped(r) && r.isPutAside ? stoppedTip(r) : null),
+        } },
       { id: "next_snapshot", title: "dashboard:columns.next", tip: "dashboard:tips.next", cell: { kind: "time", fresh: true, value: nextOf, mark: overdue(late), tip: noChanges } },
       { id: "pins", title: "dashboard:columns.pins", tip: "dashboard:tips.pins", cell: { kind: "count", value: (r) => r.pins } },
       { id: "actions", title: "dashboard:columns.actions", align: "center", min: 9, cell: { kind: "actions", actions: inRow, status } },

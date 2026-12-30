@@ -1,5 +1,6 @@
 import { folderKey, folderOf, ownerOf } from "@/data/owners";
 import type { DashboardRow } from "@/screens/dashboard/data";
+import { lastWhole } from "@/screens/dashboard/stopped";
 import { isInside } from "@/screens/newbackup/choices";
 import { type BackupPlace, isLate, ms } from "./places";
 
@@ -62,7 +63,7 @@ export function foldersOf(places: readonly BackupPlace[], now: number, known: Re
       const key = row.source.toLowerCase();
       const folder = found.get(key) ?? { source: row.source, at: new Map<string, FolderAt>(), nexts: [] };
       found.set(key, folder);
-      const last = ms(row.last_time);
+      const last = ms(lastWhole(row));
       folder.at.set(place.id, { row, last: last === null ? null : Math.min(last, now), isLate: !place.demo && isLate(row, now) });
       const next = ms(row.next_snapshot);
       if (next !== null && next > now && place.engine?.state !== "paused") folder.nexts.push(next);

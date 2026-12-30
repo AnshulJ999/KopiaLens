@@ -770,7 +770,7 @@ mod tries {
         println!("ready in {:.3} s", t.elapsed().as_secs_f64());
         for _ in 0..3 {
             let t = Instant::now();
-            let all = compare(&list, &known, &sides, &|_| 0, i64::MAX, false);
+            let all = compare(&list, &known, &sides, &|_| 0, i64::MAX);
             let took = t.elapsed();
             let t = Instant::now();
             let sums = all.sums(&list, 0..list.files());
@@ -778,7 +778,7 @@ mod tries {
             STATES.iter().zip(sums).for_each(|(s, n)| print!("  {s:?} {} ({:.1} GB)", n.files, n.bytes as f64 / 1e9));
             println!();
         }
-        literally(&list, &known, &sides, &compare(&list, &known, &sides, &|_| 0, i64::MAX, false))
+        literally(&list, &known, &sides, &compare(&list, &known, &sides, &|_| 0, i64::MAX))
     }
 
     /// Works some files out one by one, as kopia goes through its rules, and compares.

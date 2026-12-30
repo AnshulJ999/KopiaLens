@@ -101,7 +101,8 @@ export function snapshotsTable({ repo, source: of, owner, server, demo, phone, c
     copy: { id: (r) => r.id, path: (r) => folderOf(r.source), source: (r) => r.source },
     columns: [
       ...(every ? [source] : []),
-      { id: "start_time", title: "snapshots:columns.time", card: every ? "note" : "title", cell: { kind: "time", value: (r) => r.start_time } },
+      { id: "start_time", title: "snapshots:columns.time", card: every ? "note" : "title",
+        cell: { kind: "time", value: (r) => r.start_time, flag: (r) => (r.stopped ? { tip: say({ key: "snapshots:tips.stopped" }) } : null) } },
       { id: "age", title: "snapshots:columns.age", optional: true, cell: { kind: "time", as: "relative", value: (r) => r.start_time }, sort: { by: "value", key: (r) => -timeOf(r) } },
       { id: "description", title: "snapshots:columns.description", card: "note", cardText: (r) => r.description, min: 7, max: 24, cell: { kind: "text", value: (r) => r.description || NOTHING } },
       { id: "logical", title: "snapshots:columns.logical", card: "value", min: 5.5, cell: { kind: "size", value: (r) => r.logical } },

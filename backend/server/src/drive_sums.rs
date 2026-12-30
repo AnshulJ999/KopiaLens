@@ -12,9 +12,11 @@ use crate::asked::Asked;
 use crate::drive_questions::{BACKED_UP, in_backblaze};
 use crate::help::apart;
 use crate::refusal::Refusal;
+use crate::missing::Aside;
 use crate::{Answer, App, Shared, backblaze, drive_lists, drives, excluded, sent};
 
-const NAME: &str = "drive_sums";
+/// What these figures count as missing changed, so ones that were kept by the name before are made again.
+const NAME: &str = "drive_sums_2";
 /// Seconds that figures are good for although a backup or a scan has run since.
 const GOOD_FOR: f64 = 1800.0;
 /// Between two drives, so that the computer isn't kept busy for a figure in the background.
@@ -54,7 +56,8 @@ fn work_out(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
     let of = |fits: &(dyn Fn(usize) -> bool + Sync)| (0..l.list.files()).into_par_iter().filter(|f| fits(*f)).map(|f| (1, l.list.size.get(f))).reduce(|| (0, 0), add);
     let is_apart = |f: usize| !matches!(compared.state(f), State::BackedUp | State::Changed | State::Repository);
     let has = |f: usize| theirs.get(f) == Some(&BACKED_UP);
-    let out = json!({"at": l.manifest.fresh, "states": states, "backblaze": of(&|f| is_apart(f) && has(f)), "nowhere": of(&|f| is_apart(f) && !has(f)), "has_backblaze": !theirs.is_empty()});
+    let aside = Aside::of(app, id).sum(&l, &compared);
+    let out = json!({"at": l.manifest.fresh, "states": states, "aside": aside, "backblaze": of(&|f| is_apart(f) && has(f)), "nowhere": of(&|f| is_apart(f) && !has(f)), "has_backblaze": !theirs.is_empty()});
     drop((l, compared));
     if !was_open {
         drive_lists::let_go(app, id);
@@ -87,24 +90,32 @@ fn renew(app: Shared, some: Vec<(String, Value)>) {
     });
 }
 
-fn kept(app: &App) -> Value {
+pub fn kept(app: &App) -> Value {
     app.saved.get(NAME).map(|(_, v)| v).filter(Value::is_object).unwrap_or_else(|| json!({}))
+}
+
+/// Somebody put files of a drive aside: its figures say so at once.
+pub fn with_aside(app: &App, id: &str, aside: (u64, u64)) {
+    let mut all = kept(app);
+    if all[id]["sums"].is_object() {
+        all[id]["sums"]["aside"] = json!(aside);
+        app.saved.put(NAME, &all);
+    }
 }
 
 /// Files in one answer, the biggest first.
 const SHOWN: usize = 5000;
 
-/// The files of all drives that aren't in a backup as they are now: missing from the last one, new since, or changed. Drives
-/// without any, by their last figures, aren't read.
+/// The files of all drives whose newest state is in no backup: new since the last one, or changed. Drives without any, by
+/// their last figures, aren't read. For the missing ones see `missing.rs`.
 pub async fn files(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let (name, only) = (q.needed("state"), q.text("drive"));
     q.checked()?;
     let wanted = match name.as_str() {
-        "missed" => State::Missed,
         "new" => State::New,
         "changed" => State::Changed,
-        _ => return Err(Refusal::bad("state is one of missed, new, changed")),
+        _ => return Err(Refusal::bad("state is one of new, changed")),
     };
     let work = move || {
         let (choice, known) = (drives::choice(&app), kept(&app));
@@ -123,11 +134,7 @@ pub async fn files(app: Shared, asked: Asked) -> Answer {
             here.par_sort_unstable_by(|a, b| b.cmp(a));
             here.truncate(SHOWN);
             let computer = l.computer.as_ref().map(|c| c.name.as_str());
-            out.extend(here.into_iter().map(|(size, f)| {
-                let folder = l.path(list.folder_of(f));
-                let path = format!("{}{sep}{}", folder.trim_end_matches(l.manifest.separator), list.names.get(list.name[f]), sep = l.manifest.separator);
-                (size, json!({"path": path, "bytes": size, "changed": list.changed.get(f), "drive": d.id, "computer": computer}))
-            }));
+            out.extend(here.into_iter().map(|(size, f)| (size, json!({"path": l.path_of(f), "bytes": size, "changed": list.changed.get(f), "drive": d.id, "computer": computer}))));
             drop((l, compared));
             if !was_open {
                 drive_lists::let_go(&app, &d.id);

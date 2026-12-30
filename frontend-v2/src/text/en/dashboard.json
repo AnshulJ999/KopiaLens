@@ -27,6 +27,15 @@
     "here": "This backup didn't start at its scheduled time.",
     "nobody": "This backup didn't start at its scheduled time ({{when}}). No app is seen running these backups on this computer."
   },
+  "stopped": {
+    "title": "The last backup was stopped",
+    "after": "Started {{when}}, stopped after {{time}}",
+    "files_one": "It holds {{shown}} file",
+    "files_other": "It holds {{shown}} files",
+    "last": "The last finished backup is from {{when}}",
+    "never": "No backup of this folder has finished yet",
+    "mark": "Show the mark again"
+  },
   "noChanges": "No changes since {{when}}",
   "noChangesEver": "No changes since the last snapshot",
   "off": {
@@ -77,6 +86,7 @@
     "showSnapshots": "Show snapshots",
     "showInTree": "Show in Tree",
     "simulate": "Simulate this source",
+    "stopped": "Why the last backup is marked",
     "snapshotNow": "Snapshot now…",
     "now": "Snapshot now",
     "starting": "Starting…",

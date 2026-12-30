@@ -125,7 +125,6 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
         let alone = || -> Result<_, Refusal> {
             let mut sides = drive_lists::sides(&app, &l)?;
             sides.all.retain(|b| b.repo.id == repo);
-            sides.takes_first = true;
             Ok(sides)
         };
         let before = drive_lists::work_out(&l, &l.list, alone()?, false);

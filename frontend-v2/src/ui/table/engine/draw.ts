@@ -91,7 +91,10 @@ export function draw<Row>(cell: Cell<Row>, row: Row, may: Permissions): string {
       if (cell.day) return escape(text);
       const { shown, other } = format.time(value as string | number, cell.fresh, cell.as);
       const mark = cell.mark?.(row);
-      return span(shown, "", [other, cell.tip?.(row)].filter(Boolean).join("\n")) + (mark ? drawMark(mark) : "");
+      const flag = cell.flag?.(row);
+      const tip = [other, flag?.tip, cell.tip?.(row)].filter(Boolean).join("\n");
+      const time = flag?.open ? `<button type="button" class="kl-flag" tabindex="-1" data-action="flag" aria-haspopup="dialog" title="${escape(tip)}">${escape(shown)}</button>` : span(shown, flag ? "kl-flag" : "", tip);
+      return time + (mark ? drawMark(mark) : "");
     }
     case "pills": {
       const more = cell.more?.(row);

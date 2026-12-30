@@ -16,10 +16,11 @@ import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Note } from "@/ui/parts";
 import { NOTHING, type TableSpec } from "@/ui/table/columns";
 import { Table } from "@/ui/table/Table";
+import { Missing } from "./Missing";
 
-/** Not in a backup as they are now: they should be and aren't, came since, or changed since. */
-type Kind = "missing" | "fresh" | "changed";
-const STATE = { missing: "missed", fresh: "new", changed: "changed" } as const;
+/** Not in a backup as they are now: they came since the last one, or changed since. */
+type Kind = "fresh" | "changed";
+const STATE = { fresh: "new", changed: "changed" } as const;
 
 const filesQuery = (repo: string, kind: Kind) => queryOptions({
   queryKey: repoKey("excluded", repo, "unsaved", kind),
@@ -71,5 +72,6 @@ function Unsaved({ repo, kind, onClose }: { repo: string; kind: Kind; onClose: (
   );
 }
 
-/** Lists the files behind a figure of the Dashboard. A click on one leads to its folder in Excluded. */
-export const showUnsaved = (repo: string, kind: Kind): void => showPanel((close) => <Unsaved repo={repo} kind={kind} onClose={close} />);
+/** Lists the files behind a figure of the Dashboard. */
+export const showUnsaved = (repo: string, kind: Kind | "missing"): void =>
+  showPanel((close) => (kind === "missing" ? <Missing repo={repo} onClose={close} /> : <Unsaved repo={repo} kind={kind} onClose={close} />));
