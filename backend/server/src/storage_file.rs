@@ -52,6 +52,11 @@ pub fn folder(repo: &Repo) -> Option<PathBuf> {
     known(&connection["storage"]).or_else(|| known(&repo.record["storage"]))
 }
 
+/// Whether the repository's drive isn't there now. That costs nothing to see, so nobody has to wait before the next look.
+pub fn is_unplugged(repo: &Repo) -> bool {
+    folder(repo).is_some_and(|f| !f.to_string_lossy().starts_with(r"\\") && !f.exists())
+}
+
 /// The id of the repository that lies in a folder.
 pub fn unique_in(folder: &Path) -> Option<String> {
     unique_of(&fs::read(folder.join("kopia.repository.f")).ok()?)

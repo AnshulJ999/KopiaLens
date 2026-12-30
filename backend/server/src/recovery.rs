@@ -368,7 +368,7 @@ fn clear_strays(app: &App, is_asked: bool) {
         let is_replaced = |r: &Repo| !all["repos"][id].is_object() || is_in_storage(&all["repos"][id]) || !may_write(app, &all, r);
         let is_rested = is_asked || now() - one["tried"].as_f64().unwrap_or(0.0) > AGAIN;
         let gone = match app.repo(id) {
-            Ok(repo) if !is_rested || !is_replaced(&repo) || app.mode(Some(id)) < Mode::NonDestructive => continue,
+            Ok(repo) if !is_rested || storage_file::is_unplugged(&repo) || !is_replaced(&repo) || app.mode(Some(id)) < Mode::NonDestructive => continue,
             Ok(repo) => match storage_file::remove(app, &repo, key, is_asked) {
                 Ok(()) => true,
                 // The next turn finds it free
