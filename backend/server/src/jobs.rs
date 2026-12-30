@@ -859,7 +859,8 @@ impl Jobs {
             crate::scheduler::put_off(app, &job.repo.id);
         }
         tracing::info!("JOB START {} repo={} {}", job.kind.name, job.repo.id, job.label);
-        let (app, started, handle) = (app.clone(), job.clone(), tokio::runtime::Handle::current());
+        // The server's own: whoever starts a job may be the thread of the job before it, which has none
+        let (app, started, handle) = (app.clone(), job.clone(), app.handle.clone());
         let begun = std::thread::Builder::new().name("job".into()).spawn(move || {
             // A job that never ends would keep every later one off its repository
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match in_turn(&app, &started, order.steps, &named, &handle) {

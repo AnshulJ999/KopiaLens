@@ -418,6 +418,39 @@ def test_a_drive_that_is_gone_comes_back(box):
         assert (found["missing"]["some"], [Path(p).name for p in found["different"]["some"]]) == (["other/nobody.txt"], ["changed.txt"])
 
 
+def test_a_drive_comes_back_from_two_repositories(box):
+    """One goes on after the other by itself, and the newer file wins although the older backup lies inside the newer one."""
+    one, two = box.repository("one"), box.repository("two")
+    two.files = one.files
+    one.write("docs/work/plan.txt", "first version, the older backup has it")
+    for i in range(40):
+        one.write(f"docs/work/clip {i}.mp4", b"v" * 500 + str(i).encode())
+    two.back_up("docs/work")
+    time.sleep(2.2)             # kopia knows when a snapshot began, to the second
+    one.write("docs/work/plan.txt", "second version, the newer backup has it")
+    one.write("docs/large.bin", os.urandom(3_000_000))
+    one.kopia("policy", "set", "--global", "--add-ignore", "*.mp4")
+    one.back_up("docs")
+    wanted = {p.relative_to(one.files).as_posix(): p.read_bytes() for p in one.files.rglob("*") if p.is_file()}
+    with box.kopialens(one, two, disk_paths=[{"path": str(one.files)}]) as k:
+        k.index("1")
+        k.index("2")
+        drive = set_up(k)[0]["id"]
+        os.rename(one.files, one.files.with_name("gone"))
+        id = k.post("/api/recoveries/start", {"drive": drive, "target": str(one.files)})["id"]
+        seen = set()
+
+        def mine():
+            plan = next(p for p in k.get("/api/recoveries")["plans"] if p["id"] == id)
+            seen.add(plan["state"])
+            return plan
+
+        done = until(mine, lambda p: p["state"] in ("done", "failed"), 60)
+        assert (done["state"], done["error"], done["done"], done["not_restored"]) == ("done", None, done["pieces"], 0)
+        assert len(done["repos"]) == 2 and "stopped" not in seen
+    assert {p.relative_to(one.files).as_posix(): p.read_bytes() for p in one.files.rglob("*") if p.is_file()} == wanted
+
+
 def test_a_damaged_list_is_made_again(box):
     repo, second = box.usual(), box.root / "second drive"
     second.mkdir()

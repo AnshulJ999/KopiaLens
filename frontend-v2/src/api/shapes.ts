@@ -5523,7 +5523,8 @@ export interface RecoveryPlan extends RecoveryFigures {
   pieces: number;
   restored: FilesAndBytes;
   to_restore: FilesAndBytes;
-  not_restored: number | null;
+  /** Files and folders kopia couldn't bring back, in all restores so far. */
+  not_restored: number;
   /** Somebody said that everything from Backblaze is there. */
   has_arrived: boolean;
   check: number | null;

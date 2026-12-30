@@ -275,7 +275,9 @@ pub async fn set_reclaim(app: Shared, asked: Asked) -> Answer {
             Ok((given(index, &gone, Some(&left), |sources| sources <= most)?.freed, count.0, count.1))
         })
         .await?;
-    sent(json!({"reclaim": freed, "reclaim_gb": freed as f64 / GB, "delete_snapshots": deleted, "kept_snapshots": stay, "sources": affected, "exact": affected.len() == 1, "bare": bare}))
+    sent(
+        json!({"reclaim": freed, "reclaim_gb": freed as f64 / GB, "delete_snapshots": deleted, "kept_snapshots": stay, "sources": affected, "exact": affected.len() == 1, "bare": bare}),
+    )
 }
 
 /// The largest files that came with some snapshots, or, exactly, those that go with a single one.

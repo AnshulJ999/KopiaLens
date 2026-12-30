@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::StatusCode;
 use kopialens_disk::compare::{State, copies};
@@ -297,11 +297,10 @@ fn is_inside(way: &str, folder: &str) -> bool {
     folder.is_empty() || way == folder || way.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// Small ones first, so that somebody can work again soon. Only what is newer goes before what it lies in, since a file that is
-/// there stays. Pieces of one repository stand together as far as that allows.
+/// Small ones first, so that somebody can work again soon. But where one lies in another, the newer goes first, whichever that is,
+/// since a file that is there stays. Pieces of one repository stand together as far as that allows.
 fn in_order(mut pieces: Vec<Piece>) -> Vec<Piece> {
     pieces.sort_by(|a, b| (a.is_old, a.bytes, &a.to, b.at).cmp(&(b.is_old, b.bytes, &b.to, a.at)));
-    // Only folders with something newer inside have to wait, and those are few
     let mut waits_for: Vec<HashSet<usize>> = vec![HashSet::new(); pieces.len()];
     let folders: HashSet<&str> = pieces.iter().map(|p| p.to.as_str()).collect();
     let mut by_folder: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -312,10 +311,13 @@ fn in_order(mut pieces: Vec<Piece>) -> Vec<Piece> {
             if folders.contains(folder) {
                 for outer in &by_folder[folder] {
                     let o = &pieces[*outer];
-                    let goes_first = (p.at, folder != p.to, std::cmp::Reverse(i)) > (o.at, false, std::cmp::Reverse(*outer));
-                    if *outer != i && is_inside(&p.to, &o.to) && goes_first {
-                        waits_for[*outer].insert(i);
+                    if *outer == i || !is_inside(&p.to, &o.to) {
+                        continue;
                     }
+                    // Of the same moment, the one that lies deeper goes first
+                    let goes_first = (!p.is_old, p.at, folder != p.to, std::cmp::Reverse(i)) > (!o.is_old, o.at, false, std::cmp::Reverse(*outer));
+                    let (first, second) = if goes_first { (i, *outer) } else { (*outer, i) };
+                    waits_for[second].insert(first);
                 }
             }
             above = if folder.is_empty() { None } else { Some(folder.rsplit_once('/').map_or("", |(a, _)| a)) };
@@ -542,8 +544,11 @@ struct Kept {
     state: String,
     error: Option<String>,
     job: Option<String>,
-    /// How many pieces the job has.
+    /// How many pieces the job has. 0 once they are counted in `done`.
     job_pieces: usize,
+    /// Files and folders kopia couldn't bring back, in the jobs that are over.
+    #[serde(default)]
+    not_restored: u64,
     /// Somebody says that everything from Backblaze has arrived.
     has_arrived: bool,
     check: Option<u64>,
@@ -596,6 +601,9 @@ fn options() -> Value {
     })
 }
 
+/// Held while a job is started and noted in its plan. A quick one could be over before its plan knows of it.
+static STARTING: Mutex<()> = Mutex::new(());
+
 /// Starts the restores that come next, all of one repository, unless some run already.
 fn go_on(app: &Shared, id: &str) -> Result<(), Refusal> {
     let plan = found(app, id)?;
@@ -632,6 +640,7 @@ fn go_on(app: &Shared, id: &str) -> Result<(), Refusal> {
         actor: plan.actor.clone(),
     };
     let count = some.len();
+    let _noted = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     let job = app.jobs.start(app, order, after_restores).map_err(refused)?;
     change(app, id, |p| (p.job, p.job_pieces) = (Some(job.id.clone()), count));
     Ok(())
@@ -641,15 +650,19 @@ fn go_on(app: &Shared, id: &str) -> Result<(), Refusal> {
 fn after_restores(app: &Shared, job: &Arc<Job>) {
     starting::afterwards(app, job);
     let shown = job.shown(app);
+    drop(STARTING.lock().unwrap_or_else(PoisonError::into_inner));
     let Some(plan) = kept(app).into_iter().find(|p| p.job.as_deref() == Some(job.id.as_str())) else { return };
     let (through, state) = (shown["done"].as_u64().unwrap_or(0) as usize, job.state());
     change(app, &plan.id, |p| {
-        p.job = None;
+        let count = std::mem::take(&mut p.job_pieces);
+        p.not_restored += shown["not_restored"]["count"].as_u64().unwrap_or(0);
         match state {
-            jobs::State::Done => p.done += p.job_pieces,
+            // The plan keeps the job until the next one has begun, or it would look stopped for a moment
+            jobs::State::Done => p.done += count,
             _ => {
+                p.job = None;
                 // The last one that ran didn't come to its end
-                p.done += through.saturating_sub(1).min(p.job_pieces);
+                p.done += through.saturating_sub(1).min(count);
                 p.state = if state == jobs::State::Stopped { "stopped".into() } else { "failed".into() };
                 p.error = shown["error"].as_str().map(str::to_owned);
             }
@@ -658,7 +671,7 @@ fn after_restores(app: &Shared, job: &Arc<Job>) {
     if state == jobs::State::Done
         && let Err(e) = go_on(app, &plan.id)
     {
-        change(app, &plan.id, |p| (p.state, p.error) = ("failed".into(), Some(e.sentence())));
+        change(app, &plan.id, |p| (p.state, p.error, p.job) = ("failed".into(), Some(e.sentence()), None));
     }
 }
 
@@ -685,7 +698,7 @@ fn shown(app: &App, mut p: Kept) -> Value {
             }
         }
     }
-    let through = p.done + status.as_ref().map_or(0, |s| s["done"].as_u64().unwrap_or(0) as usize);
+    let through = p.done + status.as_ref().map_or(0, |s| s["done"].as_u64().unwrap_or(0) as usize).min(p.job_pieces);
     let sum = |some: &[Piece]| some.iter().fold((0, 0), |a, x| add(a, (x.files, x.bytes)));
     let now = p.pieces.get(through).filter(|_| job.is_some());
     let mut out = json!(p);
@@ -696,7 +709,7 @@ fn shown(app: &App, mut p: Kept) -> Value {
     out["restored"] = json!(sum(&p.pieces[..through.min(p.pieces.len())]));
     out["to_restore"] = json!(sum(&p.pieces));
     out["now"] = now.map_or(Value::Null, |x| json!({"to": target_of(&p.target, &x.to), "files": x.files, "bytes": x.bytes, "repo": x.repo}));
-    out["not_restored"] = status.map_or(Value::Null, |s| s["not_restored"]["count"].clone());
+    out["not_restored"] = json!(p.not_restored + status.filter(|_| p.job_pieces > 0).map_or(0, |s| s["not_restored"]["count"].as_u64().unwrap_or(0)));
     out["is_here"] = json!(drives::is_here(app, &p.drive));
     out
 }
@@ -778,6 +791,7 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
             error: None,
             job: None,
             job_pieces: 0,
+            not_restored: 0,
             has_arrived: false,
             check: None,
             checked: None,
@@ -886,5 +900,11 @@ mod tests {
         let place = |to: &str| order.iter().position(|p| p.to == to);
         assert!(place("work") < place(""));
         assert_eq!(order.len(), 4);
+    }
+
+    #[test]
+    fn an_older_backup_inside_a_newer_one_waits() {
+        let order = in_order(vec![piece("1", "work", 1, 100, false), piece("2", "", 9, 200, false), piece("1", "work/deep", 1, 300, false), piece("1", "work/a.txt", 1, 50, true)]);
+        assert_eq!(order.iter().map(|p| p.to.as_str()).collect::<Vec<_>>(), ["work/deep", "", "work", "work/a.txt"]);
     }
 }

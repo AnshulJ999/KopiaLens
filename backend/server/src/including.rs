@@ -98,7 +98,10 @@ fn files_of(l: &Loaded, way: &[&str]) -> Option<(Range<usize>, bool)> {
     }
     let (name, above) = way.split_last()?;
     let folder = list.find(above.iter().copied(), l.fold())?;
-    let is_it = |f: &usize| { let n = list.names.get(list.name[*f]); n == *name || l.fold() && n.to_lowercase() == name.to_lowercase() };
+    let is_it = |f: &usize| {
+        let n = list.names.get(list.name[*f]);
+        n == *name || l.fold() && n.to_lowercase() == name.to_lowercase()
+    };
     list.files_in(folder).find(is_it).map(|f| (f..f + 1, false))
 }
 
@@ -192,10 +195,8 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
         others.sort_unstable();
         others.dedup();
         let named = |t: &str| if t == GLOBAL { "global".to_owned() } else { t.to_owned() };
-        let writes: Vec<Value> = edits
-            .iter()
-            .map(|(t, e)| json!({"target": named(t), "add": e.add, "remove": e.remove, "fields": e.fields, "copies": e.copies.as_deref().map(named)}))
-            .collect();
+        let writes: Vec<Value> =
+            edits.iter().map(|(t, e)| json!({"target": named(t), "add": e.add, "remove": e.remove, "fields": e.fields, "copies": e.copies.as_deref().map(named)})).collect();
         let key = source.key.clone();
         let changed = with(&defined, &edits).map_err(Refusal::bad)?;
         one.book = one.book.with(changed);
@@ -215,11 +216,17 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
         }
         // Whatever else keeps some of it out, for the page to name
         let still = |f: &usize| is_out(&after, *f) && is_picked(&before, *f, &rules, &limits);
-        let mut reasons: Vec<(&str, Option<&str>)> = files.clone().filter(still).map(|f| match (after.rule_of(f), after.limit_of(f)) {
-            (Some(rule), _) => ("rule", Some(rule)),
-            (_, Some(Limit::TooLarge)) => ("too_large", None),
-            _ => ("cache", None),
-        }).collect::<BTreeSet<_>>().into_iter().collect();
+        let mut reasons: Vec<(&str, Option<&str>)> = files
+            .clone()
+            .filter(still)
+            .map(|f| match (after.rule_of(f), after.limit_of(f)) {
+                (Some(rule), _) => ("rule", Some(rule)),
+                (_, Some(Limit::TooLarge)) => ("too_large", None),
+                _ => ("cache", None),
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         reasons.truncate(MOST_NAMED);
         let stays_for: Vec<Value> = reasons.into_iter().map(|(kind, rule)| json!({"kind": kind, "rule": rule})).collect();
         Ok(json!({
