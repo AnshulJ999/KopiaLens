@@ -198,7 +198,7 @@
       "title_other": "{{count}} folders or files didn't come back completely",
       "partly": "{{missing}} of {{files}} files didn't come back",
       "gone": "its snapshot was deleted since",
-      "about": "Everything else goes on without them. Where an older version came back instead, that one stays.",
+      "about": "They don't hold up the rest. Where an older version came back instead, that one stays.",
       "again": "Try again"
     },
     "order": {

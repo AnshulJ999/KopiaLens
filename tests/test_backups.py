@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import random
+import shutil
 import subprocess
 
 import psutil
@@ -98,18 +99,33 @@ def test_a_backup_by_hand_and_one_that_is_stopped(box):
     repo.verify()
 
 
-def test_verify_reads_the_storage(box):
+def damage_files(repo) -> None:
+    """One place in each file that holds what was backed up."""
+    for blob in repo.storage.rglob("*.f"):
+        if blob.relative_to(repo.storage).parts[0].startswith("p"):
+            blob.chmod(0o600)
+            with open(blob, "r+b") as f:
+                f.seek(blob.stat().st_size // 2)
+                f.write(b"XXXX")
+
+
+def damage_a_folder(repo) -> None:
+    """The list of what is in it. kopia still has a good one on this computer."""
+    good = repo.cache.with_name("good cache")
+    shutil.copytree(repo.cache, good)
+    repo.damage(repo.snapshots("docs")[0]["rootEntry"]["obj"])
+    shutil.rmtree(repo.cache, ignore_errors=True)
+    shutil.copytree(good, repo.cache)
+
+
+@pytest.mark.parametrize("percent, damage", [(100, damage_files), (0, damage_a_folder)], ids=["files", "folders"])
+def test_verify_reads_the_storage(box, percent, damage):
     """kopia itself reads from its cache on this computer, and calls a damaged repository fine."""
     repo = box.usual()
     with box.kopialens(repo) as k:
-        assert not k.do("snapshot_verify", {"percent": 100})["errors"]
-        repo.kopia("snapshot", "verify", "--verify-files-percent=100")
-        for blob in repo.storage.rglob("*.f"):
-            if blob.relative_to(repo.storage).parts[0].startswith("p"):
-                blob.chmod(0o600)
-                with open(blob, "r+b") as f:
-                    f.seek(blob.stat().st_size // 2)
-                    f.write(b"XXXX")
-        repo.kopia("snapshot", "verify", "--verify-files-percent=100")       # raises if kopia notices, and then this test proves nothing
-        bad = k.end_of(k.begin("snapshot_verify", {"percent": 100}))
+        assert not k.do("snapshot_verify", {"percent": percent})["errors"]
+        repo.kopia("snapshot", "verify", f"--verify-files-percent={percent}")
+        damage(repo)
+        repo.kopia("snapshot", "verify", f"--verify-files-percent={percent}")       # raises if kopia notices, and then this test proves nothing
+        bad = k.end_of(k.begin("snapshot_verify", {"percent": percent}))
         assert bad["errors"] and bad["error"]

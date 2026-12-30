@@ -25,6 +25,7 @@ use crate::repos::Repo;
 use crate::returned::{Gone, last_ones};
 use crate::run::{self, From, Running};
 use crate::silence::Watch;
+use crate::storage_file::{self, Storage};
 use crate::temporary::Uncached;
 use crate::unfinished::{self, Begun};
 use crate::{App, Shared, cut_off, fresh, kopia, playback};
@@ -1640,16 +1641,27 @@ fn on_server(app: &Shared, job: &Arc<Job>, what: &OnServer, log: &mut Option<Lin
     Some(if is_done { (0, String::new()) } else { (1, why.to_owned()) })
 }
 
+/// Free bytes a check without files needs: it keeps the lists of all folders for as long as it runs.
+const ROOM_FOR_LISTS: u64 = 10_000_000_000;
+
 /// Runs one command and hands each of its lines to the job. The last complaint becomes the error's text.
 fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: &mut Option<Lines>, handle: &tokio::runtime::Handle) -> (i32, String) {
     let mut complaint = String::new();
     let is_verify = job.kind.name == "snapshot_verify" && !job.repo.demo;
-    // Reading every folder's data from the storage takes many times as long, which a check without files isn't worth
     let reads_files = args.iter().filter_map(|a| a.strip_prefix("--verify-files-percent=")?.parse::<f64>().ok()).any(|percent| percent > 0.0);
-    if is_verify && !reads_files {
-        job.say(log, "Quick check: kopia can read from its cache on this computer, so damage in the repository itself can go unnoticed.");
+    // From a cloud storage it would download all lists of folders each time, which can be gigabytes
+    let reads_folders = is_verify && !reads_files && storage_file::of(&job.repo) == Storage::Folder;
+    let has_room = !reads_folders || crate::host::space(&std::env::temp_dir()).is_none_or(|(_, free)| free > ROOM_FOR_LISTS);
+    if is_verify && !reads_files && !(reads_folders && has_room) {
+        let why = if has_room { "" } else { " There is too little room in the temporary folder to leave it out." };
+        job.say(log, &format!("Quick check: kopia can read from its cache on this computer, so damage in the repository itself can go unnoticed.{why}"));
     }
-    let uncached = match (is_verify && reads_files).then(|| Uncached::of(&job.repo)) {
+    let from_storage = match () {
+        () if is_verify && reads_files => Some(Uncached::of(&job.repo)),
+        () if reads_folders && has_room => Some(Uncached::from_empty(&job.repo)),
+        () => None,
+    };
+    let uncached = match from_storage {
         Some(Ok(uncached)) => {
             job.say(log, "Reading everything from the repository itself, not from kopia's cache.");
             Some(uncached)

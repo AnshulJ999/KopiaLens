@@ -51,6 +51,12 @@ The lists are part of KopiaLens's own data. If the disk that holds it fails, the
 
 If a list is ever damaged, KopiaLens goes back to that copy and tells you. Without a copy it reads the drive again, and the drive's earlier snapshots are lost.
 
+### Drives that are gone
+
+When a drive that is always connected has been gone for a day, the Dashboard says so and you get a notification. If it has failed, [Drive recovery](drive-recovery.md) shows what comes back from your backups.
+
+Only drives that were there on every day KopiaLens ran in the last two weeks count, or since you listed them, if that is at least three days. A drive you plug in now and then is never reported. **Settings → Disk scanning → Tell me when a drive is gone** changes the time, or turns this off.
+
 ### On a Mac
 
 macOS keeps some folders, such as Documents of other apps, Mail and Photos, from programs without **Full Disk Access**. To list them too, open **System Settings → Privacy & Security → Full Disk Access** and turn it on for KopiaLens. Without it, those folders show **couldn't be read**, and the rest works. After an update of KopiaLens, macOS may ask for this again.
@@ -107,6 +113,7 @@ The scanner never counts KopiaLens's own data folder or the folders where it mou
 | Setting | Default | What it does |
 |---|---|---|
 | **Lists of your drives** | Not set up | Opens the page described in [Lists of your drives](#lists-of-your-drives) |
+| **Tell me when a drive is gone** | After 1 day | How long a drive that is always connected can be away before KopiaLens tells you ([Drives that are gone](#drives-that-are-gone)) |
 | **Join another KopiaLens** | | Sends the lists of this computer's drives to another KopiaLens ([Add another computer](#add-another-computer)) |
 | **Read the disk with** | Everything (Windows), Off (Linux and macOS) | For folders without a list. See the table above |
 | **Scan time limit** | 15 seconds | How long a folder you open is counted while you wait |

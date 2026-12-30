@@ -49,6 +49,7 @@ function Verify({ repo, onClose }: { repo: string; onClose: () => void }) {
   const sourceName = useSourceName(repo);
   const { data: sources = [] } = useQuery(sourcesQuery(repo));
   const { data: isBig = false } = useQuery({ ...statsQuery(repo), select: ({ parsed }) => parsed.index.file_versions > MANY_VERSIONS || (share !== "0" && (parsed.content?.total_bytes ?? 0) > MUCH_DATA) });
+  const { data: isFolder = false } = useQuery({ ...statsQuery(repo), select: ({ parsed }) => parsed.storage_type === "filesystem" });
   const wanted: Wanted = { repo, every, source, share, isLong: isBig };
   return (
     <Panel id="verify" size="question" title={t("title")} help={t("help")} docs="backups#checking-backups" onClose={onClose} footer={{ end: <Buttons {...wanted} /> }}>
@@ -60,7 +61,7 @@ function Verify({ repo, onClose }: { repo: string; onClose: () => void }) {
             choices={[{ id: "", label: t("scope.pick") }, ...sources.toSorted((a, b) => folderKey(a).localeCompare(folderKey(b))).map((s) => ({ id: s, label: sourceName(s) }))]} />
         )}
         <div className="flex items-center justify-between gap-3">{t("files.label")}<Choice label={t("files.label")} value={share} onChoose={setShare} choices={SHARES.map((id) => ({ id, label: t(`files.${id}`) }))} /></div>
-        <Note>{t(share === "0" ? "quick" : "thorough")}</Note>
+        <Note>{t(share !== "0" ? "thorough" : isFolder ? "folders" : "quick")}</Note>
         {isBig && <Callout>{t("long")}</Callout>}
       </div>
     </Panel>

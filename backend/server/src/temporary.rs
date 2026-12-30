@@ -126,6 +126,12 @@ impl Uncached {
         Ok(Uncached { folder, start: repo.start.clone(), password: None })
     }
 
+    /// The same with a cache that begins empty and goes afterwards. Lists of folders that are needed again and again are read
+    /// once then, which on a hard disk is many times as quick as reading each of them by itself.
+    pub fn from_empty(repo: &Repo) -> std::io::Result<Uncached> {
+        Ok(Uncached { folder: Folder::new(FOR_READING)?, start: repo.start.clone(), password: None })
+    }
+
     pub fn prepare(&self, command: &mut std::process::Command) {
         const FOLDER: &str = "KOPIA_CACHE_DIRECTORY";
         match &self.password {

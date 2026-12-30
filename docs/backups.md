@@ -51,4 +51,6 @@ When more than one computer backs up into a repository, the filter in **Sources*
 
 **Verify backups…** in the Repository tab checks that every snapshot's folders and file lists can be read. Choose a percentage of files to also download and check their contents. That catches damaged data, but takes much longer and costs download traffic on cloud storage.
 
-With a share of the files, everything is read from the repository itself. With **None**, kopia can answer from its cache on this computer. That is quick, but it can miss damage in the repository, as kopia's own `snapshot verify` command can.
+KopiaLens reads from the repository itself, while kopia's own `snapshot verify` command can answer from its cache on this computer and miss damage. For this, a check keeps the lists of all folders in the temporary folder until it is done, which can take a few GB for a large repository.
+
+One case is different: with **None**, a repository on cloud storage is checked with kopia's cache, because reading all lists again would download them each time. Choose a share of the files to check the storage itself.

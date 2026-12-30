@@ -25,6 +25,8 @@ The page is a rehearsal while the drive is there: nothing is restored. At the to
 - To see another drive, select **Another drive…**.
 - To go by an earlier scan, choose a day in the list that says **As of now**.
 
+A repository that is on this drive too doesn't count, because its backups would be gone with it. The plan names it. If you have a copy of that repository elsewhere, connect the copy first.
+
 These figures count every snapshot, also old ones. The [Dashboard](dashboard.md) only counts the latest ones, so it can show more files in no backup.
 
 ## Try it with one folder
@@ -51,17 +53,23 @@ A drive that isn't connected stays in the list, with everything its last scan fo
 The page then shows how far each step is. You can close KopiaLens at any time. The plan stays, and **Go on** continues it.
 
 1. **Choose the new drive.** Its letter can be another one for now. When everything is back, give it the old letter in Windows' Disk Management, so that your backups go on with the same folders.
-2. **Restore from kopia.** KopiaLens restores small folders first. Files that are already on the new drive stay as they are.
+2. **Restore from kopia.** KopiaLens restores small folders first. Files that are already on the new drive stay as they are. If the new drive turns out to be too small, select **Stop**, then **Change…** and choose another one: KopiaLens begins there from the start.
 3. **Order the rest from Backblaze.** Backblaze restores only through its own website. **Show the list…** names what to tick there. Put the files in the same folders on the new drive, then tick **It's all there**. Without Backblaze, this step is left out.
 4. **Check every file.** KopiaLens compares the new drive with the last scan of the old one.
 5. **See what is gone.** The list names each file that no backup had.
 
 **Finish** closes the plan. **Remove the plan** takes it off the list and leaves the restored files where they are.
 
+### When something can't be restored
+
+- **A folder or file can't be read from its backup.** KopiaLens tries it twice, then goes on with the rest. The plan lists it with the reason, and **Try again** restores only what is on that list. Where an older version came back instead, that one stays.
+- **The repository or the new drive can't be reached, or the new drive is full.** The plan stops and says why. When it works again, **Go on** continues with the same folder.
+
 ### Which version comes back
 
 - When several snapshots have a file, KopiaLens takes the newest one.
-- A file that changed after its last backup comes back as it was in that backup. The plan says how many there are.
+- A file that changed after its last backup comes back as it was in that backup. The plan says how many there are, and the check at the end counts them apart from other differences.
+- A folder that comes back whole can bring a few files you had deleted since. Where there would be many, KopiaLens takes only what is needed.
 - When kopia and Backblaze both have a file, it comes from kopia. The plan tells you when Backblaze has a newer version, and the list for Backblaze names it.
 - Files that only older snapshots have come last. If they are scattered over very many snapshots, the plan leaves them out and says so. Restore the ones you need from [Search](search.md).
 
@@ -71,7 +79,7 @@ To move a drive that still works to a new one, select **Restore all of it…**. 
 
 ## What it needs
 
-- Restoring needs the **Restores allowed** permission or higher ([Permissions](settings.md#permissions)).
+- Restoring needs the **Restores allowed** permission or higher, for every repository the plan uses ([Permissions](settings.md#permissions)).
 - Looking at a plan and trying it with one folder are free. Restoring a whole drive needs **Pro** ([Free and Pro](licensing.md)).
 - A drive of another computer is restored with the KopiaLens on that computer.
 

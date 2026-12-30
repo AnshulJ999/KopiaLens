@@ -8,11 +8,13 @@ The Dashboard answers one question first: is everything backed up? It covers eve
 - **2 things need you**: something is wrong. Each problem has its own line, with a button that leads to the fix.
 - **No new problems**: there are only problems you dismissed. Select **dismissed** to see them.
 - **First backup running**: a new repository's first backup, with how far it is.
+- **Your backups aren't all indexed yet**: KopiaLens is still reading a repository for the first time, so it can't say yet whether every folder is on time.
 
 KopiaLens tells you when:
 
 - a folder wasn't backed up on time (more than two hours late)
 - a repository can't be reached, for example because its drive isn't connected. **Details** shows what kopia said
+- a drive that is always connected has been gone for a day. **See what comes back…** opens [Drive recovery](drive-recovery.md) for it. You can choose another time, or never ([Drives that are gone](disk-scanning.md#drives-that-are-gone))
 - backups stopped, or a backup, delete, or other task failed
 - the index couldn't be updated
 - Backblaze hasn't finished a backup for more than 7 days
@@ -30,7 +32,7 @@ To dismiss a problem, select its **×**. It stays away, on every device, until s
 | Card | What it shows |
 |---|---|
 | **Where your backups go** | Each repository and Backblaze: how it is doing, what it holds, and how much room is left. Each mark is a day, coloured when something was backed up |
-| **Your drives** | How much of each drive is in the latest snapshots of a repository, only in Backblaze, or in no backup. Most of the last part is usually what your own rules leave out. Select a drive to see it in [Excluded](excluded.md) |
+| **Your drives** | How much of each drive is in the latest snapshots of a repository, only in Backblaze, or in no backup. Most of the last part is usually what your own rules leave out. Select a drive to see it in [Excluded](excluded.md). **What if a drive fails?** opens [Drive recovery](drive-recovery.md) |
 | **All folders** | Every folder that is backed up, with its size, its last backup in each repository, and when the next one is due. Late folders come first. Select a column's title to sort by it, and a third time for the usual order. **In one repository only** lists folders with no second copy |
 | **Today** | When backups ran today, and what is still planned |
 | **Lately** | The last backups, and how much new data they added |
