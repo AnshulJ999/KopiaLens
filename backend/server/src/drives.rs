@@ -138,7 +138,7 @@ pub struct Found {
 
 impl Found {
     /// A folder that somebody added is still named when it is gone.
-    fn is_there(&self) -> bool {
+    pub fn is_there(&self) -> bool {
         self.place.is_none() || Path::new(&self.path).exists()
     }
 }
@@ -178,6 +178,7 @@ pub struct Drives {
     asked: Mutex<Option<u64>>,
     pub lists: drive_lists::Lists,
     pub sums: crate::drive_sums::Sums,
+    pub gone: crate::gone::Gone,
 }
 
 impl Drives {
@@ -881,6 +882,9 @@ pub fn tick(app: &Shared) {
     if app.is_demo || choice.set_up.is_none() || app.own.vault.is_shut() {
         return;
     }
+    if !app.is_helper && app.stand_in.is_none() {
+        crate::gone::look(app, &choice);
+    }
     let at = now();
     let is_beside = choice.every_hours >= 24.0 && app.passes.running().is_none() && app.passes.ended_since(at - BESIDE_INDEX);
     let early = if is_beside { choice.every_hours * HOUR / 4.0 } else { 0.0 };
@@ -949,7 +953,7 @@ pub fn shown(app: &App, choice: &Choice, id: &str, path: &str, about: &Value) ->
         "id": id, "path": path, "on": chosen.map_or(choice.set_up.is_none() || !is_ours, |c| c.on), "is_new": choice.set_up.is_some() && chosen.is_none(), "folders": folders,
         "paused": chosen.is_some_and(|c| c.is_paused), "list": manifest(app, id).map(|m| list_of(&m)),
     });
-    for name in ["kind", "used", "total", "here", "place", "holds_data", "error", "tried", "read", "taken", "next"] {
+    for name in ["kind", "used", "total", "here", "place", "holds_data", "error", "tried", "read", "taken", "next", "gone"] {
         out[name] = about[name].clone();
     }
     out
@@ -998,6 +1002,7 @@ pub fn state(app: &App) -> Value {
             "kind": f.map(|f| f.kind), "used": f.map(|f| f.used), "total": f.map(|f| f.total), "here": f.is_some_and(Found::is_there), "place": f.is_some_and(|f| f.place.is_some()),
             "holds_data": way_below(&data, path).is_some(), "error": result["error"], "tried": result["tried"], "read": result["read"], "taken": result["taken"],
             "next": choice.drive(id).filter(|c| c.on && choice.set_up.is_some()).and_then(|_| next(app, &choice, id, 0.0)),
+            "gone": if f.is_some_and(Found::is_there) { None } else { crate::gone::since(app, id) },
         });
         shown(app, &choice, id, path, &about)
     };

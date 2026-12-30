@@ -11,7 +11,7 @@ use kopialens_index::column::NONE;
 use kopialens_index::text::Texts;
 use rayon::prelude::*;
 
-use crate::groups::OF_REPOSITORY;
+use crate::groups::{OF_REPOSITORY, is_kopias};
 use crate::job::stand_back;
 use crate::list::{List, REPOSITORY, UNREADABLE};
 use crate::read::{Place, Reader, SEVERAL_NAMES, id_of};
@@ -393,7 +393,8 @@ impl Shared<'_> {
         seen.bytes.fetch_add(bytes, Ordering::Relaxed);
         let (own, state) = match read {
             Ok(own) if is_repository && (self.walk.closes)(&place.path) => {
-                subs.clear();
+                // Somebody can keep other folders beside kopia's, such as on a drive whose top is the repository
+                subs.retain(|s| !is_kopias(&s.1));
                 (own.unwrap_or(changed), REPOSITORY)
             }
             Ok(own) => (own.unwrap_or(changed), 0),

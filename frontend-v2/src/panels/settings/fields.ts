@@ -105,6 +105,7 @@ export const FIELDS = {
   es_path: { in: "diskscan", kind: "text" },
   excluded_tolerance: { in: "diskscan", kind: "pick", of: [0, 0.02, 0.05, 0.1, 0.15] },
   disk_show_local: { in: "diskscan", kind: "switch" },
+  drive_gone_hours: { in: "diskscan", kind: "pick", of: [1, 6, 24, 48, 168, 0], otherwise: 24 },
 
   updates: { in: "backblaze", kind: "pick", of: ["auto", "off"], at: "backblaze" },
   bzdata_path: { in: "backblaze", kind: "text", at: "backblaze" },

@@ -1,7 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import {
   Archive, ChartLineUp, ClockCounterClockwise, Database, EyeSlash, FolderOpen, Gauge, Heartbeat, type Icon, List, ListChecks, MagnifyingGlass,
-  NotePencil, Prohibit, Queue, Scroll, Shield, TreeStructure, X,
+  NotePencil, Prohibit, Queue, Scroll, Shield, Toolbox, TreeStructure, X,
 } from "@phosphor-icons/react";
 import { TabLink } from "@/address/TabLink";
 import { useTabName } from "@/address/tabNames";
@@ -19,7 +19,7 @@ import { HelpMenu } from "./HelpMenu";
 
 const ICONS: Record<string, Icon> = {
   dashboard: Gauge, sources: FolderOpen, drives: FolderOpen, snapshots: ClockCounterClockwise, tree: TreeStructure, search: MagnifyingGlass, churn: ChartLineUp, excluded: EyeSlash,
-  repository: Database, policies: Shield, tasks: ListChecks, logs: Scroll, exclusions: Prohibit, queue: Queue, sessions: Archive, health: Heartbeat,
+  repository: Database, policies: Shield, tools: Toolbox, tasks: ListChecks, logs: Scroll, exclusions: Prohibit, queue: Queue, sessions: Archive, health: Heartbeat,
 };
 
 /** Until the side bar has slid away, so that what a button starts finds the page itself. */

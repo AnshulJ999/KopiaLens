@@ -105,10 +105,11 @@ impl Rules {
     }
 }
 
-/// The last time the clock showed this time of day. A computer that was off then is caught up with by it.
+/// The last time the clock showed this time of day. A computer that was off then is caught up with by it. Nothing in
+/// the hour after the clock has skipped that time: it then counts as an hour later.
 fn newest(hour: i8, minute: i8, now: f64, zone: &TimeZone) -> Option<f64> {
     let here = zone.to_datetime(Timestamp::from_microsecond((now * 1e6) as i64).ok()?);
     let today = here.date().to_datetime(time(hour, minute, 0, 0));
     let at = if today <= here { today } else { today.checked_sub(1.day()).ok()? };
-    Some(zone.to_ambiguous_timestamp(at).compatible().ok()?.as_second() as f64)
+    Some(zone.to_ambiguous_timestamp(at).compatible().ok()?.as_second() as f64).filter(|slot| *slot <= now)
 }

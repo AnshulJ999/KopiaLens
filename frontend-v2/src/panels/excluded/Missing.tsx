@@ -10,7 +10,7 @@ import { runsHere } from "@/data/backups";
 import { reloadExcluded } from "@/data/drives";
 import { engineQuery } from "@/data/engine";
 import { folderOf } from "@/data/owners";
-import { usePermissions, useWhyOff } from "@/data/permissions";
+import { usePermissions, useWhyOffIn } from "@/data/permissions";
 import * as format from "@/format/format";
 import { parentOf, separatorOf } from "@/format/paths";
 import { showExclude } from "@/panels/exclude/Exclude";
@@ -201,7 +201,7 @@ function Buttons({ repo, chosen, aside, onDone }: { repo: string; chosen: Chosen
   const repos = [...new Set(folders.map((g) => g.repo))];
   const [one = repo] = repos;
   const room = useRoom(one);
-  const cantWrite = useWhyOff(one, "non_destructive");
+  const cantWrite = useWhyOffIn(repos, "non_destructive");
   const isElsewhere = folders.some((g) => g.computer !== null) ? t("excluded:missing.off.computer") : null;
   const nothing = count ? null : t("excluded:missing.off.pick");
   const offRule = nothing ?? isElsewhere ?? cantWrite ?? (whole.length ? t("excluded:missing.off.whole") : files.length > MOST_RULES ? t("excluded:missing.off.many", { most: MOST_RULES }) : repos.length > 1 ? t("excluded:missing.off.repos") : null);

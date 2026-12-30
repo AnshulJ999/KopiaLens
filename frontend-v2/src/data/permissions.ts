@@ -56,5 +56,13 @@ export function usePermissions(repo: string): Permissions {
   };
 }
 
+/** The same for something that is done in several kopia repositories at once: the first reason against it. */
+export function useWhyOffIn(repos: readonly string[], level: Exclude<Level, "read_only">): string | null {
+  const may = usePermissions(repos[0] ?? "");
+  const { data: modes } = useQuery(writeModeQuery);
+  const one = (repo: string) => whyOff(level, { ...may, repoKind: "kopia", level: modes?.repos[repo]?.mode ?? modes?.global ?? "full", connectedReadOnly: modes?.repos[repo]?.kopia_readonly ?? false });
+  return repos.map(one).find((why) => why !== null) ?? null;
+}
+
 /** Why something that needs `level` can't run in a repository now; null when it can. */
 export const useWhyOff = (repo: string, level: Exclude<Level, "read_only">): string | null => whyOff(level, usePermissions(repo));

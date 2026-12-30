@@ -117,12 +117,15 @@ function Rules({ repo, onRepo, row, source, whole, onClose, onApart }: Way & { s
   const own = row.folder ? null : ofFile(row);
   const { error } = row.folder ? folder : file;
   const isLoading = row.folder ? !folder.data : !file.data;
-  const parts: Part[] = (own ? [{ ...own, files: 1, bytes: row.total, repos: file.data?.repos ?? [] }] : folder.data?.reasons ?? []).flatMap((r): Part[] => {
+  const reasons: Part[] = (own ? [{ ...own, files: 1, bytes: row.total, repos: file.data?.repos ?? [] }] : folder.data?.reasons ?? []).flatMap((r): Part[] => {
     if (r.kind === "missed" || r.kind === "nowhere") return [];
     const places = placesOf(r.repos).filter((p) => p.repo === repo);
     if (r.kind === "rule" && !places.length) return [];
     return [{ id: `${r.kind} ${r.rule ?? ""}`, kind: r.kind, rule: r.rule, files: r.files, bytes: r.bytes, file: places.length && places.every((p) => p.file) ? places[0]?.file ?? null : null }];
   });
+  // The reasons are those of the closest backup. When another repository leaves all of it out, its rule isn't among them
+  const isUnnamed = whole !== null && !isLoading && !reasons.some((p) => p.rule === whole);
+  const parts: Part[] = isUnnamed ? [{ id: `rule ${whole}`, kind: "rule", rule: whole, files: row.files, bytes: row.total, file: null }, ...reasons] : reasons;
   const [ticked, setTicked] = useState<ReadonlySet<string> | null>(null);
   // A single reason is the one that was meant
   const on = ticked ?? new Set(parts.length === 1 && !parts[0]?.file ? [parts[0]?.id ?? ""] : whole ? [`rule ${whole}`] : []);
@@ -235,16 +238,16 @@ function Fresh({ repo, onRepo, row, onClose }: Way) {
   );
 }
 
-/** Nothing keeps it out: it is newer than the last backup, or changed since. */
-function Waiting({ repo, onRepo, row, source, onClose }: Way & { source: string }) {
-  const { t } = useTranslation("excluded");
+/** Nothing keeps it out: it is newer than the last backup, or changed since. `unread`: the repository whose rules nobody could read. */
+function Waiting({ repo, onRepo, row, source, unread, onClose }: Way & { source: string; unread: string | null }) {
+  const { t } = useTranslation(["excluded", "drives"]);
   const off = useWhyOff(repo, "non_destructive");
   return (
     <Panel id="back-up" size="small" title={t("backUp.title")} subtitle={<span translate="no" className="font-mono">{row.path}</span>} onClose={onClose} footer={{ end: <><Cancel /><StartButton repo={repo} source={source} isFirst={false} off={off} /></> }}>
       <div className="space-y-3 p-4 text-xs">
         {off && <Callout>{off}</Callout>}
         <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 break-words">{t("backUp.partOf", { folder: folderOf(source) })}</span><To repo={repo} onRepo={onRepo} /></div>
-        <p>{t("backUp.nothingOut")}</p>
+        <p>{unread === null ? t("backUp.nothingOut") : t("drives:without.rules", { names: unread })}</p>
       </div>
     </Panel>
   );
@@ -289,7 +292,8 @@ function BackUp({ repo: open, row, onClose }: { repo: string; row: Row; onClose:
   const around = longest(holding.find((r) => r.repo === repo)?.sources ?? []);
   if (!around || apart) return <Fresh key={repo} {...way} />;
   const isLeftOut = row.folder ? (row.states?.left_out?.[0] ?? 0) > 0 || around.why !== null : around.why !== null || row.limit !== null;
-  if (!isLeftOut) return <Waiting key={repo} {...way} source={around.source} />;
+  const unread = data.without.find((w) => w.repo === repo);
+  if (!isLeftOut) return <Waiting key={repo} {...way} source={around.source} unread={unread ? unread.name ?? unread.repo : null} />;
   return <Rules key={repo} {...way} source={around.source} whole={row.folder ? around.why?.rule ?? null : null} onApart={() => setApart(true)} />;
 }
 

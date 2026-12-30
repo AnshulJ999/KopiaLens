@@ -51,20 +51,22 @@ function CheckLists({ of, onClose }: { of: Checked; onClose: () => void }) {
   );
 }
 
-/** What came of comparing a restored folder. `expected`: files that no backup had, which are among the missing ones. */
-export function CheckResult({ of, expected = 0 }: { of: Checked; expected?: number }) {
+/** What came of comparing a restored folder. `expected`: files that no backup had, which are among the missing ones. `outdated`: files that changed after their last backup, which are among the different ones. */
+export function CheckResult({ of, expected = 0, outdated = 0 }: { of: Checked; expected?: number; outdated?: number }) {
   const { t } = useTranslation("tools");
   if (of.error) return <p role="alert" className="text-xs text-danger">{of.error}</p>;
   if (of.stopped) return <Note>{t("check.stopped")}</Note>;
   const files = (kind: (typeof SOME)[number]) => of[kind]?.files ?? 0;
   const lost = Math.max(0, files("missing") - expected);
-  const isFine = !files("different") && !files("unreadable") && !lost;
+  const other = Math.max(0, files("different") - outdated);
+  const old = Math.min(outdated, files("different"));
+  const isFine = !other && !files("unreadable") && !lost;
   const hasLists = SOME.some((kind) => files(kind) > 0);
   return (
     <div data-testid="check-result" className="@container space-y-2">
       <Cards>
         <Card field="same" look={isFine ? "ok" : "plain"} name={t("check.same")} value={format.count((of.same ?? 0) + files("unproven"))} below={files("unproven") ? t("check.bySize", { count: files("unproven"), shown: format.count(files("unproven")) }) : undefined} />
-        <Card field="different" look={files("different") ? "warn" : "plain"} name={t("check.different")} value={format.count(files("different"))} />
+        <Card field="different" look={other ? "warn" : "plain"} name={t("check.different")} value={format.count(files("different"))} below={old ? t("check.outdated", { count: old, shown: format.count(old) }) : undefined} />
         <Card field="missing" look={lost ? "danger" : "plain"} name={t("check.missing")} value={format.count(files("missing"))} below={expected ? t("check.expected", { count: Math.min(expected, files("missing")), shown: format.count(Math.min(expected, files("missing"))) }) : undefined} />
         <Card field="extra" name={t("check.extra")} tip={t("check.extraTip")} value={format.count(of.extra ?? 0)} />
       </Cards>

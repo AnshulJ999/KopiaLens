@@ -60,8 +60,8 @@
     "missing": "Tip: choose a folder on another disk under Indexing > Copy to a folder. Then one key brings everything back on a new computer.",
     "open": "Open Indexing"
   },
-  "left_one": "An earlier key's file is still in 1 repository. KopiaLens deletes it when the repository can be reached.",
-  "left_other": "Earlier keys' files are still in {{count}} places. KopiaLens deletes them when the repositories can be reached.",
+  "left_one": "An earlier key's file is still in 1 repository. KopiaLens deletes it when the repository can be reached and isn't on Read-only.",
+  "left_other": "Earlier keys' files are still in {{count}} places. KopiaLens deletes them when the repositories can be reached and aren't on Read-only.",
   "row": {
     "newMain": "New key…",
     "menu": "More for {{name}}",

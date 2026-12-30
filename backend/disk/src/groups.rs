@@ -99,6 +99,17 @@ pub fn kept(list: &List, groups: &[String], own: &[(Vec<String>, Setting)], fold
     out
 }
 
+/// Whether a folder in a repository can be one of kopia's. It makes them from the first letters of its files' names.
+pub fn is_kopias(name: &str) -> bool {
+    (1..=3).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// The files of a repository: those at its top and those in kopia's folders, but not what else lies there.
+pub fn files_of_repository(list: &List, folder: u32) -> Vec<std::ops::Range<usize>> {
+    let kopias = list.subfolders(folder).filter(|f| is_kopias(list.folder_name(*f))).map(|f| list.files_below(f));
+    std::iter::once(list.files_in(folder)).chain(kopias).collect()
+}
+
 /// The topmost folders that are kopia repositories.
 pub fn repositories(list: &List) -> Vec<u32> {
     let Some(marker) = list.names.find(OF_REPOSITORY) else { return vec![] };

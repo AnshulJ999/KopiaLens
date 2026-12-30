@@ -10,6 +10,8 @@ import type { Trouble } from "./troubles";
  */
 function namesOf(trouble: Trouble, now: number): string[] {
   switch (trouble.kind) {
+    // The next time it goes is news
+    case "gone": return [`gone|${trouble.drive.id}|${trouble.since}`];
     case "engine": return [`engine|${trouble.place.id}|${trouble.place.engine?.state ?? ""}|${trouble.place.engine?.error ?? ""}`];
     case "late": return trouble.rows.map((r) => `late|${trouble.place.id}|${r.source}|${r.last_time ?? ""}`);
     case "job": return [`job|${trouble.job.job_id}`];

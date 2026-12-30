@@ -60,13 +60,13 @@ function Differences({ repo, folder, rows }: { repo: string; folder: string; row
   const list = useMemo(() => (shown === "all" ? rows.items : rows.items.filter((d) => d.what === shown)), [rows, shown]);
   if (!rows.count) return <Note className="p-4">{t("compare.same")}</Note>;
   const choices = [
-    { id: "all" as const, label: t("compare.all", { count: rows.count }) },
-    ...KINDS.map((id) => ({ id, label: t(`compare.sum.${id}`, { count: rows[id][0], size: format.size(rows[id][1]) }), off: !rows[id][0] })),
+    { id: "all" as const, label: t("compare.all", { shown: format.count(rows.count) }) },
+    ...KINDS.map((id) => ({ id, label: t(`compare.sum.${id}`, { shown: format.count(rows[id][0]), size: format.size(rows[id][1]) }), off: !rows[id][0] })),
   ];
   return (
     <div className="flex h-[min(38rem,72vh)] flex-col gap-2 p-4">
       <div><Segments label={t("compare.what")} data-testid="compare-kinds" value={shown} choices={choices} onChoose={setShown} /></div>
-      {rows.count > rows.items.length && <Note>{t("compare.biggest", { count: rows.items.length })}</Note>}
+      {rows.count > rows.items.length && <Note>{t("compare.biggest", { shown: format.count(rows.items.length) })}</Note>}
       <Table spec={spec} rows={list} may={may} about={shown} />
     </div>
   );

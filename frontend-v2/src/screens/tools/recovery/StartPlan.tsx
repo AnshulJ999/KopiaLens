@@ -10,7 +10,7 @@ import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { Callout, Facts, Field, Input, Named, Note } from "@/ui/parts";
 import { pickFolder } from "@/ui/pickFolder";
-import { driveName, lostQuery, openTool, pathOn, startRecovery } from "../data";
+import { driveName, lostQuery, needsOf, openTool, pathOn, previewQuery, startRecovery } from "../data";
 import type { Entry } from "./table";
 
 interface Wanted { repo: string; drive: ListedDrive; day: number; folder: string; isTrial: boolean; /** What lies at the top of the drive, to choose one folder from. */ choices?: readonly Entry[] }
@@ -50,9 +50,10 @@ function StartPlan({ repo, drive, day, folder: first, isTrial, choices = [], onC
   const [place, setPlace] = useState("");
   const [refused, setRefused] = useState("");
   const { data } = useTabQuery({ ...lostQuery(repo, { drive: drive.id, day, folder }), enabled: !isTrial || folder !== "" });
+  const { data: plan } = useTabQuery({ ...previewQuery(repo, { drive: drive.id, day, folder }), enabled: !isTrial || folder !== "" });
   const free = useFree(place);
   const name = driveName(drive.path);
-  const needs = data ? data.sums.kopia[1] + (isTrial ? 0 : data.sums.backblaze[1]) : null;
+  const needs = plan ? needsOf(plan) - (isTrial ? plan.sums.backblaze[1] : 0) : null;
   // A trial gets a folder of its own, so that all of it can be thrown away again
   const target = !isTrial || !place ? place : `${withoutEnd(place)}${separatorOf(place)}${nameOf(folder.replaceAll("/", separatorOf(place)))}`;
   const start = async () => {

@@ -35,7 +35,8 @@ export function useDays(repo: string, on: OnDrive | null, open: number, go: Go, 
   const list: ToolItem = {
     id: "day", end: true, menu: open && !shown ? t("days.gone") : against ? t("days.two", { from: dayName(shown), to: dayName(against) }) : dayName(shown), tip: t("days.tip"),
     // While an earlier day shows, the row always says so
-    ...(open ? { undo: { label: t("then.back"), testId: "back-to-now", run: () => go(0) } } : { leaves: 5 }),    testId: "day", entries: [...dayEntries(days, open, go), "line", compare],
+    ...(open ? { undo: { label: t("then.back"), testId: "back-to-now", run: () => go(0) } } : { leaves: 5 }),
+    testId: "day", entries: [...dayEntries(days, open, go), "line", compare],
   };
   // The arrows come last, so that they stay in place while the name of the day changes
   return { days, tools: [...(timeline && !open ? [] : [list]), step("earlier", earlier), step("later", later)], timeline };

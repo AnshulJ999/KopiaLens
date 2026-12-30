@@ -341,6 +341,19 @@ pub async fn book(app: &Shared, repo: &Repo) -> Result<Book, Refusal> {
     Ok(Book::new(defined, &app.listing(&repo.id)?.keys(), files, app.repos.list().rules.clone()))
 }
 
+/// The same for what is compared with the index. It doesn't wait for a storage that can't be reached: until a list of the
+/// snapshots was read, the folders of the index stand for those of the list.
+pub async fn book_of_index(app: &Shared, repo: &Repo, index: &Index) -> Result<Book, Refusal> {
+    let defined = defined(app, repo)?;
+    let files = ignore_files(app, repo, &defined).await?;
+    let rules = app.repos.list().rules.clone();
+    if let Some(listing) = app.listings.known(&repo.id) {
+        return Ok(Book::new(defined, &listing.keys(), files, rules));
+    }
+    let keys: Vec<&str> = index.sources.iter().map(|s| s.key.as_str()).collect();
+    Ok(Book::new(defined, &keys, files, rules))
+}
+
 /// Work that needs no index, away from the threads that serve requests.
 async fn apart<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
     tokio::task::spawn_blocking(work).await.map_err(Refusal::crashed)?

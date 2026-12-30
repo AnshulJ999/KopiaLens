@@ -95,6 +95,7 @@
     "disk_follow_links": false,
     "disk_sizes_minutes": 0,
     "disk_show_local": true,
+    "drive_gone_hours": 24,
     "disk_paths": [],
     "folder_picker": "auto",
     "mount_dir": "",

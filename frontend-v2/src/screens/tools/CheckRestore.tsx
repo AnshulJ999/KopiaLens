@@ -9,14 +9,16 @@ import { notifyFailure } from "@/ui/notice";
 import { Bar, Callout, Field, Input, Note } from "@/ui/parts";
 import { pickFolder } from "@/ui/pickFolder";
 import { useKeptLayout } from "@/ui/table/layouts";
+import { isWhole, type LastCheck, lastCheckOf } from "./data";
 import { CheckResult, ToolHead } from "./parts";
 
-/** How the last check went, for the page of all tools. `at` in seconds since 1970. */
-export interface LastCheck { version: 1; at: number; same: number; wrong: number }
 export const LAST_CHECK = "last-restore-check";
-
 const AGAIN = 1000;
-const wrongOf = (r: { different?: { files: number }; missing?: { files: number }; unreadable?: { files: number } }) => (r.different?.files ?? 0) + (r.missing?.files ?? 0) + (r.unreadable?.files ?? 0);
+
+/** What was compared last, for somebody who looks at another page meanwhile. The work goes on without this one. */
+let begun: { path: string; restored: string; id: number | null } = { path: "", restored: "", id: null };
+/** Comparisons whose end the page of all tools knows of. */
+const noted = new Set<number>();
 
 function Folder({ label, value, onChange, testId }: { label: string; value: string; onChange: (path: string) => void; testId: string }) {
   const { t } = useTranslation("folders");
@@ -31,23 +33,27 @@ function Folder({ label, value, onChange, testId }: { label: string; value: stri
 /** Compares a restored folder with the one it came from, file by file, as that was when its drive was listed last. */
 export function CheckRestore({ repo }: { repo: string }) {
   const { t } = useTranslation(["tools", "common"]);
-  const [path, setPath] = useState("");
-  const [restored, setRestored] = useState("");
-  const [id, setId] = useState<number | null>(null);
+  const [now, setNow] = useState(begun);
+  const { path, restored, id } = now;
   const [refused, setRefused] = useState("");
   const [, keep] = useKeptLayout<LastCheck>(LAST_CHECK);
-  const { data } = useTabQuery({
+  // After a restart the server doesn't know it any more
+  const { data, isError } = useTabQuery({
     queryKey: appKey("drive-check", id), enabled: id !== null, queryFn: ({ signal }) => api.get("/api/drives/check", { query: { id: id ?? 0 }, signal }),
     refetchInterval: ({ state }) => (state.data?.result ? false : AGAIN),
   });
   const result = data?.result ?? null;
-  const isRunning = id !== null && !result;
-  const remember = useEffectEvent(() => { if (result && !result.error && !result.stopped) keep(() => ({ version: 1, at: Math.floor(Date.now() / 1000), same: (result.same ?? 0) + (result.unproven?.files ?? 0), wrong: wrongOf(result) })); });
+  const isRunning = id !== null && !result && !isError;
+  const remember = useEffectEvent(() => {
+    if (id === null || !result || noted.has(id)) return;
+    noted.add(id);
+    if (isWhole(result)) keep(() => lastCheckOf(Math.floor(Date.now() / 1000), result));
+  });
   useEffect(() => { if (result) remember(); }, [result]);
-  const change = (set: (path: string) => void) => (next: string) => { set(next); setId(null); setRefused(""); };
+  const set = (next: Partial<typeof begun>) => { begun = { ...begun, ...next }; setNow(begun); setRefused(""); };
   const start = () => {
     setRefused("");
-    api.post("/api/drives/check", { path: path.trim(), restored: restored.trim() }).then((begun) => setId(begun.id), (error: Error) => setRefused(error.message));
+    api.post("/api/drives/check", { path: path.trim(), restored: restored.trim() }).then((answer) => set({ id: answer.id }), (error: Error) => setRefused(error.message));
   };
   const stop = () => { if (id !== null) api.post("/api/drives/stop", { id }).catch(notifyFailure); };
   return (
@@ -55,8 +61,8 @@ export function CheckRestore({ repo }: { repo: string }) {
       <div className="mx-auto max-w-3xl space-y-4 pb-4">
         <ToolHead repo={repo} title={t("tools:check.name")} about={t("tools:check.intro")} />
         <section className="kl-card space-y-3 rounded-lg border border-bd bg-surface p-4">
-          <Folder label={t("tools:check.from")} value={path} onChange={change(setPath)} testId="check-from" />
-          <Folder label={t("tools:check.restored")} value={restored} onChange={change(setRestored)} testId="check-restored" />
+          <Folder label={t("tools:check.from")} value={path} onChange={(next) => set({ path: next, id: null })} testId="check-from" />
+          <Folder label={t("tools:check.restored")} value={restored} onChange={(next) => set({ restored: next, id: null })} testId="check-restored" />
           {refused && <Callout danger role="alert">{refused}</Callout>}
           <div className="flex items-center gap-3">
             <Button look="primary" data-testid="check-start" disabled={!path.trim() || !restored.trim() || isRunning} onClick={start}>{t("tools:check.start")}</Button>

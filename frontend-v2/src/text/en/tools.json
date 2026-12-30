@@ -94,6 +94,8 @@
     "bySize_other": "{{shown}} by their size only",
     "expected_one": "{{shown}} had no backup",
     "expected_other": "{{shown}} had no backup",
+    "outdated_one": "{{shown}} changed after its backup",
+    "outdated_other": "{{shown}} changed after their backup",
     "show": "Show the files…",
     "lists": "What the check found",
     "first": "first {{count}} of {{shown}}",
@@ -170,6 +172,11 @@
     "steps": {
       "drive": "Choose the new drive",
       "needs": "It needs {{size}}.",
+      "extra": "{{size}} of that are files you deleted since. They lie in folders that come back whole.",
+      "onIt_one": "{{repo}} is on {{drive}} too. Its backups would be gone with it, unless you have a copy elsewhere.",
+      "onIt_other": "{{repo}} are on {{drive}} too. Their backups would be gone with it, unless you have copies elsewhere.",
+      "unread_one": "{{repo}} couldn't be compared, so its backups aren't counted here.",
+      "unread_other": "{{repo}} couldn't be compared, so their backups aren't counted here.",
       "kopia": "Restore {{size}} from kopia",
       "smallFirst": "Small folders first, so you can work again soon.",
       "from": "{{repo}}: {{size}}",
@@ -185,6 +192,14 @@
       "gone": "See what is gone: {{size}}",
       "files": "Show {{files}}…",
       "nothing": "Nothing. Every file is in a backup."
+    },
+    "aside": {
+      "title_one": "{{count}} folder or file didn't come back completely",
+      "title_other": "{{count}} folders or files didn't come back completely",
+      "partly": "{{missing}} of {{files}} files didn't come back",
+      "gone": "its snapshot was deleted since",
+      "about": "Everything else goes on without them. Where an older version came back instead, that one stays.",
+      "again": "Try again"
     },
     "order": {
       "title": "To order from Backblaze for {{drive}}",
@@ -231,6 +246,7 @@
       "stopped": "Stopped. What is there already is kept.",
       "failed": "The restore didn't finish.",
       "restored": "{{files}} restored.",
+      "restoredOf": "{{done}} of {{files}} restored.",
       "progress": "Restored",
       "output": "Details",
       "goOn": "Go on",

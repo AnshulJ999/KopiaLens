@@ -50,7 +50,7 @@ export function Overview({ repo }: { repo: string }) {
   return (
     <div className="h-full overflow-auto" data-testid="overview">
       <div className="mx-auto max-w-[110rem] space-y-3 pb-4">
-        <Headline places={places} alerts={alerts} now={now} isRunning={isRunning} missing={missingOf(drives)[0]} onMissing={showMissing} tools={
+        <Headline places={places} alerts={alerts} now={now} isRunning={isRunning} missing={missingOf(drives)[0]} onMissing={showMissing} home={home} tools={
           <>
             <Button icon={SquaresFour} aria-pressed={arranging} data-testid="arrange" onClick={() => setArranging(!arranging)}>{t("overview:arrange.open")}</Button>
             {canStart && <Button look="primary" data-testid="new-snapshot" onClick={() => openNewBackup(repo)}>{t(newBackup)}</Button>}

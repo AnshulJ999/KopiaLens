@@ -604,7 +604,7 @@ fn differences(said: &str) -> Value {
         rows.push((new.max(old), json!({"path": path, "what": what, "before": (kind != 0).then_some(old), "after": (kind != 1).then_some(new)})));
     }
     let count = rows.len();
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     rows.truncate(MOST_DIFFERENCES);
     json!({"items": rows.into_iter().map(|r| r.1).collect::<Vec<_>>(), "count": count, "added": sums[0], "removed": sums[1], "changed": sums[2]})
 }

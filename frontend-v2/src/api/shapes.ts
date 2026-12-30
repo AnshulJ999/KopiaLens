@@ -2443,6 +2443,7 @@ export interface KopiaLensSettings {
   disk_follow_links: boolean;
   disk_sizes_minutes: number;
   disk_show_local: boolean;
+  drive_gone_hours: number;
   disk_paths: Record<string, unknown>[];
   folder_picker: "auto" | "native" | "browser";
   mount_dir: string;
@@ -4431,6 +4432,7 @@ export interface ServedKopiaLensSettings {
   disk_follow_links: boolean;
   disk_sizes_minutes: number;
   disk_show_local: boolean;
+  drive_gone_hours: number;
   disk_paths: Record<string, unknown>[];
   folder_picker: "auto" | "native" | "browser";
   mount_dir: string;
@@ -5227,11 +5229,11 @@ export type FilesAndBytes = [files: number, bytes: number];
 /** What a file is to the backups; a folder is told by those of its files. */
 export type FileState = "backed" | "changed" | "new" | "left_out" | "missed" | "nowhere" | "repository";
 
-/** A repository that isn't compared, and why: it has no index yet, or its index or rules can't be read. */
+/** A repository that isn't compared, and why: it has no index yet, its index or rules can't be read, or it lies on the drive that is asked about. */
 export interface NotCompared {
   repo: string;
   name: string | null;
-  part: "index" | "rules";
+  part: "index" | "rules" | "drive";
   why: string | null;
 }
 
@@ -5299,6 +5301,8 @@ export interface ListedDrive {
   read: { at: number; files: number | null; bytes: number | null; failed: number | null; error: string | null; stopped: boolean } | null;
   taken: { at: number; files: number | null; of_files: number | null; error: string | null } | null;
   next: number | null;
+  /** It was always connected and isn't any more: when it was there last. */
+  gone: number | null;
 }
 
 export interface DriveWork {
@@ -5491,6 +5495,8 @@ interface RecoveryFigures {
   older: FilesAndBytes;
   /** Those of them that no restore brings, since they would have to come one by one. */
   left: FilesAndBytes;
+  /** What all restores write, also files that are gone from the drive since. */
+  brings: FilesAndBytes;
   /** What to tick on Backblaze's website, the biggest first. */
   order: { path: string; is_dir: boolean; files: number; bytes: number }[];
   order_count: number;
@@ -5525,6 +5531,8 @@ export interface RecoveryPlan extends RecoveryFigures {
   to_restore: FilesAndBytes;
   /** Files and folders kopia couldn't bring back, in all restores so far. */
   not_restored: number;
+  /** Restores that didn't bring everything, while the others went on. `said`: kopia's words, where nothing of it came. */
+  aside: { to: string; repo: string; files: number; missing: number; why: "gone" | "partly" | "unreadable" | "full" | "in_use" | "denied" | "name" | "other"; said: string; job: string | null }[];
   /** Somebody said that everything from Backblaze is there. */
   has_arrived: boolean;
   check: number | null;
@@ -5545,7 +5553,7 @@ export interface RecoveryStart {
 }
 
 export interface RecoveryStep {
-  do: "restore" | "stop" | "target" | "arrived" | "not_arrived" | "check" | "finish" | "forget";
+  do: "restore" | "again" | "stop" | "target" | "arrived" | "not_arrived" | "check" | "finish" | "forget";
   target?: string;
 }
 

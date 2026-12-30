@@ -47,8 +47,7 @@ pub struct Own {
     pub drives: Document,
     /// Files that somebody said are fine without a backup.
     pub aside: Document,
-    /// Plans for getting drives back, with how far each is.
-    pub recoveries: Document,
+    pub recoveries: Plans,
     /// What the recovery key opens. Not among the copies of the configuration, or a key that was replaced would go on
     /// opening those.
     pub recovery: Document,
@@ -58,6 +57,31 @@ pub struct Own {
     tag: OnceLock<String>,
     /// Held while `checkin.json` is changed.
     noting: Mutex<()>,
+}
+
+/// Plans for getting drives back, with how far each is. They name folders and files, so they are encrypted with
+/// everything else that does.
+pub struct Plans {
+    file: PathBuf,
+    vault: Arc<Vault>,
+    changing: Mutex<()>,
+}
+
+impl Plans {
+    pub fn read(&self) -> Value {
+        self.vault.read_json(&self.file).filter(Value::is_object).unwrap_or_else(|| json!({}))
+    }
+
+    /// Nothing is written while the file can't be read, or what is in it would be lost.
+    pub fn change<T>(&self, change: impl FnOnce(&mut Value) -> T) -> Result<T, String> {
+        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.file.exists() && self.vault.read(&self.file).is_none() {
+            return Err("The recovery plans can't be read right now.".into());
+        }
+        let mut value = self.read();
+        let out = change(&mut value);
+        if self.vault.write_json(&self.file, &value) { Ok(out) } else { Err("The recovery plan couldn't be saved.".into()) }
+    }
 }
 
 /// Whether setting up is still to be done, and what it takes.
@@ -103,8 +127,8 @@ impl Own {
             audit: Audit::new(data, vault.clone()),
             layouts: Document::new(config.join("ui_state.json"), None, Value::is_object),
             drives: Document::new(config.join("drives.json"), Some(backups.clone()), Value::is_object),
-            aside: Document::new(config.join("set-aside.json"), None, Value::is_object),
-            recoveries: Document::new(config.join("drive-recovery.json"), None, Value::is_object),
+            aside: Document::new(config.join("set-aside.json"), Some(backups.clone()), Value::is_object),
+            recoveries: Plans { file: data.join("drive-recovery.json"), vault: vault.clone(), changing: Mutex::default() },
             recovery: Document::new(config.join("recovery-key.json"), None, Value::is_object),
             setup_code: format!("{}-{}", &code[..4], &code[4..]),
             tag: OnceLock::new(),

@@ -244,6 +244,8 @@ fn change_it(app: &Shared, actor: &str, repo: &Repo, current: &str, new: &str) -
     }
     // Its server goes on with the old password for a while and would then fail in the middle of something
     app.engine.stand_aside(&repo.id);
+    // What kopia kept would refuse a password that was set on another computer, and accept the one from before
+    forget_cached(repo);
     let before = through_kopia(repo, Some(current)).map_err(|e| {
         if e.contains(WRONG) {
             Refusal::bad("That isn't the current password.")

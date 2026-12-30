@@ -626,7 +626,8 @@ impl Run {
     /// Makes the next index and puts it in the place of the current one.
     pub fn index(&self, is_from_scratch: bool, keep: usize) -> Done<Grown> {
         self.reporter.phase("tree sync");
-        let listing = Listings::default().read(&self.kopia, &self.repo).map_err(|e| Ended::Failed(e.sentence()))?;
+        // Kept for the server, so that it needn't ask kopia for the same
+        let listing = Listings::kept(&self.own.data, self.own.vault.clone()).read_marked(&self.kopia, &self.repo).map_err(|e| Ended::Failed(e.sentence()))?;
         // Only somebody who asks for the whole index again gives up one that a newer version wrote
         if is_from_scratch && matches!(Store::open(&self.folder, self.key.clone()), Err(IndexError::Format { found, expected }) if found > expected) {
             tracing::warn!("the index of a newer KopiaLens is set aside");

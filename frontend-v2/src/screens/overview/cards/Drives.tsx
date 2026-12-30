@@ -5,6 +5,7 @@ import * as format from "@/format/format";
 import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { Note } from "@/ui/parts";
+import { openTool } from "@/screens/tools/data";
 import type { DriveFacts, Drives as Facts } from "../facts/drives";
 import type { CardProps } from "./cards";
 
@@ -72,6 +73,7 @@ export function Drives({ drives: of, home }: CardProps) {
       </div>
       <ul>{of.drives.map((d) => <Row key={d.id} of={d} home={home} hasBackblaze={of.hasBackblaze} hasMissing={hasMissing} />)}</ul>
       {of.isPartial && <Note className="pt-1.5">{t("driveList.more")}</Note>}
+      <button type="button" data-testid="drives-recovery" className="tap mt-1.5 px-1 text-xs text-muted underline underline-offset-2 hover:text-fg" onClick={() => openTool(home, "recovery")}>{t("driveList.recovery")}</button>
     </div>
   );
 }

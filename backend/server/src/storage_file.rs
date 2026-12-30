@@ -21,6 +21,8 @@ use crate::{App, coexist, password, run, web};
 /// At most 20 characters with the key's name, or kopia looks for the file in a subfolder and leaves it out of copies.
 const NAME: &str = "kopialens-key-";
 const LIMIT: Duration = Duration::from_secs(300);
+/// The same for a question somebody waits for.
+const FOR_SOMEBODY: Duration = Duration::from_secs(20);
 /// Something else goes on in the repository, so it isn't a failure.
 pub const BUSY: &str = "the repository is in use";
 const AWAY: &str = "The repository can't be reached right now.";
@@ -91,7 +93,11 @@ fn said(why: String) -> String {
 
 /// What the storage holds under a name. `None`: nothing.
 fn there(repo: &Repo, name: &str, password: &str) -> Result<Option<Vec<u8>>, String> {
-    match password::ask(repo, &["blob", "show", name], Some(password), None, LIMIT) {
+    there_within(repo, name, password, LIMIT)
+}
+
+fn there_within(repo: &Repo, name: &str, password: &str, limit: Duration) -> Result<Option<Vec<u8>>, String> {
+    match password::ask(repo, &["blob", "show", name], Some(password), None, limit) {
         Ok(said) => Ok(Some(said.out)),
         Err(e) if e.to_lowercase().contains("not found") => Ok(None),
         Err(e) => Err(said(e)),
@@ -159,8 +165,21 @@ fn carry(repo: &Repo, name: &str, content: &[u8], password: &str) -> Result<(), 
     tell(&["repository", "sync-to", "from-config", "--file", &shown(&target), "--no-update", "--no-delete", "--must-exist"])
 }
 
-/// Takes the file out of the storage. One that isn't there counts as taken out.
-pub fn remove(app: &App, repo: &Repo, key: &str) -> Result<(), String> {
+/// Whether the storage holds the file with this content now.
+pub fn holds(app: &App, repo: &Repo, key: &str, content: &[u8]) -> Result<bool, String> {
+    let name = named(key)?;
+    match of(repo) {
+        Storage::Server => Ok(false),
+        Storage::Folder => Ok(fs::read(path(&own_folder(repo)?, key)).ok().as_deref() == Some(content)),
+        Storage::Remote => {
+            let (_alone, password) = begin(app, repo, None)?;
+            Ok(there_within(repo, &name, &password, FOR_SOMEBODY)?.as_deref() == Some(content))
+        }
+    }
+}
+
+/// Takes the file out of the storage. One that isn't there counts as taken out. `is_asked`: somebody waits for it.
+pub fn remove(app: &App, repo: &Repo, key: &str, is_asked: bool) -> Result<(), String> {
     let name = named(key)?;
     match of(repo) {
         Storage::Server => Ok(()),
@@ -170,7 +189,7 @@ pub fn remove(app: &App, repo: &Repo, key: &str) -> Result<(), String> {
         },
         Storage::Remote => {
             let (_alone, password) = begin(app, repo, None)?;
-            if there(repo, &name, &password)?.is_some() { delete(repo, &name, &password) } else { Ok(()) }
+            if there_within(repo, &name, &password, if is_asked { FOR_SOMEBODY } else { LIMIT })?.is_some() { delete(repo, &name, &password) } else { Ok(()) }
         }
     }
 }

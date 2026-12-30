@@ -181,7 +181,7 @@ pub async fn files(app: Shared, asked: Asked) -> Answer {
                 drive_lists::let_go(&app, &d.id);
             }
         }
-        out.sort_by(|a, b| b.0.cmp(&a.0));
+        out.sort_by_key(|a| std::cmp::Reverse(a.0));
         out.truncate(SHOWN);
         Ok::<_, Refusal>(json!({"files": out.into_iter().map(|f| f.1).collect::<Vec<_>>(), "count": count, "bytes": bytes}))
     };

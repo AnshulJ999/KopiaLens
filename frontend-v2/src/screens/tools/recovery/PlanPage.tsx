@@ -12,10 +12,10 @@ import { Help } from "@/ui/Help";
 import { Loading } from "@/ui/Loading";
 import { notifyFailure } from "@/ui/notice";
 import { Bar, Check, Note } from "@/ui/parts";
-import { Pill } from "@/ui/panel/parts";
+import { List, ListRow, Pill } from "@/ui/panel/parts";
 import { pickFolder } from "@/ui/pickFolder";
 import { ViewError } from "@/ui/ViewError";
-import { driveName, openTool, pathOn, percentOf, type Recovery, recoveriesQuery, step } from "../data";
+import { driveName, expectedOf, openTool, pathOn, percentOf, type Recovery, recoveriesQuery, step } from "../data";
 import { CheckResult, ToolHead } from "../parts";
 import { openBackblaze, showLostFiles, showOrder } from "./Lists";
 import { useFree } from "./StartPlan";
@@ -32,6 +32,29 @@ function Row({ at, id, state, name, about, side, children }: { at: number; id: s
       {side && <div className="flex flex-wrap items-center justify-end gap-2 text-xs phone:w-full phone:justify-start phone:pl-10">{side}</div>}
       {children && <div className="w-full pl-10">{children}</div>}
     </li>
+  );
+}
+
+/** What couldn't be restored while the rest went on, and why. */
+function Aside({ of, again }: { of: Recovery["aside"]; again: ReactNode }) {
+  const { t } = useTranslation(["tools", "jobs"]);
+  const label = useRepoLabel();
+  const why = (a: Recovery["aside"][number]) => (a.why === "partly" ? t("tools:recovery.aside.partly", { missing: format.count(a.missing), files: format.count(a.files) })
+    : a.why === "gone" ? t("tools:recovery.aside.gone") : a.why === "other" ? a.said : t(`jobs:notRestored.why.${a.why}`));
+  return (
+    <div data-testid="recovery-aside" className="mt-2 space-y-1.5">
+      <p className="text-xs font-medium text-warn">{t("tools:recovery.aside.title", { count: of.length })}</p>
+      <List className="max-h-56">
+        {of.map((a) => (
+          <ListRow key={`${a.repo} ${a.to}`} title={a.said || undefined} className="flex-wrap">
+            <span translate="no" className="min-w-40 flex-1 font-mono break-all">{a.to}</span>
+            <span className="min-w-0 text-muted">{label(a.repo)}: {why(a)}</span>
+            {a.job !== null && <Button look="quiet" className="h-5.5" onClick={() => { if (a.job) openJob(a.job); }}>{t("tools:recovery.run.output")}</Button>}
+          </ListRow>
+        ))}
+      </List>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{again}<Note className="min-w-52 flex-1">{t("tools:recovery.aside.about")}</Note></div>
+    </div>
   );
 }
 
@@ -52,23 +75,25 @@ function Steps({ repo, plan }: { repo: string; plan: Recovery }) {
   const at = (n: number) => (hasOrder ? n : n - 1);
   const move = () => void pickFolder(target).then((path) => { if (path) act("target", path); });
   const part = { drive: plan.drive, day: plan.snapshot, folder: plan.way };
-  // What only Backblaze has is missing on purpose as long as it isn't there
-  const expected = sums.nowhere[0] + (hasOrder && plan.has_arrived ? 0 : sums.backblaze[0]) + plan.left[0];
+  const isWhole = plan.restored[0] >= plan.to_restore[0];
+  // What a running job had to leave out, and what older plans only counted
+  const unnamed = plan.not_restored - plan.aside.reduce((sum, a) => sum + a.missing, 0);
   return (
     <ol className="kl-card rounded-lg border border-bd bg-surface" data-testid="recovery-plan-steps">
       <Row at={1} id="target" state="done" name={t(isTrial ? "tools:recovery.run.place" : "tools:recovery.run.drive")}
-        about={<><span translate="no" className="break-all">{target}</span>{free !== null && ` · ${t("tools:recovery.run.free", { size: format.size(free) })}`}{!isTrial && /^[A-Z]:/.test(plan.top) && target.toLowerCase() !== plan.top.toLowerCase() && <p>{t("tools:recovery.run.letter", { drive: driveName(plan.top) })}</p>}</>}
+        about={<><span translate="no" className="break-all">{target}</span>{free !== null && ` · ${t("tools:recovery.run.free", { size: format.size(free) })}`}{!isTrial && /^[A-Z]:\\?$/i.test(plan.top) && target.toLowerCase() !== plan.top.toLowerCase() && <p>{t("tools:recovery.run.letter", { drive: driveName(plan.top) })}</p>}</>}
         side={state !== "running" && plan.finished === null && button("target", t("tools:recovery.run.change"), move)} />
       <Row at={2} id="restore" state={isRestored ? "done" : state === "failed" ? "failed" : "now"} name={t("tools:recovery.steps.kopia", { size: format.size(sums.kopia[1]) })}
         about={state === "failed" ? <span role="alert" className="text-danger">{plan.error ?? t("tools:recovery.run.failed")}</span>
           : state === "running" && plan.now ? <span translate="no" className="break-all">{t("tools:recovery.run.now", { repo: label(plan.now.repo), path: plan.now.to })}</span>
-            : state === "stopped" ? t("tools:recovery.run.stopped") : isRestored ? t("tools:recovery.run.restored", { files: files(plan.to_restore[0]) }) : t("tools:recovery.steps.smallFirst")}
+            : state === "stopped" ? t("tools:recovery.run.stopped") : isRestored ? (isWhole ? t("tools:recovery.run.restored", { files: files(plan.to_restore[0]) }) : t("tools:recovery.run.restoredOf", { done: format.count(plan.restored[0]), files: files(plan.to_restore[0]) })) : t("tools:recovery.steps.smallFirst")}
         side={<>
           {!isRestored && <><span className="w-36"><Bar label={t("tools:recovery.run.progress")} value={percent} /></span><span className="w-9 text-right tabular-nums">{percent}%</span></>}
           {state === "running" && plan.job && button("job", t("tools:recovery.run.output"), () => { if (plan.job) openJob(plan.job); }, false, "quiet")}
           {state === "running" ? button("stop", t("tools:stop"), () => act("stop")) : !isRestored && button("restore", t("tools:recovery.run.goOn"), () => act("restore"), false, "primary")}
         </>}>
-        {!!plan.not_restored && <Note className="text-warn">{t("tools:recovery.run.notRestored", { count: plan.not_restored, shown: format.count(plan.not_restored) })}</Note>}
+        {unnamed > 0 && <Note className="text-warn">{t("tools:recovery.run.notRestored", { count: unnamed, shown: format.count(unnamed) })}</Note>}
+        {plan.aside.length > 0 && <Aside of={plan.aside} again={state !== "running" && button("again", t("tools:recovery.aside.again"), () => act("again"))} />}
         {plan.outdated[0] > 0 && <Note>{t("tools:recovery.steps.outdated", { count: plan.outdated[0], shown: format.count(plan.outdated[0]) })}</Note>}
         {plan.left[0] > 0 && <Note className="text-warn">{t("tools:recovery.steps.left", { files: files(plan.left[0]), size: format.size(plan.left[1]) })}</Note>}
       </Row>
@@ -83,7 +108,7 @@ function Steps({ repo, plan }: { repo: string; plan: Recovery }) {
       <Row at={at(4)} id="check" state={plan.checked ? "done" : canCheck ? "now" : "next"} name={t("tools:recovery.steps.check")} about={plan.checked ? t("tools:recovery.run.checkedAt", { when: format.moment(plan.checked.at) }) : t("tools:recovery.run.check", { when: format.moment(plan.at) })}
         side={plan.checking ? <><span className="w-36"><Bar label={t("tools:check.running")} value={sums.all[0] ? Math.min(99, (plan.checking.files ?? 0) / sums.all[0] * 100) : null} /></span><span className="tabular-nums text-muted">{t("tools:check.sofar", { count: plan.checking.files ?? 0, shown: format.count(plan.checking.files ?? 0) })}</span></>
           : button("check", t(plan.checked ? "tools:recovery.run.again" : "tools:recovery.run.checkNow"), () => act("check"), !isRestored, canCheck && !plan.checked ? "primary" : undefined)}>
-        {plan.checked && <CheckResult of={plan.checked.result} expected={expected} />}
+        {plan.checked && <CheckResult of={plan.checked.result} expected={expectedOf(plan)} outdated={plan.outdated[0]} />}
       </Row>
       {(!isTrial || sums.nowhere[0] > 0) && <Row at={at(5)} id="gone" state={plan.finished !== null ? "done" : plan.checked ? "now" : "next"} name={t(isTrial ? "tools:recovery.run.goneTrial" : "tools:recovery.steps.gone", { size: format.size(sums.nowhere[1]) })} about={t(sums.nowhere[0] ? "tools:recovery.run.gone" : "tools:recovery.steps.nothing")}
         side={sums.nowhere[0] > 0 && button("gone", t("tools:recovery.steps.files", { files: files(sums.nowhere[0]) }), () => showLostFiles(repo, part))} />}

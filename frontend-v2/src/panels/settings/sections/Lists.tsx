@@ -228,6 +228,7 @@ export function DiskScan() {
     <>
       <Intro>{t("intro.diskscan")}</Intro>
       <DriveLists />
+      <Row name="drive_gone_hours" />
       <JoinRow />
       <Group>{t("groups.withoutList")}</Group>
       <Row name="disk_lookup" note={about.map((line) => <span key={line} className="block">{line}</span>)} below={(

@@ -30,6 +30,7 @@ use crate::overview::{described, sample, without_credentials};
 use crate::programs::explained;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
+use crate::storage_file;
 use crate::web::last_words;
 use crate::{Answer, App, Shared, host, kopia, run, sent};
 
@@ -1436,11 +1437,27 @@ pub async fn choose_program(app: Shared, asked: Asked) -> Answer {
     answer(apart(work).await?)
 }
 
-/// Asks kopia about every storage once a day and at the start, beside everything else.
+/// What a storage that is a folder tells by itself, if it is the one that is known. `None`: kopia has to say.
+fn told_by_folder(repo: &Repo) -> Option<Value> {
+    let folder = storage_file::folder(repo)?;
+    let known = &repo.record["storage"];
+    let is_known = known["type"] == "filesystem" && known["config"]["path"].as_str().map(Path::new) == Some(folder.as_path());
+    let unique = storage_file::unique_in(&folder).filter(|u| is_known && repo.record["unique_id"] == u.as_str())?;
+    let (all, free) = crate::host::space(&folder)?;
+    Some(json!({"uniqueIDHex": unique, "volume": {"capacity": all, "available": free}}))
+}
+
+/// Looks at every storage once a day and at the start, beside everything else. kopia is asked where only it can tell.
 pub fn look_at_storages(app: &App) {
     for repo in app.repos.list().all.iter().filter(|r| r.kind == "kopia" && !r.demo) {
-        if coexist::connection_file(repo).is_file() {
-            capture(app, &repo.id, status_of(app, repo.config_file.as_deref().filter(|f| !f.is_empty()).map(Path::new)));
+        if !coexist::connection_file(repo).is_file() {
+            continue;
         }
+        let is_folder = storage_file::of(repo) == storage_file::Storage::Folder;
+        if is_folder && storage_file::folder(repo).is_some_and(|f| !f.exists()) {
+            continue;
+        }
+        let told = if is_folder { told_by_folder(repo) } else { None };
+        capture(app, &repo.id, told.or_else(|| status_of(app, repo.config_file.as_deref().filter(|f| !f.is_empty()).map(Path::new))));
     }
 }

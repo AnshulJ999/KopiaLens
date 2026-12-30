@@ -48,6 +48,14 @@ impl Saved {
         let _ = std::fs::remove_file(self.file(name));
     }
 
+    /// Replaces a part of an answer. The rest stays as old as it is.
+    pub fn amend(&self, name: &str, with: impl FnOnce(&mut Value)) {
+        let Some((at, mut answer)) = self.get(name) else { return };
+        with(&mut answer);
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(name.to_owned(), (at, answer.clone()));
+        self.vault.write_with_index(&self.file(name), json!({"at": at, "answer": answer}).to_string().as_bytes());
+    }
+
     /// The answer would still be the same now.
     pub fn renew(&self, name: &str) {
         if let Some(known) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get_mut(name) {

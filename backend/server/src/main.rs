@@ -37,6 +37,7 @@ mod folders;
 mod free;
 mod fresh;
 mod gate;
+mod gone;
 mod help;
 mod helper;
 mod helper_key;
@@ -292,6 +293,9 @@ impl App {
 
     /// The folder of a repository that is on this computer.
     pub fn own_folder(&self, repo: &Repo) -> Option<String> {
+        if !repo.demo {
+            return storage_file::folder(repo).filter(|_| storage_file::of(repo) == storage_file::Storage::Folder).map(|f| f.display().to_string());
+        }
         let storage = &stats::status(self, repo)?["storage"];
         storage["config"]["path"].as_str().filter(|_| storage["type"] == "filesystem").map(str::to_owned)
     }
@@ -921,7 +925,7 @@ fn made(own: Own, repos: Arc<Repos>, clock: Option<f64>, stand_in: Option<StandI
         clock,
         disguise: Default::default(),
         kopia: Kopia::new(&own.data, programs.clone(), own.settings.clone()),
-        listings: Listings::default(),
+        listings: Listings::kept(&own.data, own.vault.clone()),
         imports: Imports::default(),
         autostart: shell::Autostart::default(),
         programs,

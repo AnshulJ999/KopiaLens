@@ -162,7 +162,8 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
         })
         .await?;
 
-    let moment = (app.now() * 1e6) as i64;
+    // A backup that was going on when the list was read isn't one that stopped too early
+    let read_at = (true_at * 1e6) as i64;
     let plans = |at: f64| Plans::new(&app, &listing, &policies, at).ok_or_else(|| Refusal::failed("the clock can't be read"));
     let (now, known) = (plans(app.now())?, plans(true_at)?);
     // A backup that seems late now can have been made since the list was read. The page asks again until that is known
@@ -197,7 +198,7 @@ pub async fn dashboard(app: Shared, asked: Asked) -> Answer {
                 "last": days.last().unwrap_or(&"?"),
                 "first_time": snapshots.first().map(|s| s.start.as_str()).unwrap_or_default(),
                 "last_time": snapshots.last().map(Snapshot::ended).unwrap_or_default(),
-                "stopped": stopped(snapshots, moment).map(|s| s.shown()),
+                "stopped": stopped(snapshots, read_at).map(|s| s.shown()),
                 "next_snapshot": shown(next),
                 "status": null,
                 "files_latest": files_now,

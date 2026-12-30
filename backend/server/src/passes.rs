@@ -268,6 +268,7 @@ pub fn start(app: &Shared, repo: &str, is_full: bool, trigger: Trigger) -> Value
     let trigger = trigger.name();
     let app = app.clone();
     std::thread::spawn(move || {
+        let number = app.listings.number();
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if record.demo {
                 std::thread::sleep(PRETENDED);
@@ -285,7 +286,7 @@ pub fn start(app: &Shared, repo: &str, is_full: bool, trigger: Trigger) -> Value
         if let Some(names) = seen.filter(|_| summary["ok"] == true || summary["stopped"] == true) {
             change(&app, |all| all["followed"][&record.id] = json!(names));
         }
-        complete(&app, &record, summary, trigger, is_full, started);
+        complete(&app, &record, summary, trigger, is_full, started, Some(number));
     });
     json!({"started": true, "repo": repo, "full": is_full})
 }
@@ -442,12 +443,13 @@ fn step(app: &App, name: &'static str) {
     }
 }
 
-fn complete(app: &Shared, repo: &Repo, mut summary: Value, trigger: &str, is_full: bool, started: f64) {
+/// `number`: of the list the run has read. `None`: another server had started it.
+fn complete(app: &Shared, repo: &Repo, mut summary: Value, trigger: &str, is_full: bool, started: f64, number: Option<u64>) {
     let ok = summary["ok"] == true;
     if ok && !repo.demo {
         step(app, STEPS[1]);
         let begun = Instant::now();
-        afterwards(app, repo);
+        afterwards(app, repo, number);
         if summary["stages"].is_object() {
             summary["stages"][STEPS[1]] = json!((begun.elapsed().as_secs_f64() * 10.0).round() / 10.0);
         }
@@ -475,12 +477,14 @@ fn complete(app: &Shared, repo: &Repo, mut summary: Value, trigger: &str, is_ful
 
 /// What belongs to a new index: its policies, a copy of them when they changed, and whether KopiaLens still reads
 /// kopia's retention as kopia does. None of it can make the run fail.
-fn afterwards(app: &Shared, repo: &Repo) {
+fn afterwards(app: &Shared, repo: &Repo, number: Option<u64>) {
     let Ok(repo) = app.repo(&repo.id) else { return };
     if app.indexes.older_are_gone(&repo.id) {
         tidy(&app.indexes.folder(&repo.id));
     }
-    app.forget_listing(&repo.id);
+    if !number.is_some_and(|n| app.listings.take_newer(&app.kopia, &repo, n)) {
+        app.forget_listing(&repo.id);
+    }
     let (defined, export) = match policies::read_again(app, &repo) {
         Ok(d) => d,
         Err(e) => return tracing::warn!("repository {}: the policies couldn't be read again: {}", repo.id, e.sentence()),
@@ -579,7 +583,7 @@ pub fn resume(app: &Shared) {
             let said = app.own.vault.read_json(&file).filter(|s| s["pid"].as_u64() == Some(u64::from(process)));
             let _ = fs::remove_file(&file);
             let summary = if said.is_none() && !ended.is_killed { json!({"ok": false, "reason": INTERRUPTED}) } else { explained(&app, &id, said, ended, process) };
-            complete(&app, &repo, summary, info["trigger"].as_str().unwrap_or("nightly"), is_full, started);
+            complete(&app, &repo, summary, info["trigger"].as_str().unwrap_or("nightly"), is_full, started, None);
         });
     }
     for (id, file) in numbered(app, "index_result_repo") {

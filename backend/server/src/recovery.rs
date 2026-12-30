@@ -36,6 +36,7 @@ const DRAFT: Duration = Duration::from_secs(3600);
 const AGAIN: f64 = 3600.0;
 /// Seconds before a password kopia has saved is tried again for a repository the key doesn't cover yet.
 const TRY_SAVED: f64 = 86400.0;
+const DAY: f64 = 86400.0;
 const SETTLE: Duration = Duration::from_secs(30);
 const MISTYPED: &str = "This key has a typing mistake. Check it and try again.";
 const NOT_THIS: &str = "This key doesn't open anything here.";
@@ -178,6 +179,8 @@ fn keep(all: &mut Value, repo: &str, mut new: Value) {
     if !all["repos"].is_object() {
         all["repos"] = json!({});
     }
+    // The file of a key that was given up and is taken again is the present one
+    no_stray(all, repo, text(&new["key"]));
     all["repos"][repo] = new;
 }
 
@@ -185,9 +188,14 @@ fn stray(all: &mut Value, repo: &str, key: &str) {
     if !all["strays"].is_array() {
         all["strays"] = json!([]);
     }
-    let one = json!({"repo": repo, "key": key});
-    if let Some(list) = all["strays"].as_array_mut().filter(|l| !l.contains(&one)) {
-        list.push(one);
+    if let Some(list) = all["strays"].as_array_mut().filter(|l| !l.iter().any(|s| s["repo"] == repo && s["key"] == key)) {
+        list.push(json!({"repo": repo, "key": key}));
+    }
+}
+
+fn no_stray(all: &mut Value, repo: &str, key: &str) {
+    if let Some(list) = all["strays"].as_array_mut() {
+        list.retain(|s| s["repo"] != repo || s["key"] != key);
     }
 }
 
@@ -351,28 +359,59 @@ fn carry(app: &App, repo: &Repo, password: Option<&str>) -> bool {
     done.is_ok()
 }
 
-/// Takes away the files of earlier keys, where the new one has taken their place or none is wanted.
-fn clear_strays(app: &App) {
+/// Takes away the files of earlier keys, where the new one has taken their place or none is wanted. `is_asked`: somebody waits
+/// for it.
+fn clear_strays(app: &App, is_asked: bool) {
     let all = app.own.recovery.read();
     for one in all["strays"].as_array().into_iter().flatten() {
         let (id, key) = (text(&one["repo"]), text(&one["key"]));
         let is_replaced = |r: &Repo| !all["repos"][id].is_object() || is_in_storage(&all["repos"][id]) || !may_write(app, &all, r);
+        let is_rested = is_asked || now() - one["tried"].as_f64().unwrap_or(0.0) > AGAIN;
         let gone = match app.repo(id) {
-            Ok(repo) if !is_replaced(&repo) => continue,
-            Ok(repo) => {
-                storage_file::remove(app, &repo, key).inspect_err(|e| tracing::warn!("repository {id}: an earlier recovery key's file is still in its storage: {e}")).is_ok()
-            }
+            Ok(repo) if !is_rested || !is_replaced(&repo) || app.mode(Some(id)) < Mode::NonDestructive => continue,
+            Ok(repo) => match storage_file::remove(app, &repo, key, is_asked) {
+                Ok(()) => true,
+                // The next turn finds it free
+                Err(why) if why == storage_file::BUSY => continue,
+                Err(why) => {
+                    tracing::warn!("repository {id}: an earlier recovery key's file is still in its storage: {why}");
+                    false
+                }
+            },
             // No longer here, so nobody can reach it
             Err(_) => true,
         };
-        if gone {
-            change_quietly(app, |all| {
-                if let Some(list) = all["strays"].as_array_mut() {
-                    list.retain(|s| s != one);
-                }
-            });
-        }
+        change_quietly(app, |all| {
+            if gone {
+                no_stray(all, id, key);
+            } else if let Some(s) = all["strays"].as_array_mut().into_iter().flatten().find(|s| s["repo"] == id && s["key"] == key) {
+                s["tried"] = json!(now());
+            }
+        });
     }
+}
+
+/// Whether the file is still in the storage: another computer with the same key can have turned it off.
+fn look_in_storage(app: &App, repo: &Repo, is_asked: bool) {
+    let all = app.own.recovery.read();
+    let one = &all["repos"][&repo.id];
+    let every = if storage_file::of(repo) == Storage::Folder { DAY } else { 7.0 * DAY };
+    let looked = one["storage"]["looked"].as_f64().or_else(|| one["storage"]["at"].as_f64()).unwrap_or(0.0);
+    if !is_in_storage(one) || !is_asked && now() - looked < every {
+        return;
+    }
+    let (Some(content), made) = (unpacked(&one["box"]), one["made"].clone()) else { return };
+    let Ok(is_there) = storage_file::holds(app, repo, text(&one["key"]), &content) else { return };
+    change_quietly(app, |all| {
+        if all["repos"][&repo.id]["made"] == made {
+            if is_there {
+                all["repos"][&repo.id]["storage"]["looked"] = json!(now());
+            } else {
+                tracing::warn!("repository {}: the locked password was gone from its storage", repo.id);
+                all["repos"][&repo.id]["storage"] = json!({"was": true});
+            }
+        }
+    });
 }
 
 /// A repository the key doesn't cover yet, though kopia knows its password: one that was added without typing it.
@@ -444,11 +483,12 @@ pub fn look_after(app: &App) {
                 if is_due(&app, &app.own.recovery.read(), &repo).0 {
                     look_at_password(&app, &repo);
                 }
+                look_in_storage(&app, &repo, false);
                 if is_due(&app, &app.own.recovery.read(), &repo).1 {
                     carry(&app, &repo, None);
                 }
             }
-            clear_strays(&app);
+            clear_strays(&app, false);
         }));
         app.recovery.is_busy.store(false, Ordering::Release);
         if work.is_err() {
@@ -763,7 +803,7 @@ fn remove(app: &Shared, actor: &str, only: Option<&str>) -> Result<Value, Refusa
         app.own.vault.drop_old_recovery();
     }
     settle(app);
-    clear_strays(app);
+    clear_strays(app, true);
     index_copies::sync_recovery(app);
     let all = app.own.recovery.read();
     let left: Vec<&str> = all["strays"].as_array().into_iter().flatten().map(|s| text(&s["repo"])).filter(|r| only.is_none_or(|o| o == *r)).collect();
@@ -851,6 +891,8 @@ fn checked(app: &App, key: &RecoveryKey) -> Result<Value, Refusal> {
         .filter(|(_, r)| r["is_outdated"] != true && unpacked(&r["box"]).is_some_and(|b| opened(key, &b).is_some()))
         .map(|(id, _)| id)
         .collect();
+    let covered: Vec<Repo> = coverable(app).into_iter().filter(|r| repos.contains(&&r.id)).collect();
+    std::thread::scope(|s| covered.iter().for_each(|r| drop(s.spawn(|| look_in_storage(app, r, true)))));
     let opens_own = only.is_none() && (!app.own.vault.is_set_up() || data_key(&all, key).is_some());
     let id = public.id();
     change_quietly(app, |all| {
@@ -1003,6 +1045,9 @@ pub async fn choose(app: Shared, asked: Asked) -> Answer {
             if allow && !carry(&app, &repo, None) {
                 change(&app, |all| all["repos"][&id]["may_write"] = before["may_write"].clone())?;
                 let why = app.own.recovery.read()["repos"][&id]["storage"]["error"].clone();
+                if !why.is_string() {
+                    return Err(Refusal::Said(StatusCode::CONFLICT, "Something else is running on this repository. Try again when it's done.".into()));
+                }
                 return Err(Refusal::Said(StatusCode::BAD_GATEWAY, format!("The locked password couldn't be put into the repository: {}", text(&why))));
             }
             note(&app, &actor, "recovery-key-allow", Some(&id), json!({"on": allow}));
@@ -1030,7 +1075,9 @@ pub async fn renew(app: Shared, asked: Asked) -> Answer {
     let record = backups::needed(&app, &id)?;
     let caller = asked.caller();
     let work = move || {
-        let knows = has_ticket(&app, &pass) || prove(&app, &caller, &given)?;
+        // The ticket stands for what was proven when the key was made, which can be the password of one repository only
+        let is_meant = app.own.recovery.read()["renew"]["repos"].as_array().is_some_and(|l| l.iter().any(|r| *r == id));
+        let knows = if has_ticket(&app, &pass) { is_meant } else { prove(&app, &caller, &given)? };
         let saved = || temporary::saved_password(&coexist::connection_file(&record)).filter(|_| knows);
         let current = Some(current).filter(|c| !c.is_empty()).or_else(saved).ok_or_else(|| Refusal::bad("Enter the repository's current password."))?;
         let out = password::give_new(&app, &caller.actor, &record, &current, &new)?;

@@ -54,10 +54,18 @@ impl End {
 }
 
 /// kopia's reason in one word for the page.
-fn why(said: &str) -> &'static str {
+pub fn why(said: &str) -> &'static str {
     let said = said.to_lowercase();
     let has = |any: &[&str]| any.iter().any(|a| said.contains(a));
-    if has(&["unable to open object", "unable to open snapshot file", "unexpected content error", "error reading directory", "content not found", "blob not found"]) {
+    if has(&[
+        "unable to open object",
+        "unable to open snapshot file",
+        "unexpected content error",
+        "error reading directory",
+        "content not found",
+        "blob not found",
+        "object not found",
+    ]) {
         "unreadable"
     } else if has(&["not enough space", "no space left", "disk quota exceeded"]) {
         "full"
@@ -159,6 +167,12 @@ impl NotRestored {
         }
         self.looked = Some(Instant::now());
         if why == "unreadable" { storage().is_some_and(|s| !s.exists()).then_some(End::StorageGone) } else { is_gone(Path::new(target)).then_some(End::TargetGone) }
+    }
+
+    /// What kopia said about one thing it left out.
+    pub fn said_of(&self, path: &str) -> Option<&str> {
+        let bare = |p: &str| p.trim_end_matches(['\\', '/']).to_owned();
+        self.items.iter().find(|i| i["path"].as_str().is_some_and(|p| bare(p) == bare(path)))?["said"].as_str()
     }
 
     /// `most`: how many things are named. `None`: only their number.

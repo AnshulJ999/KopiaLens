@@ -22,6 +22,8 @@ const STILL: f64 = 30.0;
 /// Seconds until it is asked again when it didn't answer, and when it did: then the line is only slow.
 const SOON: f64 = 20.0;
 const RARELY: f64 = 300.0;
+/// Seconds between two looks that mean the computer slept. Nothing could move then.
+const ASLEEP: f64 = 60.0;
 /// How long an answer may take.
 const PATIENCE: Duration = Duration::from_secs(20);
 /// Seconds of silence after which somebody is told who isn't looking.
@@ -32,6 +34,7 @@ struct Watched {
     /// Stands for all that kopia counts.
     counted: u64,
     moved: f64,
+    looked: f64,
     next: f64,
     is_asking: bool,
     /// The storage hasn't answered since then.
@@ -60,7 +63,7 @@ impl Silences {
 }
 
 /// Whether the storage answers. A list of one file always comes from there, never from a cache.
-fn answers(app: &App, repo: &Repo) -> bool {
+pub fn answers(app: &App, repo: &Repo) -> bool {
     let is_through_server = app.kopia.connection(repo).is_through_server;
     let question: &[&str] = if is_through_server { &["repository", "status", "--json"] } else { &["blob", "list", "--prefix=kopia.r", "--json"] };
     app.kopia.read_within(repo, question, Some(PATIENCE)).is_ok_and(|reply| reply.rc == 0)
@@ -74,9 +77,14 @@ pub fn look(app: &Shared, repo: &Repo, who: &str, counted: impl Hash) {
     let key = (repo.id.clone(), who.to_owned());
     {
         let mut all = app.silences.all();
-        let w = all.entry(key.clone()).or_insert_with(|| Watched { moved: now, ..Watched::default() });
-        if w.counted != counted {
+        let w = all.entry(key.clone()).or_insert_with(|| Watched { moved: now, looked: now, ..Watched::default() });
+        let has_slept = now - w.looked > ASLEEP;
+        w.looked = now;
+        if w.counted != counted || has_slept {
             (w.counted, w.moved) = (counted, now);
+        }
+        if has_slept && w.since.is_some() {
+            w.since = Some(now);
         }
         let is_due = !w.is_asking && now >= w.next && (w.since.is_some() || now - w.moved >= STILL);
         if !is_due {

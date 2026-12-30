@@ -1,4 +1,4 @@
-import { CheckCircle, CircleNotch, HardDrives, Info, Pause, Plugs, Warning, Wrench, X, XCircle } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, FileDashed, HardDrives, Info, Pause, Plugs, Warning, Wrench, X, XCircle } from "@phosphor-icons/react";
 import { createContext, type ReactNode, use, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { snapshotNow } from "@/actions/backups";
@@ -8,11 +8,13 @@ import { resumeBackups } from "@/data/engine";
 import { folderOf } from "@/data/owners";
 import { useWhyOff } from "@/data/permissions";
 import * as format from "@/format/format";
+import { useDesign } from "@/look/design";
 import { showIndexing } from "@/panels/indexing/Indexing";
 import { openJob } from "@/panels/job/job";
 import { showMaintenance } from "@/panels/maintenance/Maintenance";
 import { showWhoRuns } from "@/panels/repository/WhoRuns";
 import type { DashboardRow } from "@/screens/dashboard/data";
+import { driveName, openTool } from "@/screens/tools/data";
 import { Button, IconButton } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { Fold } from "@/ui/Fold";
@@ -65,9 +67,19 @@ function Stopped({ place }: { place: BackupPlace }) {
   return <Line tone="danger" icon={XCircle} text={t("overview:trouble.stopped", { repo: place.name })} more={place.engine?.error ?? line?.text}><Button onClick={() => showWhoRuns(place.id)}>{t("backups:whoRuns")}</Button></Line>;
 }
 
-function One({ trouble, now }: { trouble: Trouble; now: number }) {
+/** `home`: the repository whose tabs open for what belongs to none. */
+function One({ trouble, now, home }: { trouble: Trouble; now: number; home: string | null }) {
   const { t } = useTranslation(["overview", "shell"]);
   switch (trouble.kind) {
+    case "gone": {
+      const { drive, since, places } = trouble;
+      return (
+        <Line tone="danger" icon={Plugs} text={t("overview:trouble.gone", { drive: driveName(drive.path), when: format.moment(since) })}
+          more={places.length ? t("overview:trouble.goneHolds", { count: places.length, repo: places.map((p) => p.name).join(", ") }) : t("overview:trouble.goneNote")}>
+          {home !== null && <Button data-testid="gone-recovery" onClick={() => openTool(home, "recovery", { drive: drive.id })}>{t("overview:trouble.goneOpen")}</Button>}
+        </Line>
+      );
+    }
     case "away": {
       const drive = /^[a-z]:/i.exec(trouble.place.where ?? "")?.[0].toUpperCase();
       return <Line tone="danger" icon={Plugs} text={drive ? t("overview:trouble.away", { repo: trouble.place.name, drive }) : t("overview:trouble.awayElsewhere", { repo: trouble.place.name })} more={t("overview:trouble.awayNote")} raw={trouble.error} />;
@@ -118,12 +130,15 @@ function One({ trouble, now }: { trouble: Trouble; now: number }) {
   }
 }
 
-const keyOf = (x: Trouble): string => (x.kind === "job" ? x.job.job_id : x.kind === "paused" ? x.kind : `${x.kind}${x.place.id}`);
+const keyOf = (x: Trouble): string => (x.kind === "job" ? x.job.job_id : x.kind === "paused" ? x.kind : `${x.kind}${x.kind === "gone" ? x.drive.id : x.place.id}`);
+
+/** How missing files show beside a headline that says all is well. */
+type MissingAs = "today" | "neutral" | "amber" | "line";
 
 /** The page's answer to "is everything fine?", and what to do where it isn't. `tools` stand at its end. */
-export function Headline({ places, alerts, now, isRunning, missing, onMissing, tools }: {
+export function Headline({ places, alerts, now, isRunning, missing, onMissing, home, tools }: {
   places: readonly BackupPlace[]; alerts: Alerts; now: number; /** A backup runs right now. */ isRunning: boolean;
-  /** Files that should be in the last backup and aren't. */ missing: number; onMissing: () => void; tools: ReactNode;
+  /** Files that should be in the last backup and aren't. */ missing: number; onMissing: () => void; home: string | null; tools: ReactNode;
 }) {
   const { t } = useTranslation("overview");
   const firstWords = useFirstWords();
@@ -138,13 +153,20 @@ export function Headline({ places, alerts, now, isRunning, missing, onMissing, t
   const isStart = isRunning && places.every((p) => p.isNew);
   const first = places.find((p) => p.first)?.first;
   const isSample = places.length > 0 && places.every((p) => p.demo);
-  const look = isLoading ? "loading" : isSample ? "sample" : troubles.length ? "trouble" : dismissed.length ? "dismissed" : last && !isStart ? "good" : "first";
+  // Without an index nobody knows which folders are late
+  const isUnread = places.some((p) => p.isNew && p.last !== null && !p.demo);
+  const missingAs = useDesign<MissingAs>("missinghead", "today");
+  const good = isUnread ? "unread" : missing > 0 && missingAs === "neutral" ? "ran" : "good";
+  const look = isLoading ? "loading" : isSample ? "sample" : troubles.length ? "trouble" : dismissed.length ? "dismissed" : last && !isStart ? good : "first";
+  const showsMissing = missing > 0 && !isLoading && look !== "sample" && look !== "first";
   const says = {
     trouble: { icon: Warning, tone: "text-warn", title: t("trouble.title", { count: troubles.length }) },
     loading: { icon: CircleNotch, tone: "text-muted", title: t("looking") },
     // Never "all is well" over something that was only put aside.
     dismissed: { icon: CheckCircle, tone: "text-muted", title: t("dismissed.title") },
     good: { icon: CheckCircle, tone: "text-ok", title: t("good") },
+    ran: { icon: CheckCircle, tone: "text-muted", title: t("ran", { count: missing, shown: format.count(missing) }) },
+    unread: { icon: Info, tone: "text-muted", title: t("unread") },
     first: { icon: isRunning ? CircleNotch : Info, tone: "text-muted", title: first ? firstWords(first) : t(isRunning ? "firstBackup.runs" : "first") },
     sample: { icon: Info, tone: "text-muted", title: t("sample") },
   }[look];
@@ -156,8 +178,8 @@ export function Headline({ places, alerts, now, isRunning, missing, onMissing, t
         <Icon size={24} weight={look === "good" ? "fill" : "regular"} className={cn("shrink-0", says.tone, (look === "loading" || (look === "first" && isRunning)) && "animate-spin")} />
         <div className="min-w-48 flex-1" aria-live="polite">
           <h1 className="text-base leading-snug font-semibold">{says.title}</h1>
-          <p className="text-xs text-muted">{look === "sample" ? t("sampleNote") : look === "first" ? t(isRunning ? "firstRunsNote" : "firstNote") : about.filter(Boolean).join(" · ")}
-            {missing > 0 && !isLoading && look !== "sample" && look !== "first" && <>{" · "}<button type="button" data-testid="show-missing" onClick={onMissing} className="tap underline underline-offset-2 hover:text-fg">{t("missing", { count: missing })}</button></>}
+          <p className="text-xs text-muted">{look === "sample" ? t("sampleNote") : look === "unread" ? t("unreadNote") : look === "first" ? t(isRunning ? "firstRunsNote" : "firstNote") : about.filter(Boolean).join(" · ")}
+            {showsMissing && missingAs !== "line" && <>{" · "}<button type="button" data-testid="show-missing" onClick={onMissing} className={cn("tap underline underline-offset-2", missingAs === "amber" ? "inline-flex items-center gap-1 font-semibold text-warn" : "hover:text-fg")}>{missingAs === "amber" && <Warning size={13} />}{look === "ran" ? t("lookThrough") : t("missing", { count: missing })}</button></>}
             {dismissed.length > 0 && !isLoading && <>{" · "}<button type="button" aria-expanded={showsGone} data-testid="show-dismissed" onClick={() => setShowsGone(!showsGone)} className="tap underline underline-offset-2 hover:text-fg">{t("dismissed.count", { count: dismissed.length })}</button></>}
           </p>
         </div>
@@ -165,8 +187,9 @@ export function Headline({ places, alerts, now, isRunning, missing, onMissing, t
       </div>
       {!isLoading && (
         <ul>
-          {troubles.map((x) => <Ending key={keyOf(x)} value={{ is: "open", run: () => alerts.dismiss(x) }}><One trouble={x} now={now} /></Ending>)}
-          {showsGone && dismissed.map((x) => <Ending key={`gone ${keyOf(x)}`} value={{ is: "dismissed", run: () => alerts.bringBack(x) }}><One trouble={x} now={now} /></Ending>)}
+          {troubles.map((x) => <Ending key={keyOf(x)} value={{ is: "open", run: () => alerts.dismiss(x) }}><One trouble={x} now={now} home={home} /></Ending>)}
+          {showsMissing && missingAs === "line" && <Line tone="warn" icon={FileDashed} text={t("missingLine", { count: missing, shown: format.count(missing) })}><Button data-testid="show-missing" onClick={onMissing}>{t("lookThroughMore")}</Button></Line>}
+          {showsGone && dismissed.map((x) => <Ending key={`gone ${keyOf(x)}`} value={{ is: "dismissed", run: () => alerts.bringBack(x) }}><One trouble={x} now={now} home={home} /></Ending>)}
         </ul>
       )}
     </section>

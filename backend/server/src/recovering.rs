@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use kopialens_disk::compare::{State, copies};
@@ -26,7 +27,7 @@ use crate::help::apart;
 use crate::jobs::{self, Job, Kind, Order, Step};
 use crate::licence::{Feature, allows};
 use crate::refusal::Refusal;
-use crate::{Answer, App, Shared, backblaze, drives, kopia, restoring, sent, starting};
+use crate::{Answer, App, Shared, backblaze, drives, engine, kopia, not_restored, restoring, sent, silence, starting};
 
 type Sum = (u64, u64);
 
@@ -39,10 +40,22 @@ const MOST_PARTS: usize = 200;
 const MOST_SINGLE: usize = 2000;
 /// Folders and files that are named for an order from Backblaze.
 const MOST_ORDERED: usize = 500;
+/// What a folder may bring that nobody asked for, such as files that were deleted since: so much at least, or half of what is
+/// needed.
+const SPARE: Sum = (1000, 1_000_000_000);
+/// Files of one folder that are restored one by one, so that the rest of it stays away.
+const MOST_OWN: usize = 200;
 /// Files in one answer, the biggest first.
 const SHOWN: usize = 5000;
 /// Finished plans that are remembered.
 const KEPT: usize = 10;
+/// How often a restore that fails is tried before the others go on without it, and how long the plan waits in between.
+const TRIES: u32 = 2;
+const BREATH: Duration = Duration::from_secs(2);
+/// So many failing one after the other mean that something else is wrong than one folder.
+const MOST_IN_A_ROW: u32 = 10;
+const NO_STORAGE: &str = "The repository's storage can't be reached, so restoring stopped.";
+const NO_TARGET: &str = "The destination can't be reached, so restoring stopped.";
 
 fn refused(text: impl Into<String>) -> Refusal {
     Refusal::Said(StatusCode::CONFLICT, text.into())
@@ -56,6 +69,14 @@ struct Piece {
     repo: String,
     /// The snapshot and the way inside of it, as kopia is told.
     from: String,
+    /// The source of the snapshot and when that began. Its id changes once it is pinned or a file is taken out of it.
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    began: i64,
+    /// What the restore writes in all, also files that are gone from the drive since.
+    #[serde(default)]
+    brings: Sum,
     /// The way below the target, with `/` between the names.
     to: String,
     /// What it is needed for. It can bring more, such as files that were deleted since.
@@ -91,9 +112,12 @@ fn add(a: Sum, b: Sum) -> Sum {
     (a.0 + b.0, a.1 + b.1)
 }
 
-/// The best copy of each file from `first` on: what a newest snapshot holds goes before anything older, and then the later one.
+/// The best copy of each file from `first` on: the file as it was last, from a newest snapshot if one has it like that. Where
+/// none has it like that, the latest.
 fn best_copies(list: &List, sides: &drive_lists::Sides, files: std::ops::Range<usize>) -> Vec<Option<Copy>> {
-    let mut best: Vec<Option<(Copy, i64)>> = vec![None; files.len()];
+    // As it was last, from a newest snapshot, and when
+    type Worth = (bool, bool, i64);
+    let mut best: Vec<Option<(Copy, Worth)>> = vec![None; files.len()];
     let mut number = 0;
     for all in sides.each(|_, side| copies(list, side)) {
         let index = &sides.all[number].index;
@@ -114,9 +138,11 @@ fn best_copies(list: &List, sides: &drive_lists::Sides, files: std::ops::Range<u
             let snapshot = if is_newest { index.snapshots.of(source as usize).next().map(|i| i as u32) } else { by_time.get(&(source as usize, index.last_seen(r))).copied() };
             let Some(snapshot) = snapshot else { continue };
             let at = index.snapshots.start[snapshot as usize];
+            let is_current = index.size(r) == list.size.get(file) && list.changed.get(file) <= at.div_euclid(1_000_000);
+            let worth = (is_current, is_current && is_newest, at);
             let slot = &mut best[file - files.start];
-            if slot.as_ref().is_none_or(|(c, t)| (is_newest, at) > (c.is_newest, *t)) {
-                *slot = Some((Copy { side: number as u32, source, snapshot, row, is_newest }, at));
+            if slot.as_ref().is_none_or(|(_, w)| worth > *w) {
+                *slot = Some((Copy { side: number as u32, source, snapshot, row, is_newest }, worth));
             }
         }
         number += 1;
@@ -166,6 +192,9 @@ impl Places<'_> {
         Piece {
             repo: self.sides.all[copy.side as usize].repo.id.clone(),
             from: from.join("/"),
+            source: index.sources[copy.source as usize].key.clone(),
+            began: index.snapshots.start[copy.snapshot as usize],
+            brings: sum,
             to: to.join("/"),
             files: sum.0,
             bytes: sum.1,
@@ -175,7 +204,18 @@ impl Places<'_> {
     }
 
     fn folder(&self, copy: Copy, file: usize, folder: u32, sum: Sum) -> Option<Piece> {
-        Some(self.piece(copy, &self.inside(copy, file, folder)?, &self.below_target(folder), sum))
+        let mut out = self.piece(copy, &self.inside(copy, file, folder)?, &self.below_target(folder), sum);
+        let index = self.index(copy);
+        let mut path = index.folder_of(copy.row as usize);
+        for _ in 0..self.depth(self.list.folder_of(file)) - self.depth(folder) {
+            path = index.paths.parent[path as usize];
+        }
+        let at = index.snapshots.start[copy.snapshot as usize];
+        let is_in = |r: &usize| {
+            index.rows.source.get(*r) == copy.source && if copy.is_newest { index.rows.latest[*r] != 0 } else { index.first_seen(*r) <= at && index.last_seen(*r) >= at }
+        };
+        out.brings = index.files_under(path).filter(is_in).fold((0, 0), |a, r| add(a, (1, index.size(r))));
+        Some(out)
     }
 
     fn file(&self, copy: Copy, file: usize) -> Option<Piece> {
@@ -201,12 +241,17 @@ impl Places<'_> {
         folder
     }
 
+    /// Whether a restore brings much more than what it is for.
+    fn is_wasteful(piece: &Piece) -> bool {
+        piece.brings.0 > piece.files + SPARE.0.max(piece.files / 2) || piece.brings.1 > piece.bytes + SPARE.1.max(piece.bytes / 2)
+    }
+
     fn sum(&self, files: &[usize]) -> Sum {
         files.iter().fold((0, 0), |a, f| add(a, (1, self.list.size.get(*f))))
     }
 
     /// Files that the newest snapshot of one source is to bring.
-    fn from_newest(&self, best: &[Option<Copy>], first: usize, files: &[usize], out: &mut Vec<Piece>) {
+    fn take_newest(&self, best: &[Option<Copy>], first: usize, files: &[usize], out: &mut Vec<Piece>) {
         let copy_of = |f: usize| best[f - first];
         let Some(copy) = copy_of(files[0]) else { return };
         let around = self.around(copy, files);
@@ -225,14 +270,23 @@ impl Places<'_> {
                 (!some.is_empty()).then_some((sub, some))
             })
             .collect();
-        if sum.1 < LARGE || parts.len() < 2 || parts.len() > MOST_PARTS {
-            out.extend(self.folder(copy, files[0], around, sum));
+        let own: Vec<usize> = files.iter().copied().filter(|f| self.list.folder_of(*f) == around).collect();
+        let whole = self.folder(copy, files[0], around, sum);
+        let is_split = whole.as_ref().is_some_and(Self::is_wasteful) && own.len() <= MOST_OWN;
+        if !is_split && (sum.1 < LARGE || parts.len() < 2 || parts.len() > MOST_PARTS) {
+            out.extend(whole);
             return;
         }
         for (sub, some) in &parts {
-            out.extend(copy_of(some[0]).and_then(|c| self.folder(c, some[0], *sub, self.sum(some))));
+            match copy_of(some[0]).and_then(|c| self.folder(c, some[0], *sub, self.sum(some))) {
+                Some(p) if Self::is_wasteful(&p) => self.take_newest(best, first, some, out),
+                other => out.extend(other),
+            }
         }
-        let own: Vec<usize> = files.iter().copied().filter(|f| self.list.folder_of(*f) == around).collect();
+        if is_split {
+            out.extend(own.iter().filter_map(|f| self.file(copy_of(*f)?, *f)));
+            return;
+        }
         if own.len() > FEW {
             out.extend(self.folder(copy, own[0], around, self.sum(&own)));
         } else {
@@ -241,7 +295,7 @@ impl Places<'_> {
     }
 
     /// Files that only older snapshots hold. A folder of which no newest snapshot has anything comes back whole.
-    fn from_older(&self, best: &[Option<Copy>], first: usize, files: &[usize], out: &mut Vec<Piece>) -> Sum {
+    fn take_older(&self, best: &[Option<Copy>], first: usize, files: &[usize], out: &mut Vec<Piece>) -> Sum {
         // How many files before each one come from a newest snapshot
         let mut newest_before = Vec::with_capacity(best.len() + 1);
         newest_before.push(0u32);
@@ -280,7 +334,10 @@ impl Places<'_> {
         for ((top, side, source, _), some) in groups {
             let Some(copy) = best[some[0] - first] else { continue };
             if some.len() > FEW || some.len() == most[&(top, side, source)] {
-                out.extend(self.folder(copy, some[0], top, self.sum(&some)));
+                match self.folder(copy, some[0], top, self.sum(&some)) {
+                    Some(p) if Self::is_wasteful(&p) => self.take_newest(best, first, &some, out),
+                    other => out.extend(other),
+                }
             } else {
                 single.extend(some);
             }
@@ -315,7 +372,7 @@ fn in_order(mut pieces: Vec<Piece>) -> Vec<Piece> {
                         continue;
                     }
                     // Of the same moment, the one that lies deeper goes first
-                    let goes_first = (!p.is_old, p.at, folder != p.to, std::cmp::Reverse(i)) > (!o.is_old, o.at, false, std::cmp::Reverse(*outer));
+                    let goes_first = (p.at, !p.is_old, folder != p.to, std::cmp::Reverse(i)) > (o.at, !o.is_old, false, std::cmp::Reverse(*outer));
                     let (first, second) = if goes_first { (i, *outer) } else { (*outer, i) };
                     waits_for[second].insert(first);
                 }
@@ -392,7 +449,7 @@ impl Scene {
 
     fn plan(&self, app: &App) -> Result<Plan, Refusal> {
         let (list, files) = (self.list(), self.files());
-        let sides = drive_lists::sides(app, &self.l)?;
+        let sides = drive_lists::sides_without(app, &self.l)?;
         let best = best_copies(list, &sides, files.clone());
         let places = Places { list, sides: &sides, scope: self.scope };
         let mut newest: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
@@ -405,8 +462,8 @@ impl Scene {
             }
         }
         let mut pieces = vec![];
-        newest.values().for_each(|some| places.from_newest(&best, files.start, some, &mut pieces));
-        let left = places.from_older(&best, files.start, &older, &mut pieces);
+        newest.values().for_each(|some| places.take_newest(&best, files.start, some, &mut pieces));
+        let left = places.take_older(&best, files.start, &older, &mut pieces);
         Ok(Plan { pieces: in_order(pieces), outdated: self.sum(|f| self.compared.state(f) == State::Changed), older: places.sum(&older), left })
     }
 
@@ -464,6 +521,19 @@ fn asked_scene(asked: &Asked) -> Result<(String, String, u32, String), Refusal> 
     Ok(out)
 }
 
+/// What all restores write together. One inside another brings little that the outer one doesn't.
+fn brought(pieces: &[Piece]) -> Sum {
+    let folders: HashMap<&str, usize> = pieces.iter().enumerate().map(|(i, p)| (p.to.as_str(), i)).collect();
+    let is_inner = |p: &Piece| {
+        let mut above = p.to.rsplit_once('/').map_or("", |(a, _)| a);
+        while !above.is_empty() && !folders.contains_key(above) {
+            above = above.rsplit_once('/').map_or("", |(a, _)| a);
+        }
+        !p.to.is_empty() && folders.contains_key(above)
+    };
+    pieces.iter().filter(|p| !is_inner(p)).fold((0, 0), |a, p| add(a, p.brings))
+}
+
 /// By repository, in the order they are first needed: what comes from it, in how many restores, and how old that is.
 fn by_repo(pieces: &[Piece]) -> Vec<Value> {
     let mut out: Vec<Value> = vec![];
@@ -489,6 +559,7 @@ pub async fn preview(app: Shared, asked: Asked) -> Answer {
         let (order, count) = scene.to_order();
         Ok::<_, Refusal>(json!({
             "sums": scene.sums(), "repos": by_repo(&plan.pieces), "outdated": plan.outdated, "older": plan.older, "left": plan.left, "order": order, "order_count": count, "without": scene.compared.without,
+            "brings": brought(&plan.pieces),
         }))
     };
     sent(apart(work).await??)
@@ -515,6 +586,19 @@ pub async fn files(app: Shared, asked: Asked) -> Answer {
 }
 
 // ---- plans that are kept
+
+/// A restore that didn't bring everything. The others went on without it, and it can be tried again.
+#[derive(Clone, Serialize, Deserialize)]
+struct Aside {
+    piece: Piece,
+    /// Files and folders that didn't come. `None`: nothing of it did.
+    missing: Option<u64>,
+    /// What kopia said, for one of which nothing came.
+    said: String,
+    job: Option<String>,
+    /// Its snapshot was deleted since the plan was made.
+    is_gone: bool,
+}
 
 /// What somebody follows from the first restore to the last check.
 #[derive(Clone, Serialize, Deserialize)]
@@ -546,9 +630,22 @@ struct Kept {
     job: Option<String>,
     /// How many pieces the job has. 0 once they are counted in `done`.
     job_pieces: usize,
-    /// Files and folders kopia couldn't bring back, in the jobs that are over.
+    /// What a plan from before `aside` counted.
     #[serde(default)]
     not_restored: u64,
+    #[serde(default)]
+    aside: Vec<Aside>,
+    /// How often the next restore has failed, and how many were put aside since one went through.
+    #[serde(default)]
+    tries: u32,
+    #[serde(default)]
+    in_a_row: u32,
+    /// Somebody wants it to go on while its job is still ending.
+    #[serde(default)]
+    is_wanted: bool,
+    /// What all restores write, also what was deleted from the drive since.
+    #[serde(default)]
+    brings: Sum,
     /// Somebody says that everything from Backblaze has arrived.
     has_arrived: bool,
     check: Option<u64>,
@@ -556,6 +653,78 @@ struct Kept {
     checked: Option<Value>,
     finished: Option<f64>,
     actor: String,
+}
+
+impl Kept {
+    /// Everything from the first restore on. What is there already is passed over.
+    fn begin_again(&mut self) {
+        let aside = std::mem::take(&mut self.aside).into_iter().map(|a| a.piece);
+        self.pieces = in_order(std::mem::take(&mut self.pieces).into_iter().chain(aside).collect());
+        (self.done, self.job_pieces, self.not_restored, self.tries, self.in_a_row, self.checked) = (0, 0, 0, 0, 0, None);
+    }
+
+    /// Only what didn't come.
+    fn try_aside(&mut self) {
+        let aside = std::mem::take(&mut self.aside).into_iter().map(|a| a.piece).collect();
+        self.pieces.extend(in_order(aside));
+        (self.not_restored, self.tries, self.in_a_row, self.checked) = (0, 0, 0, None);
+    }
+
+    /// Takes in what a job did. Whether the plan goes on, or the reason why not.
+    fn take(&mut self, job: &Job, through: usize, is_there: impl FnOnce() -> bool) -> Result<bool, String> {
+        let target = self.target.clone();
+        let (count, first, state) = (std::mem::take(&mut self.job_pieces), self.done, job.state());
+        // The last one that ran didn't come to its end
+        let ran = if state == jobs::State::Done { count } else { through.saturating_sub(1).min(count) };
+        self.done += ran;
+        for (step, missing) in job.lacking().into_iter().rev().filter(|(step, _)| *step < ran) {
+            let piece = self.pieces.remove(first + step);
+            self.done -= 1;
+            let to = target_of(&target, &piece.to);
+            let (missing, said) = match job.said_of(&to) {
+                // kopia couldn't even look into it, which it counts as one thing
+                Some(said) => (None, said),
+                None => (Some(lacking(&piece, Path::new(&to)).max(missing as u64).min(piece.files)), String::new()),
+            };
+            self.aside.push(Aside { piece, missing, said, job: Some(job.id.clone()), is_gone: false });
+        }
+        if ran > 0 {
+            (self.tries, self.in_a_row) = (0, 0);
+        }
+        match state {
+            jobs::State::Done => return Ok(true),
+            jobs::State::Stopped => return Ok(std::mem::take(&mut self.is_wanted)),
+            _ => {}
+        }
+        if let Some(why) = job.broke_off() {
+            return Err(why.into());
+        }
+        if !is_there() {
+            return Err(NO_STORAGE.into());
+        }
+        self.tries += 1;
+        if self.tries < TRIES || self.done >= self.pieces.len() {
+            return Ok(true);
+        }
+        let said = job.record()["error"].as_str().unwrap_or("The restore failed.").to_owned();
+        let piece = self.pieces.remove(self.done);
+        self.aside.push(Aside { piece, missing: None, said: said.clone(), job: Some(job.id.clone()), is_gone: false });
+        (self.tries, self.in_a_row) = (0, self.in_a_row + 1);
+        if self.in_a_row >= MOST_IN_A_ROW && self.done < self.pieces.len() {
+            self.in_a_row = 0;
+            return Err(said);
+        }
+        Ok(true)
+    }
+}
+
+/// How many files of a restore aren't at its target. kopia counts a folder it couldn't read as one.
+fn lacking(piece: &Piece, to: &Path) -> u64 {
+    fn files_in(folder: &Path) -> u64 {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries.map(|e| if e.file_type().is_ok_and(|t| t.is_dir()) { files_in(&e.path()) } else { 1 }).sum()
+    }
+    piece.brings.0.max(piece.files).saturating_sub(if to.is_dir() { files_in(to) } else { u64::from(to.exists()) })
 }
 
 fn kept(app: &App) -> Vec<Kept> {
@@ -569,10 +738,9 @@ fn change<T>(app: &App, id: &str, with: impl FnOnce(&mut Kept) -> T) -> Option<T
         let mut all: Vec<Kept> = serde_json::from_value(file["plans"].take()).unwrap_or_default();
         out = all.iter_mut().find(|p| p.id == id).map(with);
         file["plans"] = json!(all);
-        Ok::<_, kopialens_state::Error>(())
     });
     if let Err(e) = saved {
-        tracing::error!("the recovery plan {id} couldn't be saved: {e:?}");
+        tracing::error!("recovery plan {id}: {e}");
     }
     out
 }
@@ -593,12 +761,23 @@ fn target_of(target: &str, to: &str) -> String {
 }
 const MAIN_SEPARATOR_TEXT: &str = if cfg!(windows) { "\\" } else { "/" };
 
-/// What is there stays, and no file is left half written.
+/// What is there stays. A file that isn't finished when a restore ends early is taken away again, as after every restore.
 fn options() -> Value {
     json!({
-        "skip_existing": true, "overwrite_files": false, "overwrite_directories": true, "overwrite_symlinks": false, "ignore_errors": true, "write_files_atomically": true,
+        "skip_existing": true, "overwrite_files": false, "overwrite_directories": true, "overwrite_symlinks": false, "ignore_errors": true,
         "ignore_permission_errors": true, "restore_owners": true, "restore_permissions": true, "restore_times": true, "parallel": 8,
     })
+}
+
+/// Whether a repository can be restored from now, as far as that is known without starting kopia.
+fn may_restore(app: &App, id: &str) -> Result<(), Refusal> {
+    let repo = app.repo(id)?;
+    if app.mode(Some(id)) < Mode::Restores {
+        return Err(refused(format!("{} is read-only. Allow restores for it under Settings > Permissions.", engine::called(&repo))));
+    }
+    let storage = &repo.record["storage"];
+    let is_away = storage["type"] == "filesystem" && storage["config"]["path"].as_str().is_some_and(|p| !Path::new(p).exists());
+    if is_away && !repo.demo { Err(refused(format!("{} can't be reached. Connect its drive first.", engine::called(&repo)))) } else { Ok(()) }
 }
 
 /// Held while a job is started and noted in its plan. A quick one could be over before its plan knows of it.
@@ -615,18 +794,37 @@ fn go_on(app: &Shared, id: &str) -> Result<(), Refusal> {
         change(app, id, |p| (p.state, p.job) = ("done".into(), None));
         return Ok(());
     };
-    if app.mode(Some(&first.repo)) < Mode::Restores {
-        return Err(refused("One of the repositories is read-only. Allow restores for it under Settings > Permissions."));
-    }
+    may_restore(app, &first.repo)?;
     let repo = app.repo(&first.repo)?;
+    if !repo.demo && not_restored::is_gone(Path::new(&plan.target)) {
+        return Err(refused(NO_TARGET));
+    }
     let some: Vec<&Piece> = rest.iter().take_while(|p| p.repo == first.repo).collect();
+    let now = if repo.demo { None } else { Some(app.listings.read(&app.kopia, &repo)?) };
+    let id_now = |p: &Piece| -> Option<String> {
+        let Some(listing) = now.as_ref().filter(|_| !p.source.is_empty()) else { return Some(p.from.clone()) };
+        let id = &listing.get(&p.source)?.iter().find(|s| s.started == Some(p.began))?.id;
+        Some(p.from.split_once('/').map_or_else(|| id.clone(), |(_, way)| format!("{id}/{way}")))
+    };
+    let ids: Vec<Option<String>> = some.iter().map(|p| id_now(p)).collect();
+    if ids.iter().any(Option::is_none) {
+        // Their snapshots were deleted since. The others go on without them
+        change(app, id, |p| {
+            for step in (0..ids.len()).rev().filter(|i| ids[*i].is_none()) {
+                let piece = p.pieces.remove(p.done + step);
+                p.aside.push(Aside { piece, missing: None, said: String::new(), job: None, is_gone: true });
+            }
+        });
+        return go_on(app, id);
+    }
     let mut steps = vec![];
-    for p in &some {
+    for (p, from) in some.iter().zip(ids.iter().flatten()) {
         let to = target_of(&plan.target, &p.to);
         if let Some(parent) = Path::new(&to).parent().filter(|parent| !repo.demo && !parent.as_os_str().is_empty() && !parent.is_dir()) {
-            std::fs::create_dir_all(parent).map_err(|e| refused(format!("cannot create {}: {e}", parent.display())))?;
+            // Where that fails, so does the restore, and it says why
+            let _ = std::fs::create_dir_all(parent);
         }
-        steps.push(Step::Kopia(kopia::without_start(&repo, restoring::command(&repo, &p.from, &to, &options())?)));
+        steps.push(Step::Kopia(kopia::without_start(&repo, restoring::command(&repo, from, &to, &options())?)));
     }
     let kind = Kind::named("restore").ok_or(Refusal::NotOurs)?;
     let order = Order {
@@ -652,25 +850,26 @@ fn after_restores(app: &Shared, job: &Arc<Job>) {
     let shown = job.shown(app);
     drop(STARTING.lock().unwrap_or_else(PoisonError::into_inner));
     let Some(plan) = kept(app).into_iter().find(|p| p.job.as_deref() == Some(job.id.as_str())) else { return };
-    let (through, state) = (shown["done"].as_u64().unwrap_or(0) as usize, job.state());
-    change(app, &plan.id, |p| {
-        let count = std::mem::take(&mut p.job_pieces);
-        p.not_restored += shown["not_restored"]["count"].as_u64().unwrap_or(0);
-        match state {
+    let through = shown["done"].as_u64().unwrap_or(0) as usize;
+    let is_there = job.state() != jobs::State::Failed || job.repo.demo || silence::answers(app, &job.repo);
+    let goes_on = change(app, &plan.id, |p| {
+        let next = p.take(job, through, || is_there);
+        match &next {
             // The plan keeps the job until the next one has begun, or it would look stopped for a moment
-            jobs::State::Done => p.done += count,
-            _ => {
-                p.job = None;
-                // The last one that ran didn't come to its end
-                p.done += through.saturating_sub(1).min(count);
-                p.state = if state == jobs::State::Stopped { "stopped".into() } else { "failed".into() };
-                p.error = shown["error"].as_str().map(str::to_owned);
-            }
+            Ok(true) if p.state == "running" => {}
+            Ok(true) => p.job = None,
+            Ok(false) => (p.state, p.job) = ("stopped".into(), None),
+            Err(why) => (p.state, p.error, p.job) = ("failed".into(), Some(why.clone()), None),
         }
+        next.is_ok_and(|goes_on| goes_on)
     });
-    if state == jobs::State::Done
-        && let Err(e) = go_on(app, &plan.id)
-    {
+    if goes_on != Some(true) {
+        return;
+    }
+    if job.state() == jobs::State::Failed {
+        std::thread::sleep(BREATH);
+    }
+    if let Err(e) = go_on(app, &plan.id) {
         change(app, &plan.id, |p| (p.state, p.error, p.job) = ("failed".into(), Some(e.sentence()), None));
     }
 }
@@ -679,8 +878,8 @@ fn after_restores(app: &Shared, job: &Arc<Job>) {
 fn shown(app: &App, mut p: Kept) -> Value {
     let job = p.job.as_ref().and_then(|id| app.jobs.get(id));
     let status = job.as_ref().map(|j| j.shown(app));
-    if p.state == "running" && job.is_none() {
-        // KopiaLens was closed in between
+    if p.state == "running" && job.as_ref().is_none_or(|j| j.state() == jobs::State::Interrupted) {
+        // KopiaLens was closed in between, or it crashed
         p.state = "stopped".into();
     }
     let mut checking = Value::Null;
@@ -701,15 +900,32 @@ fn shown(app: &App, mut p: Kept) -> Value {
     let through = p.done + status.as_ref().map_or(0, |s| s["done"].as_u64().unwrap_or(0) as usize).min(p.job_pieces);
     let sum = |some: &[Piece]| some.iter().fold((0, 0), |a, x| add(a, (x.files, x.bytes)));
     let now = p.pieces.get(through).filter(|_| job.is_some());
+    let lacks = |a: &Aside| a.missing.unwrap_or(a.piece.files);
+    let partly = p.aside.iter().filter(|a| a.missing.is_some()).fold((0, 0), |s, a| add(s, (a.piece.files.saturating_sub(lacks(a)), a.piece.bytes)));
     let mut out = json!(p);
+    if let Some(out) = out.as_object_mut() {
+        out.retain(|name, _| !["tries", "in_a_row", "is_wanted", "job_pieces"].contains(&name.as_str()));
+    }
     out["checking"] = checking;
     out["pieces"] = json!(p.pieces.len());
     out["done"] = json!(through);
     out["repos"] = json!(by_repo(&p.pieces));
-    out["restored"] = json!(sum(&p.pieces[..through.min(p.pieces.len())]));
-    out["to_restore"] = json!(sum(&p.pieces));
+    out["restored"] = json!(add(sum(&p.pieces[..through.min(p.pieces.len())]), partly));
+    out["to_restore"] = json!(p.aside.iter().fold(sum(&p.pieces), |s, a| add(s, (a.piece.files, a.piece.bytes))));
     out["now"] = now.map_or(Value::Null, |x| json!({"to": target_of(&p.target, &x.to), "files": x.files, "bytes": x.bytes, "repo": x.repo}));
-    out["not_restored"] = json!(p.not_restored + status.filter(|_| p.job_pieces > 0).map_or(0, |s| s["not_restored"]["count"].as_u64().unwrap_or(0)));
+    let running = status.filter(|_| p.job_pieces > 0).map_or(0, |s| s["not_restored"]["count"].as_u64().unwrap_or(0));
+    out["not_restored"] = json!(p.not_restored + p.aside.iter().map(lacks).sum::<u64>() + running);
+    let aside = p.aside.iter().map(|a| {
+        let why = if a.is_gone {
+            "gone"
+        } else if a.missing.is_some() {
+            "partly"
+        } else {
+            not_restored::why(&a.said)
+        };
+        json!({"to": target_of(&p.target, &a.piece.to), "repo": a.piece.repo, "files": a.piece.files, "missing": lacks(a), "why": why, "said": a.said, "job": a.job})
+    });
+    out["aside"] = aside.collect();
     out["is_here"] = json!(drives::is_here(app, &p.drive));
     out
 }
@@ -727,6 +943,9 @@ pub async fn all(app: Shared, asked: Asked) -> Answer {
 /// The place everything goes to can't be what it comes from, or a folder that would hold itself.
 fn checked_target(target: &str, origin: &str) -> Result<String, Refusal> {
     let target = target.trim();
+    // "K:" alone means the folder that is open there
+    let whole = if cfg!(windows) && target.len() == 2 && target.ends_with(':') { format!("{target}\\") } else { target.to_owned() };
+    let target = whole.as_str();
     if target.is_empty() || !Path::new(target).is_absolute() {
         return Err(Refusal::bad("Choose a drive or folder to restore to."));
     }
@@ -768,6 +987,7 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
         if plan.pieces.is_empty() {
             return Err(Refusal::bad("No snapshot has anything of this."));
         }
+        plan.pieces.iter().map(|p| p.repo.as_str()).collect::<HashSet<_>>().into_iter().try_for_each(|repo| may_restore(&app, repo))?;
         let (order, order_count) = scene.to_order();
         let new = Kept {
             id: random::hex(6),
@@ -785,7 +1005,12 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
             left: plan.left,
             order,
             order_count,
+            brings: brought(&plan.pieces),
             pieces: plan.pieces,
+            aside: vec![],
+            tries: 0,
+            in_a_row: 0,
+            is_wanted: false,
             done: 0,
             state: "running".into(),
             error: None,
@@ -799,15 +1024,15 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
             actor,
         };
         let id = new.id.clone();
-        app.own.recoveries.change(|file| {
+        let saved = app.own.recoveries.change(|file| {
             let mut all: Vec<Kept> = serde_json::from_value(file["plans"].take()).unwrap_or_default();
             all.push(new);
             let over = all.iter().filter(|p| p.finished.is_some()).count().saturating_sub(KEPT);
             let old: Vec<String> = all.iter().filter(|p| p.finished.is_some()).take(over).map(|p| p.id.clone()).collect();
             all.retain(|p| !old.contains(&p.id));
             *file = json!({"plans": all});
-            Ok::<_, Refusal>(())
-        })?;
+        });
+        saved.map_err(refused)?;
         if let Err(e) = go_on(&app, &id) {
             forget(&app, &id)?;
             return Err(e);
@@ -818,12 +1043,12 @@ pub async fn start(app: Shared, asked: Asked) -> Answer {
 }
 
 fn forget(app: &App, id: &str) -> Result<(), Refusal> {
-    app.own.recoveries.change(|file| {
+    let saved = app.own.recoveries.change(|file| {
         let mut all: Vec<Kept> = serde_json::from_value(file["plans"].take()).unwrap_or_default();
         all.retain(|p| p.id != id);
         *file = json!({"plans": all});
-        Ok::<_, Refusal>(())
-    })
+    });
+    saved.map_err(refused)
 }
 
 /// One step of a plan that somebody takes.
@@ -837,18 +1062,32 @@ pub async fn act(app: Shared, asked: Asked) -> Answer {
         let job = plan.job.as_ref().and_then(|j| app.jobs.get(j)).filter(|j| j.is_running());
         let not_now = || refused("Stop the restore first.");
         match what.as_str() {
-            "restore" => {
+            "restore" | "again" => {
                 if !plan.is_trial && !allows(&app, Feature::Recover, None) {
                     return Err(Refusal::NeedsPro(Feature::Recover));
                 }
-                change(&app, &id, |p| (p.state, p.error) = ("running".into(), None));
+                if what == "again" && job.is_some() {
+                    return Err(not_now());
+                }
+                let is_ending = change(&app, &id, |p| {
+                    if what == "again" {
+                        p.try_aside();
+                    }
+                    (p.state, p.error) = ("running".into(), None);
+                    // What a restore did is noted when it ends, and then the next one starts
+                    p.is_wanted = p.job_pieces > 0 && p.job.as_ref().and_then(|j| app.jobs.get(j)).is_some_and(|j| j.is_near());
+                    p.is_wanted
+                });
+                if is_ending == Some(true) {
+                    return Ok(shown(&app, found(&app, &id)?));
+                }
                 if let Err(e) = go_on(&app, &id) {
                     change(&app, &id, |p| (p.state, p.error) = ("failed".into(), Some(e.sentence())));
                     return Err(e);
                 }
             }
             "stop" => {
-                change(&app, &id, |p| p.state = "stopped".into());
+                change(&app, &id, |p| (p.state, p.is_wanted) = ("stopped".into(), false));
                 job.map(|j| app.jobs.stop(&j.id));
             }
             "target" => {
@@ -856,7 +1095,17 @@ pub async fn act(app: Shared, asked: Asked) -> Answer {
                     return Err(not_now());
                 }
                 let target = checked_target(&target, "")?;
-                change(&app, &id, |p| p.target = target);
+                change(&app, &id, |p| {
+                    p.target = target;
+                    // The same drive under another letter has what was restored. Another place begins anew
+                    let through = &p.pieces[..p.done.min(p.pieces.len())];
+                    let has_begun = !through.is_empty() || !p.aside.is_empty();
+                    let is_there = !through.is_empty() && through.iter().all(|x| Path::new(&target_of(&p.target, &x.to)).exists());
+                    if has_begun && !is_there {
+                        p.begin_again();
+                        p.state = "stopped".into();
+                    }
+                });
             }
             "arrived" | "not_arrived" => {
                 change(&app, &id, |p| p.has_arrived = what == "arrived");
@@ -878,7 +1127,7 @@ pub async fn act(app: Shared, asked: Asked) -> Answer {
                 forget(&app, &id)?;
                 return Ok(json!({"forgotten": true}));
             }
-            _ => return Err(Refusal::bad("do is one of restore, stop, target, arrived, not_arrived, check, finish, forget")),
+            _ => return Err(Refusal::bad("do is one of restore, again, stop, target, arrived, not_arrived, check, finish, forget")),
         }
         Ok(shown(&app, found(&app, &id)?))
     };
@@ -890,7 +1139,7 @@ mod tests {
     use super::*;
 
     fn piece(repo: &str, to: &str, bytes: u64, at: i64, is_old: bool) -> Piece {
-        Piece { repo: repo.into(), from: format!("{at}/{to}"), to: to.into(), files: 1, bytes, at, is_old }
+        Piece { repo: repo.into(), from: format!("{at}/{to}"), source: String::new(), began: 0, brings: (1, bytes), to: to.into(), files: 1, bytes, at, is_old }
     }
 
     #[test]

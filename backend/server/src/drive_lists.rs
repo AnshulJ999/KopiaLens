@@ -276,7 +276,7 @@ impl Loaded {
     fn unlisted(&self, folders: Range<u32>) -> impl Iterator<Item = (u32, u64, u64)> + '_ {
         let here = self.repositories.iter().filter(move |r| folders.contains(&r.0));
         here.map(|(f, files, bytes)| {
-            let listed = self.list.files_in(*f);
+            let listed = self.list.files_below(*f);
             (*f, files.saturating_sub(listed.len() as u64), bytes.saturating_sub(listed.map(|i| self.list.size.get(i)).sum()))
         })
     }
@@ -296,7 +296,7 @@ impl Loaded {
         self.repositories.iter().any(|r| {
             let own = self.list.way(r.0);
             let is_same = |(a, b): (&&str, &&str)| if self.fold() { a.to_lowercase() == b.to_lowercase() } else { a == b };
-            way.len() >= own.len() && own.iter().zip(way).all(is_same)
+            way.len() >= own.len() && own.iter().zip(way).all(is_same) && way.get(own.len()).is_none_or(|next| kopialens_disk::groups::is_kopias(next))
         })
     }
 
@@ -391,7 +391,7 @@ impl Which {
 /// A drive as it was at a snapshot (0: now) beside every snapshot of every repository, not only the newest.
 pub fn against_all(app: &App, l: &Loaded, number: u32) -> Result<(Which, Arc<Comparison>), Refusal> {
     let which = if number == 0 { Which::Newest } else { Which::Past(as_of(app, l, number)?) };
-    let sides = sides(app, l)?;
+    let sides = sides_without(app, l)?;
     let mut kept = held(&l.past_compared);
     let of = (number, sides.stamp());
     if let Some((_, known)) = kept.as_ref().filter(|(k, _)| *k == of) {
@@ -400,6 +400,22 @@ pub fn against_all(app: &App, l: &Loaded, number: u32) -> Result<(Which, Arc<Com
     let new = Arc::new(work_out(l, which.list(l), sides, true));
     *kept = Some((of, new.clone()));
     Ok((which, new))
+}
+
+/// The same for the day the drive fails: a repository that lies on it goes with it.
+pub fn sides_without(app: &App, l: &Loaded) -> Result<Sides, Refusal> {
+    let mut out = sides(app, l)?;
+    if l.computer.is_none() {
+        let deeper: Vec<String> = drives::found(app).into_iter().map(|f| f.path).filter(|p| p.len() > l.top.len()).collect();
+        // Another drive can be mounted below this one
+        let is_on_it = |path: &str| drives::way_below(path, &l.top).is_some() && !deeper.iter().any(|d| drives::way_below(path, d).is_some());
+        let storage = |b: &Beside| b.repo.record["storage"]["config"]["path"].as_str().filter(|_| b.repo.record["storage"]["type"] == "filesystem").map(str::to_owned);
+        let (gone, all): (Vec<Beside>, Vec<Beside>) = std::mem::take(&mut out.all).into_iter().partition(|b| storage(b).is_some_and(|p| is_on_it(&p)));
+        out.without
+            .extend(gone.iter().map(|b| json!({"repo": b.repo.id, "name": b.repo.record["name"], "part": "drive", "why": "It lies on this drive and would be gone with it."})));
+        out.all = all;
+    }
+    Ok(out)
 }
 
 pub fn sides(app: &App, l: &Loaded) -> Result<Sides, Refusal> {
@@ -418,7 +434,7 @@ pub fn sides(app: &App, l: &Loaded) -> Result<Sides, Refusal> {
                 continue;
             }
         };
-        let book = app.wait(policies::book(&me, &repo)).unwrap_or_else(|e| {
+        let book = app.wait(policies::book_of_index(&me, &repo, &index)).unwrap_or_else(|e| {
             lacks("rules", &e);
             Book::new(Arc::default(), &[], Arc::default(), HashMap::new())
         });
@@ -454,7 +470,7 @@ pub fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> C
     let first_seen = l.first_seen();
     let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, kopialens_state::now() as i64);
     for folder in kopialens_disk::groups::repositories(list) {
-        states.mark_repository(list.files_below(folder));
+        kopialens_disk::groups::files_of_repository(list, folder).into_iter().for_each(|files| states.mark_repository(files));
     }
     tracing::info!("compared drive {} with {} repositories in {} ms", l.id, beside.all.len(), start.elapsed().as_millis());
     let held = beside.all.iter().map(|b| (b.book.defined.clone(), b.book.files.clone())).collect();

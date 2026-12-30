@@ -20,8 +20,8 @@ import { Help } from "@/ui/Help";
 import { Note } from "@/ui/parts";
 import { ProMark } from "@/ui/pro";
 import { useKeptLayout } from "@/ui/table/layouts";
-import { type LastCheck, LAST_CHECK } from "./CheckRestore";
-import { driveName, isBusy, lostSumsQuery, openTool, percentOf, recoveriesQuery, withList } from "./data";
+import { LAST_CHECK } from "./CheckRestore";
+import { driveName, expectedOf, isBusy, isWhole, type LastCheck, lastCheckOf, lostSumsQuery, openTool, percentOf, recoveriesQuery, withList } from "./data";
 
 const CARD = "kl-card flex min-w-0 flex-col rounded-lg border border-bd bg-surface";
 
@@ -142,7 +142,11 @@ export function Start({ repo }: { repo: string }) {
   const drives = useDrives();
   const { data: state } = useTabQuery(drivesStateQuery);
   const { data: old } = useTabQuery(oldVersionsQuery(repo));
-  const [lastCheck] = useKeptLayout<LastCheck>(LAST_CHECK);
+  const [ownCheck] = useKeptLayout<LastCheck>(LAST_CHECK);
+  const { data: plans = [] } = useTabQuery(recoveriesQuery);
+  // A recovery checks what it restored as well
+  const ofPlans = plans.flatMap((p) => (p.checked && isWhole(p.checked.result) ? [lastCheckOf(p.checked.at, p.checked.result, expectedOf(p), p.outdated[0])] : []));
+  const [lastCheck] = [...(ownCheck ? [ownCheck] : []), ...ofPlans].toSorted((a, b) => b.at - a.at);
   const listed = state ? withList(state.drives) : [];
   const since = listed.reduce<number | null>((first, { list }) => (list?.first && (first === null || list.first < first) ? list.first : first), null);
   const snapshots = place?.sources?.reduce((sum, s) => sum + s.snaps, 0);

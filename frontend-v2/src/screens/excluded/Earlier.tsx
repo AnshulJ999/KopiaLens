@@ -10,7 +10,6 @@ import * as format from "@/format/format";
 import { withoutEnd } from "@/format/paths";
 import { useIsPhone } from "@/look/layout";
 import { Breadcrumbs } from "@/ui/Breadcrumbs";
-
 import { Help } from "@/ui/Help";
 import { tableEntries } from "@/ui/table/menu";
 import { Table } from "@/ui/table/Table";

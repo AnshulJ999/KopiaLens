@@ -741,7 +741,9 @@ pub async fn take_over(app: Shared, asked: Asked) -> Answer {
         if let Some(data) = data {
             app.own.vault.give(data);
             reconnect(&app);
-        } else if let Some(key) = key {
+        }
+        // Without encryption, the copy holds the connections only for the key
+        if let Some(key) = key.filter(|_| data.is_none() || !has_connections) {
             (connected, left) = connect_with(&app, &by_key, &key);
         }
         Ok(json!({

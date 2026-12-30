@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
@@ -18,13 +19,15 @@ use crate::coexist::{self, identity_check};
 use crate::deletes::with_commas;
 use crate::refusal::Refusal;
 use crate::repos::Repo;
+use crate::storage_file::{self, Storage};
 use crate::touched::Question;
 use crate::{Answer, App, Shared, kopia, sent};
 
 /// Seconds an answer is good for. An older one is still shown, while a new one is fetched.
 const FRESH: f64 = 3600.0;
-/// And where nothing was written to the repository since, or a page only shows a few of the figures beside others.
-const FRESH_WHEN_SAME: f64 = 22.0 * 3600.0;
+/// And where nothing was written to the repository since, or a page only shows a few of the figures beside others. Longer than
+/// from one nightly index run to the next, which reads them anyway.
+pub const FRESH_WHEN_SAME: f64 = 26.0 * 3600.0;
 /// How long the drive gets to say how full it is.
 const DRIVE_LIMIT: Duration = Duration::from_millis(500);
 /// Sizes are noted once an hour, for 90 days.
@@ -74,6 +77,26 @@ fn maintenance_name(repo: &Repo) -> String {
 /// Who and where the repository is, as kopia says.
 pub fn status(app: &App, repo: &Repo) -> Option<Value> {
     read(app, repo, &["repository", "status", "--json"])
+}
+
+/// Stands for everything that answer comes from, apart from the room on the drive. `None`: not all of it lies in files here.
+fn settings_mark(repo: &Repo) -> Option<u64> {
+    let folder = storage_file::folder(repo).filter(|_| !repo.demo && storage_file::of(repo) == Storage::Folder)?;
+    let about = |name: &str| fs::metadata(folder.join(name)).ok().map(|m| (m.len(), m.modified().ok()));
+    let mut hasher = DefaultHasher::new();
+    (fs::read(coexist::connection_file(repo)).ok()?, about("kopia.repository.f")?, about("kopia.blobcfg.f")).hash(&mut hasher);
+    Some(hasher.finish())
+}
+
+/// The kept answer of `status` with the room there is now, if kopia would say the same again.
+fn status_from_before(repo: &Repo, kept: &Value, mark: Option<u64>) -> Option<Value> {
+    let mut status = kept["repository_status"].clone();
+    if !status.is_object() || mark? != kept["status_of"].as_u64()? {
+        return None;
+    }
+    let (all, free) = crate::host::space(&storage_file::folder(repo)?)?;
+    status["volume"] = json!({"capacity": all, "available": free});
+    Some(status)
 }
 
 /// Reads kopia's maintenance facts now, and keeps them for the screens that only show them.
@@ -353,10 +376,15 @@ fn with_later_maintenance(app: &App, repo: &Repo, info: &Value, out: &mut Value)
     out["health"] = json!(health);
 }
 
-/// Asks kopia for everything and keeps the answer.
-pub fn compute(app: &App, repo: &Repo) -> Value {
+/// Asks kopia and keeps the answer. `is_asked`: somebody wants all of it anew. Otherwise what can't have changed, and how
+/// large the cache is, stay as they were.
+fn compute(app: &App, repo: &Repo, is_asked: bool) -> Value {
     let before = app.kopia.touches.before(repo, Question::Facts);
-    let status = status(app, repo).filter(Value::is_object);
+    let kept = app.saved.get(&name(repo)).map(|(_, kept)| kept).filter(|_| !is_asked).unwrap_or_default();
+    let mark = settings_mark(repo);
+    let status = status_from_before(repo, &kept, mark).or_else(|| status(app, repo).filter(Value::is_object));
+    let (cache, cache_at) =
+        if kept["cache_at"].is_number() { (kept["cache_info"].clone(), kept["cache_at"].clone()) } else { (json!(text(app, repo, &["cache", "info"])), json!(app.now())) };
     let info = read_maintenance(app, repo);
     let has_info = info.as_object().is_some_and(|i| !i.is_empty());
     // Kopia's usual words are rounded to two digits, which hides how a large repository grows. A sample has only those.
@@ -365,7 +393,7 @@ pub fn compute(app: &App, repo: &Repo) -> Value {
     let content = contents(exact.as_deref().unwrap_or(&content_stats));
     let mut out = json!({
         "repo": repo.id, "repository_status": status.clone().unwrap_or_else(|| json!(text(app, repo, &["repository", "status"]))), "content_stats": content_stats,
-        "cache_info": text(app, repo, &["cache", "info"]), "maintenance": if has_info { info.clone() } else { json!(text(app, repo, &["maintenance", "info"])) },
+        "cache_info": cache, "cache_at": cache_at, "status_of": mark.filter(|_| status.is_some()), "maintenance": if has_info { info.clone() } else { json!(text(app, repo, &["maintenance", "info"])) },
     });
     let (card, mut health) = maintenance(app, repo, &info, status.as_ref().unwrap_or(&Value::Null));
     let mut parsed = Map::new();
@@ -451,7 +479,7 @@ fn refresh_if(app: &Shared, repo: &Repo, is_needed: fn(&App, &Repo) -> bool) {
     let (app, repo) = (app.clone(), repo.clone());
     std::thread::spawn(move || {
         if is_needed(&app, &repo) {
-            compute(&app, &repo);
+            compute(&app, &repo, false);
         }
         app.stats.looked.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), app.now());
         app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&repo.id);
@@ -468,12 +496,24 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
         Some(kept) => kept,
         None => {
             let (state, of) = (app.clone(), repo.clone());
-            (app.now(), tokio::task::spawn_blocking(move || compute(&state, &of)).await.map_err(Refusal::crashed)?)
+            (app.now(), tokio::task::spawn_blocking(move || compute(&state, &of, is_new)).await.map_err(Refusal::crashed)?)
         }
     };
     let is_looked_at = app.stats.looked.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).is_some_and(|t| app.now() - t < LOOKED);
     if !is_looked_at && app.now() - at > if is_beside_others { FRESH_WHEN_SAME } else { FRESH } {
         refresh_if(&app, &repo, |app, repo| age(app, repo).is_none_or(|age| age > FRESH_WHEN_SAME || !app.kopia.touches.is_same(repo, Question::Facts, age)));
+    }
+    let is_being_read = || app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).contains(&repo.id);
+    // Only the page about this repository shows the cache, and only as kopia writes it
+    let cache_name = format!("cache {}", repo.id);
+    if !is_beside_others && !repo.demo && out["cache_at"].as_f64().is_some_and(|read| app.now() - read > FRESH) && !is_being_read() {
+        app.behind(cache_name.clone(), &repo, |app, repo| {
+            let said = text(app, repo, &["cache", "info"]);
+            app.saved.amend(&name(repo), |kept| (kept["cache_info"], kept["cache_at"]) = (json!(said), json!(app.now())));
+        });
+    }
+    if let Some(out) = out.as_object_mut() {
+        out.retain(|name, _| !["cache_at", "status_of"].contains(&name.as_str()));
     }
     // Maintenance runs far more often than the rest changes. Where the repository's files can't tell, asking costs a kopia run
     let facts = app.saved.get(&maintenance_name(&repo));
@@ -492,8 +532,7 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
         .await
         .map_err(|e| Refusal::failed(e.to_string()))?;
     }
-    let is_refreshing = app.stats.refreshing.lock().unwrap_or_else(PoisonError::into_inner).contains(&repo.id);
-    out["refreshing"] = json!(is_refreshing || app.is_behind(&format!("maintenance {}", repo.id)));
+    out["refreshing"] = json!(is_being_read() || app.is_behind(&cache_name) || app.is_behind(&format!("maintenance {}", repo.id)));
     if let Some(cut_off) = app.passwords.check(&repo) {
         let others = out["health"].take();
         out["health"] = std::iter::once(cut_off).chain(others.as_array().cloned().unwrap_or_default()).collect();

@@ -47,7 +47,7 @@ fn number(l: &Loaded, way: &str, name: &str) -> u64 {
 
 fn numbers(kept: &Value) -> HashSet<u64> {
     let raw = kept.as_str().and_then(|t| BASE64_STANDARD.decode(t).ok()).unwrap_or_default();
-    raw.chunks_exact(8).filter_map(|c| c.try_into().ok()).map(u64::from_le_bytes).collect()
+    raw.as_chunks().0.iter().copied().map(u64::from_le_bytes).collect()
 }
 
 impl Aside {
@@ -115,9 +115,10 @@ fn theirs(app: &App, l: &Loaded) -> Vec<u8> {
     files.map(|files| in_backblaze(&l.list, &l.top, &files)).unwrap_or_default()
 }
 
-/// What is certain about why files are missing from a folder's last backup. `files`: how many.
-fn why(snapshots: &[Snapshot], files: u64, now: i64) -> Value {
-    if let Some(stopped) = listing::stopped(snapshots, now) {
+/// What is certain about why files are missing from a folder's last backup. `files`: how many. `read_at`: when the snapshots
+/// were listed, in microseconds since 1970.
+fn why(snapshots: &[Snapshot], files: u64, read_at: i64) -> Value {
+    if let Some(stopped) = listing::stopped(snapshots, read_at) {
         let mut out = stopped.shown();
         out["kind"] = json!("stopped");
         return out;
@@ -143,7 +144,6 @@ struct Group {
 pub async fn groups(app: Shared, asked: Asked) -> Answer {
     asked.query().checked()?;
     let work = move || {
-        let now = (app.now() * 1e6) as i64;
         let of_drives = each(&app, None, |l, compared| {
             let (files, theirs, aside) = (all_missing(l, compared), theirs(&app, l), Aside::of(&app, &l.id));
             let mut groups: BTreeMap<usize, Group> = BTreeMap::new();
@@ -162,11 +162,12 @@ pub async fn groups(app: Shared, asked: Asked) -> Answer {
             let computer = l.computer.as_ref().map(|c| c.name.as_str());
             let shown = |(source, g): (usize, Group)| {
                 let of = &compared.sources[source];
-                let listing = app.listing(&of.repo).ok();
-                let snapshots = listing.as_ref().and_then(|l| l.get(&of.source)).unwrap_or_default();
+                let listing = app.listing(&of.repo).and_then(|_| app.repo(&of.repo)).ok().and_then(|repo| app.dated_listing(&repo));
+                let snapshots = listing.as_ref().and_then(|(l, _)| l.get(&of.source)).unwrap_or_default();
+                let read_at = listing.as_ref().map_or(0, |(_, at)| (at * 1e6) as i64);
                 json!({
                     "drive": l.id, "computer": computer, "repo": of.repo, "source": of.source, "path": l.path(of.folder), "files": g.all.0, "bytes": g.all.1, "aside": g.aside,
-                    "backblaze": if theirs.is_empty() { Value::Null } else { json!(g.backblaze) }, "why": why(snapshots, g.all.0 + g.aside.0, now),
+                    "backblaze": if theirs.is_empty() { Value::Null } else { json!(g.backblaze) }, "why": why(snapshots, g.all.0 + g.aside.0, read_at),
                     "last": snapshots.iter().rev().find(|s| s.is_whole()).map(Snapshot::ended),
                 })
             };

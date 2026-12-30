@@ -164,13 +164,13 @@
       "changed": "changed",
       "removed": "deleted"
     },
-    "all": "All {{count}}",
+    "all": "All {{shown}}",
     "sum": {
-      "added": "New {{count}} · {{size}}",
-      "changed": "Changed {{count}} · {{size}}",
-      "removed": "Deleted {{count}} · {{size}}"
+      "added": "New {{shown}} · {{size}}",
+      "changed": "Changed {{shown}} · {{size}}",
+      "removed": "Deleted {{shown}} · {{size}}"
     },
-    "biggest": "These are the {{count}} biggest."
+    "biggest": "These are the {{shown}} biggest."
   },
   "browse": {
     "title": "Snapshot from {{when}}",

@@ -193,6 +193,8 @@ struct Now {
     maybe_incomplete: Vec<String>,
     /// Why a restore was ended before it was through.
     broke_off: Option<End>,
+    /// Commands of a restore that came to their end without everything, and how many things each left out.
+    lacking: Vec<(usize, usize)>,
     /// What kopia said about the command that runs: that it changed nothing, or that it did.
     says_unchanged: bool,
     says_changed: bool,
@@ -236,6 +238,7 @@ impl Default for Now {
             removed_unfinished: 0,
             maybe_incomplete: vec![],
             broke_off: None,
+            lacking: vec![],
             says_unchanged: false,
             says_changed: false,
             removed_nothing: false,
@@ -439,6 +442,28 @@ impl Job {
 
     pub fn log(&self) -> &Path {
         &self.log
+    }
+
+    /// Why a restore was ended before it was through: the disk is full, or one of its two ends is gone.
+    pub fn broke_off(&self) -> Option<&'static str> {
+        self.now().broke_off.as_ref().map(End::sentence)
+    }
+
+    /// Its commands that ended without everything, by their number from 0, and how many things each left out.
+    pub fn lacking(&self) -> Vec<(usize, usize)> {
+        self.now().lacking.clone()
+    }
+
+    /// What kopia said about something a restore left out.
+    pub fn said_of(&self, path: &str) -> Option<String> {
+        self.now().not_restored.said_of(path).map(str::to_owned)
+    }
+
+    /// Whether it runs, or ended so short a while ago that whoever waits for its end may not have heard of it.
+    pub fn is_near(&self) -> bool {
+        const HEARD: f64 = 60.0;
+        let now = self.now();
+        now.state == State::Running || now.state != State::Interrupted && now.finished.is_none_or(|t| kopialens_state::now() - t < HEARD)
     }
 
     /// What it replaced or took away, once.
@@ -1256,8 +1281,13 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
         };
         if let Some(begun) = begun {
             let (is_through, lacks_some) = {
-                let now = job.now();
-                (code == 0 && !job.is_stopping() && now.broke_off.is_none(), now.not_restored.count > missing)
+                let mut now = job.now();
+                let is_through = code == 0 && !job.is_stopping() && now.broke_off.is_none();
+                let lacks = now.not_restored.count - missing;
+                if is_through && lacks > 0 {
+                    now.lacking.push((i, lacks));
+                }
+                (is_through, lacks > 0)
             };
             if !is_through || lacks_some {
                 job.clear_unfinished(app, &begun, is_through, |line| job.say(&mut log, line));
@@ -1275,6 +1305,10 @@ fn run_all(app: &Shared, job: &Arc<Job>, steps: Vec<Step>, note: &str, handle: &
             now.errors += 1;
             now.code = Some(code);
             now.error = Some(if complaint.is_empty() { format!("exit {code}") } else { format!("exit {code}: {}", complaint.chars().take(280).collect::<String>()) });
+            // A recovery goes on from the first restore that failed, so none after it may run
+            if job.detail["recovery"].is_string() {
+                break;
+            }
         }
     }
     let mut now = job.now();

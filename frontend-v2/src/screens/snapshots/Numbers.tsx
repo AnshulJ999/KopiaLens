@@ -41,13 +41,17 @@ function usePresets(now: Tried, onTry: (tried: Tried) => void): MenuEntry[] {
     keep((before) => ({ version: 1, list: [...(before?.list ?? []).filter((p) => p.name !== name), { name, counts: now }].toSorted((a, b) => a.name.localeCompare(b.name)) }));
     notifyInfo(t("start.saved", { name }));
   };
+  const remove = async ({ name, counts: numbers }: Presets["list"][number]) => {
+    const yes = await ask({ title: t("start.askRemove", { name }), confirm: t("start.removeOne"), facts: [[t("numbers"), inShort(numbers)]] });
+    if (yes) keep((before) => ({ version: 1, list: (before?.list ?? []).filter((x) => x.name !== name) }));
+  };
   return [
     { heading: t("start.own") },
     ...list.map((p): MenuEntry => ({ id: `own-${p.name}`, label: p.name, aside: inShort(p.counts), testId: "own-preset", run: () => onTry(p.counts) })),
     { id: "save-preset", label: `${t("start.save")}…`, testId: "save-preset", run: () => void save() },
     ...(list.length ? [{
       id: "remove-preset", label: t("start.remove"), testId: "remove-preset",
-      more: list.map((p): MenuEntry => ({ id: p.name, label: p.name, testId: "remove-one", run: () => keep((before) => ({ version: 1, list: (before?.list ?? []).filter((x) => x.name !== p.name) })) })),
+      more: list.map((p): MenuEntry => ({ id: p.name, label: p.name, testId: "remove-one", run: () => void remove(p) })),
     }] : []),
   ];
 }

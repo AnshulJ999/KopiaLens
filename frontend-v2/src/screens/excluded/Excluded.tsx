@@ -15,7 +15,6 @@ import { openSettings } from "@/panels/settings/openSettings";
 import { Button } from "@/ui/Button";
 import { Help } from "@/ui/Help";
 import { Loading } from "@/ui/Loading";
-
 import { tableEntries } from "@/ui/table/menu";
 import { Table } from "@/ui/table/Table";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";

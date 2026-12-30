@@ -65,6 +65,9 @@ export const besideQuery = (repo: string, path: string) => queryOptions({
   placeholderData: (before) => before,
 });
 
+/** The room a whole recovery takes. */
+export const needsOf = ({ sums, brings }: Preview): number => Math.max(brings[1], sums.kopia[1]) + sums.backblaze[1];
+
 const BUSY = 1500;
 export const isBusy = (r: Recovery): boolean => r.state === "running" || r.check !== null;
 export const recoveriesQuery = queryOptions({
@@ -88,6 +91,18 @@ export async function step(plan: string, what: Step, target?: string): Promise<v
 
 /** How far the restores are, from 0 to 100, by the bytes that are through. */
 export const percentOf = ({ restored, to_restore: all, done, pieces }: Recovery): number => Math.floor(all[1] ? restored[1] / all[1] * 100 : pieces ? done / pieces * 100 : 0);
+
+/** Files of a plan that its check can't find, because no backup had them or Backblaze's part isn't there yet. */
+export const expectedOf = ({ sums, left, order_count: orders, is_trial: isTrial, has_arrived: hasArrived }: Recovery): number =>
+  sums.nowhere[0] + (orders > 0 && !isTrial && hasArrived ? 0 : sums.backblaze[0]) + left[0];
+
+/** How a comparison went, for the page of all tools. `at` in seconds since 1970. */
+export interface LastCheck { version: 1; at: number; same: number; wrong: number }
+/** What nobody could expect: neither files without a backup nor those that changed after it. */
+export const wrongOf = (r: Checked, expected = 0, outdated = 0): number =>
+  Math.max(0, (r.different?.files ?? 0) - outdated) + Math.max(0, (r.missing?.files ?? 0) - expected) + (r.unreadable?.files ?? 0);
+export const lastCheckOf = (at: number, r: Checked, expected = 0, outdated = 0): LastCheck => ({ version: 1, at, same: (r.same ?? 0) + (r.unproven?.files ?? 0), wrong: wrongOf(r, expected, outdated) });
+export const isWhole = (r: Checked): boolean => !r.error && !r.stopped;
 
 export const driveName = (path: string): string => withoutEnd(path) || path;
 /** A folder of a drive as a path. */

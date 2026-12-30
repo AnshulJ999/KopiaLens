@@ -2,10 +2,12 @@
 //! can be a night behind.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kopialens_state::vault::Vault;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -155,6 +157,10 @@ struct Known {
     list: Arc<Listing>,
     /// Larger than those of all lists and changes KopiaLens knew of when it asked kopia for it.
     number: u64,
+    /// It is from before the last start, and kopia wasn't asked since.
+    is_from_before: bool,
+    /// What the repository was like when kopia gave a list from before the start, as `Touches` notes it.
+    mark: Option<u64>,
 }
 
 #[derive(Default)]
@@ -172,9 +178,61 @@ pub struct Listings {
     looked: Mutex<HashMap<String, f64>>,
     /// Snapshots by ids that kopia's list doesn't have any more, while a page can still show them.
     former: Mutex<HashMap<String, HashMap<String, Moment>>>,
+    /// Where the last list of each repository is kept, so that a start doesn't have to wait for kopia, or for a storage that
+    /// can't be reached.
+    place: Option<(PathBuf, Arc<Vault>)>,
 }
 
 impl Listings {
+    pub fn kept(data: &Path, vault: Arc<Vault>) -> Self {
+        Listings { place: Some((data.join("engine").join("answers"), vault)), ..Listings::default() }
+    }
+
+    fn file(folder: &Path, repo: &str) -> PathBuf {
+        folder.join(format!("snapshots_repo{repo}.json"))
+    }
+
+    /// Takes over the list from before the start where kopia hasn't given one yet.
+    fn take_up(&self, repo: &str) {
+        let Some((folder, vault)) = &self.place else { return };
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.contains_key(repo) {
+            return;
+        }
+        let Some((true_at, listing, mark)) = on_disk(vault, &Self::file(folder, repo)) else { return };
+        known.insert(repo.to_owned(), Known { at: Instant::now(), true_at, list: Arc::new(listing), number: self.number(), is_from_before: true, mark });
+    }
+
+    /// A number for a list kopia is asked for from now on: larger than those of all lists and changes until now.
+    pub fn number(&self) -> u64 {
+        self.changes.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Takes over the list an index run has read and kept. `number`: from before the run. `false`: KopiaLens has changed
+    /// something since, or there is no list, so kopia has to be asked.
+    pub fn take_newer(&self, kopia: &Kopia, repo: &Repo, number: u64) -> bool {
+        let turn = self.turn(&repo.id);
+        let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((folder, vault)) = &self.place else { return false };
+        let Some((true_at, listing, mark)) = on_disk(vault, &Self::file(folder, &repo.id)) else { return false };
+        if self.change(&repo.id).is_some() || self.newest.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).is_some_and(|n| *n > number) {
+            return false;
+        }
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.get(&repo.id).is_some_and(|k| k.true_at >= true_at) {
+            return true;
+        }
+        kopia.touches.keep(repo, Question::Snapshots, mark);
+        let ago = Duration::try_from_secs_f64(kopialens_state::now() - true_at).unwrap_or_default();
+        let (at, listing) = (Instant::now().checked_sub(ago).unwrap_or_else(Instant::now), Arc::new(listing));
+        let old = known.insert(repo.id.clone(), Known { at, true_at, list: listing.clone(), number, is_from_before: false, mark: None });
+        drop(known);
+        if let Some(old) = old {
+            self.keep_former(&repo.id, &old.list, &listing);
+        }
+        true
+    }
+
     /// The snapshots of some ids, as far as this or an earlier list knows them.
     pub fn moments(&self, repo: &str, ids: &HashSet<String>) -> HashMap<String, Moment> {
         let mut out: HashMap<String, Moment> = {
@@ -205,7 +263,7 @@ impl Listings {
 
     /// The next question asks kopia again.
     pub fn forget(&self, repo: &str) {
-        let number = self.changes.fetch_add(1, Ordering::Relaxed);
+        let number = self.number();
         self.newest.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), number);
         self.changed.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), number);
     }
@@ -215,7 +273,7 @@ impl Listings {
     pub fn settled(&self, repo: &str) -> Option<(Arc<Listing>, u64)> {
         let newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner).get(repo).copied();
         let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        known.get(repo).filter(|k| newest.is_none_or(|n| n < k.number)).map(|k| (k.list.clone(), k.number))
+        known.get(repo).filter(|k| !k.is_from_before && newest.is_none_or(|n| n < k.number)).map(|k| (k.list.clone(), k.number))
     }
 
     fn change(&self, repo: &str) -> Option<u64> {
@@ -224,11 +282,13 @@ impl Listings {
 
     /// The list in memory, however old. Never starts kopia.
     pub fn known(&self, repo: &str) -> Option<Arc<Listing>> {
+        self.take_up(repo);
         self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|k| k.list.clone())
     }
 
     /// The same with the moment it is true for.
     pub fn dated(&self, repo: &str) -> Option<(Arc<Listing>, f64)> {
+        self.take_up(repo);
         self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).map(|k| (k.list.clone(), k.true_at))
     }
 
@@ -254,7 +314,11 @@ impl Listings {
     pub fn get(&self, kopia: &Kopia, repo: &Repo) -> Result<(Arc<Listing>, bool), Refusal> {
         let has_changed = || self.change(&repo.id).is_some();
         let fresh = if kopia.touches.can_tell(repo) { FRESH_WITHOUT_KOPIA } else { FRESH };
-        let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| (k.list.clone(), !repo.demo && k.at.elapsed() >= fresh));
+        if !repo.demo {
+            self.take_up(&repo.id);
+        }
+        let known =
+            || self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| (k.list.clone(), !repo.demo && (k.is_from_before || k.at.elapsed() >= fresh)));
         if let Some(found) = known().filter(|_| !has_changed()) {
             return Ok(found);
         }
@@ -282,15 +346,27 @@ impl Listings {
         self.read_in_turn(kopia, repo, None)
     }
 
+    /// The same for a list that is kept and used later, also by another process: with what the repository was like.
+    pub fn read_marked(&self, kopia: &Kopia, repo: &Repo) -> Result<Arc<Listing>, Refusal> {
+        let turn = self.turn(&repo.id);
+        let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        self.read_in_turn(kopia, repo, kopia.touches.before(repo, Question::Snapshots))
+    }
+
     /// The same, unless nothing was written to the repository since: then kopia isn't asked, and the answer is `false`.
     pub fn look(&self, kopia: &Kopia, repo: &Repo) -> Result<bool, Refusal> {
         let turn = self.turn(&repo.id);
         let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
         let began = kopialens_state::now();
-        let ago = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).map(|k| k.at.elapsed().as_secs_f64());
+        let ago = self.known.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&repo.id).map(|k| {
+            if let Some(mark) = k.mark.take() {
+                kopia.touches.keep(repo, Question::Snapshots, Some(mark));
+            }
+            if k.is_from_before { (began - k.true_at).max(0.0) } else { k.at.elapsed().as_secs_f64() }
+        });
         if self.change(&repo.id).is_none() && ago.is_some_and(|ago| kopia.touches.is_same(repo, Question::Snapshots, ago)) {
             if let Some(known) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&repo.id) {
-                (known.at, known.true_at) = (Instant::now(), began);
+                (known.at, known.true_at, known.is_from_before) = (Instant::now(), began, false);
             }
             self.note_look(&repo.id);
             return Ok(false);
@@ -302,7 +378,7 @@ impl Listings {
     fn read_in_turn(&self, kopia: &Kopia, repo: &Repo, before: Option<u64>) -> Result<Arc<Listing>, Refusal> {
         self.note_look(&repo.id);
         let began = kopialens_state::now();
-        let (change, number) = (self.change(&repo.id), self.changes.fetch_add(1, Ordering::Relaxed));
+        let (change, number) = (self.change(&repo.id), self.number());
         let read = || {
             let reply = kopia.read(repo, &["snapshot", "list", "--json"])?;
             if reply.rc != 0 {
@@ -310,7 +386,13 @@ impl Listings {
                 let said = if said.is_empty() { format!("kopia stopped with exit code {}.", reply.rc) } else { crate::programs::explained(&said) };
                 return Err(Refusal::NoListing(said));
             }
-            parse(if reply.out.trim().is_empty() { "[]" } else { &reply.out }).map_err(|e| Refusal::failed(e.to_string()))
+            let text = if reply.out.trim().is_empty() { "[]" } else { &reply.out };
+            let listing = parse(text).map_err(|e| Refusal::failed(e.to_string()))?;
+            if let Some((folder, vault)) = self.place.as_ref().filter(|_| !repo.demo) {
+                // It names folders of the backups, so it is as private as the index
+                vault.write_with_index(&Self::file(folder, &repo.id), json!({"at": began, "answer": text, "mark": before}).to_string().as_bytes());
+            }
+            Ok(listing)
         };
         let answer = read();
         let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
@@ -319,8 +401,11 @@ impl Listings {
                 failed.remove(&repo.id);
                 kopia.touches.keep(repo, Question::Snapshots, before);
                 let listing = Arc::new(listing);
-                let old =
-                    self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Known { at: Instant::now(), true_at: began, list: listing.clone(), number });
+                let old = self
+                    .known
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(repo.id.clone(), Known { at: Instant::now(), true_at: began, list: listing.clone(), number, is_from_before: false, mark: None });
                 if let Some(old) = old {
                     self.keep_former(&repo.id, &old.list, &listing);
                 }
@@ -341,6 +426,12 @@ impl Listings {
         }
         out
     }
+}
+
+/// A list that was kept, with the moment it is true for and what the repository was like then.
+fn on_disk(vault: &Vault, file: &Path) -> Option<(f64, Listing, Option<u64>)> {
+    let kept = vault.read_json(file)?;
+    Some((kept["at"].as_f64()?, parse(kept["answer"].as_str()?).ok()?, kept["mark"].as_u64()))
 }
 
 fn parse(text: &str) -> serde_json::Result<Listing> {

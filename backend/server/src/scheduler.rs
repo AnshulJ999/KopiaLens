@@ -25,7 +25,7 @@ const TICK: Duration = Duration::from_secs(60);
 /// How often something that waits for its turn is looked at.
 const QUEUE: Duration = Duration::from_secs(10);
 /// Seconds after which what kopia says about a repository is asked for again.
-const DETAILS: f64 = 22.0 * 3600.0;
+const DETAILS: f64 = crate::stats::FRESH_WHEN_SAME;
 /// Starts of kopia in a day, for each repository, that are more than KopiaLens should need.
 const MANY: usize = 100;
 const STORAGES: Duration = Duration::from_secs(24 * 3600);

@@ -18,7 +18,7 @@ import { Pill } from "@/ui/panel/parts";
 import { ProMark, proAllows } from "@/ui/pro";
 import { Table } from "@/ui/table/Table";
 import { ViewError } from "@/ui/ViewError";
-import { driveName, isBusy, lostQuery, openTool, pathOn, percentOf, previewQuery, recoveriesQuery, type ToolsView, withList } from "../data";
+import { driveName, isBusy, lostQuery, needsOf, openTool, pathOn, percentOf, previewQuery, recoveriesQuery, type ToolsView, withList } from "../data";
 import { Figure, ToolHead } from "../parts";
 import { showLostFiles, showOrder } from "./Lists";
 import { PlanPage } from "./PlanPage";
@@ -37,9 +37,11 @@ function Step({ at, name, children }: { at: number; name: string; children: Reac
 }
 
 const LINK = "tap underline underline-offset-2 hover:text-fg";
+/** Bytes a restore brings besides what is needed, from which on the plan says so. */
+const WORTH_SAYING = 1e9;
 
 /** What each step of the plan would be, in figures. */
-function Steps({ repo, drive, path, day, needs }: { repo: string; drive: string; path: string; day: number; needs: number }) {
+function Steps({ repo, drive, path, day }: { repo: string; drive: string; path: string; day: number }) {
   const { t } = useTranslation(["tools", "files"]);
   const label = useRepoLabel();
   const part = { drive, day, folder: "" };
@@ -47,11 +49,19 @@ function Steps({ repo, drive, path, day, needs }: { repo: string; drive: string;
   const files = (n: number) => t("files:count", { count: n, shown: format.count(n) });
   if (error && !data) return <Callout danger role="alert">{error.message}</Callout>;
   if (!data) return <Note aria-live="polite" className="py-3">{t("tools:recovery.working")}</Note>;
-  const { sums, repos, outdated, older, left, order_count: orders } = data;
+  const { sums, repos, outdated, older, left, brings, without, order_count: orders } = data;
   const theirs = sums.backblaze[1] + sums.newer[1];
+  const extra = brings[1] - sums.kopia[1];
+  const namesOf = (isOnIt: boolean) => without.filter((w) => (w.part === "drive") === isOnIt).map((w) => w.name ?? w.repo);
+  const onIt = namesOf(true), unread = namesOf(false);
   return (
     <ol data-testid="recovery-steps" className="gap-x-8 @2xl:columns-2 @5xl:columns-1">
-      <Step at={1} name={t("tools:recovery.steps.drive")}>{t("tools:recovery.steps.needs", { size: format.size(needs) })}</Step>
+      <Step at={1} name={t("tools:recovery.steps.drive")}>
+        <p>{t("tools:recovery.steps.needs", { size: format.size(needsOf(data)) })}</p>
+        {extra > WORTH_SAYING && <p className="mt-1">{t("tools:recovery.steps.extra", { size: format.size(extra) })}</p>}
+        {onIt.length > 0 && <p className="mt-1 text-warn" data-testid="recovery-on-it">{t("tools:recovery.steps.onIt", { count: onIt.length, repo: onIt.join(", "), drive: driveName(path) })}</p>}
+        {unread.length > 0 && <p className="mt-1 text-warn">{t("tools:recovery.steps.unread", { count: unread.length, repo: unread.join(", ") })}</p>}
+      </Step>
       <Step at={2} name={t("tools:recovery.steps.kopia", { size: format.size(sums.kopia[1]) })}>
         <p>{t("tools:recovery.steps.smallFirst")}</p>
         {repos.length > 1 && <ul className="mt-1">{repos.map((r) => <li key={r.repo}>{t("tools:recovery.steps.from", { repo: label(r.repo), size: format.size(r.bytes) })}</li>)}</ul>}
@@ -133,7 +143,7 @@ function Rehearsal({ repo, view, change }: { repo: string; view: ToolsView; chan
         <div className="grid flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 @5xl:min-h-0 @5xl:grid-cols-[20rem_minmax(0,1fr)] @5xl:grid-rows-1">
           <section className="kl-card rounded-lg border border-bd bg-surface px-3.5 py-2.5 @5xl:max-h-full @5xl:self-start @5xl:overflow-auto">
             <h2 className="text-sm font-semibold">{t("tools:recovery.plan")}</h2>
-            {all && <Steps key={`${id}/${view.day}`} repo={repo} drive={id} path={drive.path} day={view.day} needs={all.sums.kopia[1] + all.sums.backblaze[1]} />}
+            {all && <Steps key={`${id}/${view.day}`} repo={repo} drive={id} path={drive.path} day={view.day} />}
             {mine.length > 0 && (
               <div className="border-t border-bd-soft pt-2 text-xs">
                 <h3 className="font-medium">{t("tools:recovery.earlier")}</h3>

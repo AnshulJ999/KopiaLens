@@ -19,7 +19,9 @@
     "name": "Name",
     "confirm": "Save",
     "saved": "Saved \"{{name}}\"",
-    "remove": "Remove a preset"
+    "remove": "Remove a preset",
+    "askRemove": "Remove \"{{name}}\"?",
+    "removeOne": "Remove"
   },
   "rules": {
     "latest": "Latest",
