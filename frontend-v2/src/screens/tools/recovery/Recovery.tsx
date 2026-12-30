@@ -29,7 +29,7 @@ export type Change = (part: Partial<ToolsView>, step?: boolean) => void;
 
 function Step({ at, name, children }: { at: number; name: string; children: React.ReactNode }) {
   return (
-    <li className="flex gap-2.5 border-t border-bd-soft py-2.5 first:border-t-0">
+    <li className="flex break-inside-avoid gap-2.5 border-t border-bd-soft py-2.5 first:border-t-0">
       <span className="grid size-[1.375rem] shrink-0 place-items-center rounded-full border border-bd text-(length:--fs-xs) font-semibold">{at}</span>
       <div className="min-w-0 text-xs"><p className="font-medium">{name}</p><div className="mt-0.5 wrap-anywhere text-muted">{children}</div></div>
     </li>
@@ -50,7 +50,7 @@ function Steps({ repo, drive, path, day, needs }: { repo: string; drive: string;
   const { sums, repos, outdated, older, left, order_count: orders } = data;
   const theirs = sums.backblaze[1] + sums.newer[1];
   return (
-    <ol data-testid="recovery-steps">
+    <ol data-testid="recovery-steps" className="gap-x-8 @2xl:columns-2 @5xl:columns-1">
       <Step at={1} name={t("tools:recovery.steps.drive")}>{t("tools:recovery.steps.needs", { size: format.size(needs) })}</Step>
       <Step at={2} name={t("tools:recovery.steps.kopia", { size: format.size(sums.kopia[1]) })}>
         <p>{t("tools:recovery.steps.smallFirst")}</p>
@@ -130,8 +130,8 @@ function Rehearsal({ repo, view, change }: { repo: string; view: ToolsView; chan
           <Figure id="backblaze" name={t("tools:recovery.onlyBackblaze")} value={all ? (all.sums.backblaze[0] ? format.size(all.sums.backblaze[1]) : "–") : "…"} below={all?.sums.backblaze[0] ? t("tools:recovery.ordered") : undefined} />
           <Figure id="nowhere" tone={all?.sums.nowhere[0] ? "danger" : undefined} name={t(isGone ? "tools:recovery.isLost" : "tools:recovery.wouldBeGone")} value={all ? (all.sums.nowhere[0] ? format.size(all.sums.nowhere[1]) : "–") : "…"} below={all?.sums.nowhere[0] ? files(all.sums.nowhere[0]) : undefined} />
         </dl>
-        <div className="grid min-h-0 flex-1 gap-3 @3xl:grid-cols-[20rem_minmax(0,1fr)]">
-          <section className="kl-card self-start overflow-auto rounded-lg border border-bd bg-surface px-3.5 py-2.5 @3xl:max-h-full">
+        <div className="grid min-h-0 flex-1 gap-3 @5xl:grid-cols-[20rem_minmax(0,1fr)]">
+          <section className="kl-card self-start overflow-auto rounded-lg border border-bd bg-surface px-3.5 py-2.5 @5xl:max-h-full">
             <h2 className="text-sm font-semibold">{t("tools:recovery.plan")}</h2>
             {all && <Steps key={`${id}/${view.day}`} repo={repo} drive={id} path={drive.path} day={view.day} needs={all.sums.kopia[1] + all.sums.backblaze[1]} />}
             {mine.length > 0 && (

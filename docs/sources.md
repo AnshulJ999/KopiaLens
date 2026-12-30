@@ -15,11 +15,11 @@ One row per source. Above the table, **Repository holds** shows the space the wh
 | **Snaps** | How many snapshots of this folder the repository holds |
 | **Files** | Files in the latest snapshot |
 | **Files (all)** | Every file in any snapshot of this folder |
-| **Size** | The latest snapshot's size, as on disk ([logical](glossary.md#logical)) |
+| **Size** | The latest snapshot's size when it was made, as on disk ([logical](glossary.md#logical)). Files you remove from it later stay counted |
 | **Physical** | The space the latest snapshot takes in the repository ([physical](glossary.md#physical)) |
 | **Physical (all)** | The space every snapshot of this folder takes together ([physical (all)](glossary.md#physical-all)) |
-| **Last snapshot** | When the newest snapshot was taken |
-| **Next snapshot** | When the schedule takes the next one. **overdue** means the scheduled time has passed and no snapshot was taken |
+| **Last snapshot** | When the newest snapshot was taken. A coloured time with a dotted line means that this backup [was stopped](#a-backup-that-was-stopped) |
+| **Next snapshot** | When the schedule takes the next one. **overdue** means the scheduled time has passed and no backup has finished |
 | **Actions** | **Snapshot now** and **Policy**. While a backup runs, its progress shows here instead |
 
 These columns show where the space goes:
@@ -47,6 +47,13 @@ The space columns come from the last [index run](glossary.md#index-run). [How Ko
 - **Read new snapshots:** select the refresh button next to **Repository holds**. KopiaLens reads kopia's snapshot list again and recomputes the numbers. It doesn't rebuild the index.
 - **Export:** the **…** menu has **Export CSV** and **Show command** (the kopia command behind the table).
 - **Many sources:** the **…** menu has **Rows per page** and **Table layout…** ([Tables](tables.md)).
+
+## A backup that was stopped
+
+A backup that is stopped or breaks off keeps the files it had read until then, so it holds only a part of the folder. Its time in **Last snapshot** is coloured and has a dotted line. Select the time to see when it stopped and when a backup of this folder last finished.
+
+- **Snapshot now** backs the folder up again.
+- **Dismiss** takes the mark away, until another backup of the folder is stopped. To get the mark back, right-click the row and select **Why the last backup is marked**.
 
 ## Whose backups to show
 

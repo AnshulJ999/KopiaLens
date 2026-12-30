@@ -14,6 +14,7 @@ Deleting snapshots and sources needs the **Full Access** permission ([Permission
    - **Snapshots**: how many, and the time span they cover.
    - **Reclaimable**: the space the whole set gives back. KopiaLens works out the exact figure for the set, which is often more than the snapshots' own figures added up.
    - **Pinned** and **Kept by retention**: restore points you chose to keep. Deleting removes them, and their pins with them.
+   - A warning when a folder has no backup left after this, or only one that was stopped before it finished.
    - **Snapshots deleted**: the list, newest first.
    - **Biggest files**: the largest files the delete gives back. **Fast (approx)** lists the files these snapshots added, some of which other snapshots still hold. **Precise** lists only what really frees.
 4. Select **Dry run**. Kopia checks the delete without changing anything.

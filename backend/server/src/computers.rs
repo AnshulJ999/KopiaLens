@@ -6,6 +6,7 @@
 //! nothing but the routes in this file that begin with `/api/helper/`.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -26,7 +27,7 @@ use crate::asked::Asked;
 use crate::drives::{self, Choice};
 use crate::help::apart;
 use crate::refusal::Refusal;
-use crate::{Answer, App, Shared, drive_lists, helper, sent};
+use crate::{Answer, App, Shared, drive_lists, helper, home, host, sent};
 
 pub const PREFIX: &str = "kh_";
 /// How the two sides talk. A helper from another time is told to be updated.
@@ -250,7 +251,25 @@ pub async fn new_code(app: Shared, asked: Asked) -> Answer {
     app.own.audit.write(&asked.caller().actor, Entry { event: "executed", action: "computer-code", ..Entry::default() });
     let started = &app.own.started;
     let is_reachable = started.access != kopialens_state::reach::Access::Window && !kopialens_state::reach::is_here(&started.bind) && started.bind != "localhost";
-    sent(json!({"code": format!("{}-{}", &text[..4], &text[4..]), "until": until, "reachable": is_reachable, "https": started.certificate.is_some()}))
+    let address = own_address(&app).filter(|_| is_reachable);
+    sent(json!({"code": format!("{}-{}", &text[..4], &text[4..]), "until": until, "reachable": is_reachable, "https": started.certificate.is_some(), "address": address}))
+}
+
+/// Where the other computers of this network find this KopiaLens. A container only knows an address that nobody outside can use.
+fn own_address(app: &App) -> Option<String> {
+    let started = &app.own.started;
+    let bound = started.bind.parse::<IpAddr>().ok().filter(|ip| !ip.is_unspecified());
+    // Nothing is sent: the system only picks the network card it would use
+    let ip = bound.or_else(|| {
+        let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+        socket.connect("192.0.2.1:9").ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    })?;
+    if host::in_container() || ip.is_loopback() || ip.is_unspecified() {
+        return None;
+    }
+    let scheme = if started.certificate.is_some() { "https" } else { "http" };
+    Some(format!("{scheme}://{}", SocketAddr::new(ip, home::port(&app.own))))
 }
 
 /// Gives a computer another name, or says what the backups call it.

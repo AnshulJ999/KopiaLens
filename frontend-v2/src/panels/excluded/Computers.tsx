@@ -37,7 +37,7 @@ function AddComputer({ onClose }: { onClose: () => void }) {
   useEffect(() => { if (added) void reloadExcluded(); }, [added]);
   const now = useNow(1000);
   const isOver = !!code.data && code.data.until * 1000 < now;
-  const address = isLocal ? null : location.origin;
+  const address = isLocal ? code.data?.address ?? null : location.origin;
   const command = `klens helper join ${address ?? "<address>"} ${code.data?.code ?? "…"}`;
   return (
     <Panel id="add-computer" size="question" title={t("drives:addComputer.title")} onClose={onClose} footer={{ end: <Close name={t(added ? "drives:addComputer.done" : "common:close")} /> }}>

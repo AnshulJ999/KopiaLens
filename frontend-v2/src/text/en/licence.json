@@ -21,7 +21,7 @@
     "not_covered": "Older version"
   },
   "demo": "Demo: every Pro feature is unlocked to try.",
-  "free": "Everything you can see is free. Pro adds removing files from snapshots, deleting the snapshots that hold a file, smart exclude rules and exclude & delete.",
+  "free": "Everything you can see is free. Pro adds removing files from snapshots, deleting the snapshots that hold a file, smart exclude rules, exclude & delete, and restoring a whole drive.",
   "problem": {
     "expired": "Pro ended on {{day}}. Everything free still works.",
     "invalid": "This licence couldn't be verified. KopiaLens runs as Free.",

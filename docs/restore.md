@@ -41,6 +41,8 @@ With more than 100,000 files, the preview checks the first 100,000. **Check all 
 
 **Shallow depth** makes a shallow restore: folders deeper than this become small placeholder files instead of their contents, which kopia can restore in full later. **Full files under** restores files smaller than this size in full instead of as placeholders.
 
+To get a whole drive back after it failed, use [Drive recovery](drive-recovery.md). To compare restored files with the originals, use [Check a restore](tools.md#check-a-restore).
+
 ## Download
 
 **Download** saves a file, or a folder as a zip file, through your browser. It downloads the latest backed-up copy, or the version you picked in the file panel.

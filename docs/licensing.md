@@ -1,12 +1,13 @@
 # Free and Pro
 
-The whole backup app is free: backups on a schedule, restore, verify, alerts and maintenance, and every view inside your backups (sizes, duplicates, reclaimable space, churn, search, snapshots, policies) with every preview. **Pro** adds the actions that remove data from inside your backups:
+The whole backup app is free: backups on a schedule, restore, verify, alerts and maintenance, and every view inside your backups (sizes, duplicates, reclaimable space, churn, search, snapshots, policies) with every preview. **Pro** adds restoring a whole drive, and the actions that remove data from inside your backups:
 
 - removing files from snapshots (the file panel, folder and filter removals, their dry runs, commands and scripts)
 - deleting every snapshot that holds a file
 - smart exclude rules (same name, same extension or similar names anywhere)
 - exclude & delete
 - pruning versions: removing old versions of a file and keeping the ones you choose
+- [drive recovery](drive-recovery.md) for a whole drive: one plan that restores everything and checks it. Looking at the plan and trying it with one folder are free, and so is every other restore
 
 Deleting snapshots you pick yourself, running maintenance, and excluding a single file or folder stay free.
 

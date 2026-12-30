@@ -60,7 +60,7 @@ macOS keeps some folders, such as Documents of other apps, Mail and Photos, from
 A KopiaLens on a server, in Docker or in Home Assistant can't see the disks of your computers. Each computer can list its own drives and send the lists there:
 
 1. On the server, open **Excluded → Drives and schedule** and select **Add a computer…**. It shows a code that is good for 15 minutes and for one computer.
-2. On the other computer, open the KopiaLens desktop app, go to **Settings → Disk scanning → Join another KopiaLens**, and enter the server's address and the code. Without the app, run `klens helper join <address> <code>`.
+2. On the other computer, open the KopiaLens desktop app, go to **Settings → Disk scanning → Join another KopiaLens**, and enter the address and the code it shows. Without the app, run `klens helper join <address> <code>`.
 3. Its drives show up on the server. Choose there which ones to list, as for the server's own.
 
 The computer sends only lists and fingerprints, and only what changed. It can't see your backups, and the server can't change anything on it. While the server is off, it goes on listing and sends the lists later.

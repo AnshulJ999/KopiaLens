@@ -72,6 +72,8 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 - [Repository](repository.md): health, storage, maintenance and settings.
 - [Excluded](excluded.md): what on your disks no backup covers.
 - [Policies](policies.md): every policy, and how they apply.
+- [Tools](tools.md): the bigger tools in one place, checking a restore, and comparing with Backblaze.
+- [Drive recovery](drive-recovery.md): what would come back if a drive failed, and restoring it when one has.
 - [Tasks](tasks.md): backups, maintenance and jobs, running and finished.
 - [Logs](logs.md): what KopiaLens did, and its own log.
 - [Backblaze](backblaze.md): what Backblaze Personal Backup backs up.

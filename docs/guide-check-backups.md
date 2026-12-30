@@ -36,6 +36,8 @@ Try a restore now, before you need one:
 2. Right-click it and select **Download**, or restore it **Next to the original** ([Restore files](guide-restore-files.md)).
 3. Open it and check it.
 
+To try it with a whole folder and have every file compared, open **Tools → Drive recovery** and select **Try it with one folder…** ([Drive recovery](drive-recovery.md#try-it-with-one-folder)).
+
 ## How often
 
 - Look at the Dashboard and Tasks once a week, or let notifications tell you.

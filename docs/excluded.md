@@ -74,7 +74,7 @@ This shows which files there were. It can't bring them back: for that, restore t
 | **changed since** | A snapshot holds it, but it changed after that. The next one takes the new version |
 | **new (not yet)** | It came after the last backup of its folder, so the next one takes it |
 | **NOT backed up** | A rule leaves it out, or no repository backs up its folder |
-| **missing** | It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, it was moved there later and kept its old date, or a rule that left it out is gone since. The next backup takes it if it can |
+| **missing** | It is older than the last backup of its folder, isn't in it, and no rule leaves it out ([Missing files](#missing-files)) |
 | **partial** | Only part of the folder is backed up |
 | **kopia repository** | The folder holds backups itself, so it isn't counted as missing |
 | **only in the cloud** | The file isn't on this disk, for example with OneDrive. KopiaLens never downloads it |
@@ -93,11 +93,32 @@ What is new or changed since the last backup stands at the end. A folder with ma
 
 Open a file, or select **Details**, to see the answer for each repository.
 
+## Missing files
+
+A file is missing when it should be in the last backup of its folder and isn't. **Files missing** on the [Dashboard](dashboard.md) and **Look through them** on the [Tools](tools.md) tab list them all.
+
+**By folder** shows each folder with its missing files, their size, how much of it Backblaze has, and the reason:
+
+| Reason | What it means |
+|---|---|
+| **stopped** | The last backup was stopped before it finished, so it holds only a part |
+| **removed** | Files were taken out of the backups after the last backup ran |
+| **skipped** | The last backup couldn't read some files, for example because another program had them open |
+
+Without a reason, KopiaLens only knows that no rule leaves the files out. They may have been moved there later with their old date, or a rule that left them out is gone since.
+
+Open a folder to see its files. **All files** shows one list, the biggest first. Select files or folders, then choose what happens to them:
+
+- **Back up now…** starts a backup of the folder. It also takes what is new or changed in there.
+- **Leave out for good…** writes an exclusion rule. Use it for files you removed from your backups on purpose, because the next backup takes them again otherwise.
+- **Fine as is** stops listing exactly these files. Later backups don't bring them back, but other files that go missing in the folder still show. To see them again, select the count of files marked as fine.
+- **Show in Excluded** opens the folder in the tab.
+
 ## Back something up after all
 
 Right-click a folder or file and select **Back this up…**, or use the same button in the window above. What it offers depends on the reason:
 
-- **Rules leave it out:** tick the rules that shouldn't count. **Only in this folder** keeps them working everywhere else, and **Wherever the rule applies** takes them out. The window shows how much that adds, how much room there is, and when the next backup runs. **Save rules** waits for that backup, and **Save and back up now** starts one. Rules in an ignore file can only be changed in that file.
+- **Rules leave it out:** tick the rules that shouldn't count. **Only in this folder** keeps them working everywhere else, and **Wherever the rule applies** takes them out. The window shows how much that adds, how much room there is, and when the next backup runs. **Save rules** waits for that backup, and **Save and back up now** starts one. Rules in an ignore file can only be changed in that file. If the folder follows the rules of a folder above it, it gets rules of its own: a copy without the ones you ticked. Later changes to the rules above no longer reach it, and the window says so.
 - **No repository backs it up:** choose the repository, then select **Back up now**. It follows the schedule and retention of the policies that are there. **More choices…** opens [New backup](new-snapshot.md) with the folder filled in.
 - **It is only new or changed:** the next backup takes it. **Back up now** starts one.
 
@@ -110,6 +131,7 @@ Right-click a row:
 - **Open** a folder, or see its **Details**.
 - **Back this up…** gets it into a backup ([Back something up after all](#back-something-up-after-all)).
 - **Exclude…** writes an exclusion rule for something you never want backed up ([Exclude](exclude.md)).
+- **What if it fails?**, on a drive, shows what would come back from your backups ([Drive recovery](drive-recovery.md)).
 - **Policy…** opens the policy that rules this folder in the open repository, in a popup ([Policies](policies.md#edit-a-policy-from-other-screens)).
 - **Copy**: the name, the path, or the whole row ([Tables](tables.md#copy-from-a-table)).
 

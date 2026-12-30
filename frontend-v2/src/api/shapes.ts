@@ -5751,6 +5751,8 @@ export interface HelperCode {
   /** Other computers can open this KopiaLens at all. */
   reachable: boolean;
   https: boolean;
+  /** Where the other computers of the network find it, where the server can tell. */
+  address: string | null;
 }
 
 export interface CopyOfAll {
