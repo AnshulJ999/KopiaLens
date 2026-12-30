@@ -15,7 +15,7 @@ import { Callout, Note, Segments } from "@/ui/parts";
 const SHARES = ["0", "1", "5", "10", "100"] as const;
 type Share = (typeof SHARES)[number];
 
-// Above this, reading everything back is a matter of hours.
+// Above this, reading files back is a matter of hours. The folders alone take minutes.
 const MANY_VERSIONS = 1_000_000;
 const MUCH_DATA = 200e9;
 
@@ -48,7 +48,7 @@ function Verify({ repo, onClose }: { repo: string; onClose: () => void }) {
   const [share, setShare] = useState<Share>("0");
   const sourceName = useSourceName(repo);
   const { data: sources = [] } = useQuery(sourcesQuery(repo));
-  const { data: isBig = false } = useQuery({ ...statsQuery(repo), select: ({ parsed }) => parsed.index.file_versions > MANY_VERSIONS || (share !== "0" && (parsed.content?.total_bytes ?? 0) > MUCH_DATA) });
+  const { data: isBig = false } = useQuery({ ...statsQuery(repo), select: ({ parsed }) => share !== "0" && (parsed.index.file_versions > MANY_VERSIONS || (parsed.content?.total_bytes ?? 0) > MUCH_DATA) });
   const { data: isFolder = false } = useQuery({ ...statsQuery(repo), select: ({ parsed }) => parsed.storage_type === "filesystem" });
   const wanted: Wanted = { repo, every, source, share, isLong: isBig };
   return (
