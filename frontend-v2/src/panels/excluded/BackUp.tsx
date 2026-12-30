@@ -61,7 +61,7 @@ interface Part { id: string; kind: "rule" | "cache" | "too_large"; rule: string 
 
 type Plan = Extract<Answer<"/api/excluded/include-plan", "post">, { source: string }>;
 
-function RuleButtons({ repo, plan, isReady }: { repo: string; plan: Plan | undefined; isReady: boolean }) {
+function RuleButtons({ repo, plan, rules, isReady }: { repo: string; plan: Plan | undefined; /** The ones that are to go. */ rules: readonly string[]; isReady: boolean }) {
   const { t } = useTranslation("excluded");
   const close = useClosePanel();
   const off = useWhyOff(repo, "non_destructive");
@@ -71,10 +71,10 @@ function RuleButtons({ repo, plan, isReady }: { repo: string; plan: Plan | undef
   const save = async (starts: boolean) => {
     if (!plan) return;
     const changes = plan.writes.map((w) => [policyName(w.target), [
-      ...w.remove.map((rule) => t("backUp.without", { rule })), ...(w.is_new && w.add.length > 3 ? [t("backUp.ownRules", { count: w.add.length })] : w.add.map((rule) => t("backUp.with", { rule }))),
+      ...w.remove.map((rule) => t("backUp.without", { rule })), ...(w.copies ? [t("backUp.copies", { count: w.add.length, policy: policyName(w.copies), rules: rules.join(", ") })] : w.add.map((rule) => t("backUp.with", { rule }))),
       ...("files.ignoreCacheDirs" in w.fields ? [t("backUp.caches")] : []), ...("files.maxFileSize" in w.fields ? [t("backUp.anySize")] : []),
     ].join(", ")] as const);
-    if (!await ask({ title: t("backUp.ask"), facts: [...changes, [t("backUp.added"), format.size(plan.added[1])]], note: t("backUp.policiesFirst"), confirm: t(starts ? "backUp.saveAndStart" : "backUp.save") })) return;
+    if (!await ask({ title: t("backUp.ask"), facts: [...changes, [t("backUp.added"), format.size(plan.added[1])]], note: [...plan.writes.flatMap((w) => (w.copies ? [t("backUp.apartFrom", { policy: policyName(w.copies) })] : [])), t("backUp.policiesFirst")].join(" "), confirm: t(starts ? "backUp.saveAndStart" : "backUp.save") })) return;
     setBusy(true);
     try {
       await savePolicies(repo, plan.writes.map(({ target, add, remove, fields }) => ({ target, add, remove, fields })), folderOf(plan.source));
@@ -139,7 +139,7 @@ function Rules({ repo, onRepo, row, source, whole, onClose, onApart }: Way & { s
   const toggle = (id: string) => { const now = new Set(on); if (!now.delete(id)) now.add(id); setTicked(now); };
   return (
     <Panel id="back-up" size="large" title={t("excluded:backUp.title")} subtitle={<span translate="no" className="font-mono">{row.path}</span>} docs="excluded" onClose={onClose}
-      footer={{ start: <Note className="phone:hidden">{t("excluded:backUp.policiesFirst")}</Note>, end: <RuleButtons repo={repo} plan={known} isReady={!!known && known.added[0] > 0} /> }}>
+      footer={{ start: <Note className="phone:hidden">{t("excluded:backUp.policiesFirst")}</Note>, end: <RuleButtons repo={repo} plan={known} rules={picked.flatMap((p) => p.rule ?? [])} isReady={!!known && known.added[0] > 0} /> }}>
       <div className="space-y-3.5 p-4">
         {off && <Callout>{off}</Callout>}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs"><span>{t("excluded:backUp.partOf", { folder: folderOf(source) })}</span><To repo={repo} onRepo={onRepo} /></div>

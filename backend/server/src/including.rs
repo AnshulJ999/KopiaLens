@@ -28,6 +28,8 @@ struct Edit {
     add: Vec<String>,
     remove: Vec<String>,
     fields: Map<String, Value>,
+    /// The policy whose rules it gets as its own.
+    copies: Option<String>,
 }
 
 impl Edit {
@@ -154,6 +156,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
                         let kept = policy::texts(defined.get(&owner).unwrap_or(&Value::Null), "files.ignore").into_iter().filter(|r| !rules.contains(r));
                         let own = edits.entry(source.key.clone()).or_default();
                         kept.for_each(|r| own.add(r));
+                        own.copies = Some(owner.clone());
                     }
                     Some("") => edit(&mut edits, &|e| e.remove(rule)),
                     Some(way) => {
@@ -189,10 +192,10 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
         let mut others: Vec<String> = edits.keys().flat_map(|t| view.reach(t)).map(|r| r.source).filter(|s| *s != source.key).collect();
         others.sort_unstable();
         others.dedup();
-        let is_new = |t: &String| !defined.contains_key(t);
+        let named = |t: &str| if t == GLOBAL { "global".to_owned() } else { t.to_owned() };
         let writes: Vec<Value> = edits
             .iter()
-            .map(|(t, e)| json!({"target": if t == GLOBAL { "global" } else { t }, "add": e.add, "remove": e.remove, "fields": e.fields, "is_new": is_new(t)}))
+            .map(|(t, e)| json!({"target": named(t), "add": e.add, "remove": e.remove, "fields": e.fields, "copies": e.copies.as_deref().map(named)}))
             .collect();
         let key = source.key.clone();
         let changed = with(&defined, &edits).map_err(Refusal::bad)?;

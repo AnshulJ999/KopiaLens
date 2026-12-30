@@ -179,6 +179,29 @@ def test_what_rules_leave_out_is_backed_up_after_all(box):
         assert {n for n in has if n.startswith(FOLD("Work/"))} == {FOLD(p.relative_to(repo.files / "docs").as_posix()) for p in (repo.files / "docs" / "Work").rglob("*") if p.is_file() and p.parent.name != "node_modules" or p.name == "n.js"}
 
 
+def test_a_backup_that_follows_another_policy_gets_its_rules_without_one(box):
+    """The policy it followed stays as it is, for whoever else follows it."""
+    repo = box.repository()
+    for name in ("own/x.parquet", "own/deep/y.parquet", "own/z.log", "own/plain.txt", "w.parquet"):
+        repo.write(f"docs/{name}", name)
+    repo.kopia("policy", "set", repo.path("docs"), "--add-ignore", "*.parquet", "--add-ignore", "*.log")
+    repo.kopia("policy", "set", repo.path("docs/own"), "--keep-latest", "7")
+    for folder in ("docs", "docs/own"):
+        repo.back_up(folder)
+    has = {f: set(holds(repo, f)[0]) for f in ("docs", "docs/own")}
+    with box.kopialens(repo, disk_paths=[{"path": str(repo.files)}]) as k:
+        k.index()
+        set_up(k)
+        plan = k.post("/api/excluded/include-plan", {"path": repo.path("docs/own"), "repo": "1", "rules": ["*.parquet"], "limits": [], "only_here": True})
+        [write] = plan["writes"]
+        assert (write["target"], write["copies"], write["add"], write["remove"]) == (repo.source("docs/own"), repo.source("docs"), ["*.log"], [])
+        k.do("policy_write", {"writes": [{f: write[f] for f in ("target", "add", "remove", "fields")}]})
+    for folder in ("docs", "docs/own"):
+        repo.back_up(folder)
+    assert set(holds(repo, "docs/own")[0]) - has["docs/own"] == {FOLD("x.parquet"), FOLD("deep/y.parquet")}
+    assert set(holds(repo, "docs")[0]) - has["docs"] <= {FOLD("own/x.parquet"), FOLD("own/deep/y.parquet")}
+
+
 def test_two_snapshots_compared(box):
     repo = box.repository()
     for name in ("same.txt", "grows at night (1 - 2).txt", "sub/goes.txt"):

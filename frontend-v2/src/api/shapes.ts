@@ -5566,7 +5566,7 @@ export interface IncludePlanRequest {
 export type IncludePlan = { source: null; writes: [] } | {
   source: string;
   left_out_by: WhyNotBackedUp["repos"][number]["sources"][number]["why"];
-  writes: { target: string; add: string[]; remove: string[]; fields: Record<string, unknown>; is_new: boolean }[];
+  writes: { target: string; add: string[]; remove: string[]; fields: Record<string, unknown>; /** The policy whose rules it gets as its own. */ copies: string | null }[];
   added: FilesAndBytes;
   /** On the same drive, outside of the folder. */
   elsewhere: FilesAndBytes;
