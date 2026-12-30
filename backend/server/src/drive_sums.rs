@@ -45,6 +45,43 @@ fn indexes(app: &App) -> Value {
     excluded::with_index(app).0.iter().map(|r| json!([r.id, app.indexes.number(&r.id)])).collect()
 }
 
+/// What would be gone with a drive: here every snapshot counts, not only the newest.
+fn lost_with(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
+    let was_open = drive_lists::is_open(app, id);
+    let Some(l) = drive_lists::get(app, id)? else { return Ok(None) };
+    let (which, compared) = drive_lists::against_all(app, &l, 0)?;
+    let list = which.list(&l);
+    let files = if l.computer.is_none() { backblaze::files_here(app) } else { None };
+    let theirs = files.map(|files| in_backblaze(list, &l.top, &files)).unwrap_or_default();
+    let add = |a: (u64, u64), b: (u64, u64)| (a.0 + b.0, a.1 + b.1);
+    let of = |fits: &(dyn Fn(usize) -> bool + Sync)| (0..list.files()).into_par_iter().filter(|f| fits(*f)).map(|f| (1, list.size.get(f))).reduce(|| (0, 0), add);
+    let is_held = |f: usize| matches!(compared.state(f), State::BackedUp | State::Changed);
+    let is_apart = |f: usize| !is_held(f) && compared.state(f) != State::Repository;
+    let has = |f: usize| theirs.get(f) == Some(&BACKED_UP);
+    let out = json!({
+        "at": l.manifest.fresh, "all": of(&|_| true), "kopia": of(&is_held), "backblaze": of(&|f| !is_held(f) && has(f)), "nowhere": of(&|f| is_apart(f) && !has(f)), "has_backblaze": !theirs.is_empty(),
+    });
+    drop((which, compared, l));
+    if !was_open {
+        drive_lists::let_go(app, id);
+    }
+    Ok(Some(out))
+}
+
+/// What would come back of each drive, as it was worked out last. Newer figures are made behind the answer.
+pub async fn lost(app: Shared, _: Asked) -> Answer {
+    let work = move || answer(&app, &LOST);
+    sent(apart(work).await?)
+}
+
+/// Figures of all drives that are kept under a name, and how they are made.
+struct Figures {
+    name: &'static str,
+    make: fn(&App, &str) -> Result<Option<Value>, Refusal>,
+}
+const STATES: Figures = Figures { name: NAME, make: work_out };
+const LOST: Figures = Figures { name: "drive_lost", make: lost_with };
+
 fn work_out(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
     let was_open = drive_lists::is_open(app, id);
     let Some(l) = drive_lists::get(app, id)? else { return Ok(None) };
@@ -66,7 +103,7 @@ fn work_out(app: &App, id: &str) -> Result<Option<Value>, Refusal> {
 }
 
 /// Makes the figures of some drives anew, one after the other.
-fn renew(app: Shared, some: Vec<(String, Value)>) {
+fn renew(app: Shared, of: &'static Figures, some: Vec<(String, Value)>) {
     if app.drives.sums.is_busy.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -74,8 +111,8 @@ fn renew(app: Shared, some: Vec<(String, Value)>) {
     tokio::task::spawn_blocking(move || {
         let _making = Making(&app.drives.sums.is_busy);
         for (id, from) in some {
-            let made = work_out(&app, &id);
-            let mut all = kept(&app);
+            let made = (of.make)(&app, &id);
+            let mut all = kept_as(&app, of.name);
             all[&id] = match made {
                 Ok(sums) => json!({"from": from, "tried": app.now(), "sums": sums}),
                 Err(e) => {
@@ -84,14 +121,18 @@ fn renew(app: Shared, some: Vec<(String, Value)>) {
                     json!({"from": all[&id]["from"], "tried": app.now(), "sums": all[&id]["sums"]})
                 }
             };
-            app.saved.put(NAME, &all);
+            app.saved.put(of.name, &all);
             std::thread::sleep(BREATH);
         }
     });
 }
 
+fn kept_as(app: &App, name: &str) -> Value {
+    app.saved.get(name).map(|(_, v)| v).filter(Value::is_object).unwrap_or_else(|| json!({}))
+}
+
 pub fn kept(app: &App) -> Value {
-    app.saved.get(NAME).map(|(_, v)| v).filter(Value::is_object).unwrap_or_else(|| json!({}))
+    kept_as(app, NAME)
 }
 
 /// Somebody put files of a drive aside: its figures say so at once.
@@ -149,26 +190,28 @@ pub async fn files(app: Shared, asked: Asked) -> Answer {
 
 /// The figures of every drive with a list, by its id, as they were made last.
 pub async fn sums(app: Shared, _: Asked) -> Answer {
-    let work = move || {
-        let choice = drives::choice(&app);
-        let (all, indexes) = (kept(&app), indexes(&app));
-        let (mut out, mut old) = (json!({}), vec![]);
-        for d in choice.drives.iter().filter(|d| d.on) {
-            let Some(from) = made_from(&app, &d.id, &indexes) else { continue };
-            let known = &all[&d.id];
-            let is_old = known["from"] != from && known["tried"].as_f64().is_none_or(|t| app.now() - t > GOOD_FOR);
-            if known["sums"].is_object() {
-                out[&d.id] = known["sums"].clone();
-            }
-            if is_old {
-                old.push((d.id.clone(), from));
-            }
-        }
-        let is_making = !old.is_empty() || app.drives.sums.is_busy.load(Ordering::Acquire);
-        if !old.is_empty() {
-            renew(app.clone(), old);
-        }
-        json!({"set_up": choice.set_up.is_some(), "drives": out, "refreshing": is_making})
-    };
+    let work = move || answer(&app, &STATES);
     sent(apart(work).await?)
+}
+
+fn answer(app: &Shared, of: &'static Figures) -> Value {
+    let choice = drives::choice(app);
+    let (all, indexes) = (kept_as(app, of.name), indexes(app));
+    let (mut out, mut old) = (json!({}), vec![]);
+    for d in choice.drives.iter().filter(|d| d.on) {
+        let Some(from) = made_from(app, &d.id, &indexes) else { continue };
+        let known = &all[&d.id];
+        let is_old = known["from"] != from && known["tried"].as_f64().is_none_or(|t| app.now() - t > GOOD_FOR);
+        if known["sums"].is_object() {
+            out[&d.id] = known["sums"].clone();
+        }
+        if is_old {
+            old.push((d.id.clone(), from));
+        }
+    }
+    let is_making = !old.is_empty() || app.drives.sums.is_busy.load(Ordering::Acquire);
+    if !old.is_empty() {
+        renew(app.clone(), of, old);
+    }
+    json!({"set_up": choice.set_up.is_some(), "drives": out, "refreshing": is_making})
 }

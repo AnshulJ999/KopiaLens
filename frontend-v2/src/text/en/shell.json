@@ -219,6 +219,7 @@
     "excluded": "Browse excluded files and folders",
     "repository": "Storage, maintenance and health",
     "policies": "Backup rules and schedules",
+    "tools": "Drive recovery, checks, and other tools",
     "tasks": "Backups and jobs, running and finished",
     "logs": "Audit trail, activity and app logs"
   },
@@ -235,6 +236,7 @@
     "excluded": "Excluded",
     "repository": "Repository",
     "policies": "Policies",
+    "tools": "Tools",
     "tasks": "Tasks",
     "logs": "Logs",
     "exclusions": "Exclusions",

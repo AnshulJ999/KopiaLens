@@ -376,6 +376,48 @@ def test_what_changed_between_two_days(box):
         assert (inside["soon gone"]["was"], inside["soon gone"]["is"], inside["kept short"]["names_kept"]) == (True, False, False)
 
 
+def test_a_drive_that_is_gone_comes_back(box):
+    """Every file as the backups had it last, whichever backup that is, and the check names just what nobody had."""
+    repo = box.repository()
+    for i in range(30):
+        repo.write(f"docs/old/{i}.txt", f"only an older snapshot has {i}")
+    for name in ("a.txt", "work/plan.txt", "work/deep/notes.txt", "single.iso", "changed.txt"):
+        repo.write(f"docs/{name}", f"first {name}")
+    repo.back_up("docs")
+    repo.grow_old()
+    repo.kopia("policy", "set", repo.path("docs"), "--add-ignore", "old", "--add-ignore", "*.iso")
+    repo.write("docs/b.txt", "came later")
+    repo.back_up("docs")
+    # The folder inside has a newer backup than the one around it, which holds it too
+    repo.write("docs/work/plan.txt", "second work/plan.txt")
+    repo.back_up("docs/work")
+    [work] = [s for s in repo.snapshots("docs/work")][-1:]
+    assert work
+    wanted = {p.relative_to(repo.files).as_posix(): p.read_bytes() for p in repo.files.rglob("*") if p.is_file()}
+    repo.write("docs/changed.txt", "after the last backup")
+    repo.write("other/nobody.txt", "in no backup")
+    with box.kopialens(repo, disk_paths=[{"path": str(repo.files)}]) as k:
+        k.index()
+        drive = set_up(k)[0]["id"]
+        plan = k.get("/api/recoveries/plan", drive=drive)
+        assert (plan["sums"]["nowhere"][0], plan["outdated"][0], plan["older"][0], plan["left"][0]) == (1, 1, 31, 0)
+        assert [Path(f["path"]).name for f in k.get("/api/drives/lost/files", drive=drive)["files"]] == ["nobody.txt"]
+        # Not into itself while it is still there
+        assert k.ask("/api/recoveries/start", {"drive": drive, "target": repo.path("docs")})[0] == 400
+        os.rename(repo.files, repo.files.with_name("gone"))
+        id = k.post("/api/recoveries/start", {"drive": drive, "target": str(repo.files)})["id"]
+
+        def mine():
+            return next(p for p in k.get("/api/recoveries")["plans"] if p["id"] == id)
+
+        done = until(mine, lambda p: p["state"] != "running", 90)
+        assert (done["state"], done["error"], done["done"]) == ("done", None, done["pieces"])
+        assert {p.relative_to(repo.files).as_posix(): p.read_bytes() for p in repo.files.rglob("*") if p.is_file()} == wanted
+        k.post(f"/api/recoveries/{id}", {"do": "check"})
+        found = until(mine, lambda p: p["checked"], 60)["checked"]["result"]
+        assert (found["missing"]["some"], [Path(p).name for p in found["different"]["some"]]) == (["other/nobody.txt"], ["changed.txt"])
+
+
 def test_a_damaged_list_is_made_again(box):
     repo, second = box.usual(), box.root / "second drive"
     second.mkdir()

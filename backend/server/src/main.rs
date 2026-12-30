@@ -77,6 +77,7 @@ mod policy_copies;
 mod policy_fields;
 mod programs;
 mod pruning;
+mod recovering;
 mod recovery;
 mod refusal;
 mod reporting;
@@ -701,6 +702,12 @@ fn routes() -> Router<Shared> {
         .route("/api/drives/lost", read(drive_questions::lost))
         .route("/api/drives/sums", read(drive_sums::sums))
         .route("/api/drives/files", read(drive_sums::files))
+        .route("/api/drives/lost/sums", read(drive_sums::lost))
+        .route("/api/drives/lost/files", read(recovering::files))
+        .route("/api/recoveries", read(recovering::all))
+        .route("/api/recoveries/plan", read(recovering::preview))
+        .route("/api/recoveries/start", write(recovering::start))
+        .route("/api/recoveries/{plan}", write(recovering::act))
         .route("/api/drives/missing", read(missing::groups))
         .route("/api/drives/missing/files", read(missing::files))
         .route("/api/drives/missing/aside", write(missing::put_aside))

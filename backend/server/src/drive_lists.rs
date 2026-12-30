@@ -256,8 +256,13 @@ impl Loaded {
 
     /// The path of a folder of the list, on the computer it is in.
     pub fn path(&self, folder: u32) -> String {
+        self.path_in(&self.list, folder)
+    }
+
+    /// The same for a list of an earlier time.
+    pub fn path_in(&self, list: &List, folder: u32) -> String {
         let separator = self.manifest.separator;
-        let way = self.list.way(folder);
+        let way = list.way(folder);
         if way.is_empty() { self.top.clone() } else { format!("{}{separator}{}", self.top.trim_end_matches(separator), way.join(&separator.to_string())) }
     }
 

@@ -19,7 +19,7 @@ import type {
   KopiaPathRequest, KopiaProgram, KopiaPrograms, LevelRequest, Licence, LimitsRequest, LimitsSaved, LostWithDrive, MeasureBody, MixedSearchPage,
   ModeRequest, MountOpenRequest, Mounts, MultiBody, MultiPolicyPlan, NameFixed, NewApiToken, NewMount, NewPolicyBackup, NewSnapshotCheck,
   NotificationProfiles, Ok, OnlyBackedUp, OpenBody, Opening, OtherComputer, PasswordChanged, PathHolders, PathOnDisk, PathRules, PatreonClaim,
-  IncludePlan, IncludePlanRequest, MissingAside, MissingFiles, MissingFolders, UnsavedFiles, PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
+  IncludePlan, IncludePlanRequest, LostFiles, LostWithDrives, RecoveryPlan, RecoveryPreview, RecoveryStart, RecoveryStep, MissingAside, MissingFiles, MissingFolders, UnsavedFiles, PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
   PolicyFields, PolicyRestore, PolicyRestoreCommand, PolicySave, Presence, PreviewBody, PriceBody, PriceRequest, ProbeRequest, ProfileName,
   ProfileRequest, Providers, PruneOutliers, PrunePlan, PrunePrice, PurgePlan, QueuedIndexes, ReadonlyRequest, ReconnectRequest, RecoveryAnswer,
   RecoveryChecked, RecoveryConfirmed, RecoveryFile, RecoveryFound, RecoveryNew, RecoveryNewRequest, RecoveryOff, RecoveryRenewed, RecoveryRenewRequest,
@@ -138,6 +138,12 @@ export interface Routes {
   "/api/drives/stop": { post: { body: { id: number; computer?: string }; answer: { stopped: boolean } } };
   "/api/drives/sums": { get: { answer: DriveSums } };
   "/api/drives/files": { get: { query: { state: "new" | "changed"; drive?: string }; answer: UnsavedFiles } };
+  "/api/drives/lost/sums": { get: { answer: LostWithDrives } };
+  "/api/drives/lost/files": { get: { query: { drive: string; path?: string; snapshot?: number; what?: "nowhere" | "backblaze" }; answer: LostFiles } };
+  "/api/recoveries": { get: { answer: { plans: RecoveryPlan[] } } };
+  "/api/recoveries/plan": { get: { query: { drive: string; path?: string; snapshot?: number }; answer: RecoveryPreview } };
+  "/api/recoveries/start": { post: { body: RecoveryStart; answer: RecoveryPlan } };
+  "/api/recoveries/{plan}": { post: { body: RecoveryStep; answer: RecoveryPlan | { forgotten: true } } };
   "/api/drives/missing": { get: { answer: MissingFolders } };
   "/api/drives/missing/files": { get: { query: { drive?: string; repo?: string; source?: string; aside?: boolean }; answer: MissingFiles } };
   "/api/drives/missing/aside": { post: { body: MissingAside; answer: { files: number; bytes: number } } };

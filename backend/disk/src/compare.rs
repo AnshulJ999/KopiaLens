@@ -378,13 +378,14 @@ impl<'a> Backed<'a> {
         blocks(self.list, 0..self.path.len() as u32).into_par_iter().for_each(|folders| {
             for folder in folders {
                 for path in self.paths_of(folder) {
-                    self.files(folder, path, states);
+                    self.files(folder, path, &mut |file, row| self.meet(file, row, states));
                 }
             }
         });
     }
 
-    fn files(&self, folder: u32, path: u32, states: &[AtomicU32]) {
+    /// Hands each file of a folder to `meet` with every row of the same name. That one says whether the row counts.
+    fn files(&self, folder: u32, path: u32, meet: &mut impl FnMut(usize, usize) -> bool) {
         let (list, index) = (self.list, self.side.index);
         let rows = index.files_in(path);
         if rows.is_empty() {
@@ -399,7 +400,7 @@ impl<'a> Backed<'a> {
                 at += index.rows.name[at..rows.end].partition_point(|n| *n < name);
                 let mut row = at;
                 while row < rows.end && index.rows.name[row] == name {
-                    is_there |= self.meet(file, row, states);
+                    is_there |= meet(file, row);
                     row += 1;
                 }
             }
@@ -414,7 +415,7 @@ impl<'a> Backed<'a> {
         others.iter().for_each(|f| by_text.entry(list.names.folded(list.name[*f])).or_default().push(*f));
         for row in rows.filter(|r| self.side.any_snapshot || index.rows.latest[*r] != 0) {
             for file in by_text.get(index.names.folded(index.rows.name[row])).into_iter().flatten() {
-                self.meet(*file, row, states);
+                meet(*file, row);
             }
         }
     }
@@ -431,6 +432,30 @@ impl<'a> Backed<'a> {
         states[file].fetch_min(packed(if is_same { State::BackedUp } else { State::Changed }, NO_RULE), Ordering::Relaxed);
         true
     }
+}
+
+/// Every file of a list with every row of a repository that is a copy of it, in whichever snapshot, by the files' numbers.
+pub fn copies(list: &List, side: &Side) -> Vec<(u32, u32)> {
+    let side = Side { index: side.index, tops: side.tops.clone(), counts: side.counts.clone(), covered: vec![], any_snapshot: true };
+    let all = Backed::new(list, &side, 0);
+    let of = |folders: Range<u32>| {
+        let mut out = vec![];
+        for folder in folders {
+            for path in all.paths_of(folder) {
+                all.files(folder, path, &mut |file, row| {
+                    let counts = all.newest[side.index.rows.source.get(row) as usize] != i64::MIN;
+                    if counts {
+                        out.push((file as u32, row as u32));
+                    }
+                    counts
+                });
+            }
+        }
+        out
+    };
+    let mut out: Vec<(u32, u32)> = blocks(list, 0..all.path.len() as u32).into_par_iter().flat_map_iter(of).collect();
+    out.par_sort_unstable();
+    out
 }
 
 /// The rows of files that the newest snapshots hold and the list doesn't, in order. What lies in a folder that couldn't be

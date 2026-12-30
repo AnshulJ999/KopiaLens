@@ -3263,7 +3263,7 @@ export interface PriceTotals {
   dirs: number;
 }
 
-export type ProFeature = "remove" | "purge" | "prune" | "exclude_smart" | "exclude_delete";
+export type ProFeature = "remove" | "purge" | "prune" | "exclude_smart" | "exclude_delete" | "recover";
 
 export interface ProbeRequest {
   config_file?: string | null;
@@ -5460,6 +5460,92 @@ export interface LostSums {
   /** Only there. */
   backblaze: FilesAndBytes;
   nowhere: FilesAndBytes;
+}
+
+/** What would come back of each drive, from any snapshot. */
+export interface LostWithDrives {
+  set_up: boolean;
+  drives: Record<string, LostSums & { at: number; has_backblaze: boolean }>;
+  refreshing: boolean;
+}
+
+export interface LostFiles {
+  /** The biggest ones. */
+  files: { path: string; bytes: number; changed: number }[];
+  count: number;
+  bytes: number;
+}
+
+interface RecoverySums extends LostSums {
+  /** Kopia has them as well, but as they were before their last change. */
+  newer: FilesAndBytes;
+}
+
+interface RecoveryFigures {
+  sums: RecoverySums;
+  /** What comes from each repository, in the order they are needed. `newest` in seconds since 1970. */
+  repos: { repo: string; files: number; bytes: number; restores: number; newest: number }[];
+  /** They come back as they were before their last change. */
+  outdated: FilesAndBytes;
+  /** Only older snapshots have these. */
+  older: FilesAndBytes;
+  /** Those of them that no restore brings, since they would have to come one by one. */
+  left: FilesAndBytes;
+  /** What to tick on Backblaze's website, the biggest first. */
+  order: { path: string; is_dir: boolean; files: number; bytes: number }[];
+  order_count: number;
+}
+
+export interface RecoveryPreview extends RecoveryFigures {
+  without: NotCompared[];
+}
+
+/** A recovery that was started. It stays until somebody removes it. */
+export interface RecoveryPlan extends RecoveryFigures {
+  id: string;
+  drive: string;
+  /** The top of the drive, and the folder of it that is restored, with "/" between the names. */
+  top: string;
+  way: string;
+  /** The drive's list it goes by, and when that was made. */
+  snapshot: number;
+  at: number;
+  made: number;
+  target: string;
+  is_trial: boolean;
+  state: "running" | "stopped" | "failed" | "done";
+  error: string | null;
+  /** The restore that runs. */
+  job: string | null;
+  now: { to: string; files: number; bytes: number; repo: string } | null;
+  /** Restores that are through, of how many, and what they brought. */
+  done: number;
+  pieces: number;
+  restored: FilesAndBytes;
+  to_restore: FilesAndBytes;
+  not_restored: number | null;
+  /** Somebody said that everything from Backblaze is there. */
+  has_arrived: boolean;
+  check: number | null;
+  checking: DriveWork | null;
+  checked: { at: number; result: NonNullable<RestoredCheck["result"]> } | null;
+  finished: number | null;
+  is_here: boolean;
+}
+
+export interface RecoveryStart {
+  drive: string;
+  path?: string;
+  /** 0 or left out: the newest list. */
+  snapshot?: number;
+  target: string;
+  /** One folder, to see that it works. */
+  trial?: boolean;
+}
+
+export interface RecoveryStep {
+  do: "restore" | "stop" | "target" | "arrived" | "not_arrived" | "check" | "finish" | "forget";
+  target?: string;
 }
 
 export interface OnlyBackedUp {

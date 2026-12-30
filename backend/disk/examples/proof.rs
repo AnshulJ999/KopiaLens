@@ -496,6 +496,7 @@ mod tries {
                 at: start + day * 86_400,
                 is_whole: true,
                 snapshot: is_snapshot.then_some(Way::Folders),
+                needed: &[],
                 list: &mut list,
             };
             record.update(update, keep)?;

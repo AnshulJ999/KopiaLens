@@ -136,10 +136,11 @@ fn entries(folder: &Path) -> Vec<PathBuf> {
 /// Every small file the highest level covers, and whether it is encrypted as a whole or line by line. The
 /// configuration isn't among them: it is read before anybody can unlock.
 fn covered(app: &App) -> Vec<(PathBuf, bool)> {
-    const PLAIN: [&str; 13] = [
+    const PLAIN: [&str; 14] = [
         "settings.json",
         "drives.json",
         "set-aside.json",
+        "drive-recovery.json",
         "repos.json",
         "keystore.json",
         "keystore-2.json",

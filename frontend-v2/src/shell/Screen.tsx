@@ -17,6 +17,7 @@ import { later } from "@/ui/later";
 import { NEEDS_INDEX, OnceBackedUp } from "./NothingYet";
 
 const NewBackup = later(() => import("@/screens/newbackup/NewBackup").then((m) => ({ default: m.NewBackup })));
+const Tools = later(() => import("@/screens/tools/Tools").then((m) => ({ default: m.Tools })));
 const Backblaze = later(() => import("@/screens/backblaze/Backblaze").then((m) => ({ default: m.Backblaze })));
 
 /** The screen of a tab. */
@@ -35,6 +36,7 @@ function Content({ place: { repo, tab } }: { place: Place }) {
   if (tab === "search") return <Search key={repo} repo={repo} />;
   if (tab === "churn") return <Churn key={repo} repo={repo} />;
   if (tab === "excluded") return <Excluded key={repo} repo={repo} />;
+  if (tab === "tools") return <Tools key={repo} repo={repo} />;
   if (tab === "tasks") return <Tasks key={repo} repo={repo} />;
   if (tab === "logs") return <Logs key={repo} repo={repo} />;
   if (tab === "repository") return <Repository key={repo} repo={repo} />;

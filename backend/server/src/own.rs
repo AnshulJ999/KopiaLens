@@ -47,6 +47,8 @@ pub struct Own {
     pub drives: Document,
     /// Files that somebody said are fine without a backup.
     pub aside: Document,
+    /// Plans for getting drives back, with how far each is.
+    pub recoveries: Document,
     /// What the recovery key opens. Not among the copies of the configuration, or a key that was replaced would go on
     /// opening those.
     pub recovery: Document,
@@ -102,6 +104,7 @@ impl Own {
             layouts: Document::new(config.join("ui_state.json"), None, Value::is_object),
             drives: Document::new(config.join("drives.json"), Some(backups.clone()), Value::is_object),
             aside: Document::new(config.join("set-aside.json"), None, Value::is_object),
+            recoveries: Document::new(config.join("drive-recovery.json"), None, Value::is_object),
             recovery: Document::new(config.join("recovery-key.json"), None, Value::is_object),
             setup_code: format!("{}-{}", &code[..4], &code[4..]),
             tag: OnceLock::new(),

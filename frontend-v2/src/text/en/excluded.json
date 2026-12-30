@@ -290,6 +290,7 @@
   },
   "actions": {
     "count": "Count size",
+    "ifItFails": "What if it fails?",
     "why": "See why it isn't backed up",
     "backUp": "Back this up…",
     "policy": "Policy…"

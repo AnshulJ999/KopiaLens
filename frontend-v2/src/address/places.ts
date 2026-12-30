@@ -21,7 +21,7 @@ const TABS: Record<RepoKind, Tab[]> = {
     { id: "dashboard", slug: "sources" },
     ...tabs("snapshots", "tree", "search", "churn", "excluded"),
     { id: "stats", slug: "repository" },
-    ...tabs("policies", "tasks", "logs"),
+    ...tabs("policies", "tools", "tasks", "logs"),
   ],
   server: tabs("snapshots", "policies", "tasks", "logs"),
   backblaze: [{ id: "bz-dashboard", slug: "drives" }, ...["search", "tree", "excluded", "exclusions", "churn", "queue", "sessions", "health"].map((slug) => ({ id: `bz-${slug}`, slug }))],
@@ -47,13 +47,16 @@ const PAGES: readonly string[] = ["new-backup"];
 export const isPage = (kind: RepoKind, slug: string | undefined): boolean =>
   kind === "kopia" && slug !== undefined && PAGES.includes(slug) && designNow("newback", "on") === "on";
 
-/** The tabs of a repository, in the order the user dragged them into. */
+/** The tabs of a repository, in the order the user dragged them into. One that is new since then follows the tab it usually follows. */
 export function tabsOf(kind: RepoKind, order: readonly string[] = [], hasOverview = true): Tab[] {
-  const at = (tab: Tab) => {
+  const offered = offeredIn(kind, hasOverview);
+  const at = (tab: Tab): number => {
     const i = order.indexOf(tab.id);
-    return i >= 0 ? i : tab === OVERVIEW ? -1 : order.length;
+    if (i >= 0) return i;
+    const before = offered[offered.indexOf(tab) - 1];
+    return before && order.length ? at(before) + 0.01 : -1;
   };
-  return offeredIn(kind, hasOverview).toSorted((a, b) => at(a) - at(b));
+  return order.length ? offered.toSorted((a, b) => at(a) - at(b)) : offered;
 }
 
 /** The tab KopiaLens opens on (Settings > General). `last`: the one that was open last, in this browser. */

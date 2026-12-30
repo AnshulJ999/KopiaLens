@@ -28,9 +28,20 @@ const MOST: usize = 20_000;
 const NOT_THERE: u8 = 0;
 pub const BACKED_UP: u8 = 1;
 const LEFT_OUT: u8 = 2;
+/// It has the file with another size.
+pub const OTHER_SIZE: u8 = 3;
 
 /// What Backblaze has of each file of a list, whose top is at a path.
 pub fn in_backblaze(list: &List, top: &str, theirs: &Files) -> Vec<u8> {
+    beside(list, top, theirs, false)
+}
+
+/// The same, which also tells a file it has with another size.
+pub fn with_sizes(list: &List, top: &str, theirs: &Files) -> Vec<u8> {
+    beside(list, top, theirs, true)
+}
+
+fn beside(list: &List, top: &str, theirs: &Files, sizes: bool) -> Vec<u8> {
     let mut place = vec![NONE; list.folders.parent.len()];
     place[0] = theirs.find(top).first().copied().unwrap_or(NONE);
     let mut at = 0;
@@ -50,12 +61,14 @@ pub fn in_backblaze(list: &List, top: &str, theirs: &Files) -> Vec<u8> {
     }
     let of_folder = |folder: u32| {
         let there = place[folder as usize];
-        let by_name: AHashMap<&str, u8> = if there == NONE {
-            AHashMap::new()
-        } else {
-            theirs.files_in(there).map(|f| (theirs.names.folded(theirs.name[f]), if theirs.rule.get(f) == 0 { BACKED_UP } else { LEFT_OUT })).collect()
+        let by_name: AHashMap<&str, usize> = if there == NONE { AHashMap::new() } else { theirs.files_in(there).map(|f| (theirs.names.folded(theirs.name[f]), f)).collect() };
+        let of = |file: usize| match by_name.get(list.names.folded(list.name[file])) {
+            None => NOT_THERE,
+            Some(f) if theirs.rule.get(*f) != 0 => LEFT_OUT,
+            Some(f) if sizes && theirs.size.get(*f) != list.size.get(file) => OTHER_SIZE,
+            Some(_) => BACKED_UP,
         };
-        list.files_in(folder).map(move |f| by_name.get(list.names.folded(list.name[f])).copied().unwrap_or(NOT_THERE)).collect::<Vec<u8>>()
+        list.files_in(folder).map(of).collect::<Vec<u8>>()
     };
     (0..place.len() as u32).into_par_iter().flat_map_iter(of_folder).collect()
 }
@@ -76,7 +89,7 @@ fn children(list: &List, at: u32, about: impl Fn(std::ops::Range<usize>) -> Valu
     (items, count)
 }
 
-fn way(path: &str) -> impl Iterator<Item = &str> + Clone {
+pub fn way(path: &str) -> impl Iterator<Item = &str> + Clone {
     path.split('/').filter(|p| !p.is_empty())
 }
 

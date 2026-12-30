@@ -1,0 +1,890 @@
+//! Getting a whole drive back, or a folder of one: which snapshot each file is taken from, the restores that bring it all to
+//! another place one after the other, what has to be ordered from Backblaze, and the check at the end.
+//!
+//! A plan is kept on disk with how far it is, since it can take days. Everything is restored without touching a file that is
+//! there already, so a plan that was interrupted simply goes on, and what is newer has to come first.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use kopialens_disk::compare::{State, copies};
+use kopialens_disk::list::List;
+use kopialens_index::holding::names_below;
+use kopialens_index::index::Index;
+use kopialens_state::permissions::Mode;
+use kopialens_state::random;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::asked::Asked;
+use crate::drive_lists::{self, Comparison, Loaded, Which};
+use crate::drive_questions::{BACKED_UP, way, with_sizes};
+use crate::help::apart;
+use crate::jobs::{self, Job, Kind, Order, Step};
+use crate::licence::{Feature, allows};
+use crate::refusal::Refusal;
+use crate::{Answer, App, Shared, backblaze, drives, kopia, restoring, sent, starting};
+
+type Sum = (u64, u64);
+
+/// Up to so many files are restored one by one rather than with the folder around them.
+const FEW: usize = 20;
+/// A folder larger than this is restored folder by folder, so that the small ones are back soon.
+const LARGE: u64 = 20_000_000_000;
+const MOST_PARTS: usize = 200;
+/// Files of older snapshots that no folder brings along. More would keep kopia starting for days.
+const MOST_SINGLE: usize = 2000;
+/// Folders and files that are named for an order from Backblaze.
+const MOST_ORDERED: usize = 500;
+/// Files in one answer, the biggest first.
+const SHOWN: usize = 5000;
+/// Finished plans that are remembered.
+const KEPT: usize = 10;
+
+fn refused(text: impl Into<String>) -> Refusal {
+    Refusal::Said(StatusCode::CONFLICT, text.into())
+}
+
+// ---- what comes from where
+
+/// One restore: a file or folder of a snapshot, and where it goes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Piece {
+    repo: String,
+    /// The snapshot and the way inside of it, as kopia is told.
+    from: String,
+    /// The way below the target, with `/` between the names.
+    to: String,
+    /// What it is needed for. It can bring more, such as files that were deleted since.
+    files: u64,
+    bytes: u64,
+    /// When the snapshot was taken, in seconds since 1970.
+    at: i64,
+    /// Something only an older snapshot has.
+    is_old: bool,
+}
+
+/// The copy of a file that is taken: the repository, the source, the snapshot, and the row that names it there.
+#[derive(Clone, Copy)]
+struct Copy {
+    side: u32,
+    source: u32,
+    snapshot: u32,
+    row: u32,
+    is_newest: bool,
+}
+
+struct Plan {
+    pieces: Vec<Piece>,
+    /// Files kopia has only as they were before their last change.
+    outdated: Sum,
+    /// What only older snapshots have.
+    older: Sum,
+    /// Those of them that would have to be restored one by one, and are too many.
+    left: Sum,
+}
+
+fn add(a: Sum, b: Sum) -> Sum {
+    (a.0 + b.0, a.1 + b.1)
+}
+
+/// The best copy of each file from `first` on: what a newest snapshot holds goes before anything older, and then the later one.
+fn best_copies(list: &List, sides: &drive_lists::Sides, files: std::ops::Range<usize>) -> Vec<Option<Copy>> {
+    let mut best: Vec<Option<(Copy, i64)>> = vec![None; files.len()];
+    let mut number = 0;
+    for all in sides.each(|_, side| copies(list, side)) {
+        let index = &sides.all[number].index;
+        // The snapshot a row was last seen in, by its time
+        let mut by_time: HashMap<(usize, i64), u32> = HashMap::new();
+        for s in 0..index.sources.len() {
+            index.snapshots.of(s).for_each(|i| {
+                by_time.insert((s, index.snapshots.start[i]), i as u32);
+            });
+        }
+        for (file, row) in all {
+            let (file, r) = (file as usize, row as usize);
+            if !files.contains(&file) {
+                continue;
+            }
+            let source = index.rows.source.get(r);
+            let is_newest = index.rows.latest[r] != 0;
+            let snapshot = if is_newest { index.snapshots.of(source as usize).next().map(|i| i as u32) } else { by_time.get(&(source as usize, index.last_seen(r))).copied() };
+            let Some(snapshot) = snapshot else { continue };
+            let at = index.snapshots.start[snapshot as usize];
+            let slot = &mut best[file - files.start];
+            if slot.as_ref().is_none_or(|(c, t)| (is_newest, at) > (c.is_newest, *t)) {
+                *slot = Some((Copy { side: number as u32, source, snapshot, row, is_newest }, at));
+            }
+        }
+        number += 1;
+    }
+    best.into_iter().map(|b| b.map(|(c, _)| c)).collect()
+}
+
+/// Names a place in a snapshot from a row that lies somewhere below it.
+struct Places<'a> {
+    list: &'a List,
+    sides: &'a drive_lists::Sides,
+    /// The folder of the list everything is restored below.
+    scope: u32,
+}
+
+impl Places<'_> {
+    fn index(&self, copy: Copy) -> &Index {
+        &self.sides.all[copy.side as usize].index
+    }
+
+    fn depth(&self, folder: u32) -> usize {
+        self.list.way(folder).len()
+    }
+
+    fn below_target(&self, folder: u32) -> Vec<String> {
+        self.list.way(folder).into_iter().skip(self.depth(self.scope)).map(str::to_owned).collect()
+    }
+
+    /// `None`: the folder lies above what is backed up.
+    fn inside(&self, copy: Copy, file: usize, folder: u32) -> Option<Vec<String>> {
+        let index = self.index(copy);
+        let mut path = index.folder_of(copy.row as usize);
+        for _ in 0..self.depth(self.list.folder_of(file)).checked_sub(self.depth(folder))? {
+            path = *index.paths.parent.get(path as usize)?;
+        }
+        if path as usize >= index.paths.parent.len() {
+            return None;
+        }
+        let path = index.folder_path(path);
+        let names = names_below(&index.sources[copy.source as usize], &path)?;
+        Some(names.into_iter().map(str::to_owned).collect())
+    }
+
+    fn piece(&self, copy: Copy, inside: &[String], to: &[String], sum: Sum) -> Piece {
+        let index = self.index(copy);
+        let from: Vec<&str> = std::iter::once(index.snapshots.id[copy.snapshot as usize].as_str()).chain(inside.iter().map(String::as_str)).collect();
+        Piece {
+            repo: self.sides.all[copy.side as usize].repo.id.clone(),
+            from: from.join("/"),
+            to: to.join("/"),
+            files: sum.0,
+            bytes: sum.1,
+            at: index.snapshots.start[copy.snapshot as usize].div_euclid(1_000_000),
+            is_old: !copy.is_newest,
+        }
+    }
+
+    fn folder(&self, copy: Copy, file: usize, folder: u32, sum: Sum) -> Option<Piece> {
+        Some(self.piece(copy, &self.inside(copy, file, folder)?, &self.below_target(folder), sum))
+    }
+
+    fn file(&self, copy: Copy, file: usize) -> Option<Piece> {
+        let folder = self.list.folder_of(file);
+        let (mut inside, mut to) = (self.inside(copy, file, folder)?, self.below_target(folder));
+        let index = self.index(copy);
+        inside.push(index.names.get(index.rows.name[copy.row as usize]).to_owned());
+        to.push(self.list.names.get(self.list.name[file]).to_owned());
+        Some(self.piece(copy, &inside, &to, (1, self.list.size.get(file))))
+    }
+
+    /// The deepest folder that holds all of these files, and lies in what is backed up.
+    fn around(&self, copy: Copy, files: &[usize]) -> u32 {
+        let (first, last) = (files[0], files[files.len() - 1]);
+        let mut folder = self.list.folder_of(first);
+        while !self.list.files_below(folder).contains(&last) && folder > self.scope {
+            folder = self.list.folders.parent[folder as usize];
+        }
+        // Files are numbered from the top down, so the first and the last one are enough. A source can begin below the scope
+        while self.inside(copy, first, folder).is_none() && folder != self.list.folder_of(first) {
+            folder = self.list.subfolders(folder).find(|f| self.list.files_below(*f).contains(&first)).unwrap_or_else(|| self.list.folder_of(first));
+        }
+        folder
+    }
+
+    fn sum(&self, files: &[usize]) -> Sum {
+        files.iter().fold((0, 0), |a, f| add(a, (1, self.list.size.get(*f))))
+    }
+
+    /// Files that the newest snapshot of one source is to bring.
+    fn from_newest(&self, best: &[Option<Copy>], first: usize, files: &[usize], out: &mut Vec<Piece>) {
+        let copy_of = |f: usize| best[f - first];
+        let Some(copy) = copy_of(files[0]) else { return };
+        let around = self.around(copy, files);
+        // Where the source has much more than these, another backup brings the rest already
+        if files.len() <= FEW && files.len() * 2 < self.list.files_below(around).len() {
+            out.extend(files.iter().filter_map(|f| self.file(copy_of(*f)?, *f)));
+            return;
+        }
+        let sum = self.sum(files);
+        let parts: Vec<(u32, &[usize])> = self
+            .list
+            .subfolders(around)
+            .filter_map(|sub| {
+                let below = self.list.files_below(sub);
+                let some = &files[files.partition_point(|f| *f < below.start)..files.partition_point(|f| *f < below.end)];
+                (!some.is_empty()).then_some((sub, some))
+            })
+            .collect();
+        if sum.1 < LARGE || parts.len() < 2 || parts.len() > MOST_PARTS {
+            out.extend(self.folder(copy, files[0], around, sum));
+            return;
+        }
+        for (sub, some) in &parts {
+            out.extend(copy_of(some[0]).and_then(|c| self.folder(c, some[0], *sub, self.sum(some))));
+        }
+        let own: Vec<usize> = files.iter().copied().filter(|f| self.list.folder_of(*f) == around).collect();
+        if own.len() > FEW {
+            out.extend(self.folder(copy, own[0], around, self.sum(&own)));
+        } else {
+            out.extend(own.iter().filter_map(|f| self.file(copy_of(*f)?, *f)));
+        }
+    }
+
+    /// Files that only older snapshots hold. A folder of which no newest snapshot has anything comes back whole.
+    fn from_older(&self, best: &[Option<Copy>], first: usize, files: &[usize], out: &mut Vec<Piece>) -> Sum {
+        // How many files before each one come from a newest snapshot
+        let mut newest_before = Vec::with_capacity(best.len() + 1);
+        newest_before.push(0u32);
+        for copy in best {
+            newest_before.push(newest_before[newest_before.len() - 1] + u32::from(copy.is_some_and(|c| c.is_newest)));
+        }
+        let is_apart = |folder: u32| {
+            let below = self.list.files_below(folder);
+            folder != self.scope && newest_before[below.end - first] == newest_before[below.start - first]
+        };
+        let mut groups: BTreeMap<(u32, u32, u32, u32), Vec<usize>> = BTreeMap::new();
+        let mut single: Vec<usize> = vec![];
+        let mut known: HashMap<(u32, u32, u32), Option<u32>> = HashMap::new();
+        for f in files {
+            let Some(copy) = best[*f - first] else { continue };
+            let own = self.list.folder_of(*f);
+            let top = *known.entry((own, copy.side, copy.source)).or_insert_with(|| {
+                let (mut at, mut top) = (own, None);
+                while is_apart(at) && self.inside(copy, *f, at).is_some() {
+                    top = Some(at);
+                    at = self.list.folders.parent[at as usize];
+                }
+                top
+            });
+            match top {
+                Some(top) => groups.entry((top, copy.side, copy.source, copy.snapshot)).or_default().push(*f),
+                None => single.push(*f),
+            }
+        }
+        // The snapshot with most of a folder brings the folder, and others only what is worth a restore of its own
+        let mut most: HashMap<(u32, u32, u32), usize> = HashMap::new();
+        for ((top, side, source, _), some) in &groups {
+            let n = most.entry((*top, *side, *source)).or_default();
+            *n = (*n).max(some.len());
+        }
+        for ((top, side, source, _), some) in groups {
+            let Some(copy) = best[some[0] - first] else { continue };
+            if some.len() > FEW || some.len() == most[&(top, side, source)] {
+                out.extend(self.folder(copy, some[0], top, self.sum(&some)));
+            } else {
+                single.extend(some);
+            }
+        }
+        single.sort_unstable_by_key(|f| std::cmp::Reverse(self.list.size.get(*f)));
+        let rest = single.split_off(single.len().min(MOST_SINGLE));
+        out.extend(single.iter().filter_map(|f| self.file(best[*f - first]?, *f)));
+        self.sum(&rest)
+    }
+}
+
+/// Whether one restore writes into the folder of another.
+fn is_inside(way: &str, folder: &str) -> bool {
+    folder.is_empty() || way == folder || way.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Small ones first, so that somebody can work again soon. Only what is newer goes before what it lies in, since a file that is
+/// there stays. Pieces of one repository stand together as far as that allows.
+fn in_order(mut pieces: Vec<Piece>) -> Vec<Piece> {
+    pieces.sort_by(|a, b| (a.is_old, a.bytes, &a.to, b.at).cmp(&(b.is_old, b.bytes, &b.to, a.at)));
+    // Only folders with something newer inside have to wait, and those are few
+    let mut waits_for: Vec<HashSet<usize>> = vec![HashSet::new(); pieces.len()];
+    let folders: HashSet<&str> = pieces.iter().map(|p| p.to.as_str()).collect();
+    let mut by_folder: HashMap<&str, Vec<usize>> = HashMap::new();
+    pieces.iter().enumerate().for_each(|(i, p)| by_folder.entry(p.to.as_str()).or_default().push(i));
+    for (i, p) in pieces.iter().enumerate() {
+        let mut above = Some(p.to.as_str());
+        while let Some(folder) = above {
+            if folders.contains(folder) {
+                for outer in &by_folder[folder] {
+                    let o = &pieces[*outer];
+                    let goes_first = (p.at, folder != p.to, std::cmp::Reverse(i)) > (o.at, false, std::cmp::Reverse(*outer));
+                    if *outer != i && is_inside(&p.to, &o.to) && goes_first {
+                        waits_for[*outer].insert(i);
+                    }
+                }
+            }
+            above = if folder.is_empty() { None } else { Some(folder.rsplit_once('/').map_or("", |(a, _)| a)) };
+        }
+    }
+    let mut left: Vec<usize> = (0..pieces.len()).collect();
+    let (mut order, mut done, mut repo) = (vec![], HashSet::new(), String::new());
+    while !left.is_empty() {
+        let is_ready = |i: &usize| waits_for[*i].is_subset(&done);
+        let next = left.iter().position(|i| pieces[*i].repo == repo && is_ready(i)).or_else(|| left.iter().position(is_ready)).unwrap_or(0);
+        let i = left.remove(next);
+        repo.clone_from(&pieces[i].repo);
+        done.insert(i);
+        order.push(i);
+    }
+    let mut taken: Vec<Option<Piece>> = pieces.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| taken[i].take()).collect()
+}
+
+/// A part of a drive as it was, beside every snapshot of every repository.
+struct Scene {
+    l: Arc<Loaded>,
+    which: Which,
+    compared: Arc<Comparison>,
+    scope: u32,
+    /// What Backblaze has of each file. Empty: it isn't used on that computer.
+    theirs: Vec<u8>,
+}
+
+impl Scene {
+    fn of(app: &App, drive: &str, path: &str, snapshot: u32) -> Result<Scene, Refusal> {
+        let l = drive_lists::get(app, drive)?.ok_or_else(|| Refusal::missing("This drive has no list."))?;
+        let (which, compared) = drive_lists::against_all(app, &l, snapshot)?;
+        let list = which.list(&l);
+        let scope = list.find(way(path), l.fold()).ok_or_else(|| Refusal::missing("This folder wasn't there then."))?;
+        let files = if l.computer.is_none() { backblaze::files_here(app) } else { None };
+        let theirs = files.map(|files| with_sizes(list, &l.top, &files)).unwrap_or_default();
+        Ok(Scene { which, compared, scope, theirs, l })
+    }
+
+    fn list(&self) -> &List {
+        self.which.list(&self.l)
+    }
+
+    fn files(&self) -> std::ops::Range<usize> {
+        self.list().files_below(self.scope)
+    }
+
+    fn is_held(&self, file: usize) -> bool {
+        matches!(self.compared.state(file), State::BackedUp | State::Changed)
+    }
+
+    /// Backblaze has it, and no snapshot has it as it was last.
+    fn is_ordered(&self, file: usize) -> bool {
+        let has = |what: u8| self.theirs.get(file) == Some(&what);
+        match self.compared.state(file) {
+            State::BackedUp => false,
+            // The size it had last, which kopia's older one hasn't got for certain
+            State::Changed => has(BACKED_UP),
+            _ => has(BACKED_UP) || has(crate::drive_questions::OTHER_SIZE),
+        }
+    }
+
+    fn is_gone(&self, file: usize) -> bool {
+        !self.is_held(file) && !self.is_ordered(file) && self.compared.state(file) != State::Repository
+    }
+
+    fn sum(&self, fits: impl Fn(usize) -> bool + Sync) -> Sum {
+        let list = self.list();
+        self.files().into_par_iter().filter(|f| fits(*f)).map(|f| (1, list.size.get(f))).reduce(|| (0, 0), add)
+    }
+
+    fn plan(&self, app: &App) -> Result<Plan, Refusal> {
+        let (list, files) = (self.list(), self.files());
+        let sides = drive_lists::sides(app, &self.l)?;
+        let best = best_copies(list, &sides, files.clone());
+        let places = Places { list, sides: &sides, scope: self.scope };
+        let mut newest: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
+        let mut older = vec![];
+        for (i, copy) in best.iter().enumerate() {
+            match copy {
+                Some(c) if c.is_newest => newest.entry((c.side, c.source)).or_default().push(files.start + i),
+                Some(_) => older.push(files.start + i),
+                None => {}
+            }
+        }
+        let mut pieces = vec![];
+        newest.values().for_each(|some| places.from_newest(&best, files.start, some, &mut pieces));
+        let left = places.from_older(&best, files.start, &older, &mut pieces);
+        Ok(Plan { pieces: in_order(pieces), outdated: self.sum(|f| self.compared.state(f) == State::Changed), older: places.sum(&older), left })
+    }
+
+    /// The folders and files to tick on Backblaze's website: a folder is named as soon as nearly all it has there is needed.
+    fn to_order(&self) -> (Vec<Value>, usize) {
+        let list = self.list();
+        if self.theirs.is_empty() {
+            return (vec![], 0);
+        }
+        let of = |folder: u32| {
+            let files = list.files_below(folder);
+            let there = files.clone().filter(|f| self.theirs[*f] == BACKED_UP).fold((0, 0), |a, f| add(a, (1, list.size.get(f))));
+            (files.filter(|f| self.is_ordered(*f)).fold((0, 0), |a, f| add(a, (1, list.size.get(f)))), there)
+        };
+        let mut out = vec![];
+        let mut open = vec![self.scope];
+        while let Some(folder) = open.pop() {
+            let (wanted, there): (Sum, Sum) = of(folder);
+            if wanted.0 == 0 {
+                continue;
+            }
+            if folder != 0 && wanted.0 * 10 >= there.0 * 9 && wanted.1 * 10 >= there.1 * 9 {
+                out.push((wanted, json!({"path": self.l.path_in(list, folder), "is_dir": true, "files": wanted.0, "bytes": wanted.1})));
+                continue;
+            }
+            open.extend(list.subfolders(folder));
+            let own = list.files_in(folder).filter(|f| self.is_ordered(*f));
+            out.extend(own.map(|f| ((1, list.size.get(f)), json!({"path": self.path_of(f), "is_dir": false, "files": 1, "bytes": list.size.get(f)}))));
+        }
+        out.sort_by_key(|(sum, _)| std::cmp::Reverse(sum.1));
+        let count = out.len();
+        (out.into_iter().take(MOST_ORDERED).map(|o| o.1).collect(), count)
+    }
+
+    fn path_of(&self, file: usize) -> String {
+        let (list, separator) = (self.list(), self.l.manifest.separator);
+        format!("{}{separator}{}", self.l.path_in(list, list.folder_of(file)).trim_end_matches(separator), list.names.get(list.name[file]))
+    }
+
+    fn sums(&self) -> Value {
+        json!({
+            "all": self.sum(|_| true), "kopia": self.sum(|f| self.is_held(f)), "backblaze": self.sum(|f| self.is_ordered(f) && !self.is_held(f)), "nowhere": self.sum(|f| self.is_gone(f)),
+            // Kopia has them as well, but as they were before
+            "newer": self.sum(|f| self.is_ordered(f) && self.is_held(f)),
+        })
+    }
+}
+
+// ---- looking at it
+
+fn asked_scene(asked: &Asked) -> Result<(String, String, u32, String), Refusal> {
+    let mut q = asked.query();
+    let out = (q.needed("drive"), q.text_or("path", ""), q.whole("snapshot", 0) as u32, q.text_or("what", "nowhere"));
+    q.checked()?;
+    Ok(out)
+}
+
+/// By repository, in the order they are first needed: what comes from it, in how many restores, and how old that is.
+fn by_repo(pieces: &[Piece]) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    for p in pieces {
+        let at = out.iter().position(|o| o["repo"] == p.repo.as_str()).unwrap_or_else(|| {
+            out.push(json!({"repo": p.repo, "files": 0, "bytes": 0, "restores": 0, "newest": p.at}));
+            out.len() - 1
+        });
+        let one = &mut out[at];
+        let more = |v: &Value, n: u64| json!(v.as_u64().unwrap_or(0) + n);
+        (one["files"], one["bytes"], one["restores"]) = (more(&one["files"], p.files), more(&one["bytes"], p.bytes), more(&one["restores"], 1));
+        one["newest"] = json!(one["newest"].as_i64().unwrap_or(0).max(p.at));
+    }
+    out
+}
+
+/// The plan as it would be now, without keeping it.
+pub async fn preview(app: Shared, asked: Asked) -> Answer {
+    let (drive, path, snapshot, _) = asked_scene(&asked)?;
+    let work = move || {
+        let scene = Scene::of(&app, &drive, &path, snapshot)?;
+        let plan = scene.plan(&app)?;
+        let (order, count) = scene.to_order();
+        Ok::<_, Refusal>(json!({
+            "sums": scene.sums(), "repos": by_repo(&plan.pieces), "outdated": plan.outdated, "older": plan.older, "left": plan.left, "order": order, "order_count": count, "without": scene.compared.without,
+        }))
+    };
+    sent(apart(work).await??)
+}
+
+/// The files that nothing brings back, or that are only with Backblaze, the biggest first.
+pub async fn files(app: Shared, asked: Asked) -> Answer {
+    let (drive, path, snapshot, what) = asked_scene(&asked)?;
+    if !["nowhere", "backblaze"].contains(&what.as_str()) {
+        return Err(Refusal::bad("what is one of nowhere, backblaze"));
+    }
+    let work = move || {
+        let scene = Scene::of(&app, &drive, &path, snapshot)?;
+        let list = scene.list();
+        let fits = |f: usize| if what == "nowhere" { scene.is_gone(f) } else { scene.is_ordered(f) };
+        let mut all: Vec<usize> = scene.files().into_par_iter().filter(|f| fits(*f)).collect();
+        let sum = all.iter().fold((0, 0), |a, f| add(a, (1, list.size.get(*f))));
+        all.sort_unstable_by_key(|f| (std::cmp::Reverse(list.size.get(*f)), *f));
+        all.truncate(SHOWN);
+        let shown: Vec<Value> = all.into_iter().map(|f| json!({"path": scene.path_of(f), "bytes": list.size.get(f), "changed": list.changed.get(f)})).collect();
+        Ok::<_, Refusal>(json!({"files": shown, "count": sum.0, "bytes": sum.1}))
+    };
+    sent(apart(work).await??)
+}
+
+// ---- plans that are kept
+
+/// What somebody follows from the first restore to the last check.
+#[derive(Clone, Serialize, Deserialize)]
+struct Kept {
+    id: String,
+    drive: String,
+    /// The top of the drive, and the folder of it that is wanted, with `/` between the names.
+    top: String,
+    way: String,
+    /// The drive's list it goes by, and when that was made.
+    snapshot: u32,
+    at: i64,
+    made: f64,
+    target: String,
+    /// One folder, to see that it works.
+    is_trial: bool,
+    sums: Value,
+    outdated: Sum,
+    older: Sum,
+    left: Sum,
+    order: Vec<Value>,
+    order_count: usize,
+    pieces: Vec<Piece>,
+    /// Pieces that are restored, from the first on.
+    done: usize,
+    /// "running", "stopped", "failed", or "done".
+    state: String,
+    error: Option<String>,
+    job: Option<String>,
+    /// How many pieces the job has.
+    job_pieces: usize,
+    /// Somebody says that everything from Backblaze has arrived.
+    has_arrived: bool,
+    check: Option<u64>,
+    /// What the last check found, and when.
+    checked: Option<Value>,
+    finished: Option<f64>,
+    actor: String,
+}
+
+fn kept(app: &App) -> Vec<Kept> {
+    serde_json::from_value(app.own.recoveries.read()["plans"].clone()).unwrap_or_default()
+}
+
+/// Changes one plan. `None`: there is none of this name.
+fn change<T>(app: &App, id: &str, with: impl FnOnce(&mut Kept) -> T) -> Option<T> {
+    let mut out = None;
+    let saved = app.own.recoveries.change(|file| {
+        let mut all: Vec<Kept> = serde_json::from_value(file["plans"].take()).unwrap_or_default();
+        out = all.iter_mut().find(|p| p.id == id).map(with);
+        file["plans"] = json!(all);
+        Ok::<_, kopialens_state::Error>(())
+    });
+    if let Err(e) = saved {
+        tracing::error!("the recovery plan {id} couldn't be saved: {e:?}");
+    }
+    out
+}
+
+fn found(app: &App, id: &str) -> Result<Kept, Refusal> {
+    kept(app).into_iter().find(|p| p.id == id).ok_or_else(|| Refusal::missing("This plan isn't there any more."))
+}
+
+/// Snapshots of a drive's list that a plan still goes by.
+pub fn needed(app: &App, drive: &str) -> Vec<u32> {
+    kept(app).iter().filter(|p| p.drive == drive && p.finished.is_none()).map(|p| p.snapshot).collect()
+}
+
+fn target_of(target: &str, to: &str) -> String {
+    let below: PathBuf = to.split('/').filter(|n| !n.is_empty()).collect();
+    let whole = Path::new(target).join(below);
+    whole.display().to_string().trim_end_matches(MAIN_SEPARATOR).to_owned() + if to.is_empty() && target.ends_with(MAIN_SEPARATOR) { MAIN_SEPARATOR_TEXT } else { "" }
+}
+const MAIN_SEPARATOR_TEXT: &str = if cfg!(windows) { "\\" } else { "/" };
+
+/// What is there stays, and no file is left half written.
+fn options() -> Value {
+    json!({
+        "skip_existing": true, "overwrite_files": false, "overwrite_directories": true, "overwrite_symlinks": false, "ignore_errors": true, "write_files_atomically": true,
+        "ignore_permission_errors": true, "restore_owners": true, "restore_permissions": true, "restore_times": true, "parallel": 8,
+    })
+}
+
+/// Starts the restores that come next, all of one repository, unless some run already.
+fn go_on(app: &Shared, id: &str) -> Result<(), Refusal> {
+    let plan = found(app, id)?;
+    if plan.state != "running" || plan.job.as_ref().and_then(|j| app.jobs.get(j)).is_some_and(|j| j.is_running()) {
+        return Ok(());
+    }
+    let rest = &plan.pieces[plan.done.min(plan.pieces.len())..];
+    let Some(first) = rest.first() else {
+        change(app, id, |p| (p.state, p.job) = ("done".into(), None));
+        return Ok(());
+    };
+    if app.mode(Some(&first.repo)) < Mode::Restores {
+        return Err(refused("One of the repositories is read-only. Allow restores for it under Settings > Permissions."));
+    }
+    let repo = app.repo(&first.repo)?;
+    let some: Vec<&Piece> = rest.iter().take_while(|p| p.repo == first.repo).collect();
+    let mut steps = vec![];
+    for p in &some {
+        let to = target_of(&plan.target, &p.to);
+        if let Some(parent) = Path::new(&to).parent().filter(|parent| !repo.demo && !parent.as_os_str().is_empty() && !parent.is_dir()) {
+            std::fs::create_dir_all(parent).map_err(|e| refused(format!("cannot create {}: {e}", parent.display())))?;
+        }
+        steps.push(Step::Kopia(kopia::without_start(&repo, restoring::command(&repo, &p.from, &to, &options())?)));
+    }
+    let kind = Kind::named("restore").ok_or(Refusal::NotOurs)?;
+    let order = Order {
+        kind,
+        repo,
+        steps,
+        label: format!("{} to {}", plan.top.trim_end_matches(['\\', '/']), plan.target),
+        dry: false,
+        also_deletes: false,
+        detail: json!({"source_id": some[0].from, "target": plan.target, "items": some.len(), "dry": false, "recovery": id}),
+        actor: plan.actor.clone(),
+    };
+    let count = some.len();
+    let job = app.jobs.start(app, order, after_restores).map_err(refused)?;
+    change(app, id, |p| (p.job, p.job_pieces) = (Some(job.id.clone()), count));
+    Ok(())
+}
+
+/// A job of a plan is over: notes how far it came and starts the next one.
+fn after_restores(app: &Shared, job: &Arc<Job>) {
+    starting::afterwards(app, job);
+    let shown = job.shown(app);
+    let Some(plan) = kept(app).into_iter().find(|p| p.job.as_deref() == Some(job.id.as_str())) else { return };
+    let (through, state) = (shown["done"].as_u64().unwrap_or(0) as usize, job.state());
+    change(app, &plan.id, |p| {
+        p.job = None;
+        match state {
+            jobs::State::Done => p.done += p.job_pieces,
+            _ => {
+                // The last one that ran didn't come to its end
+                p.done += through.saturating_sub(1).min(p.job_pieces);
+                p.state = if state == jobs::State::Stopped { "stopped".into() } else { "failed".into() };
+                p.error = shown["error"].as_str().map(str::to_owned);
+            }
+        }
+    });
+    if state == jobs::State::Done
+        && let Err(e) = go_on(app, &plan.id)
+    {
+        change(app, &plan.id, |p| (p.state, p.error) = ("failed".into(), Some(e.sentence())));
+    }
+}
+
+/// How a plan stands now.
+fn shown(app: &App, mut p: Kept) -> Value {
+    let job = p.job.as_ref().and_then(|id| app.jobs.get(id));
+    let status = job.as_ref().map(|j| j.shown(app));
+    if p.state == "running" && job.is_none() {
+        // KopiaLens was closed in between
+        p.state = "stopped".into();
+    }
+    let mut checking = Value::Null;
+    if let Some(check) = p.check {
+        match drives::check_result(app, check) {
+            Some((is_over, _, result)) if is_over => {
+                let checked = json!({"at": kopialens_state::now(), "result": result});
+                change(app, &p.id, |kept| (kept.check, kept.checked) = (None, Some(checked.clone())));
+                (p.check, p.checked) = (None, Some(checked));
+            }
+            Some((_, how_far, _)) => checking = how_far,
+            None => {
+                change(app, &p.id, |kept| kept.check = None);
+                p.check = None;
+            }
+        }
+    }
+    let through = p.done + status.as_ref().map_or(0, |s| s["done"].as_u64().unwrap_or(0) as usize);
+    let sum = |some: &[Piece]| some.iter().fold((0, 0), |a, x| add(a, (x.files, x.bytes)));
+    let now = p.pieces.get(through).filter(|_| job.is_some());
+    let mut out = json!(p);
+    out["checking"] = checking;
+    out["pieces"] = json!(p.pieces.len());
+    out["done"] = json!(through);
+    out["repos"] = json!(by_repo(&p.pieces));
+    out["restored"] = json!(sum(&p.pieces[..through.min(p.pieces.len())]));
+    out["to_restore"] = json!(sum(&p.pieces));
+    out["now"] = now.map_or(Value::Null, |x| json!({"to": target_of(&p.target, &x.to), "files": x.files, "bytes": x.bytes, "repo": x.repo}));
+    out["not_restored"] = status.map_or(Value::Null, |s| s["not_restored"]["count"].clone());
+    out["is_here"] = json!(drives::is_here(app, &p.drive));
+    out
+}
+
+pub async fn all(app: Shared, asked: Asked) -> Answer {
+    asked.query().checked()?;
+    let work = move || {
+        let mut all: Vec<Value> = kept(&app).into_iter().map(|p| shown(&app, p)).collect();
+        all.sort_by(|a, b| b["made"].as_f64().unwrap_or(0.0).total_cmp(&a["made"].as_f64().unwrap_or(0.0)));
+        json!({"plans": all})
+    };
+    sent(apart(work).await?)
+}
+
+/// The place everything goes to can't be what it comes from, or a folder that would hold itself.
+fn checked_target(target: &str, origin: &str) -> Result<String, Refusal> {
+    let target = target.trim();
+    if target.is_empty() || !Path::new(target).is_absolute() {
+        return Err(Refusal::bad("Choose a drive or folder to restore to."));
+    }
+    if !origin.is_empty() && drives::way_below(target, origin).is_some() {
+        return Err(Refusal::bad(format!("Choose another place than {origin}: this is where the files come from.")));
+    }
+    let root: PathBuf = Path::new(target).components().take_while(|c| matches!(c, std::path::Component::Prefix(_) | std::path::Component::RootDir)).collect();
+    if !root.exists() {
+        return Err(Refusal::bad(format!("{} isn't there.", root.display())));
+    }
+    Ok(target.to_owned())
+}
+
+/// Makes a plan and starts its restores.
+pub async fn start(app: Shared, asked: Asked) -> Answer {
+    let mut b = asked.body()?;
+    let (drive, path, snapshot) = (b.needed("drive"), b.text_or_empty("path"), b.count("snapshot", 0) as u32);
+    let (target, is_trial) = (b.needed("target"), b.yes("trial"));
+    b.checked()?;
+    if !is_trial && !allows(&app, Feature::Recover, None) {
+        return Err(Refusal::NeedsPro(Feature::Recover));
+    }
+    if is_trial && path.trim_matches('/').is_empty() {
+        return Err(Refusal::bad("Choose one folder to try it with."));
+    }
+    let actor = asked.caller().actor;
+    let work = move || {
+        // The list a plan goes by has to stay the same, so the newest one gets its number
+        let manifest = drives::manifest(&app, &drive).ok_or_else(|| Refusal::missing("This drive has no list."))?;
+        let newest = || manifest.snapshots.iter().rev().find(|s| !s.is_doubted).or(manifest.snapshots.last()).map(|s| s.number);
+        let number = if snapshot == 0 { newest().ok_or_else(|| Refusal::bad("This drive hasn't been scanned yet."))? } else { snapshot };
+        let at = manifest.snapshots.iter().find(|s| s.number == number).map_or(0, |s| s.at);
+        let scene = Scene::of(&app, &drive, &path, number)?;
+        let origin = scene.l.path_in(scene.list(), scene.scope);
+        // A drive that is gone can come back under its letter, and then that is the place
+        let is_gone = !drives::is_here(&app, &drive);
+        let target = if is_gone && !is_trial { checked_target(&target, "")? } else { checked_target(&target, &origin)? };
+        let plan = scene.plan(&app)?;
+        if plan.pieces.is_empty() {
+            return Err(Refusal::bad("No snapshot has anything of this."));
+        }
+        let (order, order_count) = scene.to_order();
+        let new = Kept {
+            id: random::hex(6),
+            drive,
+            top: scene.l.top.clone(),
+            way: way(&path).collect::<Vec<_>>().join("/"),
+            snapshot: number,
+            at,
+            made: kopialens_state::now(),
+            target,
+            is_trial,
+            sums: scene.sums(),
+            outdated: plan.outdated,
+            older: plan.older,
+            left: plan.left,
+            order,
+            order_count,
+            pieces: plan.pieces,
+            done: 0,
+            state: "running".into(),
+            error: None,
+            job: None,
+            job_pieces: 0,
+            has_arrived: false,
+            check: None,
+            checked: None,
+            finished: None,
+            actor,
+        };
+        let id = new.id.clone();
+        app.own.recoveries.change(|file| {
+            let mut all: Vec<Kept> = serde_json::from_value(file["plans"].take()).unwrap_or_default();
+            all.push(new);
+            let over = all.iter().filter(|p| p.finished.is_some()).count().saturating_sub(KEPT);
+            let old: Vec<String> = all.iter().filter(|p| p.finished.is_some()).take(over).map(|p| p.id.clone()).collect();
+            all.retain(|p| !old.contains(&p.id));
+            *file = json!({"plans": all});
+            Ok::<_, Refusal>(())
+        })?;
+        if let Err(e) = go_on(&app, &id) {
+            forget(&app, &id)?;
+            return Err(e);
+        }
+        Ok(shown(&app, found(&app, &id)?))
+    };
+    sent(apart(work).await??)
+}
+
+fn forget(app: &App, id: &str) -> Result<(), Refusal> {
+    app.own.recoveries.change(|file| {
+        let mut all: Vec<Kept> = serde_json::from_value(file["plans"].take()).unwrap_or_default();
+        all.retain(|p| p.id != id);
+        *file = json!({"plans": all});
+        Ok::<_, Refusal>(())
+    })
+}
+
+/// One step of a plan that somebody takes.
+pub async fn act(app: Shared, asked: Asked) -> Answer {
+    let id = asked.part("plan");
+    let mut b = asked.body()?;
+    let (what, target) = (b.needed("do"), b.text_or_empty("target"));
+    b.checked()?;
+    let work = move || {
+        let plan = found(&app, &id)?;
+        let job = plan.job.as_ref().and_then(|j| app.jobs.get(j)).filter(|j| j.is_running());
+        let not_now = || refused("Stop the restore first.");
+        match what.as_str() {
+            "restore" => {
+                if !plan.is_trial && !allows(&app, Feature::Recover, None) {
+                    return Err(Refusal::NeedsPro(Feature::Recover));
+                }
+                change(&app, &id, |p| (p.state, p.error) = ("running".into(), None));
+                if let Err(e) = go_on(&app, &id) {
+                    change(&app, &id, |p| (p.state, p.error) = ("failed".into(), Some(e.sentence())));
+                    return Err(e);
+                }
+            }
+            "stop" => {
+                change(&app, &id, |p| p.state = "stopped".into());
+                job.map(|j| app.jobs.stop(&j.id));
+            }
+            "target" => {
+                if job.is_some() {
+                    return Err(not_now());
+                }
+                let target = checked_target(&target, "")?;
+                change(&app, &id, |p| p.target = target);
+            }
+            "arrived" | "not_arrived" => {
+                change(&app, &id, |p| p.has_arrived = what == "arrived");
+            }
+            "check" => {
+                let work = drives::check_folder(&app, &plan.drive, Some(plan.snapshot), &plan.way, &plan.target)?;
+                change(&app, &id, |p| p.check = Some(work.id()));
+            }
+            "finish" => {
+                if job.is_some() {
+                    return Err(not_now());
+                }
+                change(&app, &id, |p| p.finished = Some(kopialens_state::now()));
+            }
+            "forget" => {
+                if job.is_some() {
+                    return Err(not_now());
+                }
+                forget(&app, &id)?;
+                return Ok(json!({"forgotten": true}));
+            }
+            _ => return Err(Refusal::bad("do is one of restore, stop, target, arrived, not_arrived, check, finish, forget")),
+        }
+        Ok(shown(&app, found(&app, &id)?))
+    };
+    sent(apart(work).await??)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn piece(repo: &str, to: &str, bytes: u64, at: i64, is_old: bool) -> Piece {
+        Piece { repo: repo.into(), from: format!("{at}/{to}"), to: to.into(), files: 1, bytes, at, is_old }
+    }
+
+    #[test]
+    fn a_newer_backup_inside_an_older_one_goes_first() {
+        // The folder around it is smaller, and would leave its older files there
+        let order = in_order(vec![piece("1", "", 5, 100, false), piece("2", "work", 9, 200, false), piece("1", "music", 7, 100, false), piece("1", "old", 1, 50, true)]);
+        let place = |to: &str| order.iter().position(|p| p.to == to);
+        assert!(place("work") < place(""));
+        assert_eq!(order.len(), 4);
+    }
+}

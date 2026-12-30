@@ -62,6 +62,9 @@ pub struct ListJob {
     pub drive: Drive,
     pub volume: String,
     pub keep: Keep,
+    /// Snapshots something still needs.
+    #[serde(default)]
+    pub needed: Vec<u32>,
     pub snapshot: bool,
     /// All of it is to be read, even if the system could tell what changed.
     pub whole: bool,
@@ -324,6 +327,7 @@ fn list(job: &ListJob, say: &(dyn Fn(&Value) + Sync)) -> Any<Value> {
             mark,
             at,
             is_whole: way != Way::Journal,
+            needed: &job.needed,
             snapshot: job.snapshot.then_some(way),
             list: &mut list,
         },
@@ -401,6 +405,7 @@ fn for_now(job: &ListJob, record: &mut Record, settings: &Value, at: i64, say: &
             at,
             is_whole: false,
             snapshot: None,
+            needed: &[],
         };
         record.update(update, job.keep).map_err(|e| e.to_string())?;
         Ok(files)

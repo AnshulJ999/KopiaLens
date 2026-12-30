@@ -72,6 +72,8 @@ pub const WRITES: &[(&str, &str, Rule)] = &[
     ("POST", "/api/drives/trust", Rule::App),
     ("POST", "/api/drives/check", Rule::Read),
     ("POST", "/api/drives/presence", Rule::Read),
+    ("POST", "/api/recoveries/start", Rule::Person),
+    ("POST", "/api/recoveries/{plan}", Rule::Person),
     ("POST", "/api/helpers/code", Rule::Never),
     ("POST", "/api/helpers/edit", Rule::App),
     ("POST", "/api/helpers/remove", Rule::Person),

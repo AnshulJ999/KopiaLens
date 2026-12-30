@@ -136,6 +136,13 @@ pub struct Found {
     pub place: Option<Place>,
 }
 
+impl Found {
+    /// A folder that somebody added is still named when it is gone.
+    fn is_there(&self) -> bool {
+        self.place.is_none() || Path::new(&self.path).exists()
+    }
+}
+
 pub fn found(app: &App) -> Vec<Found> {
     let one = |d: disk::Drive| {
         let id = volume::number_of(Path::new(&d.path), d.place.is_none());
@@ -754,6 +761,7 @@ pub fn make_list(app: &App, id: &str, wish: Wish) -> Result<Option<Arc<Work>>, R
         drive: job_of(app, &choice, &chosen, there.kind, there.place.is_none())?,
         volume: id.to_owned(),
         keep: choice.keep,
+        needed: crate::recovering::needed(app, id),
         snapshot: wish != Wish::Refresh,
         whole: wish == Wish::Whole,
         only_refresh: wish == Wish::Refresh,
@@ -987,7 +995,7 @@ pub fn state(app: &App) -> Value {
     let one = |id: &str, path: &str, f: Option<&Found>| {
         let result = &results[id];
         let about = json!({
-            "kind": f.map(|f| f.kind), "used": f.map(|f| f.used), "total": f.map(|f| f.total), "here": f.is_some(), "place": f.is_some_and(|f| f.place.is_some()),
+            "kind": f.map(|f| f.kind), "used": f.map(|f| f.used), "total": f.map(|f| f.total), "here": f.is_some_and(Found::is_there), "place": f.is_some_and(|f| f.place.is_some()),
             "holds_data": way_below(&data, path).is_some(), "error": result["error"], "tried": result["tried"], "read": result["read"], "taken": result["taken"],
             "next": choice.drive(id).filter(|c| c.on && choice.set_up.is_some()).and_then(|_| next(app, &choice, id, 0.0)),
         });
@@ -1253,6 +1261,22 @@ pub fn check_folder(app: &App, id: &str, snapshot: Option<u32>, from: &str, rest
     drive.threads = drive.threads.min(4);
     let job = CheckJob { drive, snapshot, from: from.to_owned(), restored: PathBuf::from(restored) };
     submit(app, id, What::Check, Job::Check(job), |_, _| {}).ok_or(Refusal::NotOurs)
+}
+
+/// How such a comparison stands: whether it is over, how far it is, and what came out. `None`: nobody knows it any more.
+pub fn check_result(app: &App, id: u64) -> Option<(bool, Value, Value)> {
+    let work = held(&app.drives.work).iter().find(|w| w.id == id && w.what == What::Check).cloned()?;
+    let (is_over, shown) = (work.is_over(), work.shown());
+    let end = held(&work.now).end.clone();
+    Some((is_over, shown, end))
+}
+
+/// Whether a drive is connected, or the computer it is in.
+pub fn is_here(app: &App, id: &str) -> bool {
+    match choice(app).computer(id) {
+        Some(computer) => app.computers.is_here(&computer.id),
+        None => found(app).iter().any(|f| f.id == id && f.is_there()),
+    }
 }
 
 /// How far such a comparison is, and what came out.

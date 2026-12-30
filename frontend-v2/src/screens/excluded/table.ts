@@ -1,4 +1,4 @@
-import { Calculator, ClockCounterClockwise, FolderOpen, Info, Prohibit, Question, SlidersHorizontal, UploadSimple } from "@phosphor-icons/react";
+import { Calculator, ClockCounterClockwise, FolderOpen, Info, Lifebuoy, Prohibit, Question, SlidersHorizontal, UploadSimple } from "@phosphor-icons/react";
 import type { Action } from "@/actions/action";
 import { nameOf, separatorOf, withoutEnd } from "@/format/paths";
 import * as format from "@/format/format";
@@ -6,6 +6,7 @@ import { showExclude } from "@/panels/exclude/Exclude";
 import { showBackUp } from "@/panels/excluded/BackUp";
 import { showExcludedDetails } from "@/panels/excluded/Details";
 import { showPolicyFor } from "@/panels/policy/PolicyPanel";
+import { openRecovery } from "@/screens/tools/data";
 import { say, type Text } from "@/text/text";
 import { type Column, NOTHING, type Pill, type TableSpec, type Tone } from "@/ui/table/columns";
 import { type BackedUpAs, countSize, type Drive, type Entry, openLocation, type Shown } from "./data";
@@ -109,6 +110,7 @@ export function excludedTable({ repo, drives, scanning, lists, look }: { repo: s
   const details: Action<Row> = { id: "details", icon: Info, label: () => ({ key: "files:details" }), run: one((row) => showExcludedDetails(repo, row)) };
   const seeWhy: Action<Row> = { id: "why", icon: Question, label: () => ({ key: "excluded:actions.why" }), applies: ([row]) => lists && !!row && isExplained(row), run: one((row) => showWhy(repo, row, placeOf(row))) };
   const earlier: Action<Row> = { id: "earlier", icon: ClockCounterClockwise, label: () => ({ key: "excluded:days.menu" }), applies: ([row]) => row?.status === "drive" && row.listed !== null, run: one((row) => openEarlier(repo, row.path, row.drive)) };
+  const ifItFails: Action<Row> = { id: "if-it-fails", icon: Lifebuoy, label: () => ({ key: "excluded:actions.ifItFails" }), applies: ([row]) => row?.status === "drive" && row.listed !== null, run: one((row) => openRecovery(repo, row.path, row.drive)) };
   const countIt: Action<Row> = { id: "count-size", icon: Calculator, label: () => ({ key: "excluded:actions.count" }), applies: ([row]) => scanning && !!row?.folder && !row.states, run: one((row) => countSize(repo, row.path)) };
   const backUp: Action<Row> = { id: "back-up", icon: UploadSimple, label: () => ({ key: "excluded:actions.backUp" }), applies: (rows) => isHere(rows) && !NOTHING_TO_SAVE.includes(rows[0]?.status ?? "empty") && rows[0]?.status !== "backed", run: one((row) => showBackUp(repo, row)) };
   const exclude: Action<Row> = {
@@ -126,7 +128,7 @@ export function excludedTable({ repo, drives, scanning, lists, look }: { repo: s
     // Drives keep their order by name whatever the folders are sorted by.
     id: drives ? "excluded-locations" : "excluded", rowId: (r) => r.drive + r.path, sort: drives ? { column: "name", descending: false } : { column: "excluded", descending: true }, select: "one", empty: "excluded:empty",
     open: (row) => { if (row.folder) openLocation(repo, row.path, row.drive); else showExcludedDetails(repo, row); },
-    actions: [open, details, seeWhy, earlier, countIt, null, backUp, exclude, policy],
+    actions: [open, details, seeWhy, earlier, ifItFails, countIt, null, backUp, exclude, policy],
     copy: { path: (r) => r.path, name: (r) => nameOf(r.path) },
     columns: [
       { id: "name", title: "excluded:columns.name", card: "title", grows: true, min: 15, max: 70,

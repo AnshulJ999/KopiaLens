@@ -258,6 +258,8 @@ pub struct Update<'a> {
     pub is_whole: bool,
     /// Makes a snapshot of it. Otherwise it only counts as fresher.
     pub snapshot: Option<Way>,
+    /// Numbers of snapshots that stay, whatever the schedule says.
+    pub needed: &'a [u32],
 }
 
 /// What a drive held at the time of a snapshot.
@@ -418,7 +420,7 @@ impl Record {
 
     /// Takes a new list over and writes what changed. Older lists that nobody needs any more stay until [`Record::tidy`].
     pub fn update(&mut self, update: Update, keep: Keep) -> Result<()> {
-        let Update { list, before, forgets, held, forget, settings, repositories, mark, at, is_whole: all_was_read, snapshot } = update;
+        let Update { list, before, forgets, held, forget, settings, repositories, mark, at, is_whole: all_was_read, snapshot, needed } = update;
         let mut next = self.manifest.clone();
         next.generation += 1;
         // Who leaves a large folder out has fewer files on purpose
@@ -445,7 +447,10 @@ impl Record {
             next.snapshots.push(Snapshot { number: next.last, at, way, files: list.files() as u64, folders: list.folders.parent.len() as u64, bytes, unreadable, is_doubted });
         }
         // Rows only snapshots needed that went stay in the past until it is written whole. Nobody sees them
-        let kept = keep.choose(&next.snapshots);
+        let mut kept = keep.choose(&next.snapshots);
+        kept.extend(next.snapshots.iter().map(|s| s.number).filter(|n| needed.contains(n)));
+        kept.sort_unstable();
+        kept.dedup();
         next.snapshots.retain(|s| kept.contains(&s.number));
         sums = sums.thinned(&kept);
         if sums != was {
