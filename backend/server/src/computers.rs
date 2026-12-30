@@ -251,7 +251,7 @@ pub async fn new_code(app: Shared, asked: Asked) -> Answer {
     app.own.audit.write(&asked.caller().actor, Entry { event: "executed", action: "computer-code", ..Entry::default() });
     let started = &app.own.started;
     let is_reachable = started.access != kopialens_state::reach::Access::Window && !kopialens_state::reach::is_here(&started.bind) && started.bind != "localhost";
-    let address = own_address(&app).filter(|_| is_reachable);
+    let address = if is_reachable { own_address(&app) } else { None };
     sent(json!({"code": format!("{}-{}", &text[..4], &text[4..]), "until": until, "reachable": is_reachable, "https": started.certificate.is_some(), "address": address}))
 }
 

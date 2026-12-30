@@ -30,7 +30,7 @@ const LOOK = { kopia: "bg-ok-solid", backblaze: "bg-link", nowhere: "bg-faint", 
 const PARTS = ["kopia", "backblaze", "nowhere", "repository"] as const;
 
 function Row({ of, home, hasBackblaze, hasMissing }: { of: DriveFacts; home: string; hasBackblaze: boolean; hasMissing: boolean }) {
-  const { t } = useTranslation(["overview", "excluded"]);
+  const { t } = useTranslation(["overview", "excluded", "files"]);
   const { size, free, missing, fresh, changed } = of;
   const all = size ?? PARTS.reduce((sum, part) => sum + of[part][1], 0);
   const waits = fresh[1] + changed[1];
@@ -49,7 +49,7 @@ function Row({ of, home, hasBackblaze, hasMissing }: { of: DriveFacts; home: str
         {hasBackblaze && figure("backblaze")}
         {figure("nowhere")}
         <span className={cn("tabular-nums @3xl:text-right", !waits && "phone:hidden")}><span className="text-muted @3xl:hidden">{t("overview:driveList.waits")} </span>{waits ? format.size(waits) : "–"}</span>
-        {hasMissing && <span className={cn("tabular-nums @3xl:text-right", missing[0] ? "font-medium text-danger" : "phone:hidden")}><span className="@3xl:hidden">{t("overview:driveList.missing")} </span>{missing[0] ? format.size(missing[1]) : "–"}</span>}
+        {hasMissing && <span className={cn("tabular-nums @3xl:text-right", missing[0] ? "font-medium text-danger" : "phone:hidden")}><span className="@3xl:hidden">{t("overview:driveList.missing")} </span>{missing[0] ? (missing[1] ? format.size(missing[1]) : t("files:count", { count: missing[0], shown: format.count(missing[0]) })) : "–"}</span>}
         <span className="text-muted tabular-nums @3xl:text-right">{free !== null && t("overview:disk.free", { size: format.size(free) })}</span>
       </button>
     </li>
