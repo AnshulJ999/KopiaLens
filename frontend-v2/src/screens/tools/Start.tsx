@@ -68,7 +68,7 @@ function RecoveryCard({ repo }: { repo: string }) {
             {first && <><p className="text-2xl font-semibold tabular-nums">{format.size(first.of.nowhere[1])}</p><p className="text-xs text-muted">{t("tools:recovery.goneIf", { drive: driveName(first.d.path) })}</p></>}
             <p className="mt-2.5 text-xs leading-relaxed text-muted">{t("tools:recovery.about")}</p>
             {open.map((p) => (
-              <button key={p.id} type="button" data-testid="recovery-open" className="tap mt-2 text-left text-xs font-medium underline underline-offset-2 hover:text-link" onClick={() => openTool(repo, "recovery", { plan: p.id })}>
+              <button key={p.id} type="button" data-testid="recovery-open" className="mt-2 text-left text-xs font-medium touch:mt-0 touch:min-h-11 underline underline-offset-2 hover:text-link" onClick={() => openTool(repo, "recovery", { plan: p.id })}>
                 {t(p.is_trial ? "tools:recovery.openTrial" : "tools:recovery.openPlan", { drive: driveName(p.top) })}{isBusy(p) && ` · ${percentOf(p)}%`}
               </button>
             ))}
@@ -86,7 +86,7 @@ function RecoveryCard({ repo }: { repo: string }) {
                 return (
                   <li key={d.id}>
                     <button type="button" data-testid={`recover-${driveName(d.path)}`} title={t("tools:recovery.openDrive", { drive: driveName(d.path) })} onClick={() => openTool(repo, "recovery", { drive: d.id })}
-                      className="tap flex w-full items-center gap-2.5 rounded-sm px-1 py-[3px] text-left text-xs hover:bg-hover">
+                      className="flex w-full items-center gap-2.5 rounded-sm px-1 py-[3px] touch:min-h-11 text-left text-xs hover:bg-hover">
                       <span className="w-9 shrink-0 truncate font-medium" translate="no" title={on}>{driveName(d.path)}</span>
                       <span aria-hidden className="flex h-2 min-w-0 flex-1 gap-px overflow-hidden rounded-full bg-bd-soft/60">
                         {PARTS.map(([part, look]) => of[part][1] > 0 && <span key={part} className={look} style={{ width: `${of[part][1] / of.all[1] * 100}%` }} />)}

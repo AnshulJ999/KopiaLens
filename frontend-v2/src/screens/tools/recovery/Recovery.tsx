@@ -29,7 +29,7 @@ export type Change = (part: Partial<ToolsView>, step?: boolean) => void;
 
 function Step({ at, name, children }: { at: number; name: string; children: React.ReactNode }) {
   return (
-    <li className="flex break-inside-avoid gap-2.5 border-t border-bd-soft py-2.5 first:border-t-0">
+    <li className="flex break-inside-avoid gap-2.5 border-t border-bd-soft py-2.5 first:border-t-0 @2xl:@max-5xl:border-t-0">
       <span className="grid size-[1.375rem] shrink-0 place-items-center rounded-full border border-bd text-(length:--fs-xs) font-semibold">{at}</span>
       <div className="min-w-0 text-xs"><p className="font-medium">{name}</p><div className="mt-0.5 wrap-anywhere text-muted">{children}</div></div>
     </li>
@@ -130,14 +130,14 @@ function Rehearsal({ repo, view, change }: { repo: string; view: ToolsView; chan
           <Figure id="backblaze" name={t("tools:recovery.onlyBackblaze")} value={all ? (all.sums.backblaze[0] ? format.size(all.sums.backblaze[1]) : "–") : "…"} below={all?.sums.backblaze[0] ? t("tools:recovery.ordered") : undefined} />
           <Figure id="nowhere" tone={all?.sums.nowhere[0] ? "danger" : undefined} name={t(isGone ? "tools:recovery.isLost" : "tools:recovery.wouldBeGone")} value={all ? (all.sums.nowhere[0] ? format.size(all.sums.nowhere[1]) : "–") : "…"} below={all?.sums.nowhere[0] ? files(all.sums.nowhere[0]) : undefined} />
         </dl>
-        <div className="grid min-h-0 flex-1 gap-3 @5xl:grid-cols-[20rem_minmax(0,1fr)]">
-          <section className="kl-card self-start overflow-auto rounded-lg border border-bd bg-surface px-3.5 py-2.5 @5xl:max-h-full">
+        <div className="grid flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 @5xl:min-h-0 @5xl:grid-cols-[20rem_minmax(0,1fr)] @5xl:grid-rows-1">
+          <section className="kl-card rounded-lg border border-bd bg-surface px-3.5 py-2.5 @5xl:max-h-full @5xl:self-start @5xl:overflow-auto">
             <h2 className="text-sm font-semibold">{t("tools:recovery.plan")}</h2>
             {all && <Steps key={`${id}/${view.day}`} repo={repo} drive={id} path={drive.path} day={view.day} needs={all.sums.kopia[1] + all.sums.backblaze[1]} />}
             {mine.length > 0 && (
               <div className="border-t border-bd-soft pt-2 text-xs">
                 <h3 className="font-medium">{t("tools:recovery.earlier")}</h3>
-                <ul>{mine.map((p) => <li key={p.id}><button type="button" data-testid="recovery-plan" className={`${LINK} py-0.5 text-left text-muted`} onClick={() => openTool(repo, "recovery", { plan: p.id })}>
+                <ul>{mine.map((p) => <li key={p.id}><button type="button" data-testid="recovery-plan" className="py-0.5 text-left text-muted underline underline-offset-2 hover:text-fg touch:min-h-11" onClick={() => openTool(repo, "recovery", { plan: p.id })}>
                   {[p.is_trial ? p.way : t("tools:recovery.whole"), format.day(p.made), isBusy(p) ? `${percentOf(p)}%` : t(p.finished === null ? "tools:recovery.unfinished" : "tools:recovery.finished")].join(" · ")}</button></li>)}</ul>
               </div>
             )}

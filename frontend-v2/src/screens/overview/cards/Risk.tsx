@@ -21,7 +21,7 @@ function Kind({ kind, drives, home }: { kind: (typeof KINDS)[number]; drives: re
       </span>
       <span className="flex max-w-40 flex-wrap gap-x-1.5 empty:hidden phone:order-last phone:max-w-none phone:basis-full" translate="no">
         {some.map((d) => (
-          <button key={d.id} type="button" onClick={() => openDrive(home, d)} className="tap text-muted underline-offset-2 hover:text-fg hover:underline"
+          <button key={d.id} type="button" onClick={() => openDrive(home, d)} className="text-muted underline-offset-2 hover:text-fg hover:underline touch:min-h-11 touch:min-w-11 touch:text-left"
             title={[d.name, d.computer, t("files:count", { count: d[kind][0], shown: format.count(d[kind][0]) }), format.size(d[kind][1])].filter(Boolean).join(" · ")}>{d.name}</button>
         ))}
       </span>
