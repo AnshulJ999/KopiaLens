@@ -43,6 +43,7 @@ mod helper_key;
 mod here;
 mod home;
 mod host;
+mod including;
 mod index_copies;
 mod indexes;
 mod indexing;
@@ -688,6 +689,7 @@ fn routes() -> Router<Shared> {
         .route("/api/excluded/drives", read(excluded::drives))
         .route("/api/excluded/list", read(excluded::list))
         .route("/api/excluded/include-cmds", read(excluded::commands))
+        .route("/api/excluded/include-plan", write(including::plan))
         .route("/api/drives", read(drives::show))
         .route("/api/drives/setup", write(drives::set_up))
         .route("/api/drives/scan", write(drives::scan))
@@ -697,6 +699,7 @@ fn routes() -> Router<Shared> {
         .route("/api/drives/check", get(ours(drives::check_state)).post(ours(drives::check)).fallback(pass_on))
         .route("/api/drives/lost", read(drive_questions::lost))
         .route("/api/drives/sums", read(drive_sums::sums))
+        .route("/api/drives/files", read(drive_sums::files))
         .route("/api/drives/check-by-backup", read(drive_questions::check_by_backup))
         .route("/api/excluded/why", read(drive_questions::why))
         .route("/api/excluded/reasons", read(drive_lists::reasons))

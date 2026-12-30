@@ -37,11 +37,13 @@ export function useFilterChips({ view: v, change, recent, setRecent, others = []
   const { t } = useTranslation("search");
   const range = (from: string, to: string) => (from && to ? t("filters.between", { from, to }) : from ? t("filters.from", { value: from }) : t("filters.until", { value: to }));
   const day = (text: string) => text && format.day(text);
+  // "1 MB" says more than "0.001 GB"
+  const gb = (text: string) => (Number(text) > 0 ? format.size(Number(text) * 1e9).replace(/\.0+(?=\s)/, "") : text);
   const chips: (Chip | false)[] = [
     v.ext !== "" && { id: "ext", name: t("filters.chip.ext"), value: v.ext, clear: () => change({ ext: "" }) },
     v.hide !== "" && { id: "hide", name: t("filters.chip.hide"), value: v.hide, clear: () => change({ hide: "" }) },
     recent !== "" && { id: "recent", name: t("filters.chip.recent"), value: t(`filters.recentShort.${RECENT.find((r) => r === recent) ?? "30"}`), clear: () => setRecent("") },
-    (v.minGb || v.maxGb) !== "" && { id: "size", name: t("filters.chip.size"), value: t("filters.gb", { range: range(v.minGb, v.maxGb) }), clear: () => change({ minGb: "", maxGb: "" }) },
+    (v.minGb || v.maxGb) !== "" && { id: "size", name: t("filters.chip.size"), value: range(gb(v.minGb), gb(v.maxGb)), clear: () => change({ minGb: "", maxGb: "" }) },
     (v.from || v.to) !== "" && { id: "seen", name: t("filters.chip.seen"), value: range(day(v.from), day(v.to)), clear: () => change({ from: "", to: "" }) },
     v.versions !== "" && { id: "versions", name: t("filters.chip.versions"), value: t("filters.from", { value: v.versions }), clear: () => change({ versions: "" }) },
     v.shared !== "" && { id: "shared", name: t("filters.chip.shared"), value: t("filters.paths", { count: Number(v.shared) }), clear: () => change({ shared: "" }) },

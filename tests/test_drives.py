@@ -113,6 +113,9 @@ def test_every_file_has_the_state_kopia_gives_it(box):
         why = {path: row["rule"] or row["limit"] for path, row in said.items() if row["state"] == "left_out"}
         assert why == {"docs/both.never": "*.never", "docs/fresh.never": "*.never", "docs/sub/node_modules/m.js": "node_modules/", "docs/ignore/a.skip": "*.skip", "docs/ignore/deep/b.skip": "*.skip",
                        **{p: "cache" for p in wanted if p.startswith("docs/a cache/") and wanted[p] == "left_out"}, **{p: "too_large" for p in wanted if p.startswith("docs/small only/") and wanted[p] == "left_out"}}
+        for state in ("new", "changed", "missed"):
+            listed_ones = {f["path"] for f in k.get("/api/drives/files", state=state)["files"]}
+            assert {one.path(p) if os.name != "nt" else str(one.files / p) for p, is_so in wanted.items() if is_so == state} == listed_ones, state
         lost = k.get("/api/drives/only-backed-up", path=one.path("docs"))["repos"]
         assert [(r["repo"], [i["name"] for i in r["items"]]) for r in lost] == [("1", ["gone.txt"]), ("2", ["gone.txt"])]
 
@@ -132,6 +135,65 @@ def test_a_folder_with_a_backup_of_its_own_names_its_own_rules(box):
         assert {path: row["rule"] for path, row in rows(k, repo.files).items() if row["state"] == "left_out"} == {"docs/own/noise.log": "*.log", "docs/own/deep/noise.log": "*.log"}
         found = k.get("/api/excluded/reasons", path=repo.path("docs"))["reasons"]
         assert [(r["rule"], r["files"]) for r in found] == [("*.log", 2)]
+
+
+
+def test_what_rules_leave_out_is_backed_up_after_all(box):
+    """In one folder only. What KopiaLens says it adds is what kopia's next backup takes, and nothing else comes with it."""
+    repo = box.repository()
+    for top in ("Work", "Other"):
+        for name in ("x.parquet", "deep/y.parquet", "node_modules/m.js", "deep/node_modules/n.js", "out/kept.txt", "plain.txt"):
+            repo.write(f"docs/{top}/{name}", f"{top} {name}")
+        repo.write(f"docs/{top}/big.bin", b"b" * 5000)
+        repo.write(f"docs/{top}/cached/CACHEDIR.TAG", CACHE)
+        repo.write(f"docs/{top}/cached/c.txt", b"c" * 90)
+    for name in ("a/one.txt", "a/b/two.txt", "c/three.txt"):
+        repo.write(f"docs/Closed/{name}", name)
+    repo.kopia("policy", "set", repo.path("docs"), *(w for rule in ("*.parquet", "node_modules", "out/", "/Closed/**") for w in ("--add-ignore", rule)), "--max-file-size", "2000", "--ignore-cache-dirs", "true")
+    repo.back_up("docs")
+    # Neither the backup around it, which leaves it to its own, nor another repository says anything about it
+    repo.kopia("policy", "set", repo.files, "--add-ignore", "/docs/")
+    repo.back_up("")
+    other = box.repository("other")
+    other.files = repo.files
+    other.kopia("policy", "set", "--global", "--add-ignore", "*")
+    other.back_up("docs")
+    has, _ = holds(repo, "docs")
+    size = lambda names: [len(names), sum((repo.files / "docs" / n).stat().st_size for n in names)]
+    with box.kopialens(repo, other, disk_paths=[{"path": str(repo.files)}]) as k:
+        k.index()
+        k.index("2")
+        set_up(k)
+        for folder, rules, limits in (("Work/deep", ["node_modules"], []), ("Work", ["*.parquet", "out/"], ["cache", "too_large"]), ("Closed/a/b", ["/Closed/**"], []), ("Other/x.parquet", ["*.parquet"], [])):
+            plan = k.post("/api/excluded/include-plan", {"path": repo.path(f"docs/{folder}"), "repo": "1", "rules": rules, "limits": limits, "only_here": True})
+            assert plan["source"] == repo.source("docs") and plan["elsewhere"] == [0, 0], folder
+            k.do("policy_write", {"writes": [{f: w[f] for f in ("target", "add", "remove", "fields")} for w in plan["writes"]]})
+            repo.back_up("docs")
+            now, _ = holds(repo, "docs")
+            came = sorted(set(now) - set(has))
+            assert came and set(has) <= set(now) and all((c + "/").startswith(FOLD(folder) + "/") for c in came), (folder, came)
+            assert plan["added"] == size(came), (folder, came)
+            has = now
+            k.index()
+            scan(k)
+        assert {n for n in has if n.startswith(FOLD("Work/"))} == {FOLD(p.relative_to(repo.files / "docs").as_posix()) for p in (repo.files / "docs" / "Work").rglob("*") if p.is_file() and p.parent.name != "node_modules" or p.name == "n.js"}
+
+
+def test_two_snapshots_compared(box):
+    repo = box.repository()
+    for name in ("same.txt", "grows at night (1 - 2).txt", "sub/goes.txt"):
+        repo.write(f"docs/{name}", name)
+    repo.back_up("docs")
+    repo.write("docs/grows at night (1 - 2).txt", b"g" * 5000)
+    repo.write("docs/sub/new at 10.txt", b"n" * 70)
+    (repo.files / "docs" / "sub" / "goes.txt").unlink()
+    repo.back_up("docs")
+    first, second = (s["id"] for s in repo.snapshots("docs"))
+    with box.kopialens(repo) as k:
+        said = k.get("/api/snapshots/diff", repo="1", id1=first, id2=second, rows="true")["rows"]
+    assert said["items"] == [
+        {"path": "grows at night (1 - 2).txt", "what": "changed", "before": 26, "after": 5000}, {"path": "sub/new at 10.txt", "what": "added", "before": None, "after": 70}, {"path": "sub/goes.txt", "what": "removed", "before": 12, "after": None}]
+    assert [said[w] for w in ("changed", "added", "removed")] == [[1, 5000], [1, 70], [1, 12]]
 
 
 def test_a_repository_on_the_drive_is_one_line(box):
@@ -227,7 +289,8 @@ def test_what_changed_between_two_days(box):
             days.append(on_disk())
     with install as k:
         numbers = sorted(s["number"] for s in k.get("/api/drives/snapshots", drive=drive)["snapshots"])
-        for old, new, to in ((0, 1, numbers[1]), (1, 2, numbers[2]), (1, 2, 0), (0, 2, 0)):
+        # The last of them: nothing has changed since the newest list
+        for old, new, to in ((0, 1, numbers[1]), (1, 2, numbers[2]), (1, 2, 0), (0, 2, 0), (2, 2, 0)):
             said = k.get("/api/drives/differences", drive=drive, **{"from": numbers[old], "to": to})["sum"]
             before, after = ({p: s for p, s in days[d].items() if "kept short" not in p} for d in (old, new))
             tell = lambda paths, sizes: [len(paths), sum(sizes[p] for p in paths)]

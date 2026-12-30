@@ -113,6 +113,10 @@ impl List {
 
     /// The folder these names lead to, whatever their case where `fold` is set.
     pub fn find<'a>(&self, way: impl IntoIterator<Item = &'a str>, fold: bool) -> Option<u32> {
+        // Two lists without a difference between them leave one that has no top either
+        if self.folders.end.is_empty() {
+            return None;
+        }
         way.into_iter().filter(|p| !p.is_empty()).try_fold(0, |at, part| {
             let folded = lower(part);
             let exact = self.subfolders(at).find(|f| self.folder_name(*f) == part);

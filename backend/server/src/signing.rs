@@ -17,7 +17,7 @@ use crate::{Answer, App, Shared, sent};
 
 /// Slow work, such as hashing a password, kept away from the threads that serve requests.
 async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Refusal> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))
+    tokio::task::spawn_blocking(work).await.map_err(Refusal::crashed)
 }
 
 /// A cookie for this browser. `days`: how long it is kept; without, until the browser is closed.

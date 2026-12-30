@@ -48,7 +48,7 @@ Click a row to select it. Hold Ctrl or Shift to select several. Right-click open
 | Restore a whole snapshot | Right-click it and select **Restore this snapshot…** ([Restore](restore.md)) |
 | Mount a snapshot | Right-click it and select **Mount** ([Mount](restore.md#mount)) |
 | Change the description | Right-click it and select **Edit description…** |
-| Compare two snapshots | Select two, right-click and select **Compare 2 snapshots**. KopiaLens shows kopia's list of what changed |
+| Compare two snapshots | Select two, right-click and select **Compare 2 snapshots**. KopiaLens lists every new, changed, and deleted file with its size before and after |
 | Pin or unpin | Select one or more, right-click and select **Pin…** or **Unpin**. The default pin name is `do-not-delete`. **Rename pin…** renames it on every selected snapshot |
 | Delete | Select one or more and select **Delete snapshot…** at the top right ([Deleting snapshots and sources](delete-snapshots.md)) |
 | Try a retention policy | Select **Simulate retention…** ([Simulate](simulate.md)) |

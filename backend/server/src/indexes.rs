@@ -139,7 +139,7 @@ impl Indexes {
         }
         let (folder, rules, key) = (self.folder(repo), self.repos.list().rules.clone(), self.key());
         let start = Instant::now();
-        let index = tokio::task::spawn_blocking(move || Index::load(Store::open(&folder, key)?, &rules)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+        let index = tokio::task::spawn_blocking(move || Index::load(Store::open(&folder, key)?, &rules)).await.map_err(Refusal::crashed)??;
         let index = Arc::new(index);
         tracing::info!("loaded the index of repository {repo} in {} ms, {} MB", start.elapsed().as_millis(), index.bytes() / 1_000_000);
         let before = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.to_owned(), Loaded { index: index.clone(), written, asked: Instant::now() });

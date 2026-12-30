@@ -97,6 +97,12 @@ html.dark .kl-mark.kl-warn { color: #fbbf24; }
 @keyframes kl-breathe { 50% { opacity: 0.5; } }
 @keyframes kl-turn { to { rotate: 630deg; } }
 .kl-pill { display: inline-block; margin: 0 1px; padding: 0 0.375rem; border: 1px solid var(--bd); border-radius: 999px; background: var(--surface2); color: var(--muted); font-size: 0.65625rem; line-height: 1.0625rem; }
+.kl-opens { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+.kl-pill > svg { display: inline; width: 0.5625rem; height: 0.5625rem; margin-left: 0.25rem; vertical-align: -0.0625rem; }
+.kl-opens:hover > .kl-pill, .kl-opens:focus-visible > .kl-pill { box-shadow: 0 0 0 1px currentColor; }
+.kl-as-code { display: inline-block; max-width: 8.5rem; overflow: hidden; padding: 0 0.3125rem; border-radius: var(--r-sm); background: var(--hover); font-family: var(--font-mono); font-size: 0.6875rem; line-height: 1.125rem; text-overflow: ellipsis; vertical-align: middle; }
+.kl-more { margin-left: 0.375rem; color: var(--muted); font-size: 0.6875rem; }
+.kl-opens:hover > :is(.kl-as-text, .kl-as-code, .kl-more) { text-decoration: underline; text-underline-offset: 2px; }
 .kl-pill.kl-ok { border-color: var(--ok-bd); background: var(--ok-bg); color: var(--ok); }
 .kl-pill.kl-warn { border-color: var(--warn-bd); background: var(--warn-bg); color: var(--warn); }
 .kl-pill.kl-danger { border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger); }

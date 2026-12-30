@@ -181,6 +181,12 @@ impl Book {
         Source::new(key, &self.path_rules)
     }
 
+    /// The same with other policies.
+    pub fn with(&self, defined: Defined) -> Book {
+        let keys: Vec<&str> = self.sources.iter().map(|s| s.key.as_str()).collect();
+        Book::new(Arc::new(defined), &keys, self.files.clone(), self.path_rules.clone())
+    }
+
     pub fn view<'a>(&'a self, known: &'a Known) -> View<'a> {
         View { book: self, instead: None, known }
     }
@@ -328,6 +334,12 @@ impl<'a> View<'a> {
     /// The same as plain lists: each with the way from the source to the folder it begins at, `/` between names.
     pub fn lists_in(&self, source: &Source) -> Vec<(String, &'a [String])> {
         self.layers(source).into_iter().map(|l| (l.below, l.rules)).collect()
+    }
+
+    /// The policies whose lists have a rule that counts in a source, each with the way from the source to where it begins.
+    pub fn holding(&self, source: &Source, rule: &str) -> Vec<(String, String)> {
+        let has = |l: &Layer| l.file.is_none() && l.rules.iter().any(|r| r == rule);
+        self.layers(source).into_iter().filter(has).filter_map(|l| Some((l.owner?, l.below))).collect()
     }
 
     /// The rule that leaves a folder out, as it is written.

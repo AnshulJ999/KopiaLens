@@ -63,7 +63,7 @@
     "delete_top_n": 0,
     "churn_default": false,
     "tree_mode": "full",
-    "tree_view": "list",
+    "tree_view": "tree",
     "search_sort": "stored",
     "search_dir": "desc",
     "search_dedupe": false,

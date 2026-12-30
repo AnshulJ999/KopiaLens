@@ -1,11 +1,10 @@
-import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useView } from "@/address/view";
 import { appQuery } from "@/data/app";
 import { drivesStateQuery } from "@/data/drives";
 import { usePermissions } from "@/data/permissions";
-import { useFitted, useTabQuery } from "@/data/tabQuery";
+import { useTabQuery } from "@/data/tabQuery";
 import * as format from "@/format/format";
 import { useDesign } from "@/look/design";
 import { useIsPhone } from "@/look/layout";
@@ -16,20 +15,20 @@ import { openSettings } from "@/panels/settings/openSettings";
 import { Button } from "@/ui/Button";
 import { Help } from "@/ui/Help";
 import { Loading } from "@/ui/Loading";
-import { inOrder } from "@/ui/table/cells";
-import { useLayout } from "@/ui/table/layouts";
+
 import { tableEntries } from "@/ui/table/menu";
 import { Table } from "@/ui/table/Table";
 import { Toolbar, type ToolItem } from "@/ui/toolbar/Toolbar";
 import { ViewError } from "@/ui/ViewError";
-import { crumbsOf, type DiskLookup, type Drives, drivesQuery, EXCLUDED, leaveScans, type Listing, listQuery, openLocation, reasonsQuery, type Scan, SHOWN, stopCounting, useUnfolded } from "./data";
+import { crumbsOf, type DiskLookup, type Drives, drivesQuery, EXCLUDED, leaveScans, type Listing, listQuery, openLocation, type Scan, SHOWN, stopCounting } from "./data";
 import { Timeline, useDays, useDriveTools } from "./DayTools";
 import { onDrive } from "./days";
 import { Earlier } from "./Earlier";
 import { ListsStatus } from "./Lists";
 import { Setup } from "./setup/Setup";
-import { asText, driveRow, entryRow, excludedTable, type Row, rowIdOf, shows } from "./table";
-import { canUnfold, partsOf, type WhyLook } from "./why";
+import { asText, driveRow, entryRow, excludedTable, shows } from "./table";
+import type { WhyLook } from "./why";
+import { WhyWindow } from "./WhyWindow";
 
 const EVERYTHING = "https://www.voidtools.com/downloads/";
 
@@ -85,23 +84,6 @@ function useLine(listed: Listing | undefined, drives: Drives | undefined, folder
   };
 }
 
-/** The rows in the order of the table's sort, each unfolded folder followed by its reasons. */
-function useWithReasons(repo: string, rows: readonly Row[], columns: ReturnType<typeof excludedTable>["columns"], sort: ReturnType<typeof excludedTable>["sort"], isOn: boolean): readonly Row[] {
-  const fitted = useFitted();
-  const phone = useIsPhone();
-  const unfolded = useUnfolded((s) => s.rows);
-  const open = isOn && !phone ? rows.filter((r) => unfolded.has(rowIdOf(r)) && canUnfold(r)) : [];
-  const found = useQueries({ queries: open.map((r) => fitted(reasonsQuery(repo, r.path, r.drive))) });
-  if (!isOn) return rows;
-  return inOrder(rows, columns, sort).flatMap((row): Row[] => {
-    if (phone || !canUnfold(row)) return [row];
-    const at = open.indexOf(row);
-    if (at < 0) return [{ ...row, branch: "closed" }];
-    const { data, isError } = found[at] ?? {};
-    return data ? [{ ...row, branch: "open" }, ...partsOf(row, data)] : [{ ...row, branch: isError ? "closed" : "loading" }];
-  });
-}
-
 /** The tab, or the page that sets up its lists: by itself until somebody has done that or put it off. */
 export function Excluded({ repo }: { repo: string }) {
   const [{ page, folder, day }, change] = useView(repo, "excluded", EXCLUDED);
@@ -132,10 +114,8 @@ function Comparison({ repo }: { repo: string }) {
   const open = useTabOpen();
   useEffect(() => (open && scanning ? leaveScans : undefined), [open, scanning]);
   const drives = folder === "";
-  const look = useDesign<WhyLook>("why", "rule");
-  const late = useDesign<"status" | "figures">("whyplace", "status") === "figures";
-  const spec = useMemo(() => excludedTable({ repo, drives, scanning, lists, look, late }), [repo, drives, scanning, lists, look, late]);
-  const [{ sort = spec.sort }] = useLayout(spec.id);
+  const look = useDesign<WhyLook>("whylook", "status");
+  const spec = useMemo(() => excludedTable({ repo, drives, scanning, lists, look }), [repo, drives, scanning, lists, look]);
   const on = useMemo(() => (state?.set_up && folder ? onDrive(state, folder, drive) : null), [state, folder, drive]);
   const goTo = (day: number, to = 0) => change({ day, to }, true);
   const { days, tools, timeline } = useDays(repo, on, 0, goTo);
@@ -145,7 +125,7 @@ function Comparison({ repo }: { repo: string }) {
   const answer = drives ? undefined : listed.data;
   const all = drives ? (top.data?.drives ?? []).map(driveRow) : (answer?.items ?? []).map(entryRow(answer?.folder ?? folder, answer?.backed_up_as ?? null, drive, answer?.computer ?? null));
   const rows = all.filter((row) => shows(show, row));
-  const shown = useWithReasons(repo, rows, spec.columns, sort, lists);
+
   if (asked.error && !asked.data) return <ViewError title={t("excluded:failed")} error={asked.error} onRetry={() => void asked.refetch()} />;
   const disk = top.data?.disk_lookup;
   const scans = drives ? disk?.scans ?? [] : answer?.scans ?? [];
@@ -154,7 +134,7 @@ function Comparison({ repo }: { repo: string }) {
   const path = <Breadcrumbs crumbs={[{ id: "", label: t("excluded:locations") }, ...crumbsOf(top.data?.drives ?? [], folder, drive)]} onOpen={(to) => openLocation(repo, to, drive)} />;
 
   const items: ToolItem[] = [
-    { id: "show", choice: t("excluded:show.label"), beside: true, testId: "excluded-show", leaves: 2, value: show, choices: SHOWN.map((id) => ({ id, label: t(`excluded:show.${id}`) })), onChoose: (next) => change({ show: next }) },
+    { id: "show", choice: t("excluded:show.label"), beside: true, testId: "excluded-show", leaves: 6, value: show, choices: SHOWN.map((id) => ({ id, label: t(`excluded:show.${id}`) })), onChoose: (next) => change({ show: next }) },
     ...(phone ? [] : [{ id: "path", least: 13, node: path }]),
     { id: "line", end: true, leaves: 1, tip, text: line, info: line },
     ...tools,
@@ -173,7 +153,8 @@ function Comparison({ repo }: { repo: string }) {
       {!canRead && disk && <NoDisk disk={disk} />}
       {answer?.not_indexed && <div data-testid="not-indexed" className="flex shrink-0 flex-wrap items-center gap-3 rounded border border-bd p-3 text-sm"><p>{t("excluded:notIndexed")}</p><DiskSettings /></div>}
       {scans.map((scan) => <Counting key={scan.id} repo={repo} scan={scan} />)}
-      {canRead && <Table spec={spec} rows={shown} may={may} about={folder} waiting={asked.isPlaceholderData || asked.isPending} />}
+      {canRead && <Table spec={spec} rows={rows} may={may} about={folder} waiting={asked.isPlaceholderData || asked.isPending} />}
+      {lists && open && <WhyWindow />}
     </section>
   );
 }

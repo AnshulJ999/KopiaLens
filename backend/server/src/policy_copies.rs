@@ -142,7 +142,7 @@ pub async fn copy_now(app: Shared, asked: Asked) -> Answer {
     b.checked()?;
     let repo = check(&app, &repo)?;
     let (state, of) = (app.clone(), repo.clone());
-    let copy = tokio::task::spawn_blocking(move || make(&state, &of, "manual")).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let copy = tokio::task::spawn_blocking(move || make(&state, &of, "manual")).await.map_err(Refusal::crashed)??;
     let summary = json!({"trigger": "manual", "file": copy["name"]});
     app.own.audit.write(&asked.caller().actor, Entry { event: "executed", action: "policy-backup", repo: Some(&repo.id), summary, code: Some(0), ..Entry::default() });
     sent(json!({"ok": true, "backup": copy}))

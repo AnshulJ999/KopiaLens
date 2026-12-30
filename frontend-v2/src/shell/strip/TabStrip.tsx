@@ -88,13 +88,11 @@ export function TabStrip({ open, tabs, repos }: Props) {
     void savePrefs({ tab_order: ids.filter((id) => id !== from).toSpliced(ids.indexOf(onto), 0, from) }).catch(notifyFailure);
   };
 
-
   const words = (f: Freshness, form: "full" | "short") => {
     if (f.error) return t("chip.error", { name: label(f) });
     const parts = [label(f), ...(form === "full" ? [age(f)] : []), ...(f.pending ? [t("status.queued")] : [])];
     return parts.join(" · ");
   };
-
 
   const pauseTip = { indexing: undefined, backups: backupsUntil ? t("chip.backupsPausedUntil", { when: format.time(backupsUntil).shown }) : t("chip.backupsPausedTip") };
   const pauseChip = (what: "indexing" | "backups", form: "full" | "short") => (

@@ -11,13 +11,7 @@
   "as": "backed up as {{path}}",
   "asOn": "backed up as {{path}} on {{computer}}",
   "on": "on {{computer}}",
-  "part": {
-    "left_out": "left out {{size}}",
-    "missed": "missing {{size}}",
-    "nowhere": "in no backup {{size}}",
-    "new": "new {{size}}",
-    "changed": "changed {{size}}"
-  },
+
   "why": {
     "left_out": "Left out by a rule",
     "missed": "Should be in the last backup",
@@ -33,27 +27,36 @@
     "noneFile": "No repository backs up the folder this file is in.",
     "noRule": "No rule leaves it out",
     "openPolicy": "Open policy",
-    "copyRule": "Copy rule",
-    "missedAbout": "It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, or it was moved here later and kept its old date."
+    "openPolicyOf": "Open the policy with the rule {{rule}}",
+    "of": "Why {{size}} isn't backed up",
+    "changedTitle": "Changed since the last backup",
+    "looking": "Looking up the reasons…",
+    "find": "Find a rule",
+    "noneFound": "No reason with \"{{text}}\"",
+    "details": "Details",
+    "cacheAbout": "kopia skips folders marked as a cache",
+    "waits": {
+      "new": "New since the last backup",
+      "changed": "Changed since the last backup"
+    },
+    "missedAbout": "It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, it was moved here later and kept its old date, or a rule that left it out is gone since."
   },
   "reason": {
     "too_large": "Too large",
     "cache": "Cache folder",
     "nowhere": "No source",
     "missed": "Not known",
-    "rules_one": "{{count}} rule",
-    "rules_other": "{{count}} rules",
-    "more": "{{first}} +{{more}}",
-    "in": "in {{where}}",
-    "by": "left out: {{reason}}"
+    "count_one": "{{count}} reason",
+    "count_other": "{{count}} reasons",
+    "found": "{{found}} of {{count}}",
+    "more": "{{count}} more",
+    "ruleIn": "rule in {{where}}"
   },
   "reasonFull": {
     "too_large": "Larger than the policy allows",
     "cache": "In a folder marked as a cache",
     "nowhere": "No repository backs this up",
-    "missed": "Missing from the last backup, though no rule leaves it out",
-    "rest_one": "{{count}} more reason",
-    "rest_other": "{{count}} more reasons"
+    "missed": "Missing from the last backup, though no rule leaves it out"
   },
   "days": {
     "now": "Now",
@@ -63,6 +66,7 @@
     "month": "Last 30 days",
     "older": "Older",
     "gone": "Earlier day",
+    "two": "{{from}} → {{to}}",
     "tip": "Show this drive as it was on an earlier day",
     "menu": "Earlier days",
     "earlier": "Earlier",
@@ -115,6 +119,23 @@
       "size": "Its size on that day",
       "modified": "When it was last changed, as of that day"
     }
+  },
+  "unsaved": {
+    "title": {
+      "missing": "Missing files",
+      "fresh": "New files",
+      "changed": "Changed files"
+    },
+    "about": {
+      "missing": "They are older than the last backup of their folder, and no rule leaves them out. They may have been open or unreadable then.",
+      "fresh": "They came after the last backup of their folder. The next one takes them.",
+      "changed": "The backup has an older version. The next one takes them."
+    },
+    "biggest": "These are the {{shown}} biggest.",
+    "none": "No files",
+    "file": "File",
+    "computer": "Computer",
+    "show": "Show in Excluded"
   },
   "show": {
     "label": "Show",
@@ -201,17 +222,65 @@
     "lastBacked": "When it was last backed up",
     "repo": "The repositories that hold it",
     "backblaze": "What Backblaze holds of it",
-    "why": "What keeps it out of your backups",
+    "why": "What keeps it out of your backups. Click for all reasons",
+    "status": "Click a status to see why something isn't backed up",
     "listed": "When KopiaLens last read this drive"
   },
   "actions": {
     "count": "Count size",
+    "why": "See why it isn't backed up",
     "backUp": "Back this up…",
     "policy": "Policy…"
   },
   "backUp": {
     "title": "Back this up",
-    "note": "Each command makes a first snapshot in that repository. Its schedule and rules then come from the repository's Global policy."
+    "to": "Going to",
+    "partOf": "Part of the backup of {{folder}} in",
+    "tick": "Rules leave these out. Tick what should be backed up:",
+    "inFile": "Set in {{file}}. Change that file instead.",
+    "waits": {
+      "line": "{{parts}}: the next backup takes them.",
+      "new": "{{size}} new",
+      "changed": "{{size}} changed"
+    },
+    "reach": {
+      "label": "Change it",
+      "here": "Only in this folder",
+      "all": "Wherever the rule applies"
+    },
+    "added": "Will be added",
+    "free": "Free for backups",
+    "next": "Next backup",
+    "tight": "There may not be enough room for this.",
+    "elsewhere": "This also brings back {{size}} outside this folder.",
+    "others_one": "{{count}} other backup follows these rules and changes too.",
+    "others_other": "{{count}} other backups follow these rules and change too.",
+    "stays": "{{size}} still stays out for another reason: {{reasons}}",
+    "apartAbout": "A rule leaves this whole folder out.",
+    "apart": "Give it a backup of its own instead",
+    "policiesFirst": "Your policies are backed up first.",
+    "save": "Save rules",
+    "saveAndStart": "Save and back up now",
+    "saved": "Rules saved",
+    "notSaved": "Couldn't save {{policy}}: {{reason}}",
+    "ask": "Change these rules?",
+    "with": "adds {{rule}}",
+    "without": "removes {{rule}}",
+    "ownRules_one": "gets a list of its own with {{count}} rule",
+    "ownRules_other": "gets a list of its own with {{count}} rules",
+    "caches": "backs up cache folders",
+    "anySize": "backs up files of any size",
+    "size": "To back up",
+    "runs": "Runs",
+    "keeps": "Keeps",
+    "rules": "Leaves out",
+    "rulesOf_one": "what {{count}} rule of {{policy}} matches",
+    "rulesOf_other": "what {{count}} rules of {{policy}} match",
+    "noRules": "nothing",
+    "more": "More choices…",
+    "start": "Back up now",
+    "unlisted": "This drive has no list, so KopiaLens can't tell which files in here are left out. Add it under Drives and schedule to see them.",
+    "nothingOut": "No rule leaves it out. The next backup takes it, or you can start one now."
   },
   "details": {
     "parts": "What it is made of",

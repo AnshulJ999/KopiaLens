@@ -22,8 +22,6 @@ function Line({ sizes, now }: { sizes: BackupPlace["sizes"]; now: number }) {
   return <svg aria-hidden width={WIDTH} height={HEIGHT} className="shrink-0 text-fg/60 phone:hidden"><polyline points={points.join(" ")} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" /></svg>;
 }
 
-
-
 const MONTH = 30.4;
 const SOON = 60;
 

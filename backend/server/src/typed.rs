@@ -171,6 +171,10 @@ fn part(text: &str, place: &Range<usize>, known: &[&'static str], unread: &mut V
         unread.push(raw.to_owned());
         return (Part::Condition(Condition { not: false, what: What::Path(raw.replace('"', "")) }), None);
     }
+    // Known where kopia's files are searched, and only text here
+    if rest.split_once(':').is_some_and(|(name, _)| KOPIA.iter().any(|k| k.eq_ignore_ascii_case(name))) {
+        unread.push(raw.to_owned());
+    }
     if not { (condition(What::Path(rest.replace('"', ""))), None) } else { (Part::Word, None) }
 }
 

@@ -104,6 +104,7 @@
   },
   "rules": {
     "failed": "Couldn't read the policies",
+    "around": "Each backup inside it has its own",
     "none": "No rules apply",
     "global": "Global",
     "own_one": "Own list of {{count}} rule",

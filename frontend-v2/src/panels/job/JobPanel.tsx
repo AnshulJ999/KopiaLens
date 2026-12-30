@@ -36,8 +36,6 @@ const PER_FILE = /^(\d\d:\d\d:\d\d )?will remove file /i;
 
 const deletes = (j: FollowedJob) => DELETES.includes(j.kind) || !!j.also_deletes;
 
-
-
 function useWords(job: FollowedJob) {
   const { t } = useTranslation("jobs");
   const { state, errors, total, done, kind, dry, not_restored: missing } = job;

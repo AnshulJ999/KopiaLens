@@ -8,7 +8,7 @@ export const PARTS = {
   tab: ["grey", "soft", "solid", "line"],
   cols: ["plain", "pale", "text", "full", "dark"],
   page: ["plain", "faint", "tint", "strong"],
-  rows: ["plain", "stripes", "names", "open"],
+  rows: ["plain", "stripes", "names", "bold", "open", "bare"],
   cards: ["plain", "title", "bar", "top"],
   edge: ["plain", "line"],
 } as const;
@@ -163,18 +163,22 @@ export function painted(block: Tokens, paint: Paint, own: string, isDark: boolea
     css.push(rule(".kl-tab-bar nav", "overflow:visible"), rule('.kl-tab-bar a[data-status="active"]', `background:transparent;color:${text};font-weight:600;border-radius:0;box-shadow:0 0.5rem 0 -0.3125rem ${line}`));
   }
 
-  const names = ".kl-table .tabulator-header .tabulator-headers,.kl-cols";
-  if (paint.cols === "text") css.push(rule(names, { head: ground, fg: strongText, muted: strongText }), rule(".kl-table .tabulator-header .tabulator-col", `box-shadow:inset 0 -2px 0 ${main}`), rule(".kl-table .tabulator-header", `background:${ground}`), rule(".kl-cols", `border-bottom:2px solid ${main};color:${strongText}`));
+  const names = ".kl-table .tabulator-header .tabulator-headers";
+  if (paint.cols === "text") css.push(rule(names, { head: ground, fg: strongText, muted: strongText }), rule(".kl-table .tabulator-header .tabulator-col", `box-shadow:inset 0 -2px 0 ${main}`), rule(".kl-table .tabulator-header", `background:${ground}`));
   const cols = paint.cols === "pale" ? mix(main, isDark ? 28 : 19, ground) : barColour(paint.cols);
   if (cols) {
     const c = inBar(cols, main);
-    css.push(rule(names, { ...c, head: cols }), rule(".kl-table .tabulator-header", `background:${cols}`), rule(".kl-cols", `background:${cols};color:${c.fg};border-color:${c.bd};padding:0.25rem 0.375rem;margin-inline:-0.375rem`));
+    css.push(rule(names, { ...c, head: cols }), rule(".kl-table .tabulator-header", `background:${cols}`));
     if (wantsWhite(cols)) css.push(rule(".kl-table .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter .tabulator-arrow", "border-top-color:#fff!important;border-bottom-color:#fff!important"));
   }
 
   if (paint.rows === "stripes") css.push(rule(".kl-table .tabulator-row.tabulator-row-even:not(.tabulator-selected):not(:hover)", `background:${mix(main, isDark ? 11 : 8, ground)}`));
-  if (paint.rows === "names") css.push(rule('.kl-table .tabulator-cell:is([data-column="source"],[data-column="path"],[data-column="full_path"],[data-column="folder"],[data-column="name"]) :is(.kl-path,.kl-name-text)', `color:${strongText}`));
-  if (paint.rows === "open") css.push(rule(".kl-table .tabulator-row .tabulator-cell", "border-right-color:transparent"));
+  if (paint.rows === "names" || paint.rows === "bold") {
+    const what = `color:${readable(main, ground, 6)};font-weight:${paint.rows === "bold" ? 600 : 500}`;
+    css.push(rule('.kl-table .tabulator-cell:is([data-column="source"],[data-column="path"],[data-column="full_path"],[data-column="folder"],[data-column="name"]) :is(.kl-path,.kl-path *,.kl-name-text)', what), rule('[data-testid="folder-row"] > span:first-child,[data-testid="folder-row"] > span:first-child *', what));
+  }
+  if (paint.rows === "open" || paint.rows === "bare") css.push(rule(".kl-table .tabulator-row .tabulator-cell,.kl-table .tabulator-header .tabulator-col", "border-right-color:transparent"));
+  if (paint.rows === "bare") css.push(rule(".kl-table .tabulator-row", "border-bottom-color:transparent"));
 
   if (paint.cards === "title") css.push(rule(".kl-card-head h2", `color:${strongText}`));
   if (paint.cards === "bar") css.push(rule(".kl-card-head", `background:${mix(main, isDark ? 24 : 15, ground)};color:${isDark ? "#ffffff" : mix(main, 50, "#0a1010")};border-radius:var(--r-lg) var(--r-lg) 0 0;padding-bottom:0.5rem;margin-bottom:0.5rem`), rule(".kl-card-head", { muted: isDark ? mix("#ffffff", 75, main) : mix(main, 45, "#303838") }));

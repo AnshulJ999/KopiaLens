@@ -25,8 +25,8 @@ function watch(row: HTMLElement, onChange: (fit: Fit) => void): () => void {
   };
   const observer = new ResizeObserver(measure);
   observer.observe(row);
-  const parts = row.querySelector("[data-parts]");
-  if (parts) observer.observe(parts);
+  // A part can be such a row itself, with parts of its own
+  for (const parts of row.querySelectorAll("[data-parts]")) observer.observe(parts);
   for (const part of row.querySelectorAll("[data-fixed]")) observer.observe(part);
   return () => observer.disconnect();
 }

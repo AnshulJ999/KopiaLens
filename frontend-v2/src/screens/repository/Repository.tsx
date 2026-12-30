@@ -138,7 +138,9 @@ function IndexBox({ parsed, auditSize }: { parsed: Parsed; auditSize: number }) 
   return (
     <Box id="index" title={t("index.title")}>
       {/* The health list has only what is wrong with the index, so a healthy one is read from its own list. */}
-      {parsed.duckdb_health.map(({ id, title, detail, tip }) => <div key={id}><Main tip={tip}>{title.replace(/^Index(?: database)?:? /, "")}</Main><p className="text-(length:--fs-xs) text-muted">{detail}</p></div>)}
+      {parsed.duckdb_health.map(({ id, title, detail, tip, paths, versions }) => (
+        <div key={id}><Main tip={tip}>{title.replace(/^Index(?: database)?:? /, "")}</Main><p className="text-(length:--fs-xs) text-muted">{paths === undefined ? detail : t("index.holds", { paths: format.count(paths), versions: format.count(versions ?? 0) })}</p></div>
+      ))}
       <p className="text-(length:--fs-xs) text-muted">{t("index.audit", { size: format.size(auditSize) })}</p>
     </Box>
   );

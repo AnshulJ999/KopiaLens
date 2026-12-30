@@ -28,8 +28,6 @@ export const Heading = ({ title, note, className, children }: { title: string; n
   <div className={cn("flex shrink-0 flex-wrap items-baseline gap-x-2 text-sm", className)}><h2 className="font-medium">{title}</h2>{note && <span className="text-xs text-muted">{note}</span>}{children}</div>
 );
 
-
-
 export type BackupState = "backed" | "excluded" | "mixed" | "drive";
 export const statePill = (state: BackupState): Pill => ({
   label: i18next.t(`backblaze:state.${state}`),

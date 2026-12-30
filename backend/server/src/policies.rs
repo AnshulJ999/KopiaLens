@@ -171,7 +171,7 @@ async fn ignore_files(app: &Shared, repo: &Repo, defined: &Defined) -> Result<Ar
         return Ok(found.files.clone());
     }
     let (state, record, folded, of) = (app.clone(), repo.clone(), names.iter().map(|n| lower(n)).collect::<Vec<_>>(), index.clone());
-    let files = tokio::task::spawn_blocking(move || read_ignore_files(&state, &record, &of, &folded)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let files = tokio::task::spawn_blocking(move || read_ignore_files(&state, &record, &of, &folded)).await.map_err(Refusal::crashed)??;
     let files = Arc::new(files);
     app.policies.files.lock().unwrap_or_else(PoisonError::into_inner).insert(repo.id.clone(), Found { index: Arc::downgrade(&index), names, files: files.clone() });
     Ok(files)
@@ -343,7 +343,7 @@ pub async fn book(app: &Shared, repo: &Repo) -> Result<Book, Refusal> {
 
 /// Work that needs no index, away from the threads that serve requests.
 async fn apart<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))?
+    tokio::task::spawn_blocking(work).await.map_err(Refusal::crashed)?
 }
 
 /// Pages say `global`, kopia `(global)`.
@@ -576,7 +576,7 @@ pub async fn preview(app: Shared, asked: Asked) -> Answer {
         }
         let which = list.iter().position(|r| *r == rule).unwrap_or(0);
         let from = book.source(&place.source);
-        let found = tokio::task::spawn_blocking(move || crate::excluded::left_out_by(&app, &from, &list, which, limit)).await.map_err(|e| Refusal::failed(e.to_string()))?;
+        let found = tokio::task::spawn_blocking(move || crate::excluded::left_out_by(&app, &from, &list, which, limit)).await.map_err(Refusal::crashed)?;
         if let (Some(out), Value::Object(found)) = (out.as_object_mut(), found) {
             out.extend(found);
         }

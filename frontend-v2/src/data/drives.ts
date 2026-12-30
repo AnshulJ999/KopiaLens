@@ -28,7 +28,8 @@ export const drivesStateQuery = queryOptions({
 export const driveSumsQuery = queryOptions({
   queryKey: ["excluded", "", "sums"] as const,
   queryFn: ({ signal }) => api.get("/api/drives/sums", { signal }),
-  refetchInterval: ({ state: { data } }) => (data?.refreshing ? 2 * AT_WORK : false),
+  // The server makes them anew at most every half hour, and says nothing when it has
+  refetchInterval: ({ state: { data } }) => (data?.refreshing ? 2 * AT_WORK : 5 * 60_000),
 });
 
 /** What the Excluded tab shows is made from the lists. */

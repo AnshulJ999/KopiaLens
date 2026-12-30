@@ -219,7 +219,11 @@ export async function keepOwn(own: readonly OwnTheme[], theme: string, settled: 
   const changed = useAppearance.getState().changed.filter((c) => !settled.includes(c.theme));
   useAppearance.setState({ own, changed });
   await savePrefs({ own_themes: own, theme_changes: changed });
-  await setTheme(theme);
+  if (useAppearance.getState().theme !== "system") return setTheme(theme);
+  // Whoever follows the system goes on doing so, with this as its light or dark side
+  const isDark = themeOf(theme).dark;
+  useAppearance.setState(isDark ? { darkTheme: theme } : { lightTheme: theme });
+  await savePrefs(isDark ? { dark_theme: theme } : { light_theme: theme });
 }
 
 export function setDensity(density: Density): Promise<void> {

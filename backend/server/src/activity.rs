@@ -37,7 +37,7 @@ pub async fn runs(app: Shared, asked: Asked) -> Answer {
         runs.truncate(limit);
         json!({"runs": runs})
     };
-    sent(tokio::task::spawn_blocking(read).await.map_err(|e| Refusal::failed(e.to_string()))?)
+    sent(tokio::task::spawn_blocking(read).await.map_err(Refusal::crashed)?)
 }
 
 // ---- pausing the indexing
@@ -167,7 +167,7 @@ pub async fn log(app: Shared, asked: Asked) -> Answer {
             "debug_available": folder.join(file(true)).exists(), "truncated": is_cut,
         }))
     };
-    sent(tokio::task::spawn_blocking(read).await.map_err(|e| Refusal::failed(e.to_string()))??)
+    sent(tokio::task::spawn_blocking(read).await.map_err(Refusal::crashed)??)
 }
 
 // ---- how far setting up has come

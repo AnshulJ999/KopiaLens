@@ -46,7 +46,7 @@ Each scan of a drive is also a snapshot of what was on it, so you can look back.
 
 - **Only what changed** leaves out everything that is the same, and adds what has come since.
 - **Compare two dates…**, at the end of the list, compares an earlier day with another one instead of with now.
-- **Back to now** returns to the comparison with your backups. Drive snapshots only hold names, sizes, and dates, so they can't say what was backed up that day.
+- The **×** on the date returns to the comparison with your backups. Drive snapshots only hold names, sizes, and dates, so they can't say what was backed up that day.
 
 Folders kept as **Latest only**, such as caches, have no file names for earlier days. They show their size and number of files, and by how much these grew or shrank. [Lists of your drives](disk-scanning.md#lists-of-your-drives) explains how long snapshots are kept and how to keep the full history of a folder.
 
@@ -57,8 +57,7 @@ This shows which files there were. It can't bring them back: for that, restore t
 | Column | What it means |
 |---|---|
 | **Name** | The folder or file |
-| **Status** | See the table below |
-| **Why** | What keeps it out of your backups: the rule, **Too large** or **Cache folder** (limits of the policy), **No source** (no repository backs it up), or **Not known** (it should be in the last backup and isn't). A folder shows its biggest reason and how many more there are |
+| **Status** | See the table below. Select it to see why something isn't backed up |
 | **Total** | Its size on disk |
 | **Backed Up**, **Excluded** | How much of it is backed up and how much isn't |
 | **% Excl** | The share that isn't backed up |
@@ -75,22 +74,41 @@ This shows which files there were. It can't bring them back: for that, restore t
 | **changed since** | A snapshot holds it, but it changed after that. The next one takes the new version |
 | **new (not yet)** | It came after the last backup of its folder, so the next one takes it |
 | **NOT backed up** | A rule leaves it out, or no repository backs up its folder |
-| **missing** | It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, or it was moved there later and kept its old date |
+| **missing** | It is older than the last backup, and no rule leaves it out. It may have been open or unreadable then, it was moved there later and kept its old date, or a rule that left it out is gone since. The next backup takes it if it can |
 | **partial** | Only part of the folder is backed up |
 | **kopia repository** | The folder holds backups itself, so it isn't counted as missing |
 | **only in the cloud** | The file isn't on this disk, for example with OneDrive. KopiaLens never downloads it |
 | **couldn't be read** | KopiaLens isn't allowed to open the folder |
 
-**Which rules leave out parts of a folder.** The arrow before a folder shows them below it, the biggest first, each with its files, its size, the repository, and the policy it stands in. What is new or changed since the last backup follows. Double-click a rule, or right-click it and select **Open policy**, to go to that policy. The arrow keys fold and unfold a folder as well.
+### See why something isn't backed up
 
-Open a file, or right-click and select **Details**, to see which rule of which policy leaves it out, for each repository. **Open policy** leads to it.
+Select the **Status** of a folder or file, such as **partial**, or right-click the row and select **See why it isn't backed up**. A small window lists what keeps it out of your backups, the biggest first:
+
+- A rule, with its files, its size, and the policy or ignore file it stands in. **Open policy** leads to it.
+- A limit of the policy: the file is too large, or its folder is marked as a cache.
+- No repository backs it up.
+- It is missing from the last backup, though no rule leaves it out.
+
+What is new or changed since the last backup stands at the end. A folder with many rules gets a box to find one.
+
+Open a file, or select **Details**, to see the answer for each repository.
+
+## Back something up after all
+
+Right-click a folder or file and select **Back this up…**, or use the same button in the window above. What it offers depends on the reason:
+
+- **Rules leave it out:** tick the rules that shouldn't count. **Only in this folder** keeps them working everywhere else, and **Wherever the rule applies** takes them out. The window shows how much that adds, how much room there is, and when the next backup runs. **Save rules** waits for that backup, and **Save and back up now** starts one. Rules in an ignore file can only be changed in that file.
+- **No repository backs it up:** choose the repository, then select **Back up now**. It follows the schedule and retention of the policies that are there. **More choices…** opens [New backup](new-snapshot.md) with the folder filled in.
+- **It is only new or changed:** the next backup takes it. **Back up now** starts one.
+
+KopiaLens backs up your policies before it changes them.
 
 ## What you can do
 
 Right-click a row:
 
 - **Open** a folder, or see its **Details**.
-- **Back this up…** lists the kopia command that makes a first snapshot of the folder, one for each repository. Copy the one you want and run it. To back it up from KopiaLens instead, use **New backup…** on the Dashboard ([New backup](new-snapshot.md)).
+- **Back this up…** gets it into a backup ([Back something up after all](#back-something-up-after-all)).
 - **Exclude…** writes an exclusion rule for something you never want backed up ([Exclude](exclude.md)).
 - **Policy…** opens the policy that rules this folder in the open repository, in a popup ([Policies](policies.md#edit-a-policy-from-other-screens)).
 - **Copy**: the name, the path, or the whole row ([Tables](tables.md#copy-from-a-table)).

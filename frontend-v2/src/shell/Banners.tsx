@@ -44,7 +44,7 @@ function NeverIndexed({ repo }: { repo: string }) {
     );
   }
   const mode = kl?.index_mode ?? "daily";
-  const note = mode === "off" ? t("notIndexed.off") : mode === "interval" ? t("notIndexed.interval") : t("notIndexed.daily", { time: String(kl?.index_time ?? "23:00") });
+  const note = mode === "off" ? t("notIndexed.off") : mode === "interval" ? t("notIndexed.interval") : t("notIndexed.daily", { time: format.timeOfDay(String(kl?.index_time ?? "23:00")) });
   return <Banner title={t("notIndexed.title")} note={note}><Button look="primary" onClick={() => void startIndex(repo).catch(notifyFailure)}>{t("notIndexed.start")}</Button></Banner>;
 }
 

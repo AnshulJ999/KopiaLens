@@ -91,6 +91,55 @@ fn kept(app: &App) -> Value {
     app.saved.get(NAME).map(|(_, v)| v).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
+/// Files in one answer, the biggest first.
+const SHOWN: usize = 5000;
+
+/// The files of all drives that aren't in a backup as they are now: missing from the last one, new since, or changed. Drives
+/// without any, by their last figures, aren't read.
+pub async fn files(app: Shared, asked: Asked) -> Answer {
+    let mut q = asked.query();
+    let (name, only) = (q.needed("state"), q.text("drive"));
+    q.checked()?;
+    let wanted = match name.as_str() {
+        "missed" => State::Missed,
+        "new" => State::New,
+        "changed" => State::Changed,
+        _ => return Err(Refusal::bad("state is one of missed, new, changed")),
+    };
+    let work = move || {
+        let (choice, known) = (drives::choice(&app), kept(&app));
+        let (mut out, mut count, mut bytes) = (vec![], 0, 0);
+        for d in choice.drives.iter().filter(|d| d.on && only.as_ref().is_none_or(|o| *o == d.id)) {
+            let sums = &known[&d.id]["sums"];
+            if sums.is_object() && sums["states"][&name][0].as_u64().unwrap_or(0) == 0 {
+                continue;
+            }
+            let was_open = drive_lists::is_open(&app, &d.id);
+            let Some(l) = drive_lists::get(&app, &d.id)? else { continue };
+            let compared = drive_lists::compared(&app, &l)?;
+            let list = &l.list;
+            let mut here: Vec<(u64, usize)> = (0..list.files()).into_par_iter().filter(|f| compared.state(*f) == wanted).map(|f| (list.size.get(f), f)).collect();
+            (count, bytes) = (count + here.len(), bytes + here.iter().map(|f| f.0).sum::<u64>());
+            here.par_sort_unstable_by(|a, b| b.cmp(a));
+            here.truncate(SHOWN);
+            let computer = l.computer.as_ref().map(|c| c.name.as_str());
+            out.extend(here.into_iter().map(|(size, f)| {
+                let folder = l.path(list.folder_of(f));
+                let path = format!("{}{sep}{}", folder.trim_end_matches(l.manifest.separator), list.names.get(list.name[f]), sep = l.manifest.separator);
+                (size, json!({"path": path, "bytes": size, "changed": list.changed.get(f), "drive": d.id, "computer": computer}))
+            }));
+            drop((l, compared));
+            if !was_open {
+                drive_lists::let_go(&app, &d.id);
+            }
+        }
+        out.sort_by(|a, b| b.0.cmp(&a.0));
+        out.truncate(SHOWN);
+        Ok::<_, Refusal>(json!({"files": out.into_iter().map(|f| f.1).collect::<Vec<_>>(), "count": count, "bytes": bytes}))
+    };
+    sent(apart(work).await??)
+}
+
 /// The figures of every drive with a list, by its id, as they were made last.
 pub async fn sums(app: Shared, _: Asked) -> Answer {
     let work = move || {

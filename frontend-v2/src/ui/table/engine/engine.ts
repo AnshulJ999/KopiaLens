@@ -32,7 +32,7 @@ export interface EngineEvents<Row> {
   /** Ctrl+C on picked rows: what goes to the clipboard. */
   onCopy: (rows: Row[]) => string;
   /** A button inside a row, and the column it is in. */
-  onAction: (action: string, row: Row, column: string) => void;
+  onAction: (action: string, row: Row, column: string, from: DOMRect) => void;
   /** The rows on screen now, some time after they came into view. */
   onVisible: (rows: Row[]) => void;
   onSort: (sort: Sort) => void;

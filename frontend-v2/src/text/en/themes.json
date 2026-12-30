@@ -43,7 +43,7 @@
     "tab": { "grey": "Grey", "soft": "Pale fill", "solid": "Solid fill", "line": "Underline" },
     "cols": { "plain": "Plain", "pale": "Pale", "text": "Coloured text", "full": "Main colour", "dark": "Dark" },
     "page": { "plain": "As the theme", "faint": "Faint tint", "tint": "Light tint", "strong": "Strong tint" },
-    "rows": { "plain": "Plain", "stripes": "Coloured stripes", "names": "Coloured names", "open": "No lines between columns" },
+    "rows": { "plain": "Plain", "stripes": "Coloured stripes", "names": "Coloured names", "bold": "Coloured names, bold", "open": "No lines between columns", "bare": "No lines" },
     "cards": { "plain": "Plain", "title": "Coloured titles", "bar": "Title bar", "top": "Coloured top edge" },
     "edge": { "plain": "None", "line": "Coloured line" }
   },

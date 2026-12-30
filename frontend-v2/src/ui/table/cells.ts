@@ -29,7 +29,7 @@ export function cellText<Row>(cell: Cell<Row>, row: Row): string {
     case "bar": return `${format.fixed(value as number, 1)}%`;
     case "time": return cell.day ? format.day(value as string | number) : format.time(value as string | number, cell.fresh, cell.as).shown;
     case "duration": return format.duration(value as number);
-    case "pills": return (value as readonly { label: string }[]).map((p) => p.label).join(", ");
+    case "pills": return [(value as readonly { label: string }[]).map((p) => p.label).join(", "), cell.more?.(row)].filter(Boolean).join(" ");
     default: return value as string;
   }
 }

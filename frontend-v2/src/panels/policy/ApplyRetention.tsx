@@ -4,17 +4,18 @@ import { useTranslation } from "react-i18next";
 import { folderOf, useSourceName } from "@/data/owners";
 import { useWhyOff } from "@/data/permissions";
 import { GLOBAL, targetOf } from "@/data/policies";
-import { COUNTS, type Count, type Counts, effectQuery, fieldsOf, originsOf, type RetentionWrite, setTried } from "@/data/retention";
+import { COUNTS, type Count, type Counts, effectQuery, fieldsOf, originsOf, type RetentionEffect, type RetentionWrite, setTried } from "@/data/retention";
 import * as format from "@/format/format";
 import { usePolicyName } from "@/panels/exclude/names";
 import { startJob } from "@/panels/job/job";
 import { Button } from "@/ui/Button";
+import { cn } from "@/ui/cn";
 import { ask } from "@/ui/confirm/confirm";
 import { Options } from "@/ui/Options";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
-import { Card, Cards, Section } from "@/ui/panel/parts";
-import { Callout, Note } from "@/ui/parts";
+import { Card, Cards, List, ListRow, Section } from "@/ui/panel/parts";
+import { Callout, Note, Segments } from "@/ui/parts";
 import { deletedIn, GoneList } from "./Effect";
 
 export interface Applied {
@@ -66,6 +67,24 @@ function Buttons({ of, writes, ids, isWhole, name }: { of: Applied; writes: read
   );
 }
 
+/** What each folder loses: the one that was simulated first, then those that free the most. */
+function ByFolder({ rows, first, nameOf }: { rows: RetentionEffect["rows"]; first: string; nameOf: (source: string) => string }) {
+  const { t } = useTranslation("policy");
+  const sorted = rows.toSorted((a, b) => Number(b.source === first) - Number(a.source === first) || b.reclaim - a.reclaim);
+  return (
+    <List className="max-h-64" data-testid="gone-by-folder">
+      {sorted.map((r) => (
+        <ListRow key={r.source}>
+          <span translate="no" title={nameOf(r.source)} className={cn("min-w-0 flex-1 truncate", r.source === first && "font-semibold")}>{nameOf(r.source)}</span>
+          <span className="w-24 shrink-0 text-right text-muted tabular-nums phone:hidden">{format.count(r.kept_before)} → {format.count(r.kept_after)}</span>
+          <span className="w-18 shrink-0 text-right tabular-nums">{t("apply.go", { shown: format.count(r.delete) })}</span>
+          <span className="w-20 shrink-0 text-right text-muted tabular-nums">{format.size(r.reclaim)}</span>
+        </ListRow>
+      ))}
+    </List>
+  );
+}
+
 function Apply({ of, onClose }: { of: Applied; onClose: () => void }) {
   const { t } = useTranslation(["policy", "simulate", "remove"]);
   const { repo, source, inForce, from, counts } = of;
@@ -85,6 +104,9 @@ function Apply({ of, onClose }: { of: Applied; onClose: () => void }) {
   const count = effect ? deletedIn(effect.rows) : 0;
   const others = effect?.rows.filter((r) => r.source !== source) ?? [];
   const changed = COUNTS.filter((c) => counts[c] !== inForce[c]);
+  const [listed, setListed] = useState<"folders" | "each">("folders");
+  const losing = effect?.rows.filter((r) => r.delete > 0) ?? [];
+  const by = losing.length > 1 ? listed : "each";
   return (
     <Panel id="apply-retention" size="large" title={t("policy:apply.title")} subtitle={<span translate="no">{sourceName(source)}</span>} docs="simulate" onClose={onClose}
       footer={{ start: <Note className="phone:hidden">{t("policy:apply.backup")}</Note>, end: <Buttons of={of} writes={writes} ids={effect?.snapshots?.map((s) => s.id) ?? null} isWhole={effect?.is_whole ?? false} name={name} /> }}>
@@ -116,7 +138,13 @@ function Apply({ of, onClose }: { of: Applied; onClose: () => void }) {
             </Cards>
             {others.length > 0 && <Callout data-testid="apply-others">{t("policy:apply.others", { count: others.length, names: others.slice(0, 4).map((r) => sourceName(r.source)).join(", ") + (others.length > 4 ? ", …" : "") })}</Callout>}
             {count > 0
-              ? <Section title={t("policy:apply.list")} count={t("remove:newestFirst", { shown: format.count(count) })}><GoneList repo={repo} effect={effect} /><Note>{t("policy:apply.later")}</Note></Section>
+              ? (
+                <Section title={t("policy:apply.list")} count={by === "folders" ? t("policy:apply.inFolders", { shown: format.count(count), count: losing.length }) : t("remove:newestFirst", { shown: format.count(count) })}
+                  actions={losing.length > 1 && <Segments label={t("policy:apply.by")} data-testid="apply-by" value={by} onChoose={setListed} choices={[{ id: "folders", label: t("policy:apply.folders_by") }, { id: "each", label: t("policy:apply.each_by") }]} />}>
+                  {by === "folders" ? <ByFolder rows={losing} first={source} nameOf={sourceName} /> : <GoneList repo={repo} effect={effect} />}
+                  <Note>{by === "folders" && `${t("policy:apply.alone")} `}{t("policy:apply.later")}</Note>
+                </Section>
+              )
               : <Note>{t("policy:effect.none")}</Note>}
           </>
         )}

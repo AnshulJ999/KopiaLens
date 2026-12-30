@@ -66,7 +66,6 @@ const CloseAdd = ({ done }: { done: boolean }) => {
   return <Button look={done ? "primary" : "normal"} onClick={useClosePanel()}>{t(done ? "done" : "close")}</Button>;
 };
 
-
 /** Its names, and what is seldom needed about its connection. */
 export function EditRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {
   const { t } = useTranslation(["repos", "common"]);
@@ -101,7 +100,6 @@ export function EditRepository({ repo, onClose }: { repo: Repo; onClose: () => v
   );
 }
 
-
 /** Moves or copies the file kopia keeps the connection in to KopiaLens's own folder. */
 export function MoveConnection({ repo, onClose }: { repo: Repo; onClose: () => void }) {
   const { t } = useTranslation(["repos", "connect"]);
@@ -134,7 +132,6 @@ export function MoveConnection({ repo, onClose }: { repo: Repo; onClose: () => v
     </Panel>
   );
 }
-
 
 /** Takes a repository out of KopiaLens. The backups in it stay. */
 export function RemoveRepository({ repo, onClose }: { repo: Repo; onClose: () => void }) {

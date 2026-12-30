@@ -26,6 +26,21 @@ def test_a_new_install(box):
         assert k.get("/api/licence")["state"] != "active"
 
 
+def test_a_new_repository_after_a_connect_that_found_none(box):
+    """kopia's own connect leaves its older folder layout behind, and a repository made there would keep it."""
+    one, empty, left = box.repository(), box.root / "empty", box.root / "left by kopia"
+    empty.mkdir()
+    left.mkdir()
+    one.kopia("repository", "connect", "filesystem", "--path", left, config=box.root / "no.config", may_fail=True)
+    assert [p.name for p in left.iterdir()] == [".shards"]
+    form = lambda folder: {"provider": "filesystem", "fields": {"path": str(folder)}, "password": "throwaway"}
+    with box.kopialens(one, gate=box.gate()) as k:
+        said = k.ask("/api/setup/connect", form(empty))
+        assert said[0] == 400 and "no kopia repository" in said[1]["detail"] and not list(empty.iterdir())
+        k.post("/api/setup/create", form(left))
+    assert json.loads((left / ".shards").read_text())["default"] == json.loads((one.storage / ".shards").read_text())["default"]
+
+
 def test_the_port_comes_from_the_settings(box):
     install = box.kopialens(box.repository())
     install.port = free_port()

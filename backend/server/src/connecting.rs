@@ -531,6 +531,21 @@ fn user_id() -> String {
     variable("USER").unwrap_or_default()
 }
 
+/// kopia writes how a folder is laid out into it even when it finds no repository there, and a new repository would
+/// follow that older layout. So kopia is only asked about a folder that has one, and a layout without one goes.
+fn prepare_folder(verb: &str, path: &str) -> Done<()> {
+    let folder = Path::new(path.trim());
+    if verb == "connect" {
+        let has_none = folder.is_dir() && folder.join("kopia.repository.f").try_exists().is_ok_and(|is_there| !is_there);
+        return if has_none { Err("There's no kopia repository in this folder. Choose another folder, or make a new repository there.".into()) } else { Ok(()) };
+    }
+    let names: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().take(2).map(|e| e.file_name()).collect();
+    if names.len() == 1 && names[0] == ".shards" {
+        fs::remove_file(folder.join(".shards")).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Connects to a repository, or makes a new one. Nothing is kept of an attempt that failed.
 fn establish(app: &App, actor: &str, verb: &'static str, form: &Form) -> Done<Value> {
     let kind = provider(&form.kind)?;
@@ -550,6 +565,9 @@ fn establish(app: &App, actor: &str, verb: &'static str, form: &Form) -> Done<Va
             )
             .into());
         }
+    }
+    if form.kind == "filesystem" {
+        prepare_folder(verb, &typed(&form.fields, "path"))?;
     }
     let args = arguments(verb, kind, &form.fields, &form.options)?;
     // The number and the file are taken before kopia starts: two connections made at once never share them

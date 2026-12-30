@@ -231,6 +231,12 @@
     "others_one": "{{count}} other folder follows this policy and changes too: {{names}}",
     "others_other": "{{count}} other folders follow this policy and change too: {{names}}",
     "list": "Snapshots that go",
+    "inFolders": "{{shown}} in {{count}} folders",
+    "by": "Show the snapshots",
+    "folders_by": "By folder",
+    "each_by": "One by one",
+    "go": "{{shown}} go",
+    "alone": "Each folder's size is what it frees alone. What folders share is only in the total.",
     "later": "Kopia deletes them after the next backup of each folder.",
     "backup": "Your policies are backed up first.",
     "policy": "Policy",
@@ -412,7 +418,8 @@
     "mergeGo": "Restore (merge)",
     "mirrorGo": "Mirror-restore",
     "done": "Policies restored from {{name}}.",
-    "failed": "Couldn't restore the policies: kopia exited {{code}} - {{said}}"
+    "failed": "Kopia couldn't restore the policies. Check in Policies which ones changed, then try again.",
+    "details": "What kopia said"
   },
   "several": {
     "button": "Edit several…",

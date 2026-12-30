@@ -3,6 +3,7 @@ import * as format from "@/format/format";
 import { cn } from "@/ui/cn";
 import type { DriveFacts } from "../facts/drives";
 import type { CardProps } from "./cards";
+import { showUnsaved } from "@/panels/excluded/Unsaved";
 import { NoDrives, openDrive } from "./Drives";
 
 const KINDS = ["missing", "fresh", "changed"] as const;
@@ -24,7 +25,9 @@ function Kind({ kind, drives, home }: { kind: (typeof KINDS)[number]; drives: re
             title={[d.name, d.computer, t("files:count", { count: d[kind][0], shown: format.count(d[kind][0]) }), format.size(d[kind][1])].filter(Boolean).join(" · ")}>{d.name}</button>
         ))}
       </span>
-      <span className="shrink-0 text-right tabular-nums @md:w-20">{t("files:count", { count: files, shown: format.count(files) })}</span>
+      <span className="shrink-0 text-right tabular-nums @md:w-24">
+        {files ? <button type="button" data-testid={`risk-list-${kind}`} title={t("overview:risk.list")} onClick={() => showUnsaved(home, kind)} className="tap underline underline-offset-2 hover:text-link">{t("files:count", { count: files, shown: format.count(files) })}</button> : t("files:count", { count: 0, shown: "0" })}
+      </span>
       <b className="w-16 shrink-0 text-right font-medium tabular-nums">{files ? format.size(bytes) : "–"}</b>
     </li>
   );

@@ -22,7 +22,6 @@ type State = (typeof STATES)[number];
 const stateOf = (state: string | undefined): State => STATES.find((s) => s === state) ?? "none";
 const take = (answer: unknown) => queryClient.setQueryData(licenceQuery.queryKey, answer as never);
 
-
 export function Licence() {
   const { t } = useTranslation(["licence", "common"]);
   const { data } = useQuery({ ...licenceQuery, refetchOnMount: "always" });

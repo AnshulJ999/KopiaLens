@@ -40,4 +40,3 @@ export async function startAllIndexes(): Promise<number> {
   return queued.length;
 }
 
-

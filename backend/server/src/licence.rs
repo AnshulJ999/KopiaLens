@@ -751,7 +751,7 @@ pub async fn patreon_claim(app: Shared, asked: Asked) -> Answer {
         return Err(Refusal::bad("No sign-in in progress."));
     }
     let state = app.clone();
-    let claimed = tokio::task::spawn_blocking(move || state.licences.claim(&state, &session)).await.map_err(|e| Refusal::failed(e.to_string()))?;
+    let claimed = tokio::task::spawn_blocking(move || state.licences.claim(&state, &session)).await.map_err(Refusal::crashed)?;
     if !claimed.map_err(Refusal::bad)? {
         return sent(json!({"pending": true}));
     }

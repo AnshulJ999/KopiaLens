@@ -19,21 +19,26 @@ const NO_DAYS: readonly Day[] = [];
 type Go = (day: number, to?: number) => void;
 
 /** The days a drive can be shown at, and the toolbar's way through them. */
-export function useDays(repo: string, on: OnDrive | null, open: number, go: Go): { days: readonly Day[]; tools: ToolItem[]; timeline: boolean } {
+export function useDays(repo: string, on: OnDrive | null, open: number, go: Go, other = 0): { days: readonly Day[]; tools: ToolItem[]; timeline: boolean } {
   const { t } = useTranslation("excluded");
   const { data: days = NO_DAYS } = useTabQuery({ ...daysQuery(repo, on?.id ?? ""), enabled: on !== null });
   const timeline = useDesign<"list" | "timeline">("days", "list") === "timeline";
   if (!on || !days.length) return { days, tools: [], timeline };
-  const { earlier, later } = beside(days, open);
+  const { earlier, later } = beside(days, open, on.now);
   const shown = days.find((d) => d.number === open);
+  const against = days.find((d) => d.number === other);
   const step = (id: "earlier" | "later", to: Day | "now" | null): ToolItem => ({
     id, end: true, button: t(`days.${id}`), icon: id === "earlier" ? CaretLeft : CaretRight, iconOnly: true, leaves: 1.5, testId: `day-${id}`,
     off: to ? null : t(id === "earlier" ? "days.noEarlier" : "days.noLater"), tip: `${t(`days.${id}`)}: ${dayName(to === "now" || !to ? undefined : to)}`, run: () => to && go(to === "now" ? 0 : to.number),
   });
   const compare = { id: "compare", label: t("days.compare"), testId: "compare-days", run: () => showCompare(days, open, go) };
-  const list: ToolItem = { id: "day", end: true, menu: open && !shown ? t("days.gone") : dayName(shown), leaves: 5, tip: t("days.tip"), testId: "day", entries: [...dayEntries(days, open, go), "line", compare] };
+  const list: ToolItem = {
+    id: "day", end: true, menu: open && !shown ? t("days.gone") : against ? t("days.two", { from: dayName(shown), to: dayName(against) }) : dayName(shown), tip: t("days.tip"),
+    // While an earlier day shows, the row always says so
+    ...(open ? { undo: { label: t("then.back"), testId: "back-to-now", run: () => go(0) } } : { leaves: 5 }),    testId: "day", entries: [...dayEntries(days, open, go), "line", compare],
+  };
   // The arrows come last, so that they stay in place while the name of the day changes
-  return { days, tools: [...(timeline ? [] : [list]), step("earlier", earlier), step("later", later)], timeline };
+  return { days, tools: [...(timeline && !open ? [] : [list]), step("earlier", earlier), step("later", later)], timeline };
 }
 
 /** Scanning the drive that is open, or all of them on their list, and the page that sets them up. */

@@ -10,7 +10,7 @@ import * as format from "@/format/format";
 import { withoutEnd } from "@/format/paths";
 import { useIsPhone } from "@/look/layout";
 import { Breadcrumbs } from "@/ui/Breadcrumbs";
-import { Button } from "@/ui/Button";
+
 import { Help } from "@/ui/Help";
 import { tableEntries } from "@/ui/table/menu";
 import { Table } from "@/ui/table/Table";
@@ -32,7 +32,7 @@ export function Earlier({ repo }: { repo: string }) {
   const { data: top } = useTabQuery(drivesQuery(repo));
   const on = useMemo(() => (state ? onDrive(state, folder, drive) : null), [state, folder, drive]);
   const go = (next: number, other = 0) => change({ day: next, to: other, ...(!next && { only: "" }) }, true);
-  const { days, tools, timeline } = useDays(repo, on, day, go);
+  const { days, tools, timeline } = useDays(repo, on, day, go, to);
   const driveTools = useDriveTools(state, on?.id, false, () => change({ page: "setup" }, true));
   const [id, way] = [on?.id ?? "", on?.way ?? ""];
   const then = useTabQuery({ ...thenQuery(repo, id, day, way), enabled: on !== null });
@@ -49,7 +49,7 @@ export function Earlier({ repo }: { repo: string }) {
   const line = then.data && !isMissing ? [t("excluded:line.items", { count: then.data.count, shown: format.count(then.data.count) }), t("files:count", { count: then.data.files, shown: format.count(then.data.files) }), format.size(then.data.bytes)].join(" · ") : "";
   const path = <Breadcrumbs crumbs={[{ id: "", label: t("excluded:locations") }, ...crumbsOf(top?.drives ?? [], folder, drive)]} onOpen={(next) => openLocation(repo, next, drive, next !== "")} />;
   const items: ToolItem[] = [
-    { id: "show", choice: t("excluded:show.label"), beside: true, testId: "then-show", leaves: 2, value: onlyChanged ? "changed" : "all", choices: [{ id: "all", label: t("excluded:show.all") }, { id: "changed", label: t("excluded:then.onlyChanged") }], onChoose: (next) => change({ only: next === "changed" ? next : "" }) },
+    { id: "show", choice: t("excluded:show.label"), beside: true, testId: "then-show", leaves: 6, value: onlyChanged ? "changed" : "all", choices: [{ id: "all", label: t("excluded:show.all") }, { id: "changed", label: t("excluded:then.onlyChanged") }], onChoose: (next) => change({ only: next === "changed" ? next : "" }) },
     ...(phone ? [] : [{ id: "path", least: 13, node: path }]),
     { id: "line", end: true, leaves: 1, text: line, info: line },
     ...tools,
@@ -62,10 +62,7 @@ export function Earlier({ repo }: { repo: string }) {
       <Toolbar items={items} menu={[exportCsv, layout]} label={t("shell:tabs.excluded")} />
       {phone && path}
       {timeline && <Timeline days={days} open={day} go={go} />}
-      <div data-testid="then" role="note" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded border border-accent-bd bg-accent-bg px-2.5 py-1.5 text-sm">
-        <p className="min-w-40 flex-1"><b className="font-medium">{shown ? asItWas(name, shown) : name}</b>{other && ` · ${t("excluded:then.with", { when: format.dayTime(other.at) })}`}</p>
-        <Button data-testid="back-to-now" onClick={() => go(0)}>{t("excluded:then.back")}</Button>
-      </div>
+      <p data-testid="then" role="note" className="sr-only">{shown ? asItWas(name, shown) : name}{other && ` · ${t("excluded:then.with", { when: format.dayTime(other.at) })}`}</p>
       {isMissing && <p className="shrink-0 px-1 text-sm">{then.error?.message}</p>}
       {!isMissing && differences.data?.is === false && <p className="shrink-0 px-1 text-sm">{t(to ? "excluded:then.goneLater" : "excluded:then.goneNow")}</p>}
       {!isMissing && then.data?.names_kept === false && <p className="shrink-0 px-1 text-sm">{t("excluded:then.sumOnly", { files: format.count(then.data.files), size: format.size(then.data.bytes) })}</p>}

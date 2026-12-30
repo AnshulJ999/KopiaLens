@@ -79,7 +79,6 @@ export function snapshotsTable({ repo, source: of, owner, server, demo, phone, c
     id: "delete-snapshots", icon: Trash, danger: true, label: (rows) => ({ key: "snapshots:actions.delete", values: { count: rows.length } }), applies: () => !server, run: showDeleteSnapshots,
   };
 
-
   const source: Column<Row> = {
     id: "source", title: "snapshots:columns.source", card: "title", grows: true, min: 12, max: 44, raw: (r) => r.source, cell: { kind: "path", value: (r) => r.sourceName }, sort: { by: "value", key: (r) => folderKey(r.source) },
   };

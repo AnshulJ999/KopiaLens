@@ -10,7 +10,7 @@ Simulate shows what a [retention](glossary.md#retention) would keep, what it wou
 2. Look at the row **In force**: the numbers kopia uses for this source now. After them you see the policy they come from. Select its name to open it.
 3. Type other numbers into the row **Your try**: **Latest**, **Hourly**, **Daily**, **Weekly**, **Monthly**, **Annual**. The result follows as you type.
 
-A box you leave empty stays as it is in force. **Start from** fills the boxes with one of the ready-made choices, or empties them again.
+A box you leave empty stays as it is in force. **Start from** fills the boxes with one of the ready-made choices, such as **Kopia's default** or **Light**, or empties them again. **Save these numbers…** in the same menu keeps your own numbers under a name, and they stand there from then on.
 
 Pinned snapshots are always kept, whatever the numbers say.
 
@@ -37,7 +37,7 @@ Select **Apply…**. First choose what to change:
 - **Only this folder** gives the folder a retention of its own, with all six numbers. Later changes of other policies don't affect it.
 - **The policy it follows today** changes only the numbers you typed, in the policy each one comes from. Every folder that follows that policy changes too. The window names them.
 
-The window then lists every snapshot that goes. Save it in one of two ways:
+The window then shows what goes. **By folder** lists each folder with its snapshots before and after, and what it frees. **One by one** lists every snapshot. Save it in one of two ways:
 
 - **Save policy…** changes only the policy. Kopia deletes the snapshots after its next backup of each folder. Until then you can change the policy back and lose nothing.
 - **Save and delete now…** saves the policy, then deletes the listed snapshots right away. Deleted snapshots can't be brought back.

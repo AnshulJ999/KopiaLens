@@ -34,6 +34,8 @@ export interface Pill {
   badge?: string;
   /** A small sign after a time instead of the word, which its tooltip then says. */
   sign?: "clock" | "warning";
+  /** Drawn as a piece of code, such as a rule, or as plain text. */
+  as?: "code" | "text";
 }
 
 /** A row that isn't a thing: "Up to Photos", "Show 300 more". Only its text shows, and it can't be picked. */
@@ -85,7 +87,8 @@ export type Cell<Row> =
   /** `fresh`: the time says how recent something is, so the automatic format counts back from now. */
   | { kind: "time"; value: Read<Row, string | number>; fresh?: boolean; as?: TimeAs; /** The date alone. */ day?: boolean; mark?: (row: Row) => Pill | null; tip?: (row: Row) => string | null }
   | { kind: "duration"; value: Read<Row, number> }
-  | { kind: "pills"; value: Read<Row, readonly Pill[]> }
+  /** `open`: a click says more, beside the cell it was on; null for a row without more. `more`: how much isn't shown. */
+  | { kind: "pills"; value: Read<Row, readonly Pill[]>; open?: (row: Row) => ((from: DOMRect) => void) | null; more?: (row: Row) => string | null }
   /** Text that does something when clicked, such as opening the source. */
   | { kind: "link"; value: Read<Row, string>; open: (row: Row) => void }
   /** Buttons in the row itself, from the same list the menus use, after what is going on with it. */

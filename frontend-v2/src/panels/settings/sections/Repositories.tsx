@@ -29,8 +29,6 @@ import { SetButton } from "../controls";
 
 type FullRepo = Repo & { kopia_readonly?: boolean; counts_as_backup?: boolean };
 
-
-
 function IndexedLine({ repo }: { repo: Repo }): ReactNode {
   const { t } = useTranslation("repos");
   const { data: f } = useQuery({ ...freshnessQuery, select: (s) => s.repos.find((x) => x.repo === repo.id) });

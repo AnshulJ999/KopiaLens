@@ -30,7 +30,10 @@ function circle(progress: number | null): string {
   return `<svg class="kl-circle${progress === null ? " kl-turns" : ""}" style="${phase}" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="6" ${line}/></svg>`;
 }
 
-const pill = (p: Pill) => span(p.label, p.badge ? `kl-pill kl-rt kl-rt-${p.badge}` : TONE[p.tone], p.tip);
+const pill = (p: Pill) => span(p.label, p.as ? `kl-as-${p.as}` : p.badge ? `kl-pill kl-rt kl-rt-${p.badge}` : TONE[p.tone], p.tip);
+const DOWN = '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg>';
+/** A pill with an arrow in it, since a click on it opens something. */
+const opening = (p: Pill) => (p.as ? pill(p) : pill(p).replace(/<\/span>$/, `${DOWN}</span>`));
 const CARET = '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>';
 
 /** Opens and closes what is under a row; the rows without anything keep its room. */
@@ -90,8 +93,12 @@ export function draw<Row>(cell: Cell<Row>, row: Row, may: Permissions): string {
       const mark = cell.mark?.(row);
       return span(shown, "", [other, cell.tip?.(row)].filter(Boolean).join("\n")) + (mark ? drawMark(mark) : "");
     }
-    case "pills":
-      return (value as readonly Pill[]).map(pill).join("");
+    case "pills": {
+      const more = cell.more?.(row);
+      const opens = !!cell.open?.(row);
+      const marks = (value as readonly Pill[]).map(opens ? opening : pill).join("") + (more ? span(more, "kl-more") : "");
+      return opens && marks ? `<button type="button" class="kl-opens" tabindex="-1" data-action="opens" aria-haspopup="dialog">${marks}</button>` : marks;
+    }
     case "bar":
       return `<span class="kl-share"><i style="width:${Math.min(100, Math.max(0, value as number))}%"></i></span>${escape(text)}`;
     case "path":

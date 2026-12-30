@@ -48,6 +48,12 @@ export function Policies({ repo }: { repo: string }) {
   const [filter, setFilter] = useState("");
   const start = useSeveralStart((all) => all[repo]);
   const [chosen, setChosen] = useState<readonly string[] | null>(null);
+  // What was picked by hand belongs to the start before
+  const [known, setKnown] = useState(start?.number);
+  if (start?.number !== known) {
+    setKnown(start?.number);
+    setChosen(null);
+  }
   const picked = chosen ?? start?.picked ?? null;
   const endSeveral = () => { setChosen(null); forgetSeveral(repo); };
   const { width, handle } = useListWidth();
@@ -80,7 +86,7 @@ export function Policies({ repo }: { repo: string }) {
   const list = (
     <PolicyList repo={repo} overview={overview} filter={filter} open={open} onOpen={(target) => void go(target)} picked={picked} onPick={(target) => { if (picked) setChosen(picked.includes(target) ? picked.filter((x) => x !== target) : [...picked, target]); }} />
   );
-  const editor = picked ? <Several key={start ? "filled" : "empty"} repo={repo} picked={picked} start={start?.values} onDone={endSeveral} /> : open && <One repo={repo} target={open} onGo={(target) => void go(target)} />;
+  const editor = picked ? <Several key={start?.number ?? "empty"} repo={repo} picked={picked} start={start?.values} onDone={endSeveral} /> : open && <One repo={repo} target={open} onGo={(target) => void go(target)} />;
   return (
     <section className="flex h-full flex-col gap-2">
       <Toolbar items={items} label={t("title")} />

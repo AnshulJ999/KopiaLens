@@ -835,6 +835,7 @@ fn wanted(q: &mut Query) -> Result<(Filter, Sort, bool), Refusal> {
 pub async fn search(app: Shared, request: Asked) -> Answer {
     let mut q = request.query();
     let (filter, sort, descending) = wanted(&mut q)?;
+    let typed = crate::typed::understood(&q.text_or("q", ""), q.text("words").as_deref(), crate::typed::BACKBLAZE);
     let (limit, offset) = (q.count("limit", 500), q.count("offset", 0));
     q.checked()?;
     let work = move |app: &App, place: &Place| {
@@ -847,7 +848,7 @@ pub async fn search(app: Shared, request: Asked) -> Answer {
                 "ext": kopialens_backblaze::rules::extension(files.names.folded(name)), "excluded": u8::from(files.rule.get(*file) != 0), "excl_rule": files.rule_of(*file),
             })
         };
-        Ok(json!({"total": total, "rows": found.iter().map(row).collect::<Vec<_>>()}))
+        Ok(json!({"total": total, "rows": found.iter().map(row).collect::<Vec<_>>(), "typed": typed}))
     };
     sent(asked(&app, work).await?)
 }

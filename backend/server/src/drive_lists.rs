@@ -38,7 +38,7 @@ const LOOKED_AT_RULES: Duration = Duration::from_secs(30);
 const MOST: usize = 20_000;
 /// Reasons of one folder that are named in a listing, and when somebody asks about it.
 const TOP_REASONS: usize = 4;
-const MOST_REASONS: usize = 12;
+const MOST_REASONS: usize = 1000;
 const DAMAGED: &str = "The list of this drive is damaged. KopiaLens is making it again now.";
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -233,12 +233,12 @@ pub fn within<'a>(app: &App, path: &'a str, drive: Option<&str>) -> Result<Optio
 }
 
 impl Loaded {
-    fn fold(&self) -> bool {
+    pub fn fold(&self) -> bool {
         self.manifest.fold
     }
 
     /// The path of a folder of the list, on the computer it is in.
-    fn path(&self, folder: u32) -> String {
+    pub fn path(&self, folder: u32) -> String {
         let separator = self.manifest.separator;
         let way = self.list.way(folder);
         if way.is_empty() { self.top.clone() } else { format!("{}{separator}{}", self.top.trim_end_matches(separator), way.join(&separator.to_string())) }
@@ -300,16 +300,18 @@ impl Loaded {
 // ---- beside the backups
 
 /// One repository, ready to be compared.
-struct Beside {
-    repo: Repo,
-    index: Arc<Index>,
-    book: Book,
-    computer: String,
+pub struct Beside {
+    pub repo: Repo,
+    pub index: Arc<Index>,
+    pub book: Book,
+    pub computer: String,
 }
 
 /// Everything a list can be compared with, and the repositories that can't be asked.
 pub struct Sides {
-    all: Vec<Beside>,
+    pub all: Vec<Beside>,
+    /// Whether a file counts as missed when any backup would take it, also where another one leaves it out.
+    pub takes_first: bool,
     top: String,
     pub without: Vec<Value>,
 }
@@ -398,7 +400,7 @@ pub fn sides(app: &App, l: &Loaded) -> Result<Sides, Refusal> {
         all.push(Beside { repo, index, book, computer });
     }
     app.wait(async { app.indexes.asked() });
-    Ok(Sides { all, top: top.to_owned(), without })
+    Ok(Sides { all, takes_first: false, top: top.to_owned(), without })
 }
 
 pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
@@ -413,7 +415,7 @@ pub fn compared(app: &App, l: &Loaded) -> Result<Arc<Comparison>, Refusal> {
     Ok(new)
 }
 
-fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Comparison {
+pub fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Comparison {
     let start = Instant::now();
     let mut rules = Rules::default();
     let mut sides = vec![];
@@ -422,7 +424,7 @@ fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Compa
     }
     let is_newest = std::ptr::eq(list, &l.list);
     let first_seen = l.first_seen();
-    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, kopialens_state::now() as i64);
+    let mut states = compare(list, &rules.read, &sides, &|f| if is_newest { first_seen(f) } else { 0 }, kopialens_state::now() as i64, beside.takes_first);
     for folder in kopialens_disk::groups::repositories(list) {
         states.mark_repository(list.files_below(folder));
     }
@@ -434,6 +436,15 @@ fn work_out(l: &Loaded, list: &List, beside: Sides, any_snapshot: bool) -> Compa
 impl Comparison {
     pub fn state(&self, file: usize) -> State {
         self.states.state(file)
+    }
+
+    /// The rule that leaves a file out, as it is written, or the limit.
+    pub fn rule_of(&self, file: usize) -> Option<&str> {
+        self.states.rule(file).and_then(|r| self.rules.get(r as usize)).map(String::as_str)
+    }
+
+    pub fn limit_of(&self, file: usize) -> Option<Limit> {
+        self.states.limit(file)
     }
 }
 

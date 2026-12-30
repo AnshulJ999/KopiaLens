@@ -14,7 +14,10 @@ export type DataEvent =
 
 export function isStaleAfter(event: DataEvent, key: QueryKey): boolean {
   const [area, repo] = key;
-  if (!isArea(area) || repo !== event.repo) return false;
+  if (!isArea(area)) return false;
+  // Whatever is open there, it compares the disks with every repository, by the rules of each
+  if (area === "excluded") return event.type === "index-published" || event.type === "policies-changed" || event.type === "backblaze-refreshed";
+  if (repo !== event.repo) return false;
   const source = madeFrom(area);
   switch (event.type) {
     case "index-published": return source === "index" || source === "snapshots";

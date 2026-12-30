@@ -19,7 +19,7 @@ const FEEDBACK: &str = "https://checkin.kopialens.com/v1/feedback";
 
 /// Waits for something slow away from the threads that serve requests.
 pub async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Refusal> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))
+    tokio::task::spawn_blocking(work).await.map_err(Refusal::crashed)
 }
 
 // ---- the guides

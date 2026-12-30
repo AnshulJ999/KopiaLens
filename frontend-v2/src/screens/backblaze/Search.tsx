@@ -114,7 +114,8 @@ export function Search({ repo }: { repo: string }) {
       {view.folders
         ? <Table key="folders" spec={byFolder} rows={folders} may={may} waiting={waiting} />
         : <Table key="files" spec={spec} rows={found} may={may} about={JSON.stringify([filters, order, page])} waiting={waiting}
-          sort={{ column: view.sort, descending: view.down }} onSort={({ column, descending }) => change({ sort: column, down: descending })} />}
+          sort={{ column: view.sort, descending: view.down }} onSort={({ column, descending }) => change({ sort: column, down: descending })}
+          empty={<div className="flex flex-col items-center gap-1">{t("empty")}{files.data?.typed?.unread.map((text) => <span key={text} className="text-xs text-muted">{t("search.unread", { text })}</span>)}</div>} />}
     </section>
   );
 }

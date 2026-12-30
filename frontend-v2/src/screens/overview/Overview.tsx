@@ -12,8 +12,8 @@ import { Help } from "@/ui/Help";
 import { Loading } from "@/ui/Loading";
 import { Board } from "./board/Board";
 import { CARDS } from "./cards/cards";
-import { openTab } from "@/address/view";
 import { useAlerts } from "./facts/dismissed";
+import { showUnsaved } from "@/panels/excluded/Unsaved";
 import { missingOf, useDrives } from "./facts/drives";
 import { lateKey } from "./facts/folders";
 import { countedOf, usePlaces } from "./facts/places";
@@ -46,11 +46,7 @@ export function Overview({ repo }: { repo: string }) {
   if (!all || !places) return <Loading />;
   const known = new Set(alerts.dismissed.flatMap((x) => (x.kind === "late" ? x.rows.map((r) => lateKey(x.place.id, r.source)) : [])));
   const facts = { places, all, runs, known, drives, recovery, home, now };
-  const showMissing = () => {
-    const card = document.querySelector("[data-testid=card-risk]");
-    if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
-    else if (home !== null) openTab(home, "excluded", {});
-  };
+  const showMissing = () => { if (home !== null) showUnsaved(home, "missing"); };
   return (
     <div className="h-full overflow-auto" data-testid="overview">
       <div className="mx-auto max-w-[110rem] space-y-3 pb-4">

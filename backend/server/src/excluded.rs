@@ -345,7 +345,7 @@ fn listing(app: &App, folder: &str, tolerance: f64, drive: Option<&str>) -> Resu
 /// Looking at the disk takes a moment, so it is done away from the threads that serve requests.
 async fn apart<T: Send + 'static>(app: &Shared, work: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
     let app = app.clone();
-    tokio::task::spawn_blocking(move || work(&app)).await.map_err(|e| Refusal::failed(e.to_string()))?
+    tokio::task::spawn_blocking(move || work(&app)).await.map_err(Refusal::crashed)?
 }
 
 /// What stands for a drive whose numbers aren't known.

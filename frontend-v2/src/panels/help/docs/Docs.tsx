@@ -73,8 +73,6 @@ export function Docs({ at }: { at: OpenPage }) {
   return side ? <Side at={at} search={search} onSearch={setSearch} /> : <Popup at={at} search={search} onSearch={setSearch} />;
 }
 
-
-
 /** The documentation in a window of its own. */
 export function DocsWindow({ start }: { start: OpenPage }) {
   const { t } = useTranslation(["help", "common"]);

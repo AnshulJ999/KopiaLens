@@ -146,9 +146,26 @@
     "none": "No files to list."
   },
   "compare": {
-    "range": "From {{from}} to {{to}}",
+    "title": "Compare 2 snapshots",
+    "range": "from {{from}} to {{to}}",
     "running": "Comparing…",
-    "same": "No differences."
+    "same": "No differences",
+    "file": "File",
+    "what": "Change",
+    "before": "Before",
+    "after": "After",
+    "is": {
+      "added": "new",
+      "changed": "changed",
+      "removed": "deleted"
+    },
+    "all": "All {{count}}",
+    "sum": {
+      "added": "New {{count}} · {{size}}",
+      "changed": "Changed {{count}} · {{size}}",
+      "removed": "Deleted {{count}} · {{size}}"
+    },
+    "biggest": "These are the {{count}} biggest."
   },
   "browse": {
     "title": "Snapshot from {{when}}",

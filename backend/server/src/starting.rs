@@ -342,7 +342,7 @@ async fn make(app: &Shared, kind: &Kind, repo: &Repo, params: &Value) -> Result<
         "move_history" => {
             // Asks kopia who owns the maintenance if nobody knows yet
             let (state, repo, params) = (app.clone(), repo.clone(), params.clone());
-            tokio::task::spawn_blocking(move || move_history(&state, &repo, &params, dry)).await.map_err(|e| Refusal::failed(e.to_string()))?
+            tokio::task::spawn_blocking(move || move_history(&state, &repo, &params, dry)).await.map_err(Refusal::crashed)?
         }
         "snapshot_pin" => pin(repo, params),
         "policy_write" => save_policies(app, repo, params).await,
@@ -631,7 +631,7 @@ pub async fn task(app: Shared, asked: Asked) -> Answer {
         }
         Task::Server(repo, run, task) => {
             let (state, repo, run, task) = (app.clone(), repo.to_owned(), run.to_owned(), task.to_owned());
-            let live = tokio::task::spawn_blocking(move || engine::live_task(&state, &repo, &run, &task)).await.map_err(|e| Refusal::failed(e.to_string()))?;
+            let live = tokio::task::spawn_blocking(move || engine::live_task(&state, &repo, &run, &task)).await.map_err(Refusal::crashed)?;
             if let Some((mut out, lines)) = live {
                 (out["lines"], out["cursor"]) = (json!(lines.get(after..).unwrap_or_default()), json!(lines.len()));
                 return sent(out);
@@ -656,7 +656,7 @@ pub async fn cancel(app: Shared, asked: Asked) -> Answer {
         Task::Job(job) => sent(app.jobs.stop(job).ok_or_else(|| Refusal::missing(format!("unknown job: {job}")))?),
         Task::Server(repo, run, task) => {
             let (state, repo, run, task) = (app.clone(), repo.to_owned(), run.to_owned(), task.to_owned());
-            let ok = tokio::task::spawn_blocking(move || engine::cancel_task(&state, &repo, &run, &task)).await.map_err(|e| Refusal::failed(e.to_string()))??;
+            let ok = tokio::task::spawn_blocking(move || engine::cancel_task(&state, &repo, &run, &task)).await.map_err(Refusal::crashed)??;
             sent(json!({"ok": ok}))
         }
     }

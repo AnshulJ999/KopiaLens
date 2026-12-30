@@ -14,7 +14,7 @@ import { Button } from "@/ui/Button";
 import { cn } from "@/ui/cn";
 import { ask } from "@/ui/confirm/confirm";
 import { copyText } from "@/ui/copy";
-import { notify, notifyFailure, notifyWarning } from "@/ui/notice";
+import { notify, notifyFailure } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import { List, ListRow, Pill } from "@/ui/panel/parts";
@@ -22,17 +22,18 @@ import { Callout, Named, Note, Segments } from "@/ui/parts";
 
 type Mode = "merge" | "mirror";
 const FEW = 3;
-const SAID = 300;
+
 const CELL = "px-2.5 py-1.25";
 
-function RestoreButtons({ repo, name, mode, count, command }: { repo: string; name: string; mode: Mode; count: number | null; command: string }) {
+function RestoreButtons({ repo, name, mode, count, command, onFailed }: { repo: string; name: string; mode: Mode; count: number | null; command: string; /** `said`: kopia's own words. */ onFailed: (said: string | null) => void }) {
   const { t } = useTranslation(["policy", "common"]);
   const close = useClosePanel();
   const off = useWhyOff(repo, "non_destructive");
   const restore = useMutation({
     mutationFn: () => api.post("/api/policies/restore", { repo, name, mode, confirmed: true }),
-    onSuccess: ({ ok, returncode, output_tail: said }) => {
-      if (!ok) return notifyWarning(t("restore.failed", { code: String(returncode), said: said.slice(-SAID) }));
+    onMutate: () => onFailed(null),
+    onSuccess: ({ ok, output_tail: said }) => {
+      if (!ok) return onFailed(said);
       notify(t("restore.done", { name }));
       if (markStale(queryClient, { type: "policies-changed", repo }, isHeld())) newDataWaits();
       close();
@@ -61,16 +62,23 @@ function RestoreReview({ repo, name, onClose }: { repo: string; name: string; on
   const { t } = useTranslation("policy");
   const policyName = usePolicyName(repo);
   const [mode, setMode] = useState<Mode>("merge");
+  const [failed, setFailed] = useState<string | null>(null);
   const { data: policies, error, isPending } = useTabQuery(backupQuery(repo, name));
   const command = useTabQuery(restoreCommandQuery(repo, name, mode));
   const problem = error ?? command.error;
   return (
     <Panel id="policy-restore" size="large" title={t("restore.title")} subtitle={<span translate="no" className="font-mono">{name}</span>} onClose={onClose}
-      footer={{ start: <Note className="phone:hidden">{t("restore.first")}</Note>, end: <RestoreButtons repo={repo} name={name} mode={mode} count={policies?.length ?? null} command={command.data?.command ?? ""} /> }}>
+      footer={{ start: <Note className="phone:hidden">{t("restore.first")}</Note>, end: <RestoreButtons repo={repo} name={name} mode={mode} count={policies?.length ?? null} command={command.data?.command ?? ""} onFailed={setFailed} /> }}>
       <div className="space-y-3 p-4">
         <Note>{t("restore.own")}</Note>
         {isPending && <Note aria-live="polite">{t("restore.reading")}</Note>}
         {problem && <Callout role="alert">{problem.message}</Callout>}
+        {failed !== null && (
+          <Callout danger role="alert" data-testid="restore-failed">
+            {t("restore.failed")}
+            {failed.trim() && <details className="mt-1"><summary className="cursor-pointer">{t("restore.details")}</summary><pre translate="no" className="mt-1 max-h-48 overflow-auto font-mono text-(length:--fs-xs) break-all whitespace-pre-wrap">{failed.trim()}</pre></details>}
+          </Callout>
+        )}
         {policies && (
           <List whole>
             {policies.map(({ target, rules }) => (

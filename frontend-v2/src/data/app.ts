@@ -28,8 +28,6 @@ export interface AppState {
   settings: { last_repo?: string; kopialens?: Record<string, unknown>; backblaze?: { collapse_prefixes?: string[] } };
 }
 
-
-
 export const repoKind = (repo: Repo): RepoKind =>
   repo.kind === "backblaze" ? "backblaze" : repo.via_server ? "server" : "kopia";
 

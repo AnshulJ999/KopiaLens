@@ -68,7 +68,7 @@ export function naturalWidths<Row>(host: HTMLElement, columns: readonly Column<R
       for (const text of texts) longest = Math.max(longest, text.length);
       content = 0;
       for (const text of texts) if (text.length >= longest - CLOSE) content = Math.max(content, measure(text));
-      if (cell.kind === "pills") content += unit;
+      if (cell.kind === "pills") content += (cell.open ? 1.75 : 1) * unit;
       if (cell.kind === "time" && cell.mark) {
         for (const row of sample) { const mark = cell.mark(row); if (mark) content = Math.max(content, measure(evenly(cellText(cell, row))) + markWidth(mark, measure, unit)); }
       }

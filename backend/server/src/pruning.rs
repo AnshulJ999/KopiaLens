@@ -147,7 +147,7 @@ pub async fn plan(app: Shared, asked: Asked) -> Answer {
     let index = app.indexes.get(&repo).await?;
     let (target, mine, of) = (path.clone(), app.clone(), repo.clone());
     let work = move || work_out(&mut Reader::new(&mine, &of, &index, &AtomicBool::new(false))?, &listing, &mine.repos.list().rules, source.as_deref(), &target);
-    let made = tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))??;
+    let made = tokio::task::spawn_blocking(work).await.map_err(Refusal::crashed)??;
     let Some(made) = made else { return sent(json!({"found": false})) };
     let token = app.new_token(32);
     let alone = made.plan.alone();

@@ -30,7 +30,7 @@ fn ours(app: &App) -> Result<(), Refusal> {
 
 /// Looking at programs, files, and kopia's servers takes a moment, so it is done away from the threads that serve.
 async fn apart<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| Refusal::failed(e.to_string()))?
+    tokio::task::spawn_blocking(work).await.map_err(Refusal::crashed)?
 }
 
 pub async fn status(app: Shared, _: Asked) -> Answer {

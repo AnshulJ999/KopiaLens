@@ -26,7 +26,7 @@ const HARMLESS = new Set([
   "/api/policies/resolve", "/api/policies/retention-effect", "/api/policies/preview", "/api/policies/price", "/api/policies/diff",
   "/api/policies/multi-plan", "/api/policies/exclusion-targets", "/api/policies/exclusion-variants",
   "/api/simulate", "/api/simulate/all", "/api/snapshots/analyze", "/api/snapshots/analyze-all",
-  "/api/restore/plan", "/api/newsnap/measure", "/api/disk-lookup/count", "/api/disk-lookup/stop", "/api/disk-lookup/left",
+  "/api/restore/plan", "/api/excluded/include-plan", "/api/newsnap/measure", "/api/disk-lookup/count", "/api/disk-lookup/stop", "/api/disk-lookup/left",
   // KopiaLens's own copy of Backblaze's lists, which are only ever read.
   "/api/backblaze/refresh", "/api/backblaze/exclusions/generate",
   "/api/actions/mount-open", "/api/actions/unmount", "/api/actions/unmount-all", "/api/actions/mount-browse",

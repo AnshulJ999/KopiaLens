@@ -107,8 +107,6 @@ function RepoLine({ f, open, whole }: { f: Freshness; open: boolean; whole: bool
   );
 }
 
-
-
 /** One chip for every repository, where there is no room for a chip each. */
 export function AllReposChip({ repos, open }: { repos: readonly Repo[]; open: string }) {
   const { t } = useTranslation("shell");

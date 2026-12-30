@@ -335,7 +335,7 @@ export const createTabulator: CreateEngine = (host, { spec, rows: firstRows, abo
     if (!plain && !button?.dataset.action) return;
     e.stopPropagation(); // the click was for the button, not for picking the row
     if (plain) return plain.run?.();
-    if (button?.dataset.action) events.onAction(button.dataset.action, itemOf(row).row, button.closest<HTMLElement>("[data-column]")?.dataset.column ?? "");
+    if (button?.dataset.action) events.onAction(button.dataset.action, itemOf(row).row, button.closest<HTMLElement>("[data-column]")?.dataset.column ?? "", button.getBoundingClientRect());
   };
   const onMouseDown = (e: MouseEvent) => {
     // Shift picks rows, not the text between them, and a double-click opens the row without marking a word.

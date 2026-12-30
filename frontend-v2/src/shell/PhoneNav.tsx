@@ -22,7 +22,6 @@ const ICONS: Record<string, Icon> = {
   repository: Database, policies: Shield, tasks: ListChecks, logs: Scroll, exclusions: Prohibit, queue: Queue, sessions: Archive, health: Heartbeat,
 };
 
-
 /** Until the side bar has slid away, so that what a button starts finds the page itself. */
 const AWAY = 300;
 

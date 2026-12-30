@@ -36,7 +36,8 @@
     "unavailable": "KopiaLens can't list the drives of this computer.",
     "reading": "Comparing your drives with your backups…",
     "more": "More drives are on their way.",
-    "missing": "{{size}} missing",
+    "missing": "Missing",
+    "missingTip": "Should be in the last backup, but aren't",
     "kopia": "In kopia",
     "backblaze": "Only Backblaze",
     "nowhere": "In no backup",
@@ -48,7 +49,7 @@
     "kopiaTip": "In the latest snapshots of at least one repository",
     "backblazeTip": "In no latest snapshot, but Backblaze has it",
     "nowhereTip": "Left out by your rules, or in no source",
-    "repositoryTip": "Kopia repositories on this drive. They are backups themselves",
+    "repositoryTip": "Kopia repositories on this drive. They are backups themselves.",
     "waitsTip": "Since the last backup. The next one takes it"
   },
   "risk": {
@@ -57,7 +58,8 @@
     "fresh": "New",
     "freshAbout": "Made since the last backup of their folder",
     "changed": "Changed",
-    "changedAbout": "The backup has an older version"
+    "changedAbout": "The backup has an older version",
+    "list": "Show these files"
   },
   "ready": {
     "none": "Shows whether your repositories are ready for a restore.",

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useSourceName } from "@/data/owners";
+import { folderOf, useSourceName } from "@/data/owners";
+import { withoutEnd } from "@/format/paths";
 import { rulesQuery } from "./data";
 
 interface Why { rule: string; kind: string | null; owner: string | null; anchor: string | null; name: string | null; via?: string | null }
@@ -23,7 +24,10 @@ export function useRulesLine(repo: string, source: string, path: string, folder:
   const { t } = useTranslation("thing");
   const sourceName = useSourceName(repo);
   const leftOutBy = useLeftOutBy(repo);
-  const { data, error } = useQuery(rulesQuery(repo, source, path, folder));
+  // A folder around whole backups has no rules of its own
+  const isAround = folder && withoutEnd(path).length < withoutEnd(folderOf(source)).length;
+  const { data, error } = useQuery(rulesQuery(repo, isAround ? "" : source, path, folder));
+  if (isAround) return t("rules.around");
   if (error) return t("rules.failed");
   if (!data) return "…";
   const { origin, owner, rule_count: count, excluded, why } = data;

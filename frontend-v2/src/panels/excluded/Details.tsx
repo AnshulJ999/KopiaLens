@@ -1,13 +1,12 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
-import { appKey } from "@/data/areas";
 import { useSourceName } from "@/data/owners";
 import * as format from "@/format/format";
 import { showExclude } from "@/panels/exclude/Exclude";
 import { showPolicyFor } from "@/panels/policy/PolicyPanel";
 import { useLeftOutBy } from "@/panels/thing/rules";
+import { whyQuery } from "@/screens/excluded/data";
 import type { Row } from "@/screens/excluded/table";
 import { Button } from "@/ui/Button";
 import { copyText } from "@/ui/copy";
@@ -23,10 +22,6 @@ const PARTS = ["backed", "changed", "new", "left_out", "missed", "nowhere", "rep
 const FINE: readonly Row["status"][] = ["drive", "backed", "empty", "repository", "counting", "not_counted", "other_disk"];
 
 type Why = Answer<"/api/excluded/why", "get">;
-const whyQuery = ({ path, folder, drive }: Row) => queryOptions({
-  queryKey: appKey("why-not-backed-up", drive, path),
-  queryFn: ({ signal }) => api.get("/api/excluded/why", { query: { path, is_folder: folder, ...(drive && { drive }) }, signal }),
-});
 
 function CloseButton() {
   const { t } = useTranslation("common");
@@ -45,9 +40,9 @@ function InRepo({ found: { repo, name, sources }, row }: { found: Why["repos"][n
   );
 }
 
-function Reasons({ row }: { row: Row }) {
+function Reasons({ repo, row }: { repo: string; row: Row }) {
   const { t } = useTranslation(["excluded", "drives"]);
-  const { data, error } = useQuery(whyQuery(row));
+  const { data, error } = useQuery(whyQuery(repo, row));
   if (error) return <Note role="alert" className="text-danger">{t("excluded:why.failed", { reason: error.message })}</Note>;
   if (!data) return <Note aria-live="polite">…</Note>;
   const unread = data.without.map((w) => w.name ?? w.repo);
@@ -65,7 +60,7 @@ function Details({ repo, row, onClose }: { repo: string; row: Row; onClose: () =
   const { t } = useTranslation(["excluded", "files"]);
   const actions = (
     <>
-      {!row.computer && <Button onClick={() => showBackUp(row.path)}>{t("excluded:actions.backUp")}</Button>}
+      {!row.computer && row.status !== "backed" && row.status !== "empty" && row.status !== "repository" && <Button onClick={() => showBackUp(repo, row)}>{t("excluded:actions.backUp")}</Button>}
       {!row.computer && row.status !== "drive" && <Button onClick={() => showExclude(repo, [{ path: row.backupPath, folder: row.folder, source: null }])}>{t("files:exclude")}</Button>}
       <Button look="quiet" onClick={() => copyText(row.path)}>{t("files:copyPath")}</Button>
     </>
@@ -85,7 +80,7 @@ function Details({ repo, row, onClose }: { repo: string; row: Row; onClose: () =
           <Card field="repo" name={t("excluded:details.repo")} value={row.repos || "—"} />
         </Cards>
         {row.folder && parts.length > 0 && <Section title={t("excluded:details.parts")} data-testid="excluded-parts"><FactList rows={parts} /></Section>}
-        {hasReasons && <div data-testid="excluded-why" className="space-y-3"><Reasons row={row} /></div>}
+        {hasReasons && <div data-testid="excluded-why" className="space-y-3"><Reasons repo={repo} row={row} /></div>}
       </div>
     </Panel>
   );

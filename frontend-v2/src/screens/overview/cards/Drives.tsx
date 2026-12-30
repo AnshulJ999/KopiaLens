@@ -29,7 +29,7 @@ export function NoDrives({ of, home }: { of: Facts; home: string | null }) {
 const LOOK = { kopia: "bg-ok-solid", backblaze: "bg-link", nowhere: "bg-faint", repository: "bg-bd" } as const;
 const PARTS = ["kopia", "backblaze", "nowhere", "repository"] as const;
 
-function Row({ of, home, hasBackblaze }: { of: DriveFacts; home: string; hasBackblaze: boolean }) {
+function Row({ of, home, hasBackblaze, hasMissing }: { of: DriveFacts; home: string; hasBackblaze: boolean; hasMissing: boolean }) {
   const { t } = useTranslation(["overview", "excluded"]);
   const { size, free, missing, fresh, changed } = of;
   const all = size ?? PARTS.reduce((sum, part) => sum + of[part][1], 0);
@@ -48,10 +48,8 @@ function Row({ of, home, hasBackblaze }: { of: DriveFacts; home: string; hasBack
         {figure("kopia")}
         {hasBackblaze && figure("backblaze")}
         {figure("nowhere")}
-        <span className={cn("tabular-nums @3xl:text-right", !missing[0] && !waits && "phone:hidden")}>
-          {missing[0] ? <span className="font-medium text-danger">{t("overview:driveList.missing", { size: format.size(missing[1]) })}</span>
-            : <><span className="text-muted @3xl:hidden">{t("overview:driveList.waits")} </span>{waits ? format.size(waits) : "–"}</>}
-        </span>
+        <span className={cn("tabular-nums @3xl:text-right", !waits && "phone:hidden")}><span className="text-muted @3xl:hidden">{t("overview:driveList.waits")} </span>{waits ? format.size(waits) : "–"}</span>
+        {hasMissing && <span className={cn("tabular-nums @3xl:text-right", missing[0] ? "font-medium text-danger" : "phone:hidden")}><span className="@3xl:hidden">{t("overview:driveList.missing")} </span>{missing[0] ? format.size(missing[1]) : "–"}</span>}
         <span className="text-muted tabular-nums @3xl:text-right">{free !== null && t("overview:disk.free", { size: format.size(free) })}</span>
       </button>
     </li>
@@ -63,15 +61,16 @@ export function Drives({ drives: of, home }: CardProps) {
   const { t } = useTranslation("overview");
   if (!of.drives.length || home === null) return <NoDrives of={of} home={home} />;
   const parts = PARTS.filter((p) => of.drives.some((d) => d[p][0] > 0));
-  const columns = `${of.drives.some((d) => d.computer !== null) ? "9rem" : "3rem"} minmax(6rem, 1fr) repeat(${of.hasBackblaze ? 4 : 3}, 6.75rem) 7rem`;
+  const hasMissing = of.drives.some((d) => d.missing[0] > 0);
+  const columns = `${of.drives.some((d) => d.computer !== null) ? "9rem" : "3rem"} minmax(6rem, 1fr) repeat(${3 + Number(of.hasBackblaze) + Number(hasMissing)}, 6.25rem) 7rem`;
   return (
     <div className="@container" style={{ "--columns": columns } as CSSProperties}>
-      <div className="kl-cols flex flex-wrap items-end gap-x-3 gap-y-1 border-b border-bd px-1 pb-1 text-(length:--fs-xs) text-muted @3xl:grid @3xl:grid-cols-(--columns)">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-1 border-b border-bd px-1 pb-1 text-(length:--fs-xs) text-muted @3xl:grid @3xl:grid-cols-(--columns)">
         <span className="hidden @3xl:block" />
         <span className="flex flex-wrap gap-x-3.5">{parts.map((p) => <span key={p} title={t(`driveList.${p}Tip`)} className="flex items-center gap-1.5"><span className={cn("size-2 rounded-[2px] outline outline-surface", LOOK[p])} />{t(`driveList.${p}Key`)}</span>)}</span>
-        {(["kopia", ...(of.hasBackblaze ? ["backblaze"] as const : []), "nowhere", "waits"] as const).map((id) => <span key={id} title={t(`driveList.${id}Tip`)} className="hidden text-right @3xl:block">{t(`driveList.${id}`)}</span>)}
+        {(["kopia", ...(of.hasBackblaze ? ["backblaze"] as const : []), "nowhere", "waits", ...(hasMissing ? ["missing"] as const : [])] as const).map((id) => <span key={id} title={t(`driveList.${id}Tip`)} className="hidden text-right @3xl:block">{t(`driveList.${id}`)}</span>)}
       </div>
-      <ul>{of.drives.map((d) => <Row key={d.id} of={d} home={home} hasBackblaze={of.hasBackblaze} />)}</ul>
+      <ul>{of.drives.map((d) => <Row key={d.id} of={d} home={home} hasBackblaze={of.hasBackblaze} hasMissing={hasMissing} />)}</ul>
       {of.isPartial && <Note className="pt-1.5">{t("driveList.more")}</Note>}
     </div>
   );

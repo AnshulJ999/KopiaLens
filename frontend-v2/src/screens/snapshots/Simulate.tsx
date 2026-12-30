@@ -118,7 +118,9 @@ export function Simulate({ repo, place: { source, every, sources, choose, show }
     { id: "help", end: true, node: <Help docs="simulate">{t("simulate:help")}</Help> },
   ];
   const [picked, setPicked] = useState<SourceRow[]>([]);
-  const waiting = isPlaceholderData || isPending;
+  // Until what is typed was asked for, nothing may be applied
+  const isBehind = JSON.stringify(tried) !== typed;
+  const waiting = isPlaceholderData || isPending || isBehind;
   const isOther = !!one && isDifferent(asked, one.in_force);
   const [origin, ...more] = one ? originsOf(one.from) : [];
   const line = one ? isOther ? lineOfOne(one) : [t("simulate:line.asNow"), one.delete_snapshots ? t("simulate:line.going", { count: one.delete_snapshots }) : t("simulate:line.nothing")].join(" ")
@@ -134,7 +136,7 @@ export function Simulate({ repo, place: { source, every, sources, choose, show }
         {every && (
           <>
             {!picked.length && <span className="text-xs text-muted phone:hidden">{t("simulate:pick")}</span>}
-            <Button look="primary" data-testid="simulate-apply" disabled={!picked.length || !Object.keys(asked).length} title={Object.keys(asked).length ? undefined : t("simulate:typeFirst")} onClick={() => applyTo(repo, picked, asked)} className="phone:hidden">{t("simulate:applyTo", { count: Math.max(1, picked.length) })}…</Button>
+            <Button look="primary" data-testid="simulate-apply" disabled={!picked.length || !Object.keys(asked).length || isBehind} title={Object.keys(asked).length ? undefined : t("simulate:typeFirst")} onClick={() => applyTo(repo, picked, asked)} className="phone:hidden">{picked.length ? t("simulate:applyTo", { count: picked.length }) : t("simulate:applyToSome")}…</Button>
           </>
         )}
       </Band>
@@ -144,5 +146,4 @@ export function Simulate({ repo, place: { source, every, sources, choose, show }
     </section>
   );
 }
-
 

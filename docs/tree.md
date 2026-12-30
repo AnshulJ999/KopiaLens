@@ -18,8 +18,10 @@ The bar at the top sets what the Tree lists.
 
 ## Views
 
+- **Tree**, the default, opens folders in place with the arrow beside each name.
 - **List** shows one folder at a time. Double-click a folder to open it. **↑** goes up one level. When you come back to the tab, the folder you were in is still open.
-- **Tree** opens folders in place with the arrow beside each name.
+
+KopiaLens remembers which one you chose.
 
 ## What it shows
 

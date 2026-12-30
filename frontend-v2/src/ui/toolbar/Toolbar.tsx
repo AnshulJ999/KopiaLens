@@ -1,4 +1,4 @@
-import { CaretDown, DotsThree, type Icon } from "@phosphor-icons/react";
+import { CaretDown, DotsThree, type Icon, X } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, type ButtonLook } from "@/ui/Button";
@@ -30,7 +30,8 @@ interface Common {
 /** One thing in a toolbar. Described rather than drawn, because it also has to work as a menu entry. */
 export type ToolItem = Common & (
   | { button: string; icon?: Icon; iconOnly?: boolean; look?: ButtonLook; busy?: boolean; off?: string | null; on?: boolean; /** The mark of a Pro feature. */ pro?: boolean; /** One of several filters that can be on together. */ chip?: boolean; run: () => void }
-  | { menu: string; tone?: "warn" | "danger" | undefined; entries: MenuEntry[] }
+  /** `undo`: it stands on something else than usual, so it is marked, and a cross beside it takes it back. */
+  | { menu: string; tone?: "warn" | "danger" | undefined; undo?: { label: string; testId: string; run: () => void } | undefined; entries: MenuEntry[] }
   /** One of a few: shows the one that is on, or all of them side by side. */
   | { choice: string; value: string; choices: readonly { id: string; label: string; tip?: string; off?: boolean }[]; onChoose: (id: string) => void; beside?: boolean; wide?: boolean; before?: string }
   /** On or off. */
@@ -43,6 +44,7 @@ export type ToolItem = Common & (
   | { node: ReactNode }
 );
 
+const MARKED = "border-accent-bd bg-accent-bg font-medium text-accent";
 const TONE = { warn: "border-warn-bd text-warn", danger: "border-danger text-danger" } as const;
 const choicesOf = (item: Extract<ToolItem, { choice: string }>): MenuEntry[] =>
   item.choices.map(({ id, label, off, tip }) => ({ id, label, checked: id === item.value, off: off ? tip ?? label : null, run: () => item.onChoose(id) }));
@@ -72,10 +74,18 @@ function Item({ item, copy }: { item: ToolItem; copy?: boolean }): ReactNode {
     );
   }
   if ("choice" in item && item.beside) return <Segments {...named} tall label={item.choice} value={item.value} choices={item.choices} onChoose={item.onChoose} />;
+  const undo = "menu" in item ? item.undo : undefined;
   const face = "menu" in item
-    ? <Button {...named} className={cn(item.tone && TONE[item.tone])}><span className="max-w-64 truncate">{item.menu}</span><CaretDown size={12} className="text-muted" /></Button>
+    ? <Button {...named} className={cn(item.tone && TONE[item.tone], undo && `rounded-r-none ${MARKED}`)}><span className="max-w-64 truncate">{item.menu}</span><CaretDown size={12} className="text-muted" /></Button>
     : <Button {...named} aria-label={item.choice}><span className={cn("truncate", item.wide ? "max-w-72" : "max-w-56")}>{item.choices.find((c) => c.id === item.value)?.label ?? item.value}</span><CaretDown size={12} className="text-muted" /></Button>;
   const drawn = copy ? face : <DropMenu button={face} entries={"menu" in item ? item.entries : choicesOf(item)} />;
+  if (undo) {
+    return (
+      <span className="inline-flex shrink-0">
+        {drawn}<Button {...(!copy && { "data-testid": undo.testId })} title={undo.label} aria-label={undo.label} onClick={undo.run} className={cn("-ml-px w-7 rounded-l-none px-0", MARKED)}><X size={12} weight="bold" /></Button>
+      </span>
+    );
+  }
   return "choice" in item && item.before ? <span className="inline-flex shrink-0 items-center gap-1.5 text-xs"><span className="text-muted">{item.before}</span>{drawn}</span> : drawn;
 }
 

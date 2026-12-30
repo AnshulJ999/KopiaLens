@@ -22,7 +22,6 @@ import { inEffect } from "../facts";
 import { KEEPS } from "../plan";
 import type { Plan } from "../usePlan";
 
-
 const DAYS = [1, 2, 3, 4, 5, 6, 0] as const;
 /** A Sunday, to take the names of the days from. */
 const SUNDAY = Date.UTC(2023, 0, 1);

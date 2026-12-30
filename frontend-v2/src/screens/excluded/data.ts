@@ -1,5 +1,4 @@
 import { queryOptions } from "@tanstack/react-query";
-import { create } from "zustand";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { openTab } from "@/address/view";
@@ -53,13 +52,11 @@ export const reasonsQuery = (repo: string, path: string, drive: string) => query
 });
 export type Reasons = Answer<"/api/excluded/reasons", "get">;
 
-/** The folders whose reasons are unfolded, by their row. Kept while other tabs are open. */
-export const useUnfolded = create<{ rows: ReadonlySet<string> }>()(() => ({ rows: new Set() }));
-export function unfold(row: string): void {
-  const rows = new Set(useUnfolded.getState().rows);
-  if (!rows.delete(row)) rows.add(row);
-  useUnfolded.setState({ rows });
-}
+/** The backups that hold a folder or file, and the rule that leaves it out of each. */
+export const whyQuery = (repo: string, { path, folder, drive }: { path: string; folder: boolean; drive: string }) => queryOptions({
+  queryKey: repoKey("excluded", repo, "why", drive, path),
+  queryFn: ({ signal }) => api.get("/api/excluded/why", { query: { path, is_folder: folder, ...(drive && { drive }) }, signal }),
+});
 
 const reload = (repo: string) => queryClient.invalidateQueries({ queryKey: repoKey("excluded", repo) });
 

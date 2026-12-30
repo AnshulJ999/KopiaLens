@@ -10,7 +10,7 @@ interface Planned {
 
 /**
  * What a toolbar does to stay on one row: items with a shorter form take it first, then items move into
- * its "…". `leaves` says who goes first; items without it never go.
+ * its "…". `leaves` says who goes first, and those with the same number go together; items without it never go.
  */
 export function planToolbar({ room, widths }: Fit, items: readonly Planned[], hasMenu: boolean): { folded: Set<string>; shortened: Set<string> } {
   const folded = new Set<string>();
@@ -26,9 +26,9 @@ export function planToolbar({ room, widths }: Fit, items: readonly Planned[], ha
     if (short) shortened.add(id);
   }
   const leaving = items.flatMap((item) => (item.leaves === undefined ? [] : [{ id: item.id, leaves: item.leaves }])).toSorted((a, b) => a.leaves - b.leaves);
-  for (const { id } of leaving) {
+  for (const { leaves } of leaving) {
     if (needed() <= room) break;
-    folded.add(id);
+    for (const other of leaving) if (other.leaves === leaves) folded.add(other.id);
   }
   return { folded, shortened };
 }

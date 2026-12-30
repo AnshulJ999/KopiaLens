@@ -61,8 +61,6 @@ function PolicyPanel({ repo, first, onClose }: { repo: string; first: string; on
   );
 }
 
-
-
 /** One policy in a panel over the open tab. `create`: a folder that has none yet gets one to write. */
 export function showPolicy(repo: string, target: string, { create = false }: { create?: boolean } = {}): void {
   if (create) addCreated(repo, target);

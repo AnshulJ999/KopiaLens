@@ -1,4 +1,4 @@
-import { allDrives, drivesStateQuery, driveSumsQuery } from "@/data/drives";
+import { allDrives, allWork, drivesStateQuery, driveSumsQuery } from "@/data/drives";
 import { useTabQuery } from "@/data/tabQuery";
 import { withoutEnd } from "@/format/paths";
 
@@ -44,7 +44,7 @@ export function useDrives(): Drives {
   const listed = allDrives(state).filter((d) => d.on && d.list);
   const known = listed.flatMap((d) => { const sums = data?.drives[d.id]; return sums ? [{ d, sums }] : []; });
   return {
-    is: "ready", isPartial: !data || known.length < listed.length, hasBackblaze: known.some(({ sums }) => sums.has_backblaze),
+    is: listed.length || allWork(state).length ? "ready" : "unset", isPartial: !data || known.length < listed.length, hasBackblaze: known.some(({ sums }) => sums.has_backblaze),
     drives: known.map(({ d, sums: { states, backblaze, nowhere } }): DriveFacts => {
       const of = (state: keyof typeof states): FilesAndBytes => states[state] ?? NONE;
       const [backed, changed] = [of("backed"), of("changed")];

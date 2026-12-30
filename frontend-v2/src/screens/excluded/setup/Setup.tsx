@@ -57,7 +57,7 @@ function Summary({ state, changes, refused, busy, onSave }: { state: DrivesState
 }
 
 /** Which drives have a list, how often it is made, and what of it is kept. Shown once by itself, and later from the toolbar. */
-export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: () => void; /** To the tab without lists, where that shows something. */ onLater: (() => void) | null }) {
+export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: () => void; /** To the tab without lists. */ onLater: () => void }) {
   const { t } = useTranslation(["drives", "newbackup"]);
   const [changes, setChanges] = useState<Changes>(UNCHANGED);
   const [busy, setBusy] = useState(false);
@@ -69,7 +69,7 @@ export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: 
 
   const leave = async () => {
     if (isChanged(changes) && !await ask({ title: t("drives:leave.title"), body: t("drives:leave.body"), confirm: t("drives:leave.confirm") })) return;
-    if (state.set_up) onDone(); else onLater?.();
+    if (state.set_up) onDone(); else onLater();
   };
   const save = async () => {
     const lost = losing(state, changes);
@@ -99,7 +99,6 @@ export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: 
     }
   };
 
-  const mayLeave = state.set_up || onLater !== null;
   return (
     <div className="h-full overflow-auto" data-testid="drives-setup">
       <div className="@container mx-auto max-w-6xl space-y-3 pb-4">
@@ -107,7 +106,7 @@ export function Setup({ state, onDone, onLater }: { state: DrivesState; onDone: 
           {state.set_up && <IconButton icon={ArrowLeft} label={t("drives:back")} data-testid="setup-back" onClick={() => void leave()} />}
           <h1 className="text-lg font-semibold">{t(state.set_up ? "drives:title.later" : "drives:title.first")}</h1>
           {state.set_up && <Help docs="disk-scanning">{t("drives:lead")}</Help>}
-          {!state.set_up && mayLeave && <Button look="quiet" className="ml-auto" data-testid="setup-later" onClick={() => void leave()}>{t("drives:notNow")}</Button>}
+          {!state.set_up && <Button look="quiet" className="ml-auto" data-testid="setup-later" onClick={() => void leave()}>{t("drives:notNow")}</Button>}
         </header>
         {!state.set_up && <p className="max-w-3xl text-sm text-muted">{t("drives:lead")}</p>}
         <div className="grid items-start gap-3 @4xl:grid-cols-[minmax(0,1fr)_19rem]">

@@ -498,6 +498,7 @@ export interface BackblazeRun {
 export interface BackblazeSearchPage {
   total: number;
   rows: BackblazeFile[];
+  typed: TypedSearch | null;
 }
 
 export interface BackblazeSessions {
@@ -1790,6 +1791,9 @@ export interface HealthNote {
   status: "ok" | "info" | "warn";
   title: string;
   detail: string;
+  /** What the index holds, in the note about its size. */
+  paths?: number;
+  versions?: number;
   tip?: string;
   fix_command?: string | null;
 }
@@ -4689,6 +4693,8 @@ export interface SnapshotDeleteRequest {
 export interface SnapshotDiff {
   command: string;
   output?: string;
+  /** The biggest first. Each sum: files and bytes. */
+  rows?: { items: { path: string; what: "added" | "removed" | "changed"; before: number | null; after: number | null }[]; count: number; added: FilesAndBytes; removed: FilesAndBytes; changed: FilesAndBytes };
 }
 
 export interface SnapshotEntry {
@@ -5537,6 +5543,40 @@ export interface ExcludedReasons {
   rules: number;
   top: ExcludedReason[];
 }
+
+/** Files that aren't in a backup as they are now, over all drives, the biggest first. */
+export interface UnsavedFiles {
+  files: { path: string; bytes: number; changed: number; drive: string; computer: string | null }[];
+  count: number;
+  bytes: number;
+}
+
+export interface IncludePlanRequest {
+  path: string;
+  repo: string;
+  drive?: string;
+  /** The rules and limits that aren't to keep it out any more. */
+  rules: string[];
+  limits: string[];
+  /** Nothing outside of the folder may change. */
+  only_here: boolean;
+}
+
+/** What to change in the policies, and what that adds. Each sum: files and bytes. */
+export type IncludePlan = { source: null; writes: [] } | {
+  source: string;
+  left_out_by: WhyNotBackedUp["repos"][number]["sources"][number]["why"];
+  writes: { target: string; add: string[]; remove: string[]; fields: Record<string, unknown>; is_new: boolean }[];
+  added: FilesAndBytes;
+  /** On the same drive, outside of the folder. */
+  elsewhere: FilesAndBytes;
+  /** Kept out by rules of folders inside it. */
+  stays: FilesAndBytes;
+  /** What else keeps that out, three at most. */
+  stays_for: { kind: "rule" | "too_large" | "cache"; rule: string | null }[];
+  /** Other sources that follow the changed policies. */
+  others: number;
+};
 
 export interface ReasonsOfFolder {
   path: string;

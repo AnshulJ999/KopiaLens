@@ -177,7 +177,7 @@ async fn set_mode_of(app: Shared, asked: Asked, id: &str, mode: Option<&str>, pa
     let (caller, before) = (asked.caller(), app.mode(Some(id)));
     if new.unwrap_or(app.app_mode()) == Mode::Full && before != Mode::Full {
         let (own, who) = (app.clone(), caller.clone());
-        if !tokio::task::spawn_blocking(move || own.is_password_right(&who, &password)).await.map_err(|e| Refusal::failed(e.to_string()))? {
+        if !tokio::task::spawn_blocking(move || own.is_password_right(&who, &password)).await.map_err(Refusal::crashed)? {
             return Err(wrong("Enter your KopiaLens password to allow Full Access."));
         }
     }
@@ -210,7 +210,7 @@ pub async fn set_write_mode(app: Shared, asked: Asked) -> Answer {
     let (caller, before) = (asked.caller(), app.app_mode());
     if new == Mode::Full && before != Mode::Full {
         let (own, who) = (app.clone(), caller.clone());
-        if !tokio::task::spawn_blocking(move || own.is_password_right(&who, &password)).await.map_err(|e| Refusal::failed(e.to_string()))? {
+        if !tokio::task::spawn_blocking(move || own.is_password_right(&who, &password)).await.map_err(Refusal::crashed)? {
             return Err(wrong("Enter your KopiaLens password to allow Full Access."));
         }
     }
@@ -246,7 +246,7 @@ async fn has_password(app: &Shared, asked: &Asked, password: Option<String>) -> 
         return Ok(true);
     }
     let (own, who) = (app.clone(), asked.caller());
-    tokio::task::spawn_blocking(move || own.is_password_right(&who, &password.unwrap_or_default())).await.map_err(|e| Refusal::failed(e.to_string()))
+    tokio::task::spawn_blocking(move || own.is_password_right(&who, &password.unwrap_or_default())).await.map_err(Refusal::crashed)
 }
 
 pub async fn create_token(app: Shared, asked: Asked) -> Answer {
@@ -327,7 +327,7 @@ async fn decide(app: Shared, asked: Asked, approve: bool) -> Answer {
     let takes_password = approve && one["status"] == "waiting" && one["needs_password"] == true && app.own.accounts.any();
     if takes_password {
         let (own, who) = (app.clone(), caller.clone());
-        let is_right = tokio::task::spawn_blocking(move || own.is_password_right(&who, &password.unwrap_or_default())).await.map_err(|e| Refusal::failed(e.to_string()))?;
+        let is_right = tokio::task::spawn_blocking(move || own.is_password_right(&who, &password.unwrap_or_default())).await.map_err(Refusal::crashed)?;
         if !is_right {
             return Err(wrong("Enter your KopiaLens password to approve this."));
         }

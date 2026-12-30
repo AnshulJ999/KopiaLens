@@ -398,7 +398,7 @@ pub async fn simulate_every_source(app: Shared, asked: Asked) -> Answer {
 /// Every policy as it is now, which asks kopia only when nobody has yet.
 async fn in_force(app: &Shared, repo: &str) -> Result<Arc<Defined>, Refusal> {
     let (state, repo) = (app.clone(), app.repo(repo)?);
-    tokio::task::spawn_blocking(move || crate::policies::defined(&state, &repo)).await.map_err(|e| Refusal::failed(e.to_string()))?
+    tokio::task::spawn_blocking(move || crate::policies::defined(&state, &repo)).await.map_err(Refusal::crashed)?
 }
 
 /// The snapshots of a source that a policy lets go, and what that gives back by itself. The places of all snapshots in the
@@ -560,16 +560,60 @@ pub async fn validate(app: Shared, asked: Asked) -> Answer {
 }
 
 /// The command that shows what changed between two snapshots.
+/// Rows of one comparison, the biggest first.
+const MOST_DIFFERENCES: usize = 20_000;
+
+/// "(size 9 -> 15)" and "(19 bytes)" at the end of a line, and what stands before.
+fn sizes_at_end(line: &str) -> Option<(&str, u64, u64)> {
+    let (before, inside) = line.strip_suffix(')')?.rsplit_once(" (")?;
+    if let Some((old, new)) = inside.strip_prefix("size ").and_then(|s| s.split_once(" -> ")) {
+        return Some((before, old.parse().ok()?, new.parse().ok()?));
+    }
+    let bytes = inside.strip_suffix(" bytes")?.parse().ok()?;
+    Some((before, bytes, bytes))
+}
+
+/// What kopia says of two snapshots, as rows: files that came, went, and have other content now. Lines about folders and about
+/// dates alone aren't of interest.
+fn differences(said: &str) -> Value {
+    let (mut rows, mut sums) = (vec![], [(0u64, 0u64); 3]);
+    for line in said.lines() {
+        let kind = ["added file ./", "removed file ./", "changed ./"].iter().position(|start| line.starts_with(start));
+        let (Some(kind), Some((before, old, new))) = (kind, sizes_at_end(line)) else { continue };
+        let path = match kind {
+            0 => &before["added file ./".len()..],
+            1 => &before["removed file ./".len()..],
+            // The time of the change follows the name
+            _ => before["changed ./".len()..].rsplit_once(" at ").map_or("", |(path, _)| path),
+        };
+        let sum = &mut sums[kind];
+        (sum.0, sum.1) = (sum.0 + 1, sum.1 + new);
+        let what = ["added", "removed", "changed"][kind];
+        rows.push((new.max(old), json!({"path": path, "what": what, "before": (kind != 0).then_some(old), "after": (kind != 1).then_some(new)})));
+    }
+    let count = rows.len();
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.truncate(MOST_DIFFERENCES);
+    json!({"items": rows.into_iter().map(|r| r.1).collect::<Vec<_>>(), "count": count, "added": sums[0], "removed": sums[1], "changed": sums[2]})
+}
+
 pub async fn difference(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let repo = q.needed("repo");
-    let run = q.yes("run");
+    let (run, as_rows) = (q.yes("run"), q.yes("rows"));
     q.checked()?;
     let (Some(a), Some(b)) = (q.text("id1"), q.text("id2")) else { return Err(Refusal::bad("id1 and id2 are required")) };
     let record = app.repo(&repo)?;
     let mut out = json!({"command": kopia::as_text(&[kopia::diff(&record, &a, &b)?])});
-    if run {
-        let done = tokio::task::spawn_blocking(move || app.kopia.read(&record, &["diff", &a, &b])).await.map_err(|e| Refusal::failed(e.to_string()))?;
+    if as_rows {
+        let done = tokio::task::spawn_blocking(move || app.kopia.read(&record, &["diff", &a, &b])).await.map_err(Refusal::crashed)??;
+        if done.rc != 0 {
+            tracing::warn!("comparing two snapshots: {}", done.err.trim());
+            return Err(Refusal::failed("Kopia couldn't compare these snapshots. The log has the details."));
+        }
+        out["rows"] = differences(&done.out);
+    } else if run {
+        let done = tokio::task::spawn_blocking(move || app.kopia.read(&record, &["diff", &a, &b])).await.map_err(Refusal::crashed)?;
         out["output"] = json!(match &done {
             Ok(reply) => if reply.out.is_empty() { &reply.err } else { &reply.out }.trim().to_owned(),
             Err(e) => format!("(diff failed: {})", e.sentence()),

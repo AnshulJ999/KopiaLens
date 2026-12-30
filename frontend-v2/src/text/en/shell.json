@@ -23,7 +23,7 @@
     "switchRepo": "Switch repository",
     "permissions": "Permissions: {{mode}}",
     "search": "Search",
-    "searchTip": "Words anywhere in the path. Also \"exact text\", -without, OR, ext:iso, size:>1gb",
+    "searchTip": "Words anywhere in the path, * for anything. Also \"exact text\", -without, OR, ext:iso, size:>1gb",
     "searchNeedsIndex": "Search needs the index, and a kopia server connection has none",
     "searchFiles": "Search files across all snapshots...",
     "searchBackblaze": "Search Backblaze files…",

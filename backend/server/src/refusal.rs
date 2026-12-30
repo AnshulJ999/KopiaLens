@@ -44,6 +44,12 @@ impl Refusal {
         }
     }
 
+    /// Work that ended in a fault of KopiaLens's own. Its words are for the log.
+    pub fn crashed(e: tokio::task::JoinError) -> Self {
+        tracing::error!("{e}");
+        Refusal::failed("Something went wrong inside KopiaLens. The log has the details.")
+    }
+
     pub fn failed(text: impl Into<String>) -> Self {
         Refusal::Said(StatusCode::INTERNAL_SERVER_ERROR, text.into())
     }

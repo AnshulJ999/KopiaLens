@@ -118,6 +118,7 @@
   },
   "search": {
     "box": "Search Backblaze paths",
+    "unread": "“{{text}}” isn't a filter for Backblaze, so it was searched as text. You can use ext:, size:, and name:.",
     "status": {
       "all": "Backed + excluded",
       "backed": "Backed up only",

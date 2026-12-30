@@ -2,7 +2,7 @@
   "toolbar": "Search tools",
   "help": "Find files and folders across every snapshot, including files since deleted from disk. Type words, \"exact text\", -without, OR, or filters like ext:iso and size:>1gb.",
   "box": "Search paths",
-  "boxTip": "Words anywhere in the path. Also \"exact text\", -without, OR, ext:iso, size:>1gb",
+  "boxTip": "Words anywhere in the path, * for anything. Also \"exact text\", -without, OR, ext:iso, size:>1gb",
   "source": "Source",
   "everyRepo": "All repositories",
   "everySource": "All sources",
@@ -71,7 +71,7 @@
     "from": "≥ {{value}}",
     "until": "≤ {{value}}",
     "between": "{{from}}–{{to}}",
-    "gb": "{{range}} GB",
+
     "paths": "≥ {{count}} paths"
   },
   "folders": {

@@ -123,6 +123,7 @@ export function keepFields(keep: Keep, when: When): Record<string, unknown> {
 export interface Write {
   target: string;
   add: string[];
+  remove?: string[];
   fields: Record<string, unknown>;
 }
 

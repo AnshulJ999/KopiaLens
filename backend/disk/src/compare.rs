@@ -63,6 +63,13 @@ fn packed(state: State, rule: u32) -> u32 {
     (state as u32) << STATE_AT | rule.min(NO_RULE)
 }
 
+/// The same with [`State::LeftOut`] and [`State::Missed`] in each other's place.
+fn swapped(value: u32) -> u32 {
+    let (left_out, missed) = (State::LeftOut as u32, State::Missed as u32);
+    let state = value >> STATE_AT;
+    if state == left_out || state == missed { value ^ (left_out ^ missed) << STATE_AT } else { value }
+}
+
 /// `depth`: how many folders of the list lie above the backed-up one.
 fn left_out(rule: u32, depth: usize) -> u32 {
     packed(State::LeftOut, rule) | (FARTHEST - depth.min(FARTHEST as usize) as u32) << RULE_BITS
@@ -225,7 +232,9 @@ impl Compared {
 
 /// `rules`: all rules of all repositories, each text once. `first_seen`: when the list first had a file, since one that was
 /// copied from elsewhere can have old dates only. `now`: no file can have changed later than that, whatever its date says.
-pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(dyn Fn(usize) -> i64 + Sync), now: i64) -> Compared {
+/// `takes_first`: a file that some backup would take counts as missed, also where another backup leaves it out, such as the
+/// one of the whole drive around a folder with a backup of its own.
+pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(dyn Fn(usize) -> i64 + Sync), now: i64, takes_first: bool) -> Compared {
     let states: Vec<AtomicU32> = (0..list.files()).into_par_iter().map(|_| AtomicU32::new(packed(State::Nowhere, NO_RULE))).collect();
     // All that is backed up first: the rules are only asked about the rest
     for side in sides {
@@ -237,13 +246,14 @@ pub fn compare(list: &List, rules: &[Arc<Rule>], sides: &[Side], first_seen: &(d
     covered.par_iter().with_max_len(1).for_each(|covered| {
         let active = covered.layers.iter().enumerate().filter(|(_, l)| l.folder == covered.folder).map(|(i, l)| Active::new(i, l.from)).collect();
         let layers = covered.layers.iter().map(|l| ReadyLayer::new(l, rules)).collect();
-        let all = Rules { list, rules, by_name: &by_name, covered, depth: list.way(covered.folder).len(), layers, states: &states, first_seen, mark };
+        let all = Rules { list, rules, by_name: &by_name, covered, depth: list.way(covered.folder).len(), layers, states: &states, first_seen, mark, takes_first };
         match covered.out {
             Some(rule) => all.all(list.files_below(covered.folder), left_out(rule, all.depth)),
             None => all.enter(covered.folder, &mut covered.way.clone(), active, Limits::default()),
         }
     });
-    Compared { states: states.into_iter().map(|s| s.into_inner() & !(FARTHEST << RULE_BITS)).collect() }
+    let whole = |s: AtomicU32| if takes_first { swapped(s.into_inner()) } else { s.into_inner() };
+    Compared { states: states.into_iter().map(|s| whole(s) & !(FARTHEST << RULE_BITS)).collect() }
 }
 
 /// The number each name of a list has in an index, [`NONE`] where it isn't there.
@@ -507,6 +517,7 @@ struct Rules<'a> {
     states: &'a [AtomicU32],
     first_seen: &'a (dyn Fn(usize) -> i64 + Sync),
     mark: Option<u32>,
+    takes_first: bool,
 }
 
 impl Rules<'_> {
@@ -546,10 +557,12 @@ impl Rules<'_> {
         out
     }
 
+    fn say(&self, of: &AtomicU32, state: u32) {
+        of.fetch_min(if self.takes_first { swapped(state) } else { state }, Ordering::Relaxed);
+    }
+
     fn all(&self, files: Range<usize>, state: u32) {
-        self.states[files].par_iter().with_min_len(1 << 14).for_each(|s| {
-            s.fetch_min(state, Ordering::Relaxed);
-        });
+        self.states[files].par_iter().with_min_len(1 << 14).for_each(|s| self.say(s, state));
     }
 
     /// `path`: the way from the backed-up folder, with `/` before each name. `active`: the layers that hold above here.
@@ -585,7 +598,7 @@ impl Rules<'_> {
                 None if limits.largest.is_some_and(|most| list.size.get(file) > most) => left_out(TOO_LARGE, self.depth),
                 None => packed(if is_new { State::New } else { State::Missed }, NO_RULE),
             };
-            state.fetch_min(what, Ordering::Relaxed);
+            self.say(state, what);
         }
         let mut open = vec![];
         for sub in list.subfolders(folder) {

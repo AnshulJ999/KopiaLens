@@ -276,7 +276,7 @@ fn index_facts(app: &App, repo: &Repo) -> (Value, u64) {
     };
     let all = json!([{
         "id": "index-size", "status": "ok", "title": format!("Index: {}", shown_size(folder_size(&folder))), "tip": format!("Index generation {number}"),
-        "detail": format!("{} paths, {} file versions.", with_commas(files), with_commas(versions as usize)),
+        "detail": format!("{} paths, {} file versions.", with_commas(files), with_commas(versions as usize)), "paths": files, "versions": versions,
     }]);
     (all, versions)
 }
@@ -468,7 +468,7 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
         Some(kept) => kept,
         None => {
             let (state, of) = (app.clone(), repo.clone());
-            (app.now(), tokio::task::spawn_blocking(move || compute(&state, &of)).await.map_err(|e| Refusal::failed(e.to_string()))?)
+            (app.now(), tokio::task::spawn_blocking(move || compute(&state, &of)).await.map_err(Refusal::crashed)?)
         }
     };
     let is_looked_at = app.stats.looked.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id).is_some_and(|t| app.now() - t < LOOKED);

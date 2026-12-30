@@ -19,7 +19,7 @@ import type {
   KopiaPathRequest, KopiaProgram, KopiaPrograms, LevelRequest, Licence, LimitsRequest, LimitsSaved, LostWithDrive, MeasureBody, MixedSearchPage,
   ModeRequest, MountOpenRequest, Mounts, MultiBody, MultiPolicyPlan, NameFixed, NewApiToken, NewMount, NewPolicyBackup, NewSnapshotCheck,
   NotificationProfiles, Ok, OnlyBackedUp, OpenBody, Opening, OtherComputer, PasswordChanged, PathHolders, PathOnDisk, PathRules, PatreonClaim,
-  PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
+  IncludePlan, IncludePlanRequest, UnsavedFiles, PatreonSignIn, Pause, PickedFolder, PlanRequest, PoliciesOverview, PolicyBackupFile, PolicyBackups, PolicyDetail, PolicyDiff, PolicyDraft,
   PolicyFields, PolicyRestore, PolicyRestoreCommand, PolicySave, Presence, PreviewBody, PriceBody, PriceRequest, ProbeRequest, ProfileName,
   ProfileRequest, Providers, PruneOutliers, PrunePlan, PrunePrice, PurgePlan, QueuedIndexes, ReadonlyRequest, ReconnectRequest, RecoveryAnswer,
   RecoveryChecked, RecoveryConfirmed, RecoveryFile, RecoveryFound, RecoveryNew, RecoveryNewRequest, RecoveryOff, RecoveryRenewed, RecoveryRenewRequest,
@@ -137,6 +137,7 @@ export interface Routes {
   "/api/drives/snapshots": { get: { query: { drive: string }; answer: DriveSnapshots } };
   "/api/drives/stop": { post: { body: { id: number; computer?: string }; answer: { stopped: boolean } } };
   "/api/drives/sums": { get: { answer: DriveSums } };
+  "/api/drives/files": { get: { query: { state: "missed" | "new" | "changed"; drive?: string }; answer: UnsavedFiles } };
   "/api/drives/trust": { post: { body: { drive: string; snapshot: number }; answer: DrivesState } };
   "/api/encryption/change-password": { post: { body: ChangePasswordRequest; answer: EncryptionChange } };
   "/api/encryption/level": { post: { body: LevelRequest; answer: EncryptionLevelStart } };
@@ -163,6 +164,7 @@ export interface Routes {
   "/api/engine/sources": { get: { query: { repo: string }; answer: EngineSources } };
   "/api/engine/status": { get: { answer: EngineStatus } };
   "/api/excluded/drives": { get: { answer: ExcludedDrives } };
+  "/api/excluded/include-plan": { post: { body: IncludePlanRequest; answer: IncludePlan } };
   "/api/excluded/include-cmds": { get: { query: { path?: string }; answer: IncludeCommands } };
   "/api/excluded/list": { get: { query: { path?: string; drive?: string }; answer: ExcludedList } };
   "/api/excluded/why": { get: { query: { path: string; is_folder?: boolean; drive?: string }; answer: WhyNotBackedUp } };
@@ -331,7 +333,7 @@ export interface Routes {
   "/api/snapshots/analyze-status": { get: { query: { repo: string }; answer: AnalysisStatus } };
   "/api/snapshots/browse": { get: { query: { repo: string; source: string; snapshot_id: string; path?: string }; answer: SnapshotFolder } };
   "/api/snapshots/delete-preview": { get: { query: { repo: string; ids?: string; precise?: boolean; limit?: number }; answer: SnapshotDeletePreview } };
-  "/api/snapshots/diff": { get: { query: { repo: string; id1?: string | null; id2?: string | null; run?: boolean }; answer: SnapshotDiff } };
+  "/api/snapshots/diff": { get: { query: { repo: string; id1?: string | null; id2?: string | null; run?: boolean; rows?: boolean }; answer: SnapshotDiff } };
   "/api/snapshots/set-reclaim": { post: { body: SetReclaimRequest; answer: SnapshotsReclaim } };
   "/api/sources": { get: { query: { repo: string; force?: boolean }; answer: Sources } };
   "/api/stats": { get: { query: { repo: string; refresh?: boolean; kept?: boolean }; answer: RepositoryStats } };

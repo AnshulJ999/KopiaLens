@@ -11,7 +11,15 @@
   "from": "from",
   "startFrom": "Start from",
   "start": {
-    "now": "What is in force"
+    "now": "What is in force",
+    "kopia": "Kopia's default",
+    "light": "Light",
+    "own": "Your presets",
+    "save": "Save these numbers",
+    "name": "Name",
+    "confirm": "Save",
+    "saved": "Saved \"{{name}}\"",
+    "remove": "Remove a preset"
   },
   "rules": {
     "latest": "Latest",
@@ -25,6 +33,7 @@
   "help": "Try how many snapshots to keep without changing anything. Boxes you leave empty stay as they are in force.",
   "apply": "Apply",
   "applyFirst": "Type other numbers first",
+  "applyToSome": "Apply to sources",
   "applyTo_one": "Apply to {{count}} source",
   "applyTo_other": "Apply to {{count}} sources",
   "pick": "Select sources to change their retention.",

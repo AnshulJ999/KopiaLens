@@ -89,10 +89,11 @@ function Grid<Row>({ spec, rows, may, about = "", onSelect, pick, cleared = 0, o
       onMenu: (chosen, at) => setMenu({ rows: chosen, at }),
       onHeaderMenu: (column, at) => setColumnMenu({ column, at }),
       onCopy: (chosen) => copyRows(spec, chosen),
-      onAction: (id, row, column) => {
+      onAction: (id, row, column, from) => {
         const cell = spec.columns.find((c) => c.id === column)?.cell;
         if (id === "branch" && cell?.kind === "name") return cell.toggle?.(row);
         if (id === "link" && cell?.kind === "link") return cell.open(row);
+        if (id === "opens" && cell?.kind === "pills") return cell.open?.(row)?.(from);
         const inRow = cell?.kind === "actions" ? cell.actions : [];
         void (byId(inRow, id) ?? byId(spec.actions, id))?.run([row]);
       },

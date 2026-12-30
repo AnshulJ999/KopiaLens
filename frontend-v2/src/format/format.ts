@@ -70,7 +70,8 @@ export function dayTime(time: string | number): string {
 }
 
 /** The time of day as it stands in such a date. */
-export const hourOf = (time: string | number): string => dateFormats(`${styles().dates ?? ""}|hour|${styles().hour12}`).format(toDate(time));
+export const hourOf = (time: string | number): string => hourIn(toDate(time));
+const hourIn = (d: Date): string => dateFormats(`${styles().dates ?? ""}|hour|${styles().hour12}`).format(d);
 
 const stamps = kept((key) => {
   const [tag = "", iso, h12] = key.split("|");
@@ -87,8 +88,8 @@ export function stamp(time: string | number): string {
   return isoDates ? `${isoDay(d)} ${text}` : text;
 }
 
-/** A time of day alone. */
-export const clock = (d: Date): string => dateFormats(`|clock|${styles().hour12}`).format(d);
+/** A time of day alone, written as it is in a date with its time. */
+export const clock = (d: Date): string => (styles().isoDates ? dateFormats(`|clock|${styles().hour12}`).format(d) : hourIn(d));
 
 /** A time of day that is kept as "22:00". */
 export function timeOfDay(time: string): string {

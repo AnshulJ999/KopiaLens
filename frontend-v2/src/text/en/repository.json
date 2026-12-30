@@ -46,6 +46,7 @@
   },
   "index": {
     "title": "KopiaLens index",
+    "holds": "{{paths}} paths, {{versions}} file versions",
     "audit": "Audit log {{size}}"
   },
   "details": {

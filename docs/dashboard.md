@@ -19,7 +19,7 @@ KopiaLens tells you when:
 - a repository had no full maintenance for more than 7 days
 - a drive with a repository has less than 5% free, or fills up within two weeks at the present pace
 
-**Files missing**, in the line below the title, leads to **Files at risk**: these files should be in the last backup and aren't.
+**Files missing**, in the line below the title, lists the files that should be in the last backup and aren't.
 
 To dismiss a problem, select its **×**. It stays away, on every device, until something new happens: the folder is late again after a backup, or another task fails.
 
@@ -33,7 +33,7 @@ To dismiss a problem, select its **×**. It stays away, on every device, until s
 | **Today** | When backups ran today, and what is still planned |
 | **Lately** | The last backups, and how much new data they added |
 | **Maintenance and index** | When kopia last tidied each repository, when it does so next, and when KopiaLens last read it |
-| **Files at risk** | **Missing** files should be in the last backup and aren't. **New** and **Changed** ones are waiting for the next backup |
+| **Files at risk** | **Missing** files should be in the last backup and aren't. **New** and **Changed** ones are waiting for the next backup. Select a figure to list the files |
 | **Ready to restore** | When KopiaLens last checked each repository, its last full maintenance, and whether your [recovery key](recovery-key.md) opens it. Select an entry to do something about it. Checks that ran outside KopiaLens aren't known here |
 | **Growth in 7 days** | How much each repository grew, and roughly when its drive is full. Known after KopiaLens has measured for a week |
 | **Disk space** | How full the drives with your repositories are |
