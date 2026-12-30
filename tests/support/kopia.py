@@ -106,7 +106,7 @@ class Repository:
         return {p.relative_to(self.storage).as_posix(): p.read_bytes() for p in self.storage.rglob("*") if p.is_file() and not p.relative_to(self.storage).as_posix().startswith("_")}
 
     def grow_old(self, seconds: float = 7200) -> None:
-        """As if nothing had been written here for a while, also by the time the files were created."""
+        """As if nothing had been written here for a while, on Windows also by the time the files were created."""
         then = time.time() - seconds
         for path in self.storage.rglob("*.f"):
             os.utime(path, (then, then))
