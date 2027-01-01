@@ -72,7 +72,7 @@ function OwnTimes() {
   const { t } = useTranslation(["shell", "table"]);
   const own = useOwnTimes();
   // The two tables that kept the name of the page they once were.
-  const slugOf = (table: string) => (table === "dashboard" ? "sources" : table === "bz-dashboard" ? "drives" : table.replace(/^bz-/, "").split("-")[0] ?? "");
+  const slugOf = (table: string) => (table === "dashboard" || table === "dashboard-simple" ? "sources" : table === "bz-dashboard" ? "drives" : table.replace(/^bz-/, "").split("-")[0] ?? "");
   const tabOf = (table: string) => { const slug = slugOf(table); return t(`shell:tabs.${slug}` as "shell:tabs.tree", { defaultValue: "" }); };
   return (
     <>

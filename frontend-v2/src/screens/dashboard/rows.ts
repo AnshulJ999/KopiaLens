@@ -26,6 +26,8 @@ export interface SourceRow extends DashboardRow {
   /** How a running backup is written, while the ways are being compared. */
   running: RunningAs;
 }
+/** The two sets of columns, each of which the user can arrange. */
+export type SourcesView = "simple" | "advanced";
 export type RunningAs = "circle" | "words" | "short";
 /** The same for a backup that didn't start on time. */
 export type OverdueAs = "word" | "clock" | "greyclock" | "warning" | "redwarning";

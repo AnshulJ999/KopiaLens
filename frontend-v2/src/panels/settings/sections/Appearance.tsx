@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
-import { plainFont, setFont, setSizes, type Theme, THEMES, useAppearance } from "@/look/appearance";
+import { pictureOf, plainFont, setFont, setSizes, type Theme, THEMES, useAppearance } from "@/look/appearance";
 import { customizeTheme } from "@/panels/theme/dock";
+import { ThemePicture } from "@/panels/theme/ThemePicture";
 import { Mark } from "@/shell/Logo";
 import { cn } from "@/ui/cn";
 import { ask } from "@/ui/confirm/confirm";
@@ -23,19 +24,25 @@ function Themes() {
   const { t } = useTranslation("shell");
   const { t: s } = useTranslation("settings");
   const { t: own } = useTranslation("themes");
-  const { theme, own: mine } = useAppearance();
-  const all: { id: Theme; swatch: string; name: string; tip: string }[] = [
-    ...THEMES.map((x) => ({ id: x.id, swatch: x.swatch, name: t(`themes.${x.id}`), tip: s(x.dark ? "darkTheme" : "lightTheme") })),
-    ...mine.map((x) => ({ ...x, tip: own("own") })),
-    { id: "system", swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)", name: t("themes.system"), tip: s("systemTheme") },
+  const state = useAppearance();
+  const { theme, own: mine, lightTheme, darkTheme } = state;
+  const all: { id: Theme; shows: readonly string[]; name: string; tip: string }[] = [
+    ...THEMES.map((x) => ({ id: x.id, shows: [x.id], name: t(`themes.${x.id}`), tip: s(x.dark ? "darkTheme" : "lightTheme") })),
+    ...mine.map((x) => ({ id: x.id, shows: [x.id], name: x.name, tip: own("own") })),
+    { id: "system", shows: [lightTheme, darkTheme], name: t("themes.system"), tip: s("systemTheme") },
   ];
   return (
-    <Several>
-      {all.map(({ id, swatch, name, tip }) => (
-        <Pick key={id} on={theme === id} title={tip} onClick={() => void saveSetting("theme", id)}><span className="size-4 rounded border border-bd" style={{ background: swatch }} />{name}</Pick>
-      ))}
+    <div className="space-y-2">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(7.25rem,1fr))] gap-2">
+        {all.map(({ id, shows, name, tip }) => (
+          <Pick key={id} on={theme === id} title={tip} data-testid={`theme-${id}`} className="h-auto flex-col items-stretch gap-1 p-1.5 touch:h-auto" onClick={() => void saveSetting("theme", id)}>
+            <ThemePicture of={shows.map((one) => pictureOf(one, state))} />
+            <span className="truncate px-0.5 text-left">{name}</span>
+          </Pick>
+        ))}
+      </div>
       <SetButton data-testid="customize-theme" onClick={customizeTheme}>{own("customize")}</SetButton>
-    </Several>
+    </div>
   );
 }
 
@@ -174,6 +181,7 @@ export function Appearance() {
       <Row name="font" stacked><Fonts /></Row>
       <Row name="file_icons" stacked><FileIcons /></Row>
       <Row name="sort_arrows" />
+      <Row name="tab_motion" />
       <Row name="tab_order"><TabOrder /></Row>
       <Row name="table_align" />
       <Row name="table_layouts"><TableLayouts /></Row>

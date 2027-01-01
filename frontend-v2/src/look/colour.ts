@@ -11,6 +11,12 @@ export function mix(a: string, percent: number, b: string): string {
   return written(channels(a).map((c, i) => c * percent / 100 + (other[i] ?? 0) * (1 - percent / 100)));
 }
 
+/** White, black, and the greys between them, a hint of a hue included. */
+export function isGrey(hex: string): boolean {
+  const rgb = channels(hex);
+  return Math.max(...rgb) - Math.min(...rgb) < 20;
+}
+
 /** The same hue, strong and light: a mint for a deep teal. */
 export function bright(hex: string): string {
   const [r = 0, g = 0, b = 0] = channels(hex).map((c) => c / 255);
@@ -48,7 +54,7 @@ function strength(text: string, ground: string): number {
 /** Whether white reads better on this colour than a dark text. */
 export const wantsWhite = (ground: string): boolean => contrast("#ffffff", ground) >= 3 && strength("#ffffff", ground) >= strength("#1f2328", ground);
 /** Text on a colour: white, or a dark shade of `hue`. */
-export const textOn = (ground: string, hue: string): string => (wantsWhite(ground) ? "#ffffff" : readable(mix(hue, 45, "#080c0c"), ground, 7));
+export const textOn = (ground: string, hue: string): string => (wantsWhite(ground) ? "#ffffff" : readable(mix(hue, isGrey(hue) ? 6 : 45, "#080c0c"), ground, 7));
 
 /** The colour itself where it can be read on this ground, else as much darker or lighter as it takes. */
 export function readable(colour: string, ground: string, least = 4.5): string {

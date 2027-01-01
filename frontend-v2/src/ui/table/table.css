@@ -1,7 +1,6 @@
 /* The table's look. Everything comes from the theme's tokens; the engine's own stylesheet only lays out. */
 :root { --row-line: 1.3125rem; }
-html[data-d-rowheight="29"] { --row-line: 1.25rem; }
-html[data-d-rowheight="31"] { --row-line: 1.375rem; }
+
 /* On the element itself, not on what the engine makes of it: widths are measured before it is built. */
 .kl-table { font-size: 0.78125rem; }
 /* A list that is read rather than worked in, such as a log, can be smaller. */
@@ -21,7 +20,7 @@ html[data-d-rowheight="31"] { --row-line: 1.375rem; }
 /* Figures of a column line up digit by digit. Elsewhere it would only widen hyphens. */
 .kl-table .tabulator-cell.kl-num { font-variant-numeric: tabular-nums; }
 @media (hover: hover) { .kl-table .tabulator-row:hover { background: var(--hover); } }
-.kl-table .tabulator-row.tabulator-selected { background: color-mix(in srgb, var(--link) 16%, var(--surface)); box-shadow: inset 3px 0 0 var(--link); }
+.kl-table .tabulator-row.tabulator-selected { background: color-mix(in srgb, var(--mark, var(--link)) var(--mark-share, 16%), var(--surface)); box-shadow: inset 3px 0 0 var(--mark, var(--link)); }
 .kl-table .tabulator-placeholder { display: none; }
 
 /* An arrow only on the sorted column, and on the one under the pointer, unless all are wanted. */

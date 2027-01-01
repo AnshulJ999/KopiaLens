@@ -61,6 +61,7 @@ export const FIELDS = {
   font: { in: "appearance", kind: "text", seen: true },
   file_icons: { in: "appearance", kind: "pick", of: ["material", "filled", "outline", "fluent", "emoji"], seen: true },
   sort_arrows: { in: "appearance", kind: "pick", of: ["sorted", "all"], seen: true },
+  tab_motion: { in: "appearance", kind: "pick", of: ["fade", "slide", "none"], seen: true, otherwise: "fade" },
   table_align: { in: "appearance", kind: "pick", of: ["auto", "left", "center", "right"], seen: true },
   panel_layout: { in: "appearance", kind: "pick", of: ["classic", "tabbed"] },
   hide_overdue: { in: "appearance", kind: "switch" },

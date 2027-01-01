@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { dropTried } from "@/look/appearance";
 import { closePanels } from "@/ui/panel/open";
 
 export const useThemeDock = create<{ isOpen: boolean }>()(() => ({ isOpen: false }));
@@ -8,4 +9,7 @@ export function customizeTheme(): void {
   closePanels();
   useThemeDock.setState({ isOpen: true });
 }
-export const closeThemeDock = (): void => useThemeDock.setState({ isOpen: false });
+export function closeThemeDock(): void {
+  dropTried();
+  useThemeDock.setState({ isOpen: false });
+}

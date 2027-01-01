@@ -137,7 +137,7 @@
   "labels": {
     "number_style": "Numbers", "byte_units": "Sizes", "date_style": "Dates", "clock": "Times", "time_format": "Times", "header_search_only": "Search boxes", "search_dedupe_by": "Dedupe in Search merges",
     "ask_snapshot_now": "Snapshot now", "snapshot_progress": "Snapshot now's progress", "start_page": "Open KopiaLens on", "page_address": "Address follows the page", "folder_picker": "Folder picker", "mount_dir": "Snapshot mount folder", "mount_host_path": "Mount folder on the host",
-    "theme": "Theme", "density": "Density", "density_pct": "Density: text", "density_space": "Density: spacing", "font": "Font", "file_icons": "File and folder icons", "sort_arrows": "Sort arrows in table headers", "tab_order": "Tab order",
+    "theme": "Theme", "density": "Density", "density_pct": "Density: text", "density_space": "Density: spacing", "font": "Font", "file_icons": "File and folder icons", "sort_arrows": "Sort arrows in table headers", "tab_motion": "Switching tabs", "tab_order": "Tab order",
     "table_align": "Table alignment", "table_layouts": "Table layouts", "panel_layout": "Detail panel layout", "hide_overdue": "Hide overdue badges", "docs_view": "Documentation opens as", "policy_layout": "Policy editor layout", "policy_leave": "Leaving a policy with unsaved changes",
     "repo_labels": "Repo labels", "repo_status": "Repository status", "repo_chip_click": "Clicking a repository's status", "logo": "Logo", "retention_chips": "Retention chips", "retention_chip_color": "Chip colour", "show_pro_badge": "Pro badge", "show_beta_badge": "Beta badge",
     "autostart": "Start at logon", "desktop_signin": "Sign in automatically", "tray_click": "Clicking the tray icon", "tray_double_click": "Double-clicking the tray icon", "tray_icon": "Tray icon", "notifications": "Notifications",
@@ -231,6 +231,7 @@
     "density": { "comfortable": "Comfortable", "normal": "Normal", "compact": "Compact", "dense": "Dense", "custom": "Custom" },
     "file_icons": { "material": "Material", "filled": "Filled", "outline": "Outline", "fluent": "Fluent Emoji", "emoji": "System Emoji" },
     "sort_arrows": { "sorted": "Sorted column only", "all": "Every column" },
+    "tab_motion": { "fade": "Cross-fade", "slide": "Slide", "none": "No motion" },
     "table_align": { "auto": "Auto - numbers right, text left", "left": "Left", "center": "Centre", "right": "Right" },
     "panel_layout": { "classic": "Classic - everything on one scroll", "tabbed": "Tabbed - grouped, summary always visible" },
     "docs_view": { "popup": "A popup", "side": "A side panel" },

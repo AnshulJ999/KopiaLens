@@ -75,7 +75,7 @@
     "noLater": "This is the newest",
     "compare": "Compare two dates…",
     "compareTitle": "Compare two dates",
-    "compareNow": "Compare",
+    "compareNow": "Compare", "pro": "{{day}} (Pro)",
     "from": "From",
     "to": "To"
   },

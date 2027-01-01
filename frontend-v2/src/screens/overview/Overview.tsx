@@ -10,6 +10,7 @@ import { openNewBackup, useNewBackupName } from "@/screens/newbackup/open";
 import { Button } from "@/ui/Button";
 import { Help } from "@/ui/Help";
 import { Loading } from "@/ui/Loading";
+import { ProMark, proAllows } from "@/ui/pro";
 import { Board } from "./board/Board";
 import { CARDS } from "./cards/cards";
 import { useAlerts } from "./facts/dismissed";
@@ -52,7 +53,7 @@ export function Overview({ repo }: { repo: string }) {
       <div className="mx-auto max-w-[110rem] space-y-3 pb-4">
         <Headline places={places} alerts={alerts} now={now} isRunning={isRunning} missing={missingOf(drives)[0]} onMissing={showMissing} home={home} tools={
           <>
-            <Button icon={SquaresFour} aria-pressed={arranging} data-testid="arrange" onClick={() => setArranging(!arranging)}>{t("overview:arrange.open")}</Button>
+            <Button icon={SquaresFour} aria-pressed={arranging} data-testid="arrange" onClick={() => { if (arranging || proAllows("dashboard", repo)) setArranging(!arranging); }}>{t("overview:arrange.open")}<ProMark feature="dashboard" repo={repo} /></Button>
             {canStart && <Button look="primary" data-testid="new-snapshot" onClick={() => openNewBackup(repo)}>{t(newBackup)}</Button>}
             <Help docs="dashboard" className="self-center">{t("overview:help")}</Help>
           </>

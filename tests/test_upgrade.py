@@ -21,6 +21,29 @@ def said(answers: dict) -> dict:
             "repositories": [(r["id"], r["name"], r["short_name"], r["kind"]) for r in answers["repositories"]["repos"]]}
 
 
+@pytest.mark.parametrize(("saved", "moved", "colour"), [
+    ({"theme": "daylight"}, {"theme": "teal"}, None),
+    ({"theme": "lens", "light_theme": "parchment"}, {"theme": "lens", "light_theme": "parchment"}, None),
+    ({}, {"theme": "system", "light_theme": "teal"}, None),
+    ({"theme": "lens", "light_theme": "slate"}, {"theme": "lens", "light_theme": "kopia"}, "#3757c9"),
+    ({"theme": "sky", "light_theme": "sky"}, {"theme": "kopia", "light_theme": "kopia"}, "#0ea5e9"),
+])
+def test_a_theme_of_1_x_moves_once(box, saved, moved, colour):
+    """Going to the dark side and back saved Daylight there, so it can't be told from a choice. One made here stays."""
+    install = box.kopialens(pro=False, **saved)
+
+    def themes(k) -> dict:
+        return {name: k.get("/api/repos")["settings"]["kopialens"][name] for name in moved}
+
+    with install as k:
+        assert themes(k) == moved
+        changes = k.get("/api/repos")["settings"]["kopialens"]["theme_changes"]
+        assert [(c["theme"], c["paint"]["accent"]) for c in changes] == ([("kopia", colour)] if colour else [])
+        k.post("/api/settings", {"kopialens": {"theme": "daylight", "light_theme": "daylight"}})
+    with install as k:
+        assert set(themes(k).values()) == {"daylight"}
+
+
 @pytest.mark.parametrize("way", ["plain", "encrypted"])
 def test_data_of_1_1_2(box, way):
     """The repository itself is away, so nothing can be read from kopia again."""

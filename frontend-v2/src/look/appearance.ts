@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { stylesFrom, useStyles } from "@/format/styles";
 import { savePrefs } from "@/state/prefs";
-import { isSamePaint, type Paint, painted, paintFrom, PLAIN, TOKENS, type Tokens } from "./paint";
+import { isSamePaint, type Paint, painted, paintFrom, type Picture, PLAIN, TOKENS, type Tokens } from "./paint";
 
 /**
  * The themes that come with KopiaLens. Their colours are the blocks of css/tokens.css, and `paint` says where the main
@@ -9,16 +9,14 @@ import { isSamePaint, type Paint, painted, paintFrom, PLAIN, TOKENS, type Tokens
  */
 export const THEMES = [
   { id: "daylight", dark: false, swatch: "#ffffff", main: "#1c1917", paint: PLAIN },
-  { id: "parchment", dark: false, swatch: "linear-gradient(135deg, #f4efe5 60%, #7c4a1e 60%)", main: "#7c4a1e", paint: { ...PLAIN, button: "full", tab: "soft" } },
-  { id: "slate", dark: false, swatch: "linear-gradient(135deg, #eef1f5 60%, #3757c9 60%)", main: "#3757c9", paint: { ...PLAIN, button: "full", tab: "soft" } },
-  { id: "lilac", dark: false, swatch: "linear-gradient(135deg, #f1eef6 60%, #6d28d9 60%)", main: "#6d28d9", paint: { ...PLAIN, button: "full", tab: "soft", cols: "pale" } },
-  { id: "kopia", dark: false, swatch: "linear-gradient(135deg, #f4f8fe 60%, #2a7fff 60%)", main: "#2a7fff", paint: { ...PLAIN, page: "faint", button: "full", tab: "soft", cols: "pale" } },
-  { id: "sky", dark: false, swatch: "linear-gradient(135deg, #f3fafe 60%, #7dd3fc 60%)", main: "#0ea5e9", paint: { ...PLAIN, page: "faint", button: "#bae6fd", tab: "soft", cols: "pale" } },
+  { id: "parchment", dark: false, swatch: "linear-gradient(135deg, #f4efe5 60%, #7c4a1e 60%)", main: "#7c4a1e", paint: { ...PLAIN, button: "full", tab: "line", cols: "full" } },
+  { id: "lilac", dark: false, swatch: "linear-gradient(135deg, #ffffff 60%, #6d28d9 60%)", main: "#6d28d9", paint: { ...PLAIN, page: "white", button: "full", tab: "line", cols: "full" } },
+  { id: "kopia", dark: false, swatch: "linear-gradient(135deg, #ffffff 60%, #2a7fff 60%)", main: "#2a7fff", paint: { ...PLAIN, page: "white", button: "full", tab: "line", cols: "full" } },
   { id: "teal", dark: false, swatch: "linear-gradient(135deg, #f5f9f8 60%, #0f766e 60%)", main: "#0f766e", paint: { ...PLAIN, page: "faint", button: "full", tab: "line", cols: "full" } },
   { id: "ember", dark: true, swatch: "#1c1917", main: "#a5b4fc", paint: PLAIN },
   { id: "midnight", dark: true, swatch: "#111827", main: "#93c5fd", paint: PLAIN },
   { id: "obsidian", dark: true, swatch: "#000000", main: "#a5b4fc", paint: PLAIN },
-  { id: "lens", dark: true, swatch: "linear-gradient(135deg, #101918 60%, #2dd4bf 60%)", main: "#2dd4bf", paint: PLAIN },
+  { id: "lens", dark: true, swatch: "linear-gradient(135deg, #101918 60%, #2dd4bf 60%)", main: "#2dd4bf", paint: { ...PLAIN, button: "quiet" } },
   { id: "graphite", dark: true, swatch: "#18191c", main: "#8ab4f8", paint: PLAIN },
   { id: "ink", dark: true, swatch: "#11141b", main: "#7c9cff", paint: PLAIN },
 ] as const satisfies readonly { id: string; dark: boolean; swatch: string; main: string; paint: Paint }[];
@@ -49,6 +47,8 @@ interface Appearance {
   darkTheme: Theme;
   own: readonly OwnTheme[];
   changed: readonly Changed[];
+  /** What is only tried out. It is on the page, and never saved. */
+  trying: Changed | null;
   density: Density;
   /** A custom density: the size of text, and of the space around things, in percent. */
   densityPct: number;
@@ -87,10 +87,11 @@ export function ownFrom(value: unknown): OwnTheme[] {
 // The server stamped the saved look onto <html>, so the first paint is already right.
 export const useAppearance = create<Appearance>()(() => ({
   theme: "system",
-  lightTheme: "daylight",
+  lightTheme: "teal",
   darkTheme: "lens",
   own: [],
   changed: [],
+  trying: null,
   density: oneOf(DENSITIES, page.dataset.density, "normal"),
   densityPct: Number(page.style.getPropertyValue("--kl-density-pct")) || 100,
   densitySpace: Number(page.style.getPropertyValue("--kl-density-space")) || 100,
@@ -101,12 +102,17 @@ export const useAppearance = create<Appearance>()(() => ({
 /** The theme that is on the page now, whichever choice led to it. */
 export const shownTheme = ({ theme, lightTheme, darkTheme, own }: Appearance): string => {
   const wanted = theme === "system" ? (osDark.matches ? darkTheme : lightTheme) : theme;
-  return exists(wanted, own) ? wanted : osDark.matches ? "lens" : "daylight";
+  return exists(wanted, own) ? wanted : osDark.matches ? "lens" : "teal";
 };
-/** How it is painted, with what was changed. */
-export const paintOf = (id: string, { own, changed }: Pick<Appearance, "own" | "changed">): Paint => changed.find((c) => c.theme === id)?.paint ?? themeOf(id, own).paint;
+type Painting = Pick<Appearance, "own" | "changed" | "trying">;
+/** How it is saved, with what was changed. */
+const savedPaint = (id: string, { own, changed }: Painting): Paint => changed.find((c) => c.theme === id)?.paint ?? themeOf(id, own).paint;
+/** How it is painted now, with what is only tried out. */
+export const paintOf = (id: string, state: Painting): Paint => (state.trying?.theme === id ? state.trying.paint : savedPaint(id, state));
 
-const sheet = document.getElementById("kl-paint") ?? document.head.appendChild(Object.assign(document.createElement("style"), { id: "kl-paint" }));
+const sheet = document.getElementById("kl-paint") ?? Object.assign(document.createElement("style"), { id: "kl-paint" });
+// index.html puts it above the page's own style sheet, which has as strong rules: the last one wins
+document.head.append(sheet);
 const blocks = new Map<string, Tokens>();
 const pen = document.createElement("canvas").getContext("2d");
 /** A colour of the style sheet as "#rrggbb": the build writes some of them shorter. */
@@ -126,6 +132,25 @@ function blockOf(id: ThemeId): Tokens {
   const block = Object.fromEntries(TOKENS.map((name) => [name, inFull(styles.getPropertyValue(`--${name}`).trim())]));
   blocks.set(id, block);
   return block;
+}
+
+/** The same for any theme, read from the style sheet's rules, for a picture of one that isn't on the page. */
+function blockFromRules(id: ThemeId): Tokens {
+  const found: Tokens = {};
+  const read = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSLayerBlockRule) read(rule.cssRules);
+      if (!(rule instanceof CSSStyleRule) || !(rule.selectorText === ":root" || rule.selectorText.replaceAll(/["']/g, "") === `:root[data-theme=${id}]`)) continue;
+      for (const name of TOKENS) { const value = rule.style.getPropertyValue(`--${name}`).trim(); if (value) found[name] = inFull(value); }
+    }
+  };
+  for (const one of document.styleSheets) { try { read(one.cssRules); } catch { /* one of another site, such as an add-on's */ } }
+  return found;
+}
+/** What a page in this theme looks like in small. */
+export function pictureOf(id: string, state: Painting): Picture {
+  const { base, dark } = themeOf(id, state.own);
+  return painted(blockFromRules(base.id), savedPaint(id, state), base.main, dark).picture;
 }
 
 export const plainFont = (name: string): string => name.replace(/["'\\;{}<>]/g, "").trim().slice(0, 80);
@@ -155,6 +180,7 @@ function show(state: Appearance): void {
   swatchNow = now.swatch;
   // A phone's status bar goes on in the colour of the header below it.
   statusBar?.setAttribute("content", now.header ?? getComputedStyle(page).getPropertyValue("--chrome").trim());
+  if (state.trying) return;
   const keep = JSON.stringify({ theme, os: osDark.matches, base: base.id, dark, css });
   if (keep === last) return;
   last = keep;
@@ -175,7 +201,7 @@ export function startAppearance(saved: Record<string, unknown>): void {
     changed: (Array.isArray(saved.theme_changes) ? saved.theme_changes as Record<string, unknown>[] : []).flatMap((c) => (exists(c?.theme, own) ? [{ theme: String(c?.theme), paint: paintFrom(c?.paint) }] : [])),
     // A theme that was taken out lives on as its nearest relative
     theme: saved.theme === "pine" ? "lens" : known(saved.theme, "system"),
-    lightTheme: known(saved.light_theme, "daylight"),
+    lightTheme: known(saved.light_theme, "teal"),
     darkTheme: known(saved.dark_theme, "lens"),
     densityPct: Number(saved.density_pct) || 100,
     densitySpace: Number(saved.density_space) || 100,
@@ -189,11 +215,11 @@ osDark.addEventListener("change", () => show(useAppearance.getState()));
 
 export function setTheme(theme: Theme): Promise<void> {
   if (theme === "system") {
-    useAppearance.setState({ theme });
+    useAppearance.setState({ theme, trying: null });
     return savePrefs({ theme });
   }
   const side = themeOf(theme).dark ? "darkTheme" : "lightTheme";
-  useAppearance.setState({ theme, [side]: theme });
+  useAppearance.setState({ theme, [side]: theme, trying: null });
   return savePrefs({ theme, [side === "darkTheme" ? "dark_theme" : "light_theme"]: theme });
 }
 
@@ -204,20 +230,36 @@ export function switchSide(): Promise<void> {
 }
 
 let later: ReturnType<typeof setTimeout> | undefined;
-/** Paints a theme another way, at once. It is saved when the hand rests; null takes the changes back. */
-export function changePaint(theme: string, paint: Paint | null, failed: (error: unknown) => void): void {
+type Failed = (error: unknown) => void;
+/** Keeps how a theme is painted. It is saved when the hand rests. */
+function keepPaint(theme: string, paint: Paint, trying: Changed | null, failed: Failed): void {
   const { changed, own } = useAppearance.getState();
   const others = changed.filter((c) => c.theme !== theme);
-  useAppearance.setState({ changed: paint && !isSamePaint(paint, themeOf(theme, own).paint) ? [...others, { theme, paint }] : others });
+  useAppearance.setState({ trying, changed: isSamePaint(paint, themeOf(theme, own).paint) ? others : [...others, { theme, paint }] });
   clearTimeout(later);
   later = setTimeout(() => void savePrefs({ theme_changes: useAppearance.getState().changed }).catch(failed), 500);
 }
+
+/** Paints a theme another way, at once. `isKept`: false for what may only be tried out. */
+export function changePaint(theme: string, edit: (now: Paint) => Paint, isKept: boolean, failed: Failed): void {
+  const state = useAppearance.getState();
+  const tried = state.trying?.theme === theme ? { theme, paint: edit(state.trying.paint) } : null;
+  const saved = savedPaint(theme, state);
+  if (isKept) return keepPaint(theme, edit(saved), tried, failed);
+  const trying = tried ?? { theme, paint: edit(saved) };
+  useAppearance.setState({ trying: isSamePaint(trying.paint, saved) ? null : trying });
+}
+/** Back to how the theme comes. */
+export const resetPaint = (theme: string, failed: Failed): void => keepPaint(theme, themeOf(theme).paint, null, failed);
+/** What was tried out stays, or goes. */
+export const keepTried = (failed: Failed): void => { const { trying } = useAppearance.getState(); if (trying) keepPaint(trying.theme, trying.paint, null, failed); };
+export const dropTried = (): void => useAppearance.setState({ trying: null });
 
 /** Saves the list of own themes, with what is changed now, and goes to `theme`. */
 export async function keepOwn(own: readonly OwnTheme[], theme: string, settled: readonly string[]): Promise<void> {
   clearTimeout(later);
   const changed = useAppearance.getState().changed.filter((c) => !settled.includes(c.theme));
-  useAppearance.setState({ own, changed });
+  useAppearance.setState({ own, changed, trying: null });
   await savePrefs({ own_themes: own, theme_changes: changed });
   if (useAppearance.getState().theme !== "system") return setTheme(theme);
   // Whoever follows the system goes on doing so, with this as its light or dark side

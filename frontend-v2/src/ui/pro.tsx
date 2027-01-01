@@ -11,12 +11,17 @@ import { Button } from "./Button";
 interface Asked { feature: string; from: Element | null }
 const useAsked = create<{ asked: Asked | null }>()(() => ({ asked: null }));
 
-/** True when this licence has the feature, or the repository is sample data. Otherwise says what Pro would give, beside the button that was clicked. */
+/** Says what Pro would give, beside the button that was clicked. */
+export function showPro(feature: string): void {
+  const { activeElement } = document;
+  useAsked.setState({ asked: { feature, from: activeElement === document.body ? null : activeElement } });
+}
+
+/** True when this licence has the feature, or the repository is sample data. Otherwise says what Pro would give. `repo` is empty for what belongs to the whole app. */
 export function proAllows(feature: string, repo: string): boolean {
   const locked = queryClient.getQueryData(licenceQuery.queryKey)?.locked?.includes(feature);
   if (!locked || queryClient.getQueryData(appQuery.queryKey)?.repos.find((r) => r.id === repo)?.demo) return true;
-  const { activeElement } = document;
-  useAsked.setState({ asked: { feature, from: activeElement === document.body ? null : activeElement } });
+  showPro(feature);
   return false;
 }
 

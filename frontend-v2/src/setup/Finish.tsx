@@ -130,7 +130,9 @@ export function Summary({ first }: { first?: { rows: readonly (readonly [name: s
       if (first) await first.start();
       // The nightly update was only asked about where kopia has something to index.
       const settings = kopia.length ? { index_mode: auto ? mode : "off", ...(auto && byTime && { index_time: time }) } : {};
-      await api.post("/api/settings", { kopialens: settings, last_repo: (fresh ?? added[0])?.id ?? "" });
+      // Whoever makes their first repository here hasn't used kopia before
+      const isNewcomer = !about?.rerun && kopia.length > 0 && kopia.every(isMade);
+      await api.post("/api/settings", { kopialens: { ...settings, ...(isNewcomer && { sources_view: "simple" }) }, last_repo: (fresh ?? added[0])?.id ?? "" });
       if (fresh) await keepLayout<StartList>(START_LIST, { version: 1, repo: fresh.id });
       await api.post("/api/onboarding/finish");
       if (index && wanted.length) await api.post("/api/onboarding/start-indexing", { repos: wanted });

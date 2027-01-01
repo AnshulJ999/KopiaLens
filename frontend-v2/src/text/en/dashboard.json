@@ -2,6 +2,13 @@
   "holds": "Repository holds",
   "holdsTip": "Everything this repository stores, with shared data counted once",
   "toolbar": "Sources",
+  "view": {
+    "label": "Columns",
+    "tip": "Two sets of columns, each with its own order and widths",
+    "simple": "Simple",
+    "advanced": "Advanced",
+    "named": "Sources ({{view}})"
+  },
   "help": "Double-click a row to see its snapshots. Right-click a row for more; right-click a column header for alignment, widths and columns.",
   "refresh": "Read new snapshots from kopia and recompute these numbers",
   "refreshLabel": "Refresh Sources",

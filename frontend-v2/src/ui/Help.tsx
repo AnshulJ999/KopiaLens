@@ -1,22 +1,15 @@
 import { Popover } from "@base-ui/react/popover";
-import { Question } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useDesign } from "@/look/design";
+
 import { showDocs } from "@/panels/help/openDocs";
 import { cn } from "./cn";
 
-/** The look of every "?", chosen in one place. */
-function useMark() {
-  const plain = useDesign<"circle" | "icon">("help", "circle") === "icon";
-  return { plain, look: cn("tap grid shrink-0 place-items-center rounded-full text-muted hover:text-fg", plain ? "size-5" : "size-[0.9375rem] border border-bd bg-surface text-[0.625rem] leading-none font-semibold hover:border-fg") };
-}
+/** The look of every "?". */
+const MARK = "tap grid size-[0.9375rem] shrink-0 place-items-center rounded-full border border-bd bg-surface text-[0.625rem] leading-none font-semibold text-muted hover:border-fg hover:text-fg";
 
 /** "?" that opens a page of the documentation. */
-export function HelpButton({ label, onClick }: { label: string; onClick: () => void }) {
-  const { plain, look } = useMark();
-  return <button type="button" title={label} aria-label={label} onClick={onClick} className={look}>{plain ? <Question size={16} /> : "?"}</button>;
-}
+export const HelpButton = ({ label, onClick }: { label: string; onClick: () => void }) => <button type="button" title={label} aria-label={label} onClick={onClick} className={MARK}>?</button>;
 
 const canHover = (): boolean => matchMedia("(hover: hover)").matches;
 
@@ -27,7 +20,6 @@ const canHover = (): boolean => matchMedia("(hover: hover)").matches;
  */
 export function Help({ children, docs, className }: { children: ReactNode; docs?: string | undefined; className?: string }) {
   const { t } = useTranslation(["common", "help"]);
-  const { plain, look } = useMark();
   const [open, setOpen] = useState(false);
   const read = () => {
     setOpen(false);
@@ -36,14 +28,14 @@ export function Help({ children, docs, className }: { children: ReactNode; docs?
   };
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger openOnHover delay={250} aria-label={t("common:help")} data-docs={docs} className={cn(look, className)}
+      <Popover.Trigger openOnHover delay={250} aria-label={t("common:help")} data-docs={docs} className={cn(MARK, className)}
         onClick={(e) => {
           if (!docs || !canHover()) return;
           // Told of the click, the pop-up would count as opened by it and no longer show on hover.
           e.preventBaseUIHandler();
           read();
         }}>
-        {plain ? <Question size={16} /> : "?"}
+        ?
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" sideOffset={6} collisionPadding={8} className="z-[70]">

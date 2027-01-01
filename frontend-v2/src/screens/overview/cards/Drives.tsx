@@ -27,7 +27,7 @@ export function NoDrives({ of, home }: { of: Facts; home: string | null }) {
   return of.drives.length ? null : <Note className="kl-late py-1">{t("driveList.reading")}</Note>;
 }
 
-const LOOK = { kopia: "bg-ok-solid", backblaze: "bg-link", nowhere: "bg-faint", repository: "bg-bd" } as const;
+const LOOK = { kopia: "bg-ok-solid", backblaze: "bg-backblaze", nowhere: "bg-faint", repository: "bg-bd" } as const;
 const PARTS = ["kopia", "backblaze", "nowhere", "repository"] as const;
 
 function Row({ of, home, hasBackblaze, hasMissing }: { of: DriveFacts; home: string; hasBackblaze: boolean; hasMissing: boolean }) {

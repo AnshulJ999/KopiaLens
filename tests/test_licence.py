@@ -60,6 +60,9 @@ def test_old_days_of_a_drive_need_a_licence_and_its_newest_list_never_does(box):
         assert set(status) <= {200, 403}
         assert [d["needs_pro"] for d in days] == [s == 403 for s in status] == [k.ask("/api/drives/differences", drive=drive, **{"from": d["number"]})[0] == 403 for d in days]
         assert k.ask("/api/drives/browse", drive=drive)[0] == 200
+        # Planning a recovery by one of them is the same look back
+        for route in ("/api/drives/lost", "/api/recoveries/plan"):
+            assert [k.ask(route, drive=drive, snapshot=d["number"])[0] for d in days] == status and k.ask(route, drive=drive)[0] == 200, route
         return [s == 200 for s in status]
 
     for n in range(3):

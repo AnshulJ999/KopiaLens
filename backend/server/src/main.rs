@@ -58,6 +58,7 @@ mod limits;
 mod link;
 mod listing;
 mod logging;
+mod looks;
 mod memory;
 mod missing;
 mod mounts;
@@ -1005,6 +1006,7 @@ async fn serve() -> std::io::Result<()> {
     let repos = Arc::new(Repos::new(&own.config, own.backups.clone()));
     repos.list();
     own.begin();
+    looks::bring_over(&own.settings);
     let certificate = door::certificate(&own);
     own.started.certificate = certificate.as_ref().map(|(file, _)| file.display().to_string());
     let stand_in = match std::env::var("KOPIALENS_STAND_IN") {

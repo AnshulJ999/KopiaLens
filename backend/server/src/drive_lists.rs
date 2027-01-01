@@ -392,7 +392,7 @@ impl Which {
 
 /// A drive as it was at a snapshot (0: now) beside every snapshot of every repository, not only the newest.
 pub fn against_all(app: &App, l: &Loaded, number: u32) -> Result<(Which, Arc<Comparison>), Refusal> {
-    let which = if number == 0 { Which::Newest } else { Which::Past(as_of(app, l, number)?) };
+    let which = if number == 0 { Which::Newest } else { Which::Past(looked_back(app, l, number)?) };
     let sides = sides_without(app, l)?;
     let mut kept = held(&l.past_compared);
     let of = (number, sides.stamp());

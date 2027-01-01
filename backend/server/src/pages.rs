@@ -188,7 +188,7 @@ pub fn in_script(value: &Value) -> String {
 /// The saved look, stamped onto the page so that it is right before any script runs. Only known values, since
 /// they become part of the page.
 fn look(app: &App) -> String {
-    const THEMES: [&str; 13] = ["daylight", "parchment", "slate", "lilac", "kopia", "sky", "teal", "ember", "midnight", "obsidian", "lens", "graphite", "ink"];
+    const THEMES: [&str; 11] = ["daylight", "parchment", "lilac", "kopia", "teal", "ember", "midnight", "obsidian", "lens", "graphite", "ink"];
     let settings = &app.own.settings;
     let pick = |name: &str, known: &[&'static str], other: &'static str| {
         let chosen = settings.text(name);

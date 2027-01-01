@@ -34,6 +34,9 @@ export const licenceQuery = queryOptions({
   queryFn: ({ signal }) => api.get("/api/licence", { signal }) as Promise<Licence>,
 });
 
+/** Whether this licence leaves a Pro feature out, for what belongs to the whole app and no repository. */
+export const useIsLocked = (feature: string): boolean => useQuery({ ...licenceQuery, select: (l) => !!l.locked?.includes(feature) }).data ?? false;
+
 const nothing: ReadonlySet<string> = new Set();
 const kindOf = (state: AppState, id: string) => {
   const repo = state.repos.find((r) => r.id === id);

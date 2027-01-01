@@ -3,18 +3,19 @@ import { bright, contrast, isHex, mix, readable, textOn, wantsWhite } from "./co
 /** Where the main colour goes, and in which strength. The first of each is a page without it. */
 export const PARTS = {
   header: ["plain", "pale", "full", "dark"],
-  button: ["ink", "full", "bright", "deep", "amber", "outline", "white"],
+  button: ["ink", "full", "quiet", "bright", "deep", "amber", "outline", "white"],
   strip: ["plain", "pale", "full", "dark"],
   tab: ["grey", "soft", "solid", "line"],
   cols: ["plain", "pale", "text", "full", "dark"],
-  page: ["plain", "faint", "tint", "strong"],
+  page: ["plain", "white", "faint", "tint", "strong"],
   rows: ["plain", "stripes", "names", "bold", "open", "bare"],
+  mark: ["plain", "strong", "grey"],
   cards: ["plain", "title", "bar", "top"],
   edge: ["plain", "line"],
 } as const;
 export type Part = keyof typeof PARTS;
 /** These can have a colour of their own instead ("#rrggbb"). */
-export const COLOURED: ReadonlySet<Part> = new Set(["header", "button", "strip", "cols"]);
+export const COLOURED: ReadonlySet<Part> = new Set(["header", "button", "strip", "cols", "page"]);
 
 /** The colours a theme consists of that can be changed one by one, by the names of css/tokens.css. */
 export const COLOURS = {
@@ -27,6 +28,8 @@ export type Colour = (typeof COLOURS)[keyof typeof COLOURS][number];
 const ALL_COLOURS: readonly Colour[] = Object.values(COLOURS).flat();
 
 export const CORNERS = [0, 100, 200] as const;
+export const CONTRASTS = ["soft", "normal", "strong"] as const;
+export type Contrast = (typeof CONTRASTS)[number];
 
 /** Everything a theme sets beyond its block of colours. */
 export type Paint = Record<Part, string> & {
@@ -35,10 +38,10 @@ export type Paint = Record<Part, string> & {
   colours: Partial<Record<Colour, string>>;
   /** In percent of the usual roundness. */
   corners: number;
-  strong: boolean;
+  contrast: Contrast;
 };
 
-export const PLAIN: Paint = { ...Object.fromEntries(Object.entries(PARTS).map(([part, [first]]) => [part, first])) as Record<Part, string>, accent: "", colours: {}, corners: 100, strong: false };
+export const PLAIN: Paint = { ...Object.fromEntries(Object.entries(PARTS).map(([part, [first]]) => [part, first])) as Record<Part, string>, accent: "", colours: {}, corners: 100, contrast: "normal" };
 
 /** Only what a paint can be: it may come from a file. */
 export function paintFrom(value: unknown): Paint {
@@ -50,14 +53,14 @@ export function paintFrom(value: unknown): Paint {
     accent: isHex(given.accent) ? given.accent : "",
     colours: Object.fromEntries(ALL_COLOURS.flatMap((name) => (isHex(own[name]) ? [[name, own[name]]] : []))),
     corners: Math.min(300, Math.max(0, Number(given.corners ?? 100) || 0)),
-    strong: given.strong === true,
+    contrast: CONTRASTS.find((c) => c === given.contrast) ?? "normal",
   };
 }
 const sorted = (paint: Paint) => JSON.stringify([...Object.entries(paint).filter(([name]) => name !== "colours"), ...Object.entries(paint.colours)].toSorted(([a], [b]) => String(a).localeCompare(String(b))));
 export const isSamePaint = (a: Paint, b: Paint): boolean => sorted(a) === sorted(b);
 
 export type Tokens = Record<string, string>;
-export const TOKENS = [...ALL_COLOURS, "ok-bd", "ok-bg", "warn-bd", "warn-bg", "danger-bd", "danger-bg", "accent-bd", "accent-bg", "accent-solid"] as const;
+export const TOKENS = [...ALL_COLOURS, "ok-bd", "ok-bg", "warn-bd", "warn-bg", "danger-bd", "danger-bg", "accent-bd", "accent-bg", "accent-solid", "mark"] as const;
 
 /** The page in a faint, clear, or strong tint of the main colour. */
 const TINTS = {
@@ -67,7 +70,22 @@ const TINTS = {
 } as const;
 const DARK_TINTS = { faint: 4, tint: 8, strong: 14 } as const;
 
+/** Everything that belongs to a page of this colour: tables, lines, and greys. It gives way where no text could be read on it. */
+function aroundPage(t: Tokens, colour: string, isDark: boolean): Tokens {
+  const [ink, far] = isDark ? ["#f1f3f3", "#000000"] : ["#121212", "#ffffff"];
+  let canvas = colour;
+  for (let percent = 95; percent >= 0 && contrast(ink, canvas) < 9; percent -= 5) canvas = mix(colour, percent, far);
+  const on = (percent: number) => mix(ink, percent, canvas);
+  const ground = isDark
+    ? { surface: on(5), surface2: on(7), head: on(10), hover: on(13), sel: on(18), bd: on(25), "bd-soft": on(13) }
+    : { surface: mix("#ffffff", 82, canvas), surface2: mix("#ffffff", 60, canvas), head: on(4), hover: on(5), sel: on(12), bd: on(21), "bd-soft": on(12) };
+  return { ...t, ...ground, canvas, fg: mix(canvas, 6, ink), muted: readable(on(62), canvas), faint: on(44) };
+}
+
 function tinted(t: Tokens, page: string, main: string, isDark: boolean): Tokens {
+  if (isHex(page)) return aroundPage(t, page, isDark);
+  // White is a light page; a dark theme stays as it is
+  if (page === "white") return isDark ? t : { ...tinted(t, "faint", main, false), canvas: "#ffffff", surface2: "#fafafa" };
   if (!(page in TINTS)) return t;
   if (isDark) {
     const by = DARK_TINTS[page as keyof typeof DARK_TINTS];
@@ -99,8 +117,12 @@ function inBar(ground: string, main: string): Tokens {
 
 const rule = (where: string, what: Tokens | string): string => `${where}{${typeof what === "string" ? what : Object.entries(what).map(([name, value]) => `--${name}:${value}`).join(";")}}`;
 
+/** The colours a small picture of a page is drawn in. */
+export interface Picture { page: string; card: string; line: string; text: string; header: string; strip: string; button: string; tab: string; isLined: boolean; cols: string; mark: string }
+
 interface Painted {
   css: string;
+  picture: Picture;
   /** The header's colour where it has one, for a phone's status bar. */
   header: string | null;
   /** Page and main colour, for a small picture of the theme. */
@@ -115,7 +137,11 @@ export function painted(block: Tokens, paint: Paint, own: string, isDark: boolea
   if (paint.accent) t = { ...t, link: readable(main, surface()), accent: readable(main, surface()), "accent-bd": mix(main, 45, surface()), "accent-bg": mix(main, isDark ? 18 : 10, surface()), "accent-solid": main };
   t = { ...t, ...paint.colours };
   const ground = surface();
-  if (paint.strong) {
+  if (paint.contrast === "soft") {
+    const less = (name: string, percent: number) => mix(t[name] ?? ground, percent, ground);
+    t = { ...t, fg: less("fg", 86), muted: less("muted", 90), faint: less("faint", 85), bd: less("bd", 62), "bd-soft": less("bd-soft", 62) };
+  }
+  if (paint.contrast === "strong") {
     const toward = isDark ? "#ffffff" : "#000000";
     t = { ...t, fg: toward, muted: mix(t.fg ?? toward, 65, t.muted ?? toward), faint: mix(t.fg ?? toward, 45, t.faint ?? toward), bd: mix(t.fg ?? toward, 32, t.bd ?? toward), "bd-soft": mix(t.fg ?? toward, 18, t["bd-soft"] ?? toward) };
   }
@@ -131,19 +157,23 @@ export function painted(block: Tokens, paint: Paint, own: string, isDark: boolea
 
   // The main button: one for the page, and one for the header, which may have a colour of its own
   const full: [string, string] = [main, textOn(main, main)];
+  const hush = mix(main, isDark ? 21 : 24, ground);
   const buttons: Record<string, [string, string]> = {
-    ink: [fg, ground], full, bright: [bright(main), mix(main, 40, "#06100e")], deep: [mix(main, 64, "#000000"), "#ffffff"], amber: ["#f5b83d", "#33240a"], white: ["#ffffff", readable(main, "#ffffff")], outline: full,
+    ink: [fg, ground], full, quiet: [hush, readable(isDark ? mix("#ffffff", 40, main) : main, hush, 6)], bright: [bright(main), mix(main, 40, "#06100e")], deep: [mix(main, 64, "#000000"), "#ffffff"], amber: ["#f5b83d", "#33240a"], white: ["#ffffff", readable(main, "#ffffff")], outline: full,
   };
   const chosen: [string, string] = isHex(paint.button) ? [paint.button, textOn(paint.button, main)] : buttons[paint.button] ?? full;
-  const onPage = paint.button === "ink" || isHex(paint.button) || paint.button === "deep" ? chosen : full;
+  const onPage = ["ink", "deep", "quiet"].includes(paint.button) || isHex(paint.button) ? chosen : full;
   const isLost = header !== null && paint.button !== "outline" && contrast(chosen[0], header) < 1.6;
   const inHeader = isLost ? (wantsWhite(header) ? buttons.bright : buttons.full) ?? chosen : chosen;
 
   const soft: [string, string] = [mix(main, isDark ? 26 : 19, ground), readable(main, mix(main, isDark ? 26 : 19, ground), 5.5)];
   const [tabOn, tabFg] = paint.tab === "grey" ? [sel, fg] : paint.tab === "solid" ? full : soft;
+  // The selected row: the theme's own colour for it, until there is another main colour
+  const marked = paint.mark === "grey" ? t.muted ?? fg : paint.accent ? strongText : t.mark || t.link || main;
+  const share = paint.mark === "strong" ? (isDark ? 38 : 32) : 16;
   const css = [rule(":root:root[data-theme]", {
     ...Object.fromEntries(TOKENS.flatMap((name) => (t[name] && t[name] !== block[name] ? [[name, t[name]]] : []))),
-    "primary-bg": onPage[0], "primary-fg": onPage[1], "tab-on-bg": tabOn, "tab-on-fg": tabFg,
+    "primary-bg": onPage[0], "primary-fg": onPage[1], "tab-on-bg": tabOn, "tab-on-fg": tabFg, mark: marked, "mark-share": `${share}%`,
     ...(paint.corners !== 100 && { "r-sm": `${0.25 * paint.corners / 100}rem`, "r-md": `${0.375 * paint.corners / 100}rem`, "r-lg": `${0.5 * paint.corners / 100}rem` }),
   })];
 
@@ -187,5 +217,9 @@ export function painted(block: Tokens, paint: Paint, own: string, isDark: boolea
 
   // A page as its theme has it needs nothing on top
   const isPlain = isSamePaint(paint, PLAIN);
-  return { css: isPlain ? "" : css.join("\n"), header: header ?? null, swatch: `linear-gradient(135deg, ${t.canvas ?? ground} 60%, ${header ?? main} 60%)` };
+  const picture: Picture = {
+    page: t.canvas ?? ground, card: ground, line: t["bd-soft"] ?? sel, text: t.faint ?? fg, header: header ?? ground, strip: strip ?? ground,
+    button: paint.button === "outline" ? ground : inHeader[0], tab: paint.tab === "line" ? main : tabOn, isLined: paint.tab === "line", cols: cols ?? t.head ?? sel, mark: mix(marked, share, ground),
+  };
+  return { picture, css: isPlain ? "" : css.join("\n"), header: header ?? null, swatch: `linear-gradient(135deg, ${t.canvas ?? ground} 60%, ${header ?? main} 60%)` };
 }

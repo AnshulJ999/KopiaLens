@@ -48,7 +48,7 @@ export function App() {
   const phone = useIsPhone();
   // Tables measure their text and rows once, so what changes those builds them again.
   const look = useSettled(useAppearance(({ density, densityPct, densitySpace, font, fontName }) => `${density} ${densityPct} ${densitySpace} ${font} ${fontName}`));
-  const rowHeight = useDesign("rowheight", "30");
+
   const hasOverview = useDesign("newdash", "on") === "on";
   const icons = `${useDesign("fileicons", "setting")} ${String(usePref("file_icons"))}`;
   useStartNotes();
@@ -82,7 +82,7 @@ export function App() {
           )}
           <main className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 phone:px-3">
             <Banners open={repo} hasAlerts={tab === "dashboard"} />
-            <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, rowHeight, icons])} open={{ repo: repo.id, tab }} tabs={tabs} />}</div>
+            <div className="min-h-0 flex-1">{tab && <TabHost key={JSON.stringify([styles, look, icons])} open={{ repo: repo.id, tab }} tabs={tabs} />}</div>
           </main>
           {phone && <BottomBar tabs={tabs} open={repo} />}
           <ThingHost />

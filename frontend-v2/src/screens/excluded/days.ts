@@ -10,6 +10,7 @@ import { isOneWay, separatorOf, withoutEnd } from "@/format/paths";
 import { say } from "@/text/text";
 import type { MenuEntry } from "@/ui/menu/entries";
 import { notifyFailure } from "@/ui/notice";
+import { showPro } from "@/ui/pro";
 
 /** Each list of a drive is a snapshot, so a folder can be shown as it was on an earlier day. Day 0 is now. */
 export type Day = Answer<"/api/drives/snapshots", "get">["snapshots"][number];
@@ -66,13 +67,16 @@ export function asItWas(drive: string, day: Day): string {
   return say({ key: ago === 1 ? "excluded:then.titleYesterday" : "excluded:then.titleToday", values: { drive, time: format.hourOf(day.at) } });
 }
 
+/** Opens a day, or says what Pro gives where it is one of the older ones. */
+export const openDay = (day: Day, go: (day: number) => void): void => (day.needs_pro ? showPro("history") : go(day.number));
+
 const AGES = [{ heading: "excluded:days.week", most: 7 }, { heading: "excluded:days.month", most: 30 }, { heading: "excluded:days.older", most: Infinity }] as const;
 
 /** Now, and every earlier day under how long ago it was. */
 export function dayEntries(days: readonly Day[], open: number, go: (day: number) => void): MenuEntry[] {
   const groups = AGES.flatMap(({ heading, most }, i): MenuEntry[] => {
     const some = days.filter(({ at }) => daysAgo(at) <= most && daysAgo(at) > (AGES[i - 1]?.most ?? -1));
-    return [{ heading: say({ key: heading }) }, ...some.map((d): MenuEntry => ({ id: String(d.number), label: dayName(d), aside: format.size(d.bytes), checked: d.number === open, testId: `day-${d.number}`, run: () => go(d.number) }))];
+    return [{ heading: say({ key: heading }) }, ...some.map((d): MenuEntry => ({ id: String(d.number), label: dayName(d), aside: format.size(d.bytes), checked: d.number === open, testId: `day-${d.number}`, pro: d.needs_pro, run: () => openDay(d, go) }))];
   });
   return [{ id: "now", label: say({ key: "excluded:days.now" }), checked: open === 0, testId: "day-now", run: () => go(0) }, ...groups];
 }
@@ -93,7 +97,7 @@ export function beside(days: readonly Day[], open: number, now: OnDrive["now"]):
 export async function openEarlier(repo: string, path: string, drive: string): Promise<void> {
   try {
     const on = onDrive(await queryClient.ensureQueryData(drivesStateQuery), path, drive);
-    const days = on ? await queryClient.fetchQuery(daysQuery(repo, on.id)) : [];
+    const days = (on ? await queryClient.fetchQuery(daysQuery(repo, on.id)) : []).filter((d) => !d.needs_pro);
     const day = days.find((d) => daysAgo(d.at) > 0) ?? days.at(-1);
     openTab(repo, "excluded", { folder: path, ...(drive && { drive }), ...(day && { day: day.number }) });
   } catch (error) {

@@ -11,7 +11,8 @@ import { cn } from "@/ui/cn";
 import { showPanel } from "@/ui/panel/open";
 import { Panel, useClosePanel } from "@/ui/panel/Panel";
 import type { ToolItem } from "@/ui/toolbar/Toolbar";
-import { beside, type Day, dayEntries, dayName, daysQuery, type OnDrive } from "./days";
+import { showPro } from "@/ui/pro";
+import { beside, type Day, dayEntries, dayName, daysQuery, type OnDrive, openDay } from "./days";
 
 const NO_DAYS: readonly Day[] = [];
 
@@ -29,7 +30,7 @@ export function useDays(repo: string, on: OnDrive | null, open: number, go: Go, 
   const against = days.find((d) => d.number === other);
   const step = (id: "earlier" | "later", to: Day | "now" | null): ToolItem => ({
     id, end: true, button: t(`days.${id}`), icon: id === "earlier" ? CaretLeft : CaretRight, iconOnly: true, leaves: 1.5, testId: `day-${id}`,
-    off: to ? null : t(id === "earlier" ? "days.noEarlier" : "days.noLater"), tip: `${t(`days.${id}`)}: ${dayName(to === "now" || !to ? undefined : to)}`, run: () => to && go(to === "now" ? 0 : to.number),
+    off: to ? null : t(id === "earlier" ? "days.noEarlier" : "days.noLater"), tip: `${t(`days.${id}`)}: ${dayName(to === "now" || !to ? undefined : to)}`, run: () => { if (to === "now") go(0); else if (to) openDay(to, go); },
   });
   const compare = { id: "compare", label: t("days.compare"), testId: "compare-days", run: () => showCompare(days, open, go) };
   const list: ToolItem = {
@@ -61,8 +62,8 @@ export function Timeline({ days, open, go }: { days: readonly Day[]; open: numbe
   if (!oldest) return null;
   const far = (at: number) => Math.log1p(Math.max(0, now - at) / 3600);
   const placeOf = (at: number) => 100 - (far(at) / far(oldest.at)) * 100;
-  const dot = (key: number, place: number, name: string) => (
-    <button key={key} type="button" title={name} aria-label={name} aria-pressed={key === open} onClick={() => go(key)} style={{ left: `${place}%` }}
+  const dot = (key: number, place: number, name: string, day?: Day) => (
+    <button key={key} type="button" title={name} aria-label={name} aria-pressed={key === open} onClick={() => (day ? openDay(day, go) : go(key))} style={{ left: `${place}%` }}
       className={cn("absolute top-1/2 -translate-1/2 rounded-full border-2 hover:border-fg touch:size-5", key === open ? "z-1 size-3.5 border-fg bg-fg" : "size-2.5 border-muted bg-surface")} />
   );
   const shown = days.find((d) => d.number === open);
@@ -70,7 +71,7 @@ export function Timeline({ days, open, go }: { days: readonly Day[]; open: numbe
     <div data-testid="timeline" className="shrink-0 rounded border border-bd bg-surface px-4 pt-2 pb-1.5">
       <div className="relative h-5">
         <span className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-bd" />
-        {days.map((d) => dot(d.number, placeOf(d.at), `${dayName(d)} · ${format.size(d.bytes)}`))}
+        {days.map((d) => dot(d.number, placeOf(d.at), `${dayName(d)} · ${format.size(d.bytes)}`, d))}
         {dot(0, 100, t("days.now"))}
       </div>
       <div className="grid grid-cols-3 text-(length:--fs-xs) text-muted">
@@ -80,24 +81,25 @@ export function Timeline({ days, open, go }: { days: readonly Day[]; open: numbe
   );
 }
 
-function CompareButton({ from, to, go }: { from: number; to: number; go: Go }) {
+function CompareButton({ from, to, needsPro, go }: { from: number; to: number; needsPro: boolean; go: Go }) {
   const { t } = useTranslation("excluded");
   const close = useClosePanel();
   // Whichever way round they were chosen. Numbers grow, and now comes last
   const [first, last] = to === 0 || (from !== 0 && from < to) ? [from, to] : [to, from];
-  return <Button look="primary" disabled={from === to} onClick={() => { close(); go(first, last); }}>{t("days.compareNow")}</Button>;
+  return <Button look="primary" disabled={from === to} onClick={() => { if (needsPro) return showPro("history"); close(); go(first, last); }}>{t("days.compareNow")}</Button>;
 }
 
 function Compare({ days, open, go, onClose }: { days: readonly Day[]; open: number; go: Go; onClose: () => void }) {
   const { t } = useTranslation("excluded");
-  const [from, setFrom] = useState(open || (days[1] ?? days[0])?.number || 0);
+  const needsPro = (day: number) => days.some((d) => d.number === day && d.needs_pro);
+  const [from, setFrom] = useState(open || (days[1]?.needs_pro === false ? days[1] : days[0])?.number || 0);
   const [to, setTo] = useState(0);
-  const choices = [{ id: "0", label: t("days.now") }, ...days.map((d) => ({ id: String(d.number), label: dayName(d) }))];
+  const choices = [{ id: "0", label: t("days.now") }, ...days.map((d) => ({ id: String(d.number), label: d.needs_pro ? t("days.pro", { day: dayName(d) }) : dayName(d) }))];
   const field = (id: "from" | "to", value: number, set: (day: number) => void) => (
     <div className="flex flex-col gap-1 text-xs font-medium">{t(`days.${id}`)}<Choice label={t(`days.${id}`)} value={String(value)} choices={choices} onChoose={(next) => set(Number(next))} /></div>
   );
   return (
-    <Panel id="compare-days" size="small" title={t("days.compareTitle")} onClose={onClose} footer={{ end: <CompareButton from={from} to={to} go={go} /> }}>
+    <Panel id="compare-days" size="small" title={t("days.compareTitle")} onClose={onClose} footer={{ end: <CompareButton from={from} to={to} needsPro={needsPro(from) || needsPro(to)} go={go} /> }}>
       <div className="grid gap-3 p-4">{field("from", from, setFrom)}{field("to", to, setTo)}</div>
     </Panel>
   );

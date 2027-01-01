@@ -45,7 +45,7 @@ function Small({ id, icon, name, figure, below, button, off, onClick }: { id: st
   );
 }
 
-const PARTS = [["kopia", "bg-ok-solid"], ["backblaze", "bg-link"], ["nowhere", "bg-faint"]] as const;
+const PARTS = [["kopia", "bg-ok-solid"], ["backblaze", "bg-backblaze"], ["nowhere", "bg-faint"]] as const;
 
 /** What would come back of every drive, and the plans that are under way. */
 function RecoveryCard({ repo }: { repo: string }) {

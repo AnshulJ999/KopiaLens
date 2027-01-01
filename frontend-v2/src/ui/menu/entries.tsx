@@ -61,6 +61,7 @@ export function MenuEntries({ entries }: { entries: readonly MenuEntry[] }) {
         <Menu.CheckboxItem key={id} {...common} checked={entry.checked} closeOnClick onCheckedChange={entry.run} className={MENU_ITEM}>
           <span className="grid w-4 shrink-0 place-items-center text-ok"><Menu.CheckboxItemIndicator><Check size={14} /></Menu.CheckboxItemIndicator></span>
           {entry.aside ? <><span className="flex-1">{label}</span><span className="pl-6 text-xs text-muted tabular-nums">{entry.aside}</span></> : label}
+          {entry.pro && <ProTag />}
         </Menu.CheckboxItem>
       );
     }

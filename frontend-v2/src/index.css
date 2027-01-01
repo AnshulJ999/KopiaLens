@@ -34,9 +34,10 @@ html[data-density="custom"] {
   --cell-px: calc(0.25rem * var(--kl-space));
 }
 
-html[data-d-menumark="off"] .kl-corner { display: none; }
 :root { --chrome: var(--surface); }
-html[data-d-chrome="tint"] { --chrome: var(--chrome-tint, var(--surface)); }
+/* Backblaze in a chart. It stays whatever the main colour is, or a red one would look like a problem. */
+:root { --backblaze: #0369a1; }
+html.dark { --backblaze: #38bdf8; }
 
 :root { --kl-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 html[data-font="geist"] { --kl-font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -63,6 +64,7 @@ html[data-font="system"] { --kl-font: ui-sans-serif, system-ui, -apple-system, "
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-link: var(--link);
+  --color-backblaze: var(--backblaze);
 
   --color-ok: var(--ok);
   --color-ok-bd: var(--ok-bd);

@@ -4,6 +4,7 @@ import { useMaintenanceNow } from "@/actions/maintenanceNow";
 import type { Place, Tab } from "@/address/places";
 import { useRepoLabel } from "@/data/repoNames";
 import { useDesign } from "@/look/design";
+import { usePref } from "@/state/prefs";
 import { cn } from "@/ui/cn";
 import { Contained } from "@/ui/Contained";
 import { Loading } from "@/ui/Loading";
@@ -60,7 +61,7 @@ export function TabHost({ open: asked, tabs }: { open: Place; tabs: readonly Tab
   const open: Place = { repo, tab };
   const { t } = useTranslation("shell");
   const label = useRepoLabel();
-  const change = useDesign<"fade" | "slide" | "none">("tabmotion", "fade");
+  const change = usePref("tab_motion");
   const meanwhile = useDesign<"once" | "dim" | "wait">("tabwait", "once");
   const [recent, setRecent] = useState<Place[]>([open]);
   const [ready, setReady] = useState<readonly string[]>([]);

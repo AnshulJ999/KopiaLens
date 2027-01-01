@@ -13,8 +13,8 @@ import { say, type Text } from "@/text/text";
 
 import { notifyFailure } from "@/ui/notice";
 import { showPanel } from "@/ui/panel/open";
-import type { Pill, TableSpec } from "@/ui/table/columns";
-import type { OverdueAs, SourceRow } from "./rows";
+import type { Column, Pill, TableSpec } from "@/ui/table/columns";
+import type { OverdueAs, SourceRow, SourcesView } from "./rows";
 import { stoppedLines } from "./stopped";
 import { showStopped } from "./StoppedWindow";
 
@@ -86,8 +86,16 @@ const noChanges = (row: SourceRow): string | null => {
   return row.last_time ? say({ key: "dashboard:noChanges", values: { when: format.moment(row.last_time) } }) : say({ key: "dashboard:noChangesEver" });
 };
 
+/** What somebody new to backups asks: how big, how many, what it costs, and when. The other columns are off until they are turned on. */
+const SIMPLE: readonly string[] = ["source", "logical_latest", "files_latest", "snaps", "physical", "last_time", "next_snapshot", "actions"];
+function simply(columns: readonly Column<SourceRow>[]): Column<SourceRow>[] {
+  const place = (id: string) => (SIMPLE.includes(id) ? SIMPLE.indexOf(id) : SIMPLE.length);
+  const roomy = (c: Column<SourceRow>) => (c.grows ? { ...c, max: 90 } : c.min ? c : { ...c, min: 6 });
+  return columns.map((c) => (SIMPLE.includes(c.id) ? roomy(c) : { ...c, optional: true })).toSorted((a, b) => place(a.id) - place(b.id));
+}
+
 /** `oneOwner`: every folder is backed up by the same user on the same computer, so a column that says who would only repeat it. */
-export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pageSize: number | undefined; oneOwner: boolean; late: OverdueAs }): TableSpec<SourceRow> {
+export function dashboardTable(repo: string, { pageSize, oneOwner, late, view }: { pageSize: number | undefined; oneOwner: boolean; late: OverdueAs; view: SourcesView }): TableSpec<SourceRow> {
   const one = (run: (row: SourceRow) => void | Promise<void>) => ([row]: readonly SourceRow[]) => row && run(row);
 
   const showSnapshots: Action<SourceRow> = {
@@ -132,8 +140,33 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
     },
   ];
 
+  // The latest snapshot, then all snapshots, then what the folder costs the repository, and the times beside the buttons
+  const columns: Column<SourceRow>[] = [
+    { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
+      cell: { kind: "path", value: (r) => folderOf(r.source) }, sort: { by: "value", key: (r) => folderKey(r.source) } },
+    { id: "owner", title: "dashboard:columns.owner", tip: "dashboard:tips.owner", max: 14, optional: oneOwner, cell: { kind: "text", value: (r) => ownerOf(r.source) } },
+    { id: "logical_latest", title: "dashboard:columns.size", tip: "dashboard:tips.size", card: "value", cell: { kind: "size", value: (r) => r.logical_latest } },
+    { id: "files_latest", title: "dashboard:columns.files", tip: "dashboard:tips.files", cell: { kind: "count", value: (r) => r.files_latest } },
+    { id: "physical_latest", title: "dashboard:columns.physical", tip: "dashboard:tips.physical", cell: { kind: "size", value: (r) => r.physical_latest } },
+    { id: "snaps", title: "dashboard:columns.snaps", tip: "dashboard:tips.snaps", cell: { kind: "count", value: (r) => r.snaps } },
+    { id: "files_distinct", title: "dashboard:columns.filesAll", tip: "dashboard:tips.filesAll", cell: { kind: "count", value: (r) => r.files_distinct } },
+    { id: "physical", title: "dashboard:columns.physicalAll", tip: "dashboard:tips.physicalAll", cell: { kind: "size", value: (r) => r.physical } },
+    { id: "accum", title: "dashboard:columns.accum", tip: "dashboard:tips.accum", cell: { kind: "ratio", value: (r) => r.accum || null } },
+    { id: "dedup", title: "dashboard:columns.dedup", tip: "dashboard:tips.dedup", cell: { kind: "ratio", digits: 0, value: (r) => r.dedup } },
+    { id: "repo_pct", title: "dashboard:columns.share", tip: "dashboard:tips.share", cell: { kind: "percent", value: (r) => r.repo_pct } },
+    { id: "freeable", title: "dashboard:columns.reclaimable", tip: "dashboard:tips.reclaimable", cell: { kind: "size", value: (r) => r.freeable } },
+    { id: "pins", title: "dashboard:columns.pins", tip: "dashboard:tips.pins", cell: { kind: "count", value: (r) => r.pins } },
+    { id: "last_time", title: "dashboard:columns.last", tip: "dashboard:tips.last", card: "note",
+      cell: {
+        kind: "time", fresh: true, value: (r) => r.last_time, flag: (r) => (wasStopped(r) && !r.isPutAside ? { tip: stoppedTip(r), open: (from) => showStopped(r, from) } : null),
+        tip: (r) => (wasStopped(r) && r.isPutAside ? stoppedTip(r) : null),
+      } },
+    { id: "next_snapshot", title: "dashboard:columns.next", tip: "dashboard:tips.next", cell: { kind: "time", fresh: true, value: nextOf, mark: overdue(late), tip: noChanges } },
+    { id: "actions", title: "dashboard:columns.actions", align: "center", min: 9, cell: { kind: "actions", actions: inRow, status } },
+  ];
+
   return {
-    id: "dashboard",
+    id: view === "simple" ? "dashboard-simple" : "dashboard",
     rowId: (row) => row.source,
     sort: { column: "source", descending: false },
     select: "one",
@@ -142,28 +175,6 @@ export function dashboardTable(repo: string, { pageSize, oneOwner, late }: { pag
     ...(pageSize && { pageSize }),
     actions: [showSnapshots, showInTree, simulate, null, seeStopped, now, pause, resume, openPolicy, null, deleteSource],
     copy: { path: (r) => folderOf(r.source), source: (r) => r.source },
-    columns: [
-      { id: "source", title: "dashboard:columns.source", tip: "dashboard:tips.source", card: "title", grows: true, min: 13, max: 44, raw: (r) => r.source,
-        cell: { kind: "path", value: (r) => folderOf(r.source) }, sort: { by: "value", key: (r) => folderKey(r.source) } },
-      { id: "owner", title: "dashboard:columns.owner", tip: "dashboard:tips.owner", max: 14, optional: oneOwner, cell: { kind: "text", value: (r) => ownerOf(r.source) } },
-      { id: "snaps", title: "dashboard:columns.snaps", tip: "dashboard:tips.snaps", cell: { kind: "count", value: (r) => r.snaps } },
-      { id: "files_latest", title: "dashboard:columns.files", tip: "dashboard:tips.files", cell: { kind: "count", value: (r) => r.files_latest } },
-      { id: "files_distinct", title: "dashboard:columns.filesAll", tip: "dashboard:tips.filesAll", cell: { kind: "count", value: (r) => r.files_distinct } },
-      { id: "physical", title: "dashboard:columns.physicalAll", tip: "dashboard:tips.physicalAll", cell: { kind: "size", value: (r) => r.physical } },
-      { id: "accum", title: "dashboard:columns.accum", tip: "dashboard:tips.accum", cell: { kind: "ratio", value: (r) => r.accum || null } },
-      { id: "repo_pct", title: "dashboard:columns.share", tip: "dashboard:tips.share", cell: { kind: "percent", value: (r) => r.repo_pct } },
-      { id: "freeable", title: "dashboard:columns.reclaimable", tip: "dashboard:tips.reclaimable", cell: { kind: "size", value: (r) => r.freeable } },
-      { id: "dedup", title: "dashboard:columns.dedup", tip: "dashboard:tips.dedup", cell: { kind: "ratio", digits: 0, value: (r) => r.dedup } },
-      { id: "logical_latest", title: "dashboard:columns.size", tip: "dashboard:tips.size", card: "value", cell: { kind: "size", value: (r) => r.logical_latest } },
-      { id: "physical_latest", title: "dashboard:columns.physical", tip: "dashboard:tips.physical", cell: { kind: "size", value: (r) => r.physical_latest } },
-      { id: "last_time", title: "dashboard:columns.last", tip: "dashboard:tips.last", card: "note",
-        cell: {
-          kind: "time", fresh: true, value: (r) => r.last_time, flag: (r) => (wasStopped(r) && !r.isPutAside ? { tip: stoppedTip(r), open: (from) => showStopped(r, from) } : null),
-          tip: (r) => (wasStopped(r) && r.isPutAside ? stoppedTip(r) : null),
-        } },
-      { id: "next_snapshot", title: "dashboard:columns.next", tip: "dashboard:tips.next", cell: { kind: "time", fresh: true, value: nextOf, mark: overdue(late), tip: noChanges } },
-      { id: "pins", title: "dashboard:columns.pins", tip: "dashboard:tips.pins", cell: { kind: "count", value: (r) => r.pins } },
-      { id: "actions", title: "dashboard:columns.actions", align: "center", min: 9, cell: { kind: "actions", actions: inRow, status } },
-    ],
+    columns: view === "simple" ? simply(columns) : columns,
   };
 }
