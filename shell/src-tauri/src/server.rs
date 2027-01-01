@@ -309,8 +309,14 @@ impl Server {
         let mut cmd = {
             use std::os::windows::process::CommandExt;
             const CREATE_NEW_CONSOLE: u32 = 0x10;
+            let shown = exe.display().to_string();
+            // `cmd` runs nothing by the long form of a path
+            let path = match shown.strip_prefix(r"\\?\UNC\") {
+                Some(share) => format!(r"\\{share}"),
+                None => shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_owned(),
+            };
             let mut c = Command::new("cmd");
-            c.raw_arg(format!("/k \"\"{}\" --reset-password\"", exe.display())).creation_flags(CREATE_NEW_CONSOLE);
+            c.raw_arg(format!("/k \"\"{path}\" --reset-password\"")).creation_flags(CREATE_NEW_CONSOLE);
             c
         };
         #[cfg(not(windows))]
