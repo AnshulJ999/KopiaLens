@@ -97,11 +97,27 @@ pub fn sign_in(app: &App, base: &str, error: &str, name: &str, back_to: &str) ->
     ))
 }
 
+/// How to set a new password at the computer KopiaLens runs on. Only that computer is told where the program lies, since
+/// the way there can name its user.
+fn at_the_computer(caller: &Caller) -> String {
+    let code = |command: &str| format!("<code>{}</code>", escaped(command));
+    if host::in_container() {
+        // Through the entry script, so that the files stay the user's KopiaLens runs as
+        return format!("Where the container runs, run {}.", code("docker exec -it <container-name> entrypoint.sh /app/kopialens-server --reset-password"));
+    }
+    let program = std::env::current_exe().map(|p| p.display().to_string()).ok().filter(|_| kopialens_state::reach::is_here(&caller.address));
+    match program {
+        None => format!("On the computer running KopiaLens, run {}. To see the whole command, open this page there.", code("kopialens-server --reset-password")),
+        Some(program) if cfg!(windows) => format!("On this computer, press Win+R, paste this, and press Enter: {}", code(&format!("cmd /k \"\"{program}\" --reset-password\""))),
+        Some(program) => format!("On this computer, run this in a terminal: {}", code(&format!("\"{program}\" --reset-password"))),
+    }
+}
+
 /// The page for a forgotten password. An older recovery key can only help while one password does both.
-pub fn recover(app: &App, base: &str, error: &str) -> Html<String> {
+pub fn recover(app: &App, caller: &Caller, error: &str) -> Html<String> {
     let error = if error.is_empty() { String::new() } else { format!("<div class=\"err\">{}</div>", escaped(error)) };
     let page = if by_recovery_key(app) { RECOVER } else { RECOVER_HERE };
-    Html(filled(page, &[("ERROR", error), ("BASE", base.to_owned()), ("SCRIPT", PASSWORDS.to_owned())]))
+    Html(filled(page, &[("ERROR", error), ("BASE", caller.base.clone()), ("HERE", at_the_computer(caller)), ("SCRIPT", PASSWORDS.to_owned())]))
 }
 
 pub fn by_recovery_key(app: &App) -> bool {

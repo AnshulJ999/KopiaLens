@@ -131,7 +131,7 @@ function RepoCard({ repo, first, last, onMove }: { repo: FullRepo; first: boolea
       <div className="flex items-start gap-3">
         <div className="-my-1 flex flex-col">
           {([[-1, CaretUp, "moveUp", first], [1, CaretDown, "moveDown", last]] as const).map(([by, Icon, name, off]) => (
-            <button key={name} type="button" disabled={off} title={t(name)} aria-label={t(name)} onClick={() => onMove(by)} className="tap grid size-5 place-items-center text-muted hover:text-fg disabled:opacity-30"><Icon size={13} /></button>
+            <button key={name} type="button" disabled={off} title={t(name)} aria-label={t(name)} onClick={() => onMove(by)} className="tap grid size-5 place-items-center text-muted hover:text-fg disabled:opacity-30 touch:h-11 touch:w-9"><Icon size={13} /></button>
           ))}
         </div>
         <div className="min-w-0 flex-1 space-y-0.5">

@@ -839,6 +839,12 @@ fn go_on(app: &Shared, id: &str) -> Result<(), Refusal> {
     };
     let count = some.len();
     let _noted = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    // Looking the snapshots up takes a while. Somebody can have stopped the plan since, or started it as well
+    let Some(now) = kept(app).into_iter().find(|p| p.id == id) else { return Ok(()) };
+    let is_running = now.job.as_ref().and_then(|j| app.jobs.get(j)).is_some_and(|j| j.is_running());
+    if now.state != "running" || is_running || (now.done, now.pieces.len(), &now.target) != (plan.done, plan.pieces.len(), &plan.target) {
+        return Ok(());
+    }
     let job = app.jobs.start(app, order, after_restores).map_err(refused)?;
     change(app, id, |p| (p.job, p.job_pieces) = (Some(job.id.clone()), count));
     Ok(())
@@ -847,6 +853,10 @@ fn go_on(app: &Shared, id: &str) -> Result<(), Refusal> {
 /// A job of a plan is over: notes how far it came and starts the next one.
 fn after_restores(app: &Shared, job: &Arc<Job>) {
     starting::afterwards(app, job);
+    // The plan can't be read or written while KopiaLens is locked
+    while app.own.vault.is_shut() {
+        std::thread::sleep(BREATH);
+    }
     let shown = job.shown(app);
     drop(STARTING.lock().unwrap_or_else(PoisonError::into_inner));
     let Some(plan) = kept(app).into_iter().find(|p| p.job.as_deref() == Some(job.id.as_str())) else { return };
@@ -1058,6 +1068,8 @@ pub async fn act(app: Shared, asked: Asked) -> Answer {
     let (what, target) = (b.needed("do"), b.text_or_empty("target"));
     b.checked()?;
     let work = move || {
+        // Not between a restore's start and the plan's note of it
+        let _noted = ["stop", "finish", "forget"].contains(&what.as_str()).then(|| STARTING.lock().unwrap_or_else(PoisonError::into_inner));
         let plan = found(&app, &id)?;
         let job = plan.job.as_ref().and_then(|j| app.jobs.get(j)).filter(|j| j.is_running());
         let not_now = || refused("Stop the restore first.");
@@ -1095,12 +1107,17 @@ pub async fn act(app: Shared, asked: Asked) -> Answer {
                     return Err(not_now());
                 }
                 let target = checked_target(&target, "")?;
+                // The same drive under another letter has what was restored. Another place begins anew, also one with folders of these names
+                let through = &plan.pieces[..plan.done.min(plan.pieces.len())];
+                let has_begun = !through.is_empty() || !plan.aside.is_empty();
+                let is_there = !through.is_empty() && through.iter().all(|x| lacking(x, Path::new(&target_of(&target, &x.to))) == 0);
+                let _noted = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+                let now = found(&app, &id)?;
+                if now.done != plan.done || now.job.as_ref().and_then(|j| app.jobs.get(j)).is_some_and(|j| j.is_running()) {
+                    return Err(not_now());
+                }
                 change(&app, &id, |p| {
                     p.target = target;
-                    // The same drive under another letter has what was restored. Another place begins anew
-                    let through = &p.pieces[..p.done.min(p.pieces.len())];
-                    let has_begun = !through.is_empty() || !p.aside.is_empty();
-                    let is_there = !through.is_empty() && through.iter().all(|x| Path::new(&target_of(&p.target, &x.to)).exists());
                     if has_begun && !is_there {
                         p.begin_again();
                         p.state = "stopped".into();

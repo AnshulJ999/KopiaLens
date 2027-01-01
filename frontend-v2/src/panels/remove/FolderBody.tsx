@@ -158,6 +158,7 @@ export function FolderBody({ d }: { d: FolderDelete }) {
             {!frees && !d.freesWorking && !d.waiting && plan.file_count > 0 && <Button look="quiet" className={cn(SMALL, "ml-2")} onClick={d.askFrees}>{t("workOut")}</Button>}
           </Note>
           {d.share !== null && <Note>{t("largest.share", { files: t("files", { count: plan.file_count }), size: format.size(plan.physical), percent: d.share, all: t("files", { count: plan.total_file_count }), allSize: format.size(plan.total_physical) })}</Note>}
+          {plan.capped && !d.largest && <Callout data-testid="delete-capped">{t("largest.capped", { shown: format.count(plan.file_count), total: format.count(plan.total_file_count) })}</Callout>}
           {d.everywhere && <Callout>{t("everywhereNote")}</Callout>}
           {!d.everywhere && plan.breakdown.sources.length > 0 && (
             <Section title={t("cards.sources")} count={t("sources", { count: plan.breakdown.sources.length })}>

@@ -183,6 +183,7 @@ fn build_window(app: &AppHandle, label: String, title: String, next: String) {
         .title(title)
         .inner_size(1440.0, 900.0)
         .min_inner_size(820.0, 560.0)
+        .prevent_overflow()
         .on_download(on_download)
         .on_navigation(move |u| {
             if same_origin(u, port) && u.query_pairs().any(|(k, _)| k == "kl-reveal-download") {
@@ -449,6 +450,11 @@ pub fn run() {
     let context = tauri::generate_context!();
     let resource_dir = tauri::utils::platform::resource_dir(context.package_info(), &tauri::utils::Env::default()).ok();
     let located = Server::locate(resource_dir);
+    if std::env::args().any(|a| a == "--reset-password") {
+        // The server's program asks for it, and a running KopiaLens notices the new one by itself.
+        let done = located.is_some_and(|s| s.reset_password());
+        std::process::exit(if done { 0 } else { 1 });
+    }
     // One copy per data folder: a second launch opens the running copy's window (or quits it).
     // KOPIALENS_SINGLE_INSTANCE=0 lets an isolated test copy run beside the real one.
     let mut first: Option<instance::Instance> = None;

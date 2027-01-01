@@ -101,6 +101,13 @@ class Gate:
         for word in words:
             (self.folder / f"{word}.hold").unlink()
 
+    def step(self, word: str) -> None:
+        """Lets the command that waits go, and holds the next one."""
+        self.wait(word)
+        self.release(word)
+        assert until(lambda: not (self.folder / f"{word}.held").exists()), f"the kopia command with {word!r} still waits"
+        self.hold(word)
+
     def fail(self, word: str) -> None:
         (self.folder / f"{word}.fail").touch()
 

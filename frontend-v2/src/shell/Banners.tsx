@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "@/api/client";
 import { isWebDemo } from "@/boot";
 import { appQuery, type Repo, repoKind } from "@/data/app";
 import { engineQuery } from "@/data/engine";
 import { queryClient } from "@/data/client";
 import { useStartsByItself } from "@/data/firstIndex";
 import { indexStatusQuery, startIndex } from "@/data/indexStatus";
+import { jobsQuery } from "@/data/jobs";
 import { isKeyWanted, recoveryQuery, skipKey } from "@/data/recovery";
 import { dismissFileNotice, dismissIndexNotice, dismissUnlisted, fileNoticesQuery, indexNoticesQuery, type SnapshotsBack, useTrouble } from "@/data/notices";
 import { EVERY_SOURCE, useSourceName } from "@/data/owners";
@@ -27,6 +29,14 @@ import { notifyFailure } from "@/ui/notice";
 import { SetupBanner } from "./NoRepository";
 
 const FILES = ["settings", "repos", "users"] as const;
+
+/** KopiaLens was quit or has crashed while its page is open. Without a word, old figures would pass for today's. */
+function NoAnswer() {
+  const { t } = useTranslation("banners");
+  const { error } = useQuery(jobsQuery);
+  if (!(error instanceof ApiError) || !error.unreachable) return null;
+  return <Banner data-testid="no-answer" title={t("noAnswer.title")} note={t("noAnswer.note")} />;
+}
 
 /** kopia has data here but KopiaLens hasn't read it yet: said once, instead of on every empty page. */
 function NeverIndexed({ repo }: { repo: string }) {
@@ -117,6 +127,7 @@ export function Banners({ open, hasAlerts }: { open: Repo; hasAlerts: boolean })
   const fileName = (file: string) => { const known = FILES.find((f) => file === `${f}.json`); return known ? t(`files.${known}`) : file; };
   return (
     <div className="flex shrink-0 flex-col gap-2 empty:hidden not-empty:pb-2 phone:max-h-[40vh] phone:overflow-auto">
+      <NoAnswer />
       {open.sample && <Banner tone="plain" title={t("sample")}>{!isWebDemo && <Button look="primary" onClick={showAddRepository}>{t("banners:connect")}</Button>}</Banner>}
       <SetupBanner />
       <NewerData />

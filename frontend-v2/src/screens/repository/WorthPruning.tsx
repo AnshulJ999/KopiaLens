@@ -28,7 +28,7 @@ export function WorthPruning({ repo }: { repo: string }) {
   return (
     <section className="shrink-0 rounded border border-bd bg-surface p-3" data-testid="worth-pruning">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-medium">{t("repository:pruning.title")}</h2><Note className="min-w-0 flex-1">{t("repository:pruning.note")}</Note>
+        <h2 className="text-sm font-medium">{t("repository:pruning.title")}</h2><Note className="min-w-56 flex-1">{t("repository:pruning.note")}</Note>
         <Button title={t("repository:pruning.inSearchTip")} onClick={() => openTab(repo, "search", { view: "old" })}>{t("repository:pruning.inSearch")}</Button>
         <Button disabled={isFetching} data-testid="find-pruning" onClick={() => (asked ? void refetch() : setAsked(true))}>{t(asked ? "repository:refresh" : "repository:pruning.find")}</Button>
       </div>

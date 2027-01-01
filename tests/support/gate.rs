@@ -25,6 +25,7 @@ fn main() {
             while of("hold").exists() {
                 std::thread::sleep(Duration::from_millis(20));
             }
+            let _ = std::fs::remove_file(of("held"));
         }
         if of("fail").exists() {
             eprintln!("made to fail");

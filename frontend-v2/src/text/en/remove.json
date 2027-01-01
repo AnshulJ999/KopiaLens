@@ -85,6 +85,7 @@
     "some": "Largest {{shown}}",
     "own": "custom",
     "ownLabel": "Delete only the largest this many files",
+    "capped": "This removes the {{shown}} biggest of {{total}} files. Delete again for the rest, or raise the limit in Settings > Advanced.",
     "share": "Largest {{files}}: {{size}}, {{percent}}% of everything matched ({{all}}, {{allSize}})."
   },
   "copiesToo": "Include identical copies",

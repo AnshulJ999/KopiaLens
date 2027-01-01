@@ -37,7 +37,7 @@ const isDefaultFile = (file: string | undefined): boolean => /[\\/]repository\.c
 /** The other app that would run them; null when none is known. */
 function otherApp({ view }: State): string | null {
   const running = view.running.find((r) => r.app !== "kopialens");
-  return running ? running.label : view.kopiaui_config ? "KopiaUI" : view.blinkdisk ? "BlinkDisk" : null;
+  return running ? running.label : view.kopiaui_config || view.kopiaui_gets_back ? "KopiaUI" : view.blinkdisk ? "BlinkDisk" : null;
 }
 
 /** This computer goes by two names in the repository, or by another one than its snapshots have. */
@@ -99,7 +99,7 @@ function WhoRuns({ repo, inSetup, onClose }: { repo: string; inSetup: boolean; o
       const title = takesOver ? t("engine:take.title") : other ? t("engine:back.title", { app: other }) : t("engine:stop.title");
       const facts: [string, string][] = [[t("engine:repository"), name], ...(takesOver ? [
         [t("engine:schedules"), t("engine:take.schedules")], [t("engine:maintenance"), view.owner_is_us === false ? t("engine:take.stays", { owner: view.owner ?? "" }) : t("engine:take.runs")], ...(how === "move" ? [["KopiaUI", t("engine:take.kopiaui")]] : []),
-      ] : [["KopiaLens", t("engine:stop.here")], [t("engine:then"), other ? t("engine:back.then", { app: other }) : t("engine:stop.then")]]) as [string, string][]];
+      ] : [["KopiaLens", t("engine:stop.here")], [t("engine:then"), other ? t(view.kopiaui_gets_back ? "engine:back.thenRestart" : "engine:back.then", { app: other }) : t("engine:stop.then")]]) as [string, string][]];
       if (!await ask({ title, facts, ...(takesOver && { note: t("engine:take.note") }), confirm: takesOver ? t("engine:take.confirm") : t(other ? "engine:back.confirm" : "engine:stop.confirm") })) return;
       const answer = await api.post("/api/engine/choice", { repo, choice, how, password }) as { until_restart?: boolean } | undefined;
       notify(takesOver ? t(answer?.until_restart ? "engine:take.later" : "engine:take.done") : t(other ? "engine:back.done" : "engine:stop.done"));

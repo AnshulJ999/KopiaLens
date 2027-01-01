@@ -46,12 +46,7 @@ def begin(k, repo, target=None) -> str:
     return k.post("/api/recoveries/start", {"drive": drive, "target": str(target or repo.files)})["id"]
 
 
-def next_restore(gate) -> None:
-    """Lets the restore that waits go, and holds the one after it."""
-    gate.wait("restore")
-    gate.release("restore")
-    time.sleep(0.07)            # whoever waits looks every 20 ms, and the next one starts later than this
-    gate.hold("restore")
+
 
 
 def test_a_damaged_folder_does_not_hold_up_the_rest(box):
@@ -85,7 +80,7 @@ def test_the_repository_drops_out_and_comes_back(box):
         k.index()
         gate.hold("restore")
         id = begin(k, repo)
-        next_restore(gate)
+        gate.step("restore")
         gate.wait("restore")
         repo.storage.rename(repo.storage.with_name("unplugged"))
         gate.release("restore")
@@ -107,8 +102,8 @@ def test_another_drive_halfway_gets_everything(box):
         k.index()
         gate.hold("restore")
         id = begin(k, repo, small)
-        next_restore(gate)
-        next_restore(gate)
+        gate.step("restore")
+        gate.step("restore")
         gate.wait("restore")
         do(k, id, "stop")
         gate.release("restore")

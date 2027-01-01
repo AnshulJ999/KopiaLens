@@ -117,7 +117,7 @@ pub fn look(app: &Shared, repo: &Repo, who: &str, counted: impl Hash) {
         };
         if tells {
             let title = format!("The storage of {} doesn't answer", engine::called(&repo));
-            engine::alert(&app, Some(&repo.id), "warn", &title, "A backup there has been waiting for 5 minutes. It goes on by itself when the storage is back.");
+            engine::alert(&app, Some(&repo.id), "warn", &title, "A backup or restore there has been waiting for 5 minutes. It goes on by itself when the storage is back.");
         }
     });
 }

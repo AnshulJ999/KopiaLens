@@ -18,6 +18,10 @@
     "kept": "The damaged file was kept as {{name}}.",
     "open": "Open Config Backups"
   },
+  "noAnswer": {
+    "title": "KopiaLens isn't answering",
+    "note": "This page shows what it knew last."
+  },
   "unlisted": "Couldn’t list the snapshots in {{name}}",
   "newerData": {
     "title": "A newer KopiaLens has used this data",

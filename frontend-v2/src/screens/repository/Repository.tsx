@@ -171,8 +171,8 @@ function Details({ repo, demo, details: d }: { repo: string; demo: boolean; deta
   const none = "—";
   return (
     <section className={BOX} data-testid="repo-details">
-      <div className="mb-2 flex items-center gap-2">
-        <h2 className="flex-1 text-sm font-medium">{t("repository:details.title")}</h2>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h2 className="flex-1 text-sm font-medium phone:basis-full">{t("repository:details.title")}</h2>
         <Button className={SMALL} onClick={() => void showCommand(repo, "repository")}>{t("sources:command.open")}</Button>
         {!demo && <Button className={SMALL} data-testid="open-verify" onClick={() => showVerify(repo)}>{t("repository:details.verify")}</Button>}
         {!demo && limits && <Button className={SMALL} data-testid="open-password" disabled={noPassword !== null} title={noPassword ?? undefined} onClick={() => showChangePassword(repo)}>{t("repository:password.open")}</Button>}

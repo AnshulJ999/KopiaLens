@@ -421,17 +421,25 @@ fn take_in(app: &App, repo: &Repo) {
     if !is_meant || !is_trusted(&all, &repo.id) || now() - all["tried"][&repo.id].as_f64().unwrap_or(0.0) < TRY_SAVED {
         return;
     }
-    let Some(saved) = temporary::saved_password(&coexist::connection_file(repo)) else { return };
-    if password::opens(repo, &saved) == Ok(true) {
-        lock_in(app, repo, &[&saved], true);
-    } else {
-        change_quietly(app, |all| {
-            if !all["tried"].is_object() {
-                all["tried"] = json!({});
-            }
-            all["tried"][&repo.id] = json!(now());
-        });
+    if storage_file::is_unplugged(repo) {
+        return;
     }
+    let Some(saved) = temporary::saved_password(&coexist::connection_file(repo)) else { return };
+    let tried = match password::opens(repo, &saved) {
+        Ok(true) => {
+            lock_in(app, repo, &[&saved], true);
+            return;
+        }
+        Ok(false) => now(),
+        // The storage didn't answer, which says nothing about the password
+        Err(_) => now() - TRY_SAVED + AGAIN,
+    };
+    change_quietly(app, |all| {
+        if !all["tried"].is_object() {
+            all["tried"] = json!({});
+        }
+        all["tried"][&repo.id] = json!(tried);
+    });
 }
 
 /// kopia's own file has changed since the password was locked in: another program may have set a new one.

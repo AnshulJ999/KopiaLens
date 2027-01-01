@@ -20,6 +20,8 @@ const LOOK: Duration = Duration::from_secs(600);
 const HOUR: f64 = 3600.0;
 /// A drive has to have been there on each of this many days on which KopiaLens ran.
 const DAYS: usize = 14;
+/// Days that are remembered, so that a drive which went long ago can still be judged by the days before.
+const KEPT: usize = 400;
 /// Or on all since it is listed, if these are at least so many.
 const FEWEST: usize = 3;
 
@@ -82,12 +84,12 @@ fn day(at: f64) -> String {
 }
 
 /// Whether the day is new.
-fn note(days: &mut Vec<String>, today: &str) -> bool {
+fn note(days: &mut Vec<String>, today: &str, most: usize) -> bool {
     if days.last().is_some_and(|d| d == today) {
         return false;
     }
     days.push(today.to_owned());
-    days.drain(..days.len().saturating_sub(DAYS + 1));
+    days.drain(..days.len().saturating_sub(most));
     true
 }
 
@@ -113,11 +115,11 @@ pub fn look(app: &App, choice: &Choice) {
         let here: HashSet<String> = drives::found(app).into_iter().filter(|f| f.is_there()).map(|f| f.id).collect();
         let today = day(at);
         let mut seen = known.seen.take().unwrap_or_else(|| read(app));
-        let mut is_new = note(&mut seen.days, &today);
+        let mut is_new = note(&mut seen.days, &today, KEPT);
         for d in choice.ours().filter(|d| drives::manifest(app, &d.id).is_some()) {
             let mut one = seen.drives.remove(&d.id).unwrap_or_default();
             if here.contains(&d.id) {
-                is_new |= note(&mut one.days, &today) || one.gone.is_some() || at - one.last > HOUR;
+                is_new |= note(&mut one.days, &today, DAYS + 1) || one.gone.is_some() || at - one.last > HOUR;
                 (one.last, one.gone, one.is_told) = (at, None, false);
             } else if one.last > 0.0 {
                 is_new |= one.gone.is_none();

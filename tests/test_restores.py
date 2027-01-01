@@ -116,6 +116,8 @@ def test_a_restore_that_was_cut_off_and_is_started_again(box, way):
         else:
             end(k.die())
     with install as k:
+        # KopiaLens answers a moment before it has taken up what was cut off
+        assert until(lambda: k.ask("/api/jobs/status", job_id=job)[0] == 200)
         k.end_of(job)
         whole = files(repo.files / "docs")
         assert until(lambda: all(content == whole[n] for n, content in files(there).items())), "no half-written file stays under its real name"

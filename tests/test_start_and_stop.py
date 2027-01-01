@@ -1,8 +1,11 @@
 """The program and its data folder: which one it takes, which one it refuses, and what somebody can still do from outside."""
 from __future__ import annotations
 
+import html
 import json
+import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -87,6 +90,9 @@ def test_a_forgotten_password(box):
 
     with install as k:
         k.post("/api/account/create", {"username": "ada", "password": PASSWORD})
+        # The page names the very program this test starts
+        [named] = re.findall(r'"([^"]+)" --reset-password', html.unescape(k.ask("/login/recover")[1]["text"]).replace('""', '"'))
+        assert Path(named).samefile(install.programs / build.SERVER)
         assert reset("short\nlong enough 1\nlong enough 2\n") == 1
         assert k.ask("/api/account")[0] == 200
         assert reset("another password\nanother password\n") == 0

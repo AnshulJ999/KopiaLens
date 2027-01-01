@@ -312,6 +312,13 @@ fn is_blinkdisk_id(id: &str) -> bool {
     bytes.and_then(|b| String::from_utf8(b).ok()).is_some_and(|t| t.starts_with("vlt_") && t.chars().all(|c| c.is_ascii() && !c.is_ascii_control()))
 }
 
+/// KopiaUI's connection that was put aside when KopiaLens took a repository over: where it was, and where it lies now.
+pub fn put_aside(repo: &Repo) -> Option<(PathBuf, PathBuf)> {
+    let before = PathBuf::from(repo.record["engine_moved_from"].as_str().filter(|p| !p.is_empty())?);
+    let aside = PathBuf::from(format!("{}{MOVED}", before.display()));
+    (aside.is_file() && !before.exists()).then_some((before, aside))
+}
+
 /// Everything found about who runs a repository's backups.
 pub struct View {
     pub is_chosen: bool,
@@ -402,7 +409,7 @@ impl View {
             "repo": repo.id, "choice": if self.is_chosen { "kopialens" } else { "external" }, "config": self.connection.display().to_string(), "identity": self.identity,
             "running": self.running.iter().map(|(app, id, file, same)| json!({"app": app, "label": label(app), "pid": id, "config": file.display().to_string(), "same_file": same})).collect::<Vec<_>>(),
             "kopiaui_config": path(&self.kopiaui_connection), "kopiaui_shares_file": self.kopiaui_shares_file, "kopiaui_installed": self.has_kopiaui, "kopiaui_running": self.is_kopiaui_open,
-            "kopiaui_autostart": self.starts_kopiaui, "blinkdisk_vault": path(&self.vault), "blinkdisk": self.is_blinkdisk, "engine": self.engine, "conflict": self.conflict,
+            "kopiaui_autostart": self.starts_kopiaui, "kopiaui_gets_back": self.is_chosen && put_aside(repo).is_some(), "blinkdisk_vault": path(&self.vault), "blinkdisk": self.is_blinkdisk, "engine": self.engine, "conflict": self.conflict,
             "owner": owner, "owner_is_us": owner.filter(|o| !o.is_empty() && !self.identity.is_empty()).map(|o| o == self.identity),
         })
     }

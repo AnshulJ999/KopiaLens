@@ -105,7 +105,7 @@ pub async fn sign_out(app: Shared, asked: Asked) -> Answer {
 }
 
 pub async fn recover_page(app: Shared, asked: Asked) -> Answer {
-    Ok(pages::recover(&app, &asked.caller().base, "").into_response())
+    Ok(pages::recover(&app, &asked.caller(), "").into_response())
 }
 
 /// Whether a recovery key may set a new password for the account. It opens the encryption on the way, and gives it the same
@@ -133,7 +133,7 @@ pub async fn recover(app: Shared, asked: Asked) -> Answer {
     app.keystore_is_ours()?;
     let (caller, value) = (asked.caller(), form(&asked));
     let (key, new) = (value("recovery_key").trim().to_owned(), value("new"));
-    let again = |status: StatusCode, error: &str| Ok((status, pages::recover(&app, &caller.base, error)).into_response());
+    let again = |status: StatusCode, error: &str| Ok((status, pages::recover(&app, &caller, error)).into_response());
     let wait = app.own.accounts.wait(&caller.address) as i64;
     if wait > 0 {
         return again(StatusCode::TOO_MANY_REQUESTS, &format!("Too many attempts. Try again in {wait} s."));

@@ -266,7 +266,10 @@ impl App {
     /// The same after no change of KopiaLens's own: somebody else may have written to the repository, or nobody.
     fn look_for_snapshots(&self, repo: &Repo) {
         self.behind(format!("look {}", repo.id), repo, |app, repo| {
-            app.kopia.touches.settle(repo);
+            // After a start kopia is asked at once: a backup of the last minutes would be missing until then
+            if !app.listings.is_from_before(&repo.id) {
+                app.kopia.touches.settle(repo);
+            }
             app.read_listing(repo);
         });
     }

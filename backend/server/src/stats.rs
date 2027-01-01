@@ -99,6 +99,20 @@ fn status_from_before(repo: &Repo, kept: &Value, mark: Option<u64>) -> Option<Va
     Some(status)
 }
 
+fn is_of_full_run(task: &str) -> bool {
+    task.starts_with("full-") || task == "snapshot-gc" || task == "extend-blob-retention-time"
+}
+
+/// Whether a full run may have ended since these facts were read that a page would want to know of: one was due, or none
+/// was seen for so long that the page warns. Quick runs come every hour and change nothing a page about many repositories shows.
+fn is_full_run_awaited(info: &Value, read: f64, now: f64) -> bool {
+    let at = |value: &Value| moment(value).map(|t| t.as_microsecond() as f64 / 1e6);
+    let is_due = info["full"]["enabled"] != false && at(&info["schedule"]["nextFullMaintenance"]).is_some_and(|due| (read..=now).contains(&due));
+    let full = info["schedule"]["runs"].as_object().into_iter().flatten().filter(|(task, _)| is_of_full_run(task));
+    let last = full.flat_map(|(_, runs)| runs.as_array().into_iter().flatten()).filter_map(|r| at(&r["start"])).fold(f64::NEG_INFINITY, f64::max);
+    is_due || now - last > WEEK * DAY
+}
+
 /// Reads kopia's maintenance facts now, and keeps them for the screens that only show them.
 pub fn read_maintenance(app: &App, repo: &Repo) -> Value {
     let before = app.kopia.touches.before(repo, Question::Maintenance);
@@ -213,7 +227,7 @@ fn maintenance(app: &App, repo: &Repo, info: &Value, status: &Value) -> (Value, 
     // time belongs to it as well; the rest was quick.
     let mut runs: Vec<(Run, &Value)> = vec![];
     for (task, list) in schedule["runs"].as_object().into_iter().flatten() {
-        let is_full = task.starts_with("full-") || task == "snapshot-gc" || task == "extend-blob-retention-time";
+        let is_full = is_of_full_run(task);
         for run in list.as_array().into_iter().flatten() {
             let Some(start) = moment(&run["start"]) else { continue };
             runs.push((Run { start, end: moment(&run["end"]).unwrap_or(start), has_worked: run["success"] == true, is_full }, &run["start"]));
@@ -515,11 +529,13 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
     if let Some(out) = out.as_object_mut() {
         out.retain(|name, _| !["cache_at", "status_of"].contains(&name.as_str()));
     }
-    // Maintenance runs far more often than the rest changes. Where the repository's files can't tell, asking costs a kopia run
     let facts = app.saved.get(&maintenance_name(&repo));
     if is_beside_others && !repo.demo {
-        let good_for = if app.kopia.touches.can_tell(&repo) { FRESH } else { FRESH_WHEN_SAME };
-        if facts.as_ref().is_none_or(|(read, _)| app.now() - read > good_for) {
+        let is_good = |(read, info): &(f64, Value)| {
+            let age = app.now() - read;
+            age <= FRESH || age <= FRESH_WHEN_SAME && !(app.kopia.touches.can_tell(&repo) && is_full_run_awaited(info, *read, app.now()))
+        };
+        if !facts.as_ref().is_some_and(is_good) {
             app.look_again(&repo);
         }
     }

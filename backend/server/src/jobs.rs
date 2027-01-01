@@ -402,6 +402,11 @@ impl Job {
         self.rewrites() || self.kind.name == "maintenance" || self.is_backup()
     }
 
+    /// Whether it can wait for a storage that is gone for a long time, without a word from kopia.
+    fn needs_storage(&self) -> bool {
+        self.is_backup() || self.kind.name == "restore"
+    }
+
     /// Whether it excludes a pin or a new description.
     fn excludes_quick(&self) -> bool {
         self.rewrites() || self.needs_repo_alone()
@@ -527,7 +532,7 @@ impl Job {
         add("server_task", now.server_task.clone().map(Value::from));
         // Unless it is told otherwise, kopia replaces files that differ
         add("replaces_files", (self.kind.name == "restore" && !self.commands.contains("--no-overwrite-files")).then_some(Value::from(true)));
-        add("storage_silent_since", app.silences.since(&self.repo.id).filter(|_| self.is_backup() && now.state == State::Running).map(Value::from));
+        add("storage_silent_since", app.silences.since(&self.repo.id).filter(|_| self.needs_storage() && now.state == State::Running).map(Value::from));
         add("not_restored", (now.not_restored.count > 0).then(|| now.not_restored.shown(None)));
         now.outcome().for_each(|(name, value)| add(name, Some(value)));
         add("summary", (!now.summary.is_empty()).then(|| Value::Object(now.summary.clone())));
@@ -1715,9 +1720,12 @@ fn run_kopia(app: &Shared, job: &Arc<Job>, args: &[String], number: usize, log: 
             }
         }
     } else {
-        let _watch = job.is_backup().then(|| {
+        let _watch = job.needs_storage().then(|| {
             let watched = job.clone();
-            Watch::begin(app, &job.repo, &job.id, move || watched.now().counters.as_ref().map(Value::to_string).unwrap_or_default())
+            Watch::begin(app, &job.repo, &job.id, move || {
+                let now = watched.now();
+                format!("{} {}", now.counters.as_ref().map(Value::to_string).unwrap_or_default(), now.progress)
+            })
         });
         let start = uncached.as_ref().map_or(&job.repo.start, |u| &u.start);
         let whole: Vec<String> = [start.as_slice(), args, &flags(job, number)].concat();

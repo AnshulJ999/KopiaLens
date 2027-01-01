@@ -302,6 +302,29 @@ impl Server {
         })
     }
 
+    /// Lets somebody who forgot the sign-in password set a new one. On Windows this app has no console, so it opens one.
+    pub fn reset_password(&self) -> bool {
+        let (Layout::Installed { exe } | Layout::Compiled { exe, .. }) = &self.layout else { return false };
+        #[cfg(windows)]
+        let mut cmd = {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x10;
+            let mut c = Command::new("cmd");
+            c.raw_arg(format!("/k \"\"{}\" --reset-password\"", exe.display())).creation_flags(CREATE_NEW_CONSOLE);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = Command::new(exe);
+            c.arg("--reset-password");
+            c
+        };
+        if let Some(d) = &self.data_env {
+            cmd.env("KOPIALENS_DATA_DIR", d);
+        }
+        cmd.status().is_ok_and(|s| s.success())
+    }
+
     pub fn start(&self) {
         if self.child_pid().is_some() {
             return;

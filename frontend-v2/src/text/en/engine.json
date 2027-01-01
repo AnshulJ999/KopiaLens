@@ -67,6 +67,7 @@
     "title": "Hand this repository's backups back to {{app}}?",
     "confirm": "Hand back",
     "then": "{{app}} runs them when it's open",
+    "thenRestart": "{{app}} runs them after it restarts",
     "done": "Backups handed back"
   },
   "names": {

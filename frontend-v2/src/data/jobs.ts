@@ -164,7 +164,7 @@ export const jobsQuery = queryOptions({
     return jobs;
   },
   staleTime: 0,
-  refetchInterval: ({ state }) => (state.data?.some((j) => j.state === "running") ? BUSY : QUIET),
+  refetchInterval: ({ state }) => (state.error || state.data?.some((j) => j.state === "running") ? BUSY : QUIET),
 });
 
 /** Running jobs, and for a day the ones that went wrong and nobody opened. `now` in milliseconds. */

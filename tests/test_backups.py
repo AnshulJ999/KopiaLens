@@ -1,10 +1,12 @@
 """Backups that KopiaLens makes itself, and what it does beside other programs that make them."""
 from __future__ import annotations
 
+import json
 import os
 import random
 import shutil
 import subprocess
+import sys
 
 import psutil
 import pytest
@@ -57,6 +59,31 @@ def test_it_gives_way_to_another_program_and_comes_back(box):
         finally:
             end([other])
         assert k.backups("1", "running")
+
+
+def test_kopiaui_gets_a_repository_back(box):
+    """KopiaLens takes it over with a connection of its own, and puts KopiaUI's in its place again when it hands it back."""
+    repo = box.usual()
+    install = box.kopialens(repo, gate=box.gate())
+    home = install.root / "home"
+    theirs = {"win32": home / "roaming", "darwin": home / "Library" / "Application Support"}.get(sys.platform, home / ".config") / "kopia" / "repository-1.config"
+    theirs.parent.mkdir(parents=True, exist_ok=True)
+    for file in repo.config.parent.iterdir():
+        shutil.copy(file, theirs.parent / file.name.replace("repository.config", theirs.name))
+    connection = theirs.read_bytes()
+    rows = json.loads((install.data / "repos.json").read_text(encoding="utf-8"))
+    rows["repos"][0]["config_file"] = str(theirs)
+    (install.data / "repos.json").write_text(json.dumps(rows), encoding="utf-8")
+    with install as k:
+        view = lambda: k.get("/api/engine/repo", repo="1")["view"]
+        take = {"repo": "1", "choice": "kopialens", "how": "move"}
+        status, said = k.ask("/api/engine/choice", {**take, "password": "wrong"})
+        assert status >= 400 and said["detail"] == "That isn't this repository's password."
+        assert theirs.read_bytes() == connection and not view()["kopiaui_gets_back"]
+        k.post("/api/engine/choice", {**take, "password": "throwaway"})
+        assert k.backups("1", "running") and not theirs.exists() and view()["kopiaui_gets_back"]
+        k.post("/api/engine/choice", {"repo": "1", "choice": "external", "how": "share", "password": ""})
+        assert theirs.read_bytes() == connection and not view()["kopiaui_gets_back"] and view()["kopiaui_config"]
 
 
 def test_paused_or_read_only_has_no_kopia_server(box):

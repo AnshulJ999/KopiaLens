@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use kopialens_disk::compare::{Compared, Covered, Layer, Limit, Limits, Reason, STATES, Side, State, Sum, Sums, compare};
 use kopialens_disk::history::{FOLDER_ROW, STILL, Stays, between, pruned};
 use kopialens_disk::list::{ELSEWHERE, IN_CLOUD, List, UNREADABLE};
-use kopialens_disk::record::{AsOf, Manifest, Record};
+use kopialens_disk::record::{AsOf, Manifest, Record, Snapshot};
 use kopialens_index::Error;
 use kopialens_index::ignore::Rule;
 use kopialens_index::index::Index;
@@ -24,6 +24,7 @@ use crate::asked::Asked;
 use crate::computers::Computer;
 use crate::help::apart;
 use crate::layers::{Book, IgnoreFile, Known};
+use crate::licence::{Feature, allows};
 use crate::policy::{self, Defined};
 use crate::refusal::Refusal;
 use crate::repos::Repo;
@@ -276,8 +277,9 @@ impl Loaded {
     fn unlisted(&self, folders: Range<u32>) -> impl Iterator<Item = (u32, u64, u64)> + '_ {
         let here = self.repositories.iter().filter(move |r| folders.contains(&r.0));
         here.map(|(f, files, bytes)| {
-            let listed = self.list.files_below(*f);
-            (*f, files.saturating_sub(listed.len() as u64), bytes.saturating_sub(listed.map(|i| self.list.size.get(i)).sum()))
+            let listed = kopialens_disk::groups::files_of_repository(&self.list, *f);
+            let count: usize = listed.iter().map(ExactSizeIterator::len).sum();
+            (*f, files.saturating_sub(count as u64), bytes.saturating_sub(listed.into_iter().flatten().map(|i| self.list.size.get(i)).sum()))
         })
     }
 
@@ -908,13 +910,40 @@ fn as_of(app: &App, l: &Loaded, number: u32) -> Result<Arc<AsOf>, Refusal> {
 }
 
 /// The snapshots of a drive, the newest first.
+/// The first snapshot of a drive that can be looked at without Pro: of the last 30 days, or the newest that is sure, as
+/// somebody whose drive died long ago needs exactly that one.
+fn first_free(app: &App, m: &Manifest) -> u32 {
+    const DAYS: f64 = 30.0;
+    if allows(app, Feature::History, None) {
+        return 0;
+    }
+    let since = (app.now() - DAYS * 86400.0) as i64;
+    let sure = m.snapshots.iter().rfind(|s| !s.is_doubted).map(|s| s.number);
+    let recent = m.snapshots.iter().find(|s| s.at >= since).map(|s| s.number);
+    sure.into_iter().chain(recent).min().unwrap_or(0)
+}
+
+/// What a snapshot held, for somebody who looks back.
+fn looked_back(app: &App, l: &Loaded, number: u32) -> Result<Arc<AsOf>, Refusal> {
+    if number < first_free(app, &l.manifest) && l.manifest.snapshots.iter().any(|s| s.number == number) {
+        return Err(Refusal::NeedsPro(Feature::History));
+    }
+    as_of(app, l, number)
+}
+
 pub async fn snapshots(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let id = q.needed("drive");
     q.checked()?;
     let work = move || {
         let m = drives::manifest(&app, &id).ok_or_else(|| Refusal::missing("This drive has no list."))?;
-        let all: Vec<Value> = m.snapshots.iter().rev().map(|s| json!(s)).collect();
+        let free = first_free(&app, &m);
+        let shown = |s: &Snapshot| {
+            let mut out = json!(s);
+            out["needs_pro"] = json!(s.number < free);
+            out
+        };
+        let all: Vec<Value> = m.snapshots.iter().rev().map(shown).collect();
         Ok::<_, Refusal>(json!({"drive": id, "path": m.top, "snapshots": all}))
     };
     sent(apart(work).await??)
@@ -931,7 +960,7 @@ pub async fn browse(app: Shared, asked: Asked) -> Answer {
     q.checked()?;
     let work = move || {
         let l = needed(&app, &id)?;
-        let past = if number == 0 { None } else { Some(as_of(&app, &l, number)?) };
+        let past = if number == 0 { None } else { Some(looked_back(&app, &l, number)?) };
         let (list, held) = past.as_ref().map_or((&l.list, l.repositories.as_slice()), |p| (&p.list, p.held.as_slice()));
         let at = list.find(way_of(&path), l.fold()).ok_or_else(|| Refusal::missing("This folder wasn't there then."))?;
         let kept_out = |f: u32| held.binary_search_by_key(&f, |h| h.0).ok().map(|i| held[i]);
@@ -1050,8 +1079,8 @@ pub async fn differences(app: Shared, asked: Asked) -> Answer {
     q.checked()?;
     let work = move || {
         let l = needed(&app, &id)?;
-        let old = as_of(&app, &l, from)?;
-        let new = if to == 0 { None } else { Some(as_of(&app, &l, to)?) };
+        let old = looked_back(&app, &l, from)?;
+        let new = if to == 0 { None } else { Some(looked_back(&app, &l, to)?) };
         let (then, now) = ((&old.list, old.held.as_slice()), new.as_ref().map_or((&l.list, [].as_slice()), |n| (&n.list, n.held.as_slice())));
         let known = held(&l.between).as_ref().filter(|b| b.0 == (from, to)).map(|b| b.1.clone());
         let changes = known.unwrap_or_else(|| {

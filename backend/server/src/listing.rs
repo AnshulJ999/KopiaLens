@@ -280,6 +280,11 @@ impl Listings {
         self.changed.lock().unwrap_or_else(PoisonError::into_inner).get(repo).copied()
     }
 
+    /// Whether the list is from before the last start, so that kopia wasn't asked by this server yet.
+    pub fn is_from_before(&self, repo: &str) -> bool {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).get(repo).is_some_and(|k| k.is_from_before)
+    }
+
     /// The list in memory, however old. Never starts kopia.
     pub fn known(&self, repo: &str) -> Option<Arc<Listing>> {
         self.take_up(repo);

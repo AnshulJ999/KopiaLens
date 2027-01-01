@@ -1049,16 +1049,15 @@ pub fn choose(app: &Shared, actor: &str, repo: &Repo, is_ours: bool, moves: bool
         return Err("KopiaLens can't run backups for this repository.".into());
     }
     if !is_ours {
-        let moved = repo.record["engine_moved_from"].as_str().unwrap_or_default().to_owned();
-        let aside = PathBuf::from(format!("{moved}{MOVED}"));
+        let moved = coexist::put_aside(repo);
         let mut fields = vec![("engine", Value::Null), ("engine_since", Value::Null)];
-        if !moved.is_empty() && aside.is_file() && !Path::new(&moved).exists() {
-            kopialens_state::files::replace(&aside, Path::new(&moved)).map_err(|e| format!("Couldn't put KopiaUI's connection file back: {e}"))?;
-            fields.extend([("config_file", json!(moved)), ("engine_moved_from", Value::Null)]);
+        if let Some((before, aside)) = &moved {
+            kopialens_state::files::replace(aside, before).map_err(|e| format!("Couldn't put KopiaUI's connection file back: {e}"))?;
+            fields.extend([("config_file", json!(before.display().to_string())), ("engine_moved_from", Value::Null)]);
         }
         app.repos.set(&repo.id, fields)?;
         app.engine.forgive(&repo.id);
-        audit(app, actor, "engine-choice", Some(&repo.id), json!({"choice": "external", "restored": !moved.is_empty()}));
+        audit(app, actor, "engine-choice", Some(&repo.id), json!({"choice": "external", "restored": moved.is_some()}));
         watch(app);
         return Ok(status(app, &app.repo(&repo.id).map_err(|e| e.sentence())?));
     }
@@ -1079,6 +1078,9 @@ pub fn choose(app: &Shared, actor: &str, repo: &Repo, is_ours: bool, moves: bool
         command.env("KOPIA_PASSWORD", password).env("KOPIA_CHECK_FOR_UPDATES", "false");
         let said = run::finish(command, Some(Duration::from_secs(300))).map_err(|e| e.to_string())?;
         if said.code != Some(0) {
+            if said.err.contains(crate::password::WRONG) {
+                return Err("That isn't this repository's password.".into());
+            }
             let why = web::last_words(&said.err);
             return Err(if why.is_empty() { "kopia couldn't open the repository with that password.".into() } else { why });
         }

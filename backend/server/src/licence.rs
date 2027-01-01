@@ -59,10 +59,14 @@ pub enum Feature {
     ExcludeSmart,
     ExcludeDelete,
     Recover,
+    History,
+    Dashboard,
+    Themes,
 }
 
 impl Feature {
-    const ALL: [Feature; 6] = [Feature::Remove, Feature::Purge, Feature::Prune, Feature::ExcludeSmart, Feature::ExcludeDelete, Feature::Recover];
+    const ALL: [Feature; 9] =
+        [Feature::Remove, Feature::Purge, Feature::Prune, Feature::ExcludeSmart, Feature::ExcludeDelete, Feature::Recover, Feature::History, Feature::Dashboard, Feature::Themes];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -72,6 +76,9 @@ impl Feature {
             Feature::ExcludeSmart => "exclude_smart",
             Feature::ExcludeDelete => "exclude_delete",
             Feature::Recover => "recover",
+            Feature::History => "history",
+            Feature::Dashboard => "dashboard",
+            Feature::Themes => "themes",
         }
     }
 
@@ -84,6 +91,9 @@ impl Feature {
             Feature::ExcludeSmart => "Smart exclude rules need Pro.",
             Feature::ExcludeDelete => "Exclude & delete needs Pro.",
             Feature::Recover => "Restoring a whole drive with a plan needs Pro.",
+            Feature::History => "Seeing what was on a drive more than 30 days ago needs Pro.",
+            Feature::Dashboard => "Arranging the Dashboard needs Pro.",
+            Feature::Themes => "Keeping a theme of your own needs Pro.",
         }
     }
 }

@@ -660,6 +660,8 @@ export interface BackupsView {
   kopiaui_installed?: boolean;
   kopiaui_running?: boolean;
   kopiaui_autostart?: boolean;
+  /** KopiaLens took it over from KopiaUI, and handing it back puts KopiaUI's connection in its place again. */
+  kopiaui_gets_back?: boolean;
   blinkdisk_vault?: string;
   blinkdisk?: boolean;
   /** The computer that runs the repository's maintenance. */
@@ -3264,7 +3266,7 @@ export interface PriceTotals {
   dirs: number;
 }
 
-export type ProFeature = "remove" | "purge" | "prune" | "exclude_smart" | "exclude_delete" | "recover";
+export type ProFeature = "remove" | "purge" | "prune" | "exclude_smart" | "exclude_delete" | "recover" | "history" | "dashboard" | "themes";
 
 export interface ProbeRequest {
   config_file?: string | null;
@@ -5382,6 +5384,8 @@ export interface DriveSnapshot {
   bytes: number;
   unreadable: number;
   is_doubted: boolean;
+  /** Older than what can be looked at without Pro. */
+  needs_pro: boolean;
 }
 
 export interface DriveSnapshots {
