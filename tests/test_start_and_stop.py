@@ -81,6 +81,45 @@ def test_newer_data_opens_and_keeps_its_mark(box):
     assert json.loads((install.data / "data_version.json").read_text(encoding="utf-8"))["version"] == 9999
 
 
+def test_a_forgotten_password_in_the_apps_window(box):
+    """It takes a code only the desktop app gets, and the window that app opened. Each alone is refused, and so is a code that was used."""
+    install, own = box.kopialens(box.repository(), env={"KOPIALENS_SHELL_TOKEN": "the app's own secret"}), "the app's own secret"
+    form = lambda code, new="another password", again="": {"code": code, "new": new, "confirm": again or new}
+    with install as k:
+        ask = lambda shell="": k.ask("/api/shell/reset-code", {}, shell=shell)
+        reset = lambda *typed: k.ask("/api/auth/reset", form=form(*typed))[0]
+        k.post("/api/account/create", {"username": "ada", "password": PASSWORD})
+        k.post("/api/encryption/setup", {"password": PASSWORD, "level": "index"})
+        assert k.get("/api/account")["unlocks_encryption"]
+        assert (ask()[0], ask("a guess")[0]) == (403, 403), "being signed in isn't enough"
+        k.post("/api/encryption/lock")
+        browser = list(k.jar)
+        k.jar.clear()
+        assert (ask()[0], ask("a guess")[0]) == (401, 401)
+        code = ask(own)[1]["code"]
+        assert reset(code) == 403 and "/api/auth/reset" not in k.ask("/login/recover", code=code)[1]["text"], "a browser that has the code"
+        opens = k.ask("/api/shell/open-code", {}, shell=own)[1]["code"]
+        k.ask("/shell/open", code=k.ask("/api/shell/open-code", {}, shell=own)[1]["code"])
+        assert [reset(wrong) for wrong in ("", "a guess", opens)] == [403] * 3, "the window without the right code"
+        page = k.ask("/login/recover", code=code)[1]["text"]
+        assert 'action="/api/auth/reset"' in page and ">ada<" in page and "keeps it" in page
+        assert (reset(code, "short"), reset(code, "another password", "a different one")) == (400, 400)
+        assert k.ask("/api/account")[0] == 401
+        reset(code)
+        account = k.get("/api/account")
+        assert (account["unlocks_encryption"], account["encryption"]["unlocked"]) == (False, False)
+        assert [a["title"] for a in k.alerts()].count("Your KopiaLens password was reset") == 1
+        assert reset(code, "a third password") == 403
+        assert k.ask("/api/encryption/unlock", {"password": "another password"})[0] != 200
+        k.post("/api/encryption/unlock", {"password": PASSWORD})
+        k.jar.clear()
+        for cookie in browser:
+            k.jar.set_cookie(cookie)
+        assert k.ask("/api/account")[0] == 401, "every other browser is signed out"
+        k.ask("/api/auth/login", form={"username": "ada", "password": "another password"})
+        assert k.ask("/api/account")[0] == 200
+
+
 def test_a_forgotten_password(box):
     """On the computer itself, while KopiaLens runs."""
     install = box.kopialens(box.repository())

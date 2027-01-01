@@ -196,12 +196,12 @@ class KopiaLens:
     def __exit__(self, *_) -> None:
         self.stop()
 
-    def ask(self, address: str, body=None, /, *, method: str | None = None, token: str = "", form: dict | None = None, timeout: float = 120, **query) -> tuple[int, dict]:
+    def ask(self, address: str, body=None, /, *, method: str | None = None, token: str = "", form: dict | None = None, shell: str = "", timeout: float = 120, **query) -> tuple[int, dict]:
         """(status, answer)"""
         if query:
             address += ("&" if "?" in address else "?") + urllib.parse.urlencode(query)
         data = urllib.parse.urlencode(form).encode() if form is not None else None if body is None else json.dumps(body).encode()
-        headers = {"Content-Type": "application/x-www-form-urlencoded" if form is not None else "application/json", **({"Authorization": f"Bearer {token}"} if token else {})}
+        headers = {"Content-Type": "application/x-www-form-urlencoded" if form is not None else "application/json", **({"Authorization": f"Bearer {token}"} if token else {}), **({"X-KopiaLens-Shell": shell} if shell else {})}
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if token else self.opener
         try:
             with opener.open(urllib.request.Request(f"http://127.0.0.1:{self.port}{address}", data, headers, method=method), timeout=timeout) as r:

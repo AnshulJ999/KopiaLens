@@ -53,10 +53,13 @@ Changing your password also signs out every other browser.
 On the sign-in page, select **Forgot password?**.
 
 - **With a recovery key.** Enter your [recovery key](recovery-key.md) and a new password. You're signed in, and every other device is signed out. If your KopiaLens password also unlocks encryption, the new one does both.
-- **On the computer running KopiaLens.** Anyone with access to that computer can set a new password. Open **Forgot password?** on that computer: the page shows the exact command to copy. With Docker, it's:
+- **In the KopiaLens app.** On the computer running KopiaLens, open its window from the tray icon, select **Forgot password?** there, and type a new password. You don't need the old one or a recovery key.
+- **With a command.** Anyone with access to that computer can set a new password. Open **Forgot password?** on that computer: the page shows the exact command to copy. With Docker, it's:
 
   ```
   docker exec -it <container-name> entrypoint.sh /app/kopialens-server --reset-password
   ```
 
-  KopiaLens can keep running while you do this. Every browser is signed out. If your password also unlocked encryption, the encryption password stays as it was and becomes a separate password. You can join them again in **Settings → Encryption**.
+  KopiaLens can keep running while you do this.
+
+Without a recovery key, every other browser is signed out as well. If your password also unlocked encryption, the encryption password stays as it was and becomes a separate password. You can join them again in **Settings → Encryption**.

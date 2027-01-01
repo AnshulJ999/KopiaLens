@@ -4,7 +4,7 @@
 use std::io::{IsTerminal, stdin};
 use std::process::ExitCode;
 
-use kopialens_state::accounts::{SHORTEST_PASSWORD, hash_password};
+use kopialens_state::accounts::{Account, SHORTEST_PASSWORD, hash_password};
 
 use crate::home;
 use crate::own::Own;
@@ -32,6 +32,15 @@ fn new_password() -> Option<String> {
     }
 }
 
+/// Gives an account a new password without the old one. Encryption keeps the old one, since only that or a recovery key can
+/// change it, so the two are separate from now on.
+pub fn set_anew(own: &Own, account: &Account, new: &str) -> kopialens_state::Result<Account> {
+    if account.unlocks_encryption {
+        own.accounts.set_unlocks_encryption(&account.username, false)?;
+    }
+    own.accounts.set_password(&account.username, hash_password(new))
+}
+
 fn reset() -> Result<(), String> {
     let data = home::data()?;
     let own = Own::new(&data);
@@ -39,12 +48,9 @@ fn reset() -> Result<(), String> {
     let account = own.accounts.primary().ok_or("KopiaLens has no account yet. Open KopiaLens in a browser to create one.")?;
     println!("Set a new sign-in password for {}.", account.username);
     let new = new_password().ok_or("\nCancelled. Nothing was changed.")?;
-    let failed = |e: kopialens_state::Error| format!("The password couldn't be saved: {e}");
-    own.accounts.set_password(&account.username, hash_password(&new)).map_err(failed)?;
+    set_anew(&own, &account, &new).map_err(|e| format!("The password couldn't be saved: {e}"))?;
     println!("Password changed. Every browser is signed out.");
     if account.unlocks_encryption {
-        // The encryption password can't change without the old one or the recovery key
-        own.accounts.set_unlocks_encryption(&account.username, false).map_err(failed)?;
         println!("Your encryption password is unchanged. It is now separate from your sign-in password.");
     }
     Ok(())

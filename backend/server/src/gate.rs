@@ -88,15 +88,16 @@ fn is_api(path: &str) -> bool {
 /// Pages and calls that work without being signed in. Exact addresses only: a rule for a beginning would open
 /// whatever is added below it later.
 fn is_open(path: &str) -> bool {
-    ["/login", "/login/recover", "/health", "/api/auth/login", "/api/auth/recover", "/api/auth/logout", "/shell/open"].contains(&path)
+    ["/login", "/login/recover", "/health", "/api/auth/login", "/api/auth/recover", "/api/auth/reset", "/api/auth/logout", "/shell/open"].contains(&path)
 }
 
 /// What the desktop app may ask with its own secret.
 fn is_for_shell(path: &str) -> bool {
-    const PATHS: [&str; 11] = [
+    const PATHS: [&str; 12] = [
         "/api/shell/state",
         "/api/shell/prefs",
         "/api/shell/open-code",
+        "/api/shell/reset-code",
         "/api/shell/autostart",
         "/api/shell/update-progress",
         "/api/index/build",

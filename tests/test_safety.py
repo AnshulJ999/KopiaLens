@@ -17,7 +17,7 @@ ROUTES = sorted(api_routes.served())
 PASSWORD = "a password nobody may read"
 
 # Asked before anybody can be signed in
-OPEN = {("post", "/api/auth/login"), ("post", "/api/auth/logout"), ("post", "/api/auth/recover"), ("get", "/api/onboarding/state"), ("post", "/api/onboarding/setup-code"),
+OPEN = {("post", "/api/auth/login"), ("post", "/api/auth/logout"), ("post", "/api/auth/recover"), ("post", "/api/auth/reset"), ("get", "/api/onboarding/state"), ("post", "/api/onboarding/setup-code"),
         ("post", "/api/helper/join")}       # with a code that lasts some minutes
 
 # They work something out or show it, and change nothing. Everything else that isn't a GET is refused to a token that may only read.

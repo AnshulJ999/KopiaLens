@@ -183,6 +183,8 @@ pub const WRITES: &[(&str, &str, Rule)] = &[
     ("POST", "/api/auth/login", Rule::Never),
     ("POST", "/api/auth/logout", Rule::Never),
     ("POST", "/api/auth/recover", Rule::Never),
+    ("POST", "/api/auth/reset", Rule::Never),
+    ("POST", "/api/shell/reset-code", Rule::Never),
     ("POST", "/api/shell/open-code", Rule::Never),
     ("POST", "/api/shell/prefs", Rule::Never),
     ("POST", "/api/shell/update-progress", Rule::Never),

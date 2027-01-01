@@ -104,8 +104,51 @@ pub async fn sign_out(app: Shared, asked: Asked) -> Answer {
     Ok(signed_out(&app, sent(json!({"ok": true}))?, &asked.caller()))
 }
 
+/// Whether the desktop app's own window asks, with a code the app got for it. Neither is enough alone.
+fn may_reset(app: &App, asked: &Asked, code: &str) -> bool {
+    let is_window = || own_cookies(&asked.parts.headers, app, "window", asked.caller().is_secure).into_iter().any(|c| app.own.reach.is_window(Some(c)));
+    app.own.reach.is_reset_code(code) && is_window()
+}
+
 pub async fn recover_page(app: Shared, asked: Asked) -> Answer {
-    Ok(pages::recover(&app, &asked.caller(), "").into_response())
+    let query = asked.query();
+    let code = query.text("code").filter(|code| may_reset(&app, &asked, code)).unwrap_or_default();
+    Ok(pages::recover(&app, &asked.caller(), "", &code, query.text("without-key").is_some()).into_response())
+}
+
+/// A code with which the desktop app's window may set a new password. Only the app itself gets one, never somebody who is
+/// signed in, or anybody while nobody has to sign in.
+pub async fn reset_code(app: Shared, asked: Asked) -> Answer {
+    let secret = asked.parts.headers.get("x-kopialens-shell").and_then(|v| v.to_str().ok());
+    if !app.own.reach.is_shell(secret, &asked.caller().address) {
+        return Err(Refusal::Said(StatusCode::FORBIDDEN, "Only the KopiaLens app can ask for this.".into()));
+    }
+    sent(json!({"code": app.own.reach.reset_code()}))
+}
+
+/// Sets a new password in the desktop app's window, for somebody who has no recovery key.
+pub async fn reset(app: Shared, asked: Asked) -> Answer {
+    let (caller, value) = (asked.caller(), form(&asked));
+    let (code, new) = (value("code"), value("new"));
+    let over = || Ok((StatusCode::FORBIDDEN, pages::reset_is_over(&caller)).into_response());
+    let Some(account) = app.own.accounts.primary().filter(|_| may_reset(&app, &asked, &code)) else { return over() };
+    let again = |error: &str| Ok((StatusCode::BAD_REQUEST, pages::recover(&app, &caller, error, &code, true)).into_response());
+    if new.chars().count() < SHORTEST_PASSWORD {
+        return again(&too_short());
+    }
+    if new != value("confirm") {
+        return again("The new passwords don't match.");
+    }
+    if !app.own.reach.use_reset_code(&code) {
+        return over();
+    }
+    let own = app.clone();
+    let account = apart(move || crate::reset::set_anew(&own.own, &account, &new)).await??;
+    app.own.accounts.succeeded(&caller.address);
+    tracing::warn!("the password was reset in the desktop app's window");
+    note(&app, &account.username, "password-reset", json!({"by": "window"}));
+    crate::engine::alert(&app, None, "warn", "Your KopiaLens password was reset", "Somebody set a new KopiaLens password in the app's window on this computer.");
+    Ok(signed_in(&app, Redirect::to(&format!("{}/", caller.base)).into_response(), &account, true, &caller))
 }
 
 /// Whether a recovery key may set a new password for the account. It opens the encryption on the way, and gives it the same
@@ -133,7 +176,8 @@ pub async fn recover(app: Shared, asked: Asked) -> Answer {
     app.keystore_is_ours()?;
     let (caller, value) = (asked.caller(), form(&asked));
     let (key, new) = (value("recovery_key").trim().to_owned(), value("new"));
-    let again = |status: StatusCode, error: &str| Ok((status, pages::recover(&app, &caller, error)).into_response());
+    let code = Some(value("code")).filter(|code| may_reset(&app, &asked, code)).unwrap_or_default();
+    let again = |status: StatusCode, error: &str| Ok((status, pages::recover(&app, &caller, error, &code, false)).into_response());
     let wait = app.own.accounts.wait(&caller.address) as i64;
     if wait > 0 {
         return again(StatusCode::TOO_MANY_REQUESTS, &format!("Too many attempts. Try again in {wait} s."));

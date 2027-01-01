@@ -82,6 +82,7 @@ export interface Routes {
   "/api/auth/login": { post: object };
   "/api/auth/logout": { post: { answer: Ok } };
   "/api/auth/recover": { post: object };
+  "/api/auth/reset": { post: object };
   "/api/backblaze/churn": { get: { query: { top?: number; depth?: number; collapse?: boolean }; answer: BackblazeChurn } };
   "/api/backblaze/excluded/drives": { get: { answer: BackblazeCoverageDrives } };
   "/api/backblaze/excluded/kopia-coverage": { get: { query: { prefix: string }; answer: BackblazeKopiaCoverage } };
@@ -332,6 +333,7 @@ export interface Routes {
   "/api/shell/autostart": { post: { body: Record<string, unknown> } };
   "/api/shell/open-code": { post: object };
   "/api/shell/prefs": { post: { body: Record<string, unknown> } };
+  "/api/shell/reset-code": { post: object };
   "/api/shell/state": { get: object };
   "/api/shell/update-progress": { post: { body: Record<string, unknown> } };
   "/api/simulate": { post: { body: SimRequest; answer: Simulation } };

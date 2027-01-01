@@ -45,13 +45,39 @@ pub const HTTPS_MODES: [&str; 3] = ["off", "auto", "files"];
 /// Seconds a one-time code for the desktop app's window can be used.
 const CODE_TIME: f64 = 120.0;
 
+/// Seconds that window has to set a new password.
+const RESET_TIME: f64 = 600.0;
+
+/// Codes that can be used once, and only for a while.
+#[derive(Default)]
+struct Codes(Mutex<HashMap<String, f64>>);
+
+impl Codes {
+    fn add(&self, seconds: f64) -> String {
+        let (code, now) = (random::url_text::<24>(), now());
+        let mut codes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        codes.retain(|_, until| *until >= now);
+        codes.insert(code.clone(), now + seconds);
+        code
+    }
+
+    fn has(&self, code: &str) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).get(code).is_some_and(|until| *until >= now())
+    }
+
+    fn take(&self, code: &str) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(code).is_some_and(|until| until >= now())
+    }
+}
+
 pub struct Reach {
     settings: Arc<Settings>,
     /// The desktop app started this server.
     pub is_desktop: bool,
     /// The secret the desktop app gave this server.
     shell: Option<String>,
-    codes: Mutex<HashMap<String, f64>>,
+    codes: Codes,
+    resets: Codes,
     windows: Mutex<HashSet<String>>,
 }
 
@@ -84,7 +110,7 @@ pub fn is_here(client: &str) -> bool {
 impl Reach {
     pub fn new(settings: Arc<Settings>) -> Self {
         let is_desktop = variable("KOPIALENS_PROFILE").is_some_and(|p| p.eq_ignore_ascii_case("desktop"));
-        Reach { settings, is_desktop, shell: variable("KOPIALENS_SHELL_TOKEN"), codes: Mutex::default(), windows: Mutex::default() }
+        Reach { settings, is_desktop, shell: variable("KOPIALENS_SHELL_TOKEN"), codes: Codes::default(), resets: Codes::default(), windows: Mutex::default() }
     }
 
     pub fn profile(&self) -> &'static str {
@@ -178,17 +204,28 @@ impl Reach {
 
     /// A code the desktop app's window can use once.
     pub fn window_code(&self) -> String {
-        let (code, now) = (random::url_text::<24>(), now());
-        let mut codes = self.codes.lock().unwrap_or_else(PoisonError::into_inner);
-        codes.retain(|_, until| *until >= now);
-        codes.insert(code.clone(), now + CODE_TIME);
-        code
+        self.codes.add(CODE_TIME)
+    }
+
+    /// A code with which the desktop app's window may set a new password, once.
+    pub fn reset_code(&self) -> String {
+        self.resets.add(RESET_TIME)
+    }
+
+    pub fn is_reset_code(&self, code: &str) -> bool {
+        self.resets.has(code)
+    }
+
+    pub fn use_reset_code(&self, code: &str) -> bool {
+        self.resets.take(code)
     }
 
     /// Turns a code into what the window keeps. Signed with the desktop app's secret, it holds until that app is
     /// started anew, also when only the server was.
     pub fn open_window(&self, code: &str) -> Option<String> {
-        self.codes.lock().unwrap_or_else(PoisonError::into_inner).remove(code).filter(|until| *until >= now())?;
+        if !self.codes.take(code) {
+            return None;
+        }
         let window = random::url_text::<16>();
         if let Some(secret) = &self.shell {
             return Some(format!("{window}.{}", window_signature(secret, &window)));
@@ -241,4 +278,18 @@ pub fn clean_base(path: &str) -> String {
 pub fn own_path(path: &str) -> &str {
     let fine = path.starts_with('/') && !path.starts_with("//") && !path.contains('\\') && !path.chars().any(|c| u32::from(c) < 32);
     if fine { path } else { "/" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Codes;
+
+    #[test]
+    fn a_code_works_once_and_only_in_time() {
+        let codes = Codes::default();
+        let (good, late) = (codes.add(60.0), codes.add(-1.0));
+        assert!(codes.has(&good) && !codes.has(&late) && !codes.has(""));
+        assert!(!codes.take(&late));
+        assert!(codes.take(&good) && !codes.take(&good));
+    }
 }

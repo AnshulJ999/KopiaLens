@@ -163,6 +163,20 @@ fn open_another(app: &AppHandle, from: &Url) {
     });
 }
 
+/// Opens "Forgot password?" with a code that lets this window set a new one. The server gives it to this app only.
+fn open_reset(app: &AppHandle, label: &str, page: &Url) {
+    let (app, label, mut page) = (app.clone(), label.to_string(), page.clone());
+    thread::spawn(move || {
+        let said = shell(&app).server.post("/api/shell/reset-code", json!({})).ok();
+        let code = said.as_ref().and_then(|v| v.get("code")?.as_str()).unwrap_or_default();
+        // Also without one, so that the page opens and isn't asked for again
+        page.query_pairs_mut().append_pair("code", code);
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.navigate(page);
+        }
+    });
+}
+
 fn build_window(app: &AppHandle, label: String, title: String, next: String) {
     let sh = shell(app);
     // A one-time code turns into the window cookie the "This window only" access mode asks for.
@@ -174,6 +188,7 @@ fn build_window(app: &AppHandle, label: String, title: String, next: String) {
     let Ok(parsed) = Url::parse(&url) else { return };
     let port = sh.server.port();
     let (app2, label2) = (app.clone(), label.clone());
+    let (app3, label3) = (app.clone(), label.clone());
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed));
     if let Some(p) = &sh.server.portable {
         // A portable copy keeps its sign-in cookies with its data, not in the user profile.
@@ -190,6 +205,10 @@ fn build_window(app: &AppHandle, label: String, title: String, next: String) {
                 if let Some(p) = LAST_DOWNLOAD.lock().unwrap().clone() {
                     let _ = tauri_plugin_opener::reveal_item_in_dir(p);
                 }
+                return false;
+            }
+            if same_origin(u, port) && u.path().ends_with("/login/recover") && !u.query_pairs().any(|(k, _)| k == "code") {
+                open_reset(&app3, &label3, u);
                 return false;
             }
             if same_origin(u, port) || u.scheme() == "about" {

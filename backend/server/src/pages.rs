@@ -19,6 +19,7 @@ use crate::{App, Shared};
 const SIGN_IN: &str = include_str!("../pages/sign-in.html");
 const RECOVER: &str = include_str!("../pages/recover.html");
 const RECOVER_HERE: &str = include_str!("../pages/recover-here.html");
+const RESET: &str = include_str!("../pages/reset.html");
 const PASSWORDS: &str = include_str!("../pages/password.js");
 
 /// First words of addresses that never belong to the app's pages, so that a wrong one stays a plain "not found".
@@ -99,8 +100,18 @@ pub fn sign_in(app: &App, base: &str, error: &str, name: &str, back_to: &str) ->
 
 /// How to set a new password at the computer KopiaLens runs on. Only that computer is told where the program lies, since
 /// the way there can name its user.
-fn at_the_computer(caller: &Caller) -> String {
+fn at_the_computer(app: &App, caller: &Caller) -> String {
     let code = |command: &str| format!("<code>{}</code>", escaped(command));
+    if app.own.reach.has_shell() {
+        return format!(
+            "On the computer running KopiaLens, open KopiaLens from its tray icon and select \"Forgot password?\" there.<br><br>Or use a command. {}",
+            by_command(caller, code)
+        );
+    }
+    by_command(caller, code)
+}
+
+fn by_command(caller: &Caller, code: impl Fn(&str) -> String) -> String {
     if host::in_container() {
         // Through the entry script, so that the files stay the user's KopiaLens runs as
         return format!("Where the container runs, run {}.", code("docker exec -it <container-name> entrypoint.sh /app/kopialens-server --reset-password"));
@@ -113,11 +124,41 @@ fn at_the_computer(caller: &Caller) -> String {
     }
 }
 
-/// The page for a forgotten password. An older recovery key can only help while one password does both.
-pub fn recover(app: &App, caller: &Caller, error: &str) -> Html<String> {
+/// The page for a forgotten password. An older recovery key can only help while one password does both. `code`: what lets the
+/// desktop app's window set a new password without a key, or nothing; `without_key`: that was chosen.
+pub fn recover(app: &App, caller: &Caller, error: &str, code: &str, without_key: bool) -> Html<String> {
     let error = if error.is_empty() { String::new() } else { format!("<div class=\"err\">{}</div>", escaped(error)) };
-    let page = if by_recovery_key(app) { RECOVER } else { RECOVER_HERE };
-    Html(filled(page, &[("ERROR", error), ("BASE", caller.base.clone()), ("HERE", at_the_computer(caller)), ("SCRIPT", PASSWORDS.to_owned())]))
+    let by_key = by_recovery_key(app);
+    let page = match (by_key, code.is_empty()) {
+        (_, false) if without_key || !by_key => RESET,
+        (true, _) => RECOVER,
+        (false, _) => RECOVER_HERE,
+    };
+    let here = if code.is_empty() {
+        at_the_computer(app, caller)
+    } else {
+        format!("<a href=\"{}/login/recover?code={}&amp;without-key=1\">Set a new password without it</a>", caller.base, escaped(code))
+    };
+    let account = app.own.accounts.primary();
+    let is_shared = account.as_ref().is_some_and(|a| a.unlocks_encryption) && app.own.vault.is_set_up();
+    let index = "<div class=\"lock\">Your index is encrypted with your old password and keeps it. Only that password or a recovery key unlocks the index.</div>";
+    Html(filled(
+        page,
+        &[
+            ("ERROR", error),
+            ("BASE", caller.base.clone()),
+            ("HERE", here),
+            ("CODE", escaped(code)),
+            ("USER", account.map(|a| escaped(&a.username)).unwrap_or_default()),
+            ("INDEX", if is_shared { index.to_owned() } else { String::new() }),
+            ("SCRIPT", PASSWORDS.to_owned()),
+        ],
+    ))
+}
+
+/// For a window whose code is used up or too old.
+pub fn reset_is_over(caller: &Caller) -> Html<String> {
+    plain_with("This page can't be used any more, so nothing was changed.", "Start again", &format!("{}/login/recover", caller.base))
 }
 
 pub fn by_recovery_key(app: &App) -> bool {
