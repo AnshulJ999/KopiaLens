@@ -97,7 +97,7 @@ def test_kopialens_dies_while_one_delete_runs_and_another_waits(box):
         left = k.die()
         assert any(p.is_running() for p in left), "kopia goes on without KopiaLens"
     with install as k:
-        assert until(lambda: k.ask("/api/jobs/status", job_id=running)[0]) == 200
+        assert until(lambda: k.ask("/api/jobs/status", job_id=running)[0], lambda status: status == 200) == 200
         assert k.job(running)["state"] == "running"
         third = k.begin("remove_files", removal(repo, "new.txt"))
         gate.release("remove-files")
