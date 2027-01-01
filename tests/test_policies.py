@@ -141,13 +141,15 @@ def test_a_stopped_backup_is_not_taken_for_a_finished_one(box):
     """A folder whose backup breaks off has to be reported as late, whatever else was backed up in the meantime."""
     repo, now = box.repository(), datetime.now()
     at = lambda **ago: (now - timedelta(**ago)).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    planned = now - timedelta(minutes=40)
     for i in range(6):
         repo.write(f"breaks off/{i}.bin", bytes([i]) * 100 + os.urandom(1_500_000))
     for name in ("unchanged", "other"):
         repo.write(f"{name}/a.txt", name)
     for name in ("breaks off", "unchanged"):
         repo.back_up(name, "--start-time", at(hours=26), "--end-time", at(hours=26))
-        repo.kopia("policy", "set", repo.path(name), "--snapshot-time", (now - timedelta(minutes=40)).strftime("%H:%M"))
+        # kopia's command line takes 9:02, but not 09:02
+        repo.kopia("policy", "set", repo.path(name), "--snapshot-time", f"{planned.hour}:{planned:%M}")
     for i in range(6):
         repo.write(f"breaks off/{i}.bin", os.urandom(1_500_000))
     repo.kopia("snapshot", "create", repo.path("breaks off"), "--upload-limit-mb", "2", "--parallel", "1", "--start-time", at(minutes=20), "--end-time", at(minutes=19), may_fail=True)
