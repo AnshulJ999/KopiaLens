@@ -527,7 +527,7 @@ fn routes() -> Router<Shared> {
         .route("/next/{*place}", get(pages::next))
         .route("/assets/{*name}", get(pages::asset))
         .route("/static/{*name}", get(pages::picture))
-        .route("/devnotes/{name}", get(notes::part))
+        .route("/devnotes/{*name}", get(notes::part))
         .route("/api/devnotes/{*path}", any(notes::pass))
         .route("/health", read(health))
         .route("/login", read(signing::sign_in_page))

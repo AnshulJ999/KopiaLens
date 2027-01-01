@@ -11,7 +11,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use axum::body::{Bytes, to_bytes};
 use axum::extract::{Path as Name, Request, State};
-use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use kopialens_state::document::read_json;
 use kopialens_state::files::save;
@@ -91,8 +91,35 @@ pub fn markup(app: &App, base: &str) -> String {
     )
 }
 
-pub async fn part(State(app): State<Shared>, Name(name): Name<String>) -> Response {
-    let found = FILES.iter().chain(&DESIGN).any(|f| *f == name).then(|| place(&app).and(folder())).flatten().and_then(|d| fs::read(d.join(&name)).ok());
+/// The pages a notes server has beside the notes, such as review books and mockups, for a developer's own build. Under
+/// this address they can show what KopiaLens looks like live. Another KopiaLens has no such pages.
+fn pages_of(app: &App) -> Option<Place> {
+    folder().filter(|d| DESIGN.iter().all(|f| d.join(f).is_file()))?;
+    let mut place = place(app)?;
+    let (server, own) = place.address.split_once(PATH)?;
+    place.address = format!("{server}/devnotes/{}", Some(own.trim_matches('/')).filter(|o| !o.is_empty())?);
+    Some(place)
+}
+
+async fn page(place: Place, address: &Uri) -> Response {
+    let asked = address.path_and_query().map_or("", |p| p.as_str()).strip_prefix("/devnotes").unwrap_or_default().to_owned();
+    let sent = tokio::task::spawn_blocking(move || {
+        forward(&place, &Method::GET, &asked, None, Bytes::new()).unwrap_or_else(|e| {
+            tracing::warn!("notes: {}{asked} failed: {e}", place.address);
+            (StatusCode::BAD_GATEWAY, format!("Couldn't reach {}: {e}", place.address)).into_response()
+        })
+    });
+    sent.await.unwrap_or_else(|e| Refusal::failed(e.to_string()).into_response())
+}
+
+pub async fn part(State(app): State<Shared>, Name(name): Name<String>, address: Uri) -> Response {
+    if !FILES.iter().chain(&DESIGN).any(|f| *f == name) {
+        return match pages_of(&app) {
+            Some(place) => page(place, &address).await,
+            None => Refusal::missing("Not found").into_response(),
+        };
+    }
+    let found = place(&app).and(folder()).and_then(|d| fs::read(d.join(&name)).ok());
     let Some(content) = found else { return Refusal::missing("Not found").into_response() };
     let kind = if Path::new(&name).extension().is_some_and(|e| e == "css") { "text/css; charset=utf-8" } else { "text/javascript; charset=utf-8" };
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], content).into_response()
