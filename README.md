@@ -1,18 +1,25 @@
-<h1 align="center"><a href="https://kopialens.com"><img src="assets/logo-heading.svg" width="48" height="56" align="absmiddle" alt="KopiaLens logo"></a> KopiaLens</h1>
 
-<p align="center"><b>A backup app for Kopia, with an analysis engine built in.</b></p>
+<h1 align="center"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/logo-heading.svg" width="48" height="56" align="absmiddle" alt="KopiaLens logo"> KopiaLens</h1>
 
-<p align="center">Windows · macOS · Linux · Docker · Home Assistant</p>
+<p align="center"><b>A free, open-source backup app for Kopia, with an analysis engine built in.</b></p>
 
 <p align="center">
-  <a href="https://kopialens.com/download">Download</a> ·
-  <a href="https://kopialens.com/docs">Docs</a> ·
-  <a href="https://kopialens.com/pricing">Pricing</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
-  <a href="https://discord.gg/22EU4cqEf6">Discord</a>
+  <a href="https://kopialens.com/download"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/windows.svg" alt="Windows"></a>
+  <a href="https://kopialens.com/download"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/macos.svg" alt="macOS"></a>
+  <a href="https://kopialens.com/download"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/linux.svg" alt="Linux"></a>
+  <a href="https://kopialens.com/docs/docker"><img src="https://shieldcn.dev/docker/pulls/anshulj99/kopialens.svg?label=Docker&height=12&fontSize=5&iconSize=6&padX=5&gap=2&labelGap=2&labelOpacity=1&valueColor=FFFFFF&labelTextColor=FFFFFF&logoColor=FFFFFF&color=1D7FD1&logo=docker" width="141" alt="Docker"></a>
+  <a href="https://github.com/AnshulJ999/homeassistant-addons"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/home-assistant.svg" alt="Home Assistant"></a>
 </p>
 
-![The KopiaLens dashboard, showing the real size of each backed-up folder](assets/dashboard.webp)
+<p align="center">
+  <a href="https://kopialens.com/download"><img src="https://shieldcn.dev/github/downloads/AnshulJ999/KopiaLens.svg?label=Downloads&height=12&fontSize=5&iconSize=6&padX=5&gap=2&labelGap=2&labelOpacity=1&valueColor=FFFFFF&labelTextColor=FFFFFF&logoColor=FFFFFF&color=3A3F47&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGRkZGRiIgZD0iTTUsMjBIMTlWMThINU0xOSw5SDE1VjNIOVY5SDVMMTIsMTZMMTksOVoiLz48L3N2Zz4%3D" width="145" alt="Downloads"></a>
+  <a href="https://kopialens.com/docs"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/docs.svg" alt="Docs"></a>
+  <a href="https://kopialens.com/pricing"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/pricing.svg" alt="Pricing"></a>
+  <a href="https://github.com/AnshulJ999/KopiaLens/blob/main/ROADMAP.md"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/roadmap.svg" alt="Roadmap"></a>
+  <a href="https://discord.gg/22EU4cqEf6"><img src="https://raw.githubusercontent.com/AnshulJ999/KopiaLens/main/assets/header/discord.svg" alt="Discord"></a>
+</p>
+
+![The KopiaLens dashboard, one page to monitor all your backups](assets/readme-dashboard-light.webp)
 
 <p align="center"><a href="https://kopialens.com/#demo"><b>▶ Watch the video demo</b></a></p>
 
@@ -20,28 +27,38 @@
 
 KopiaLens is a desktop and server app for [Kopia](https://github.com/kopia/kopia) backups. It creates repositories, runs your backups on a schedule, restores files, runs maintenance, and much more. It works on the repositories you already have, and KopiaUI and the kopia CLI can keep working alongside it.
 
-It's designed to answer questions that Kopia can't answer quickly: what each folder really costs after deduplication (the real physical size), which snapshots hold a file, how your backups grow every night, what isn't backed up on your machine, and how much deleting something would actually free.
+It's built for the questions Kopia can't answer quickly. Is everything really backed up? What would I get back if this drive failed today? What does each folder really cost after deduplication? Which snapshots hold this file, and how much would deleting it actually free?
 
-I built it for my own backups: about 5 TB across two repositories. It found 400+ GB of junk, which I reclaimed, and helped re-organize my backup strategy with its analysis features.
+I built it for my own backups: about 5 TB across two repositories. It found 400+ GB of junk, which I reclaimed, and its analysis helped re-organize my backup strategy.
+
+**KopiaLens 2.0 is out.** I rebuilt the whole thing in Rust and React over Christmas, and the nightly index of my 1.1 TB repository went from 15 minutes to under 20 seconds. [See what's new](https://kopialens.com/docs/whats-new-2)
 
 ## Features
 
 ### Back up
 
-- **Scheduled backups on Kopia's engine:** encrypted, compressed and deduplicated, to any storage Kopia supports (local or network drives, SFTP, S3 and S3-compatible, Backblaze B2, Azure, Google Cloud and more).
-- **Restore, download or mount** any file or folder, any version, from any snapshot.
-- **Policies and retention**, with an editor that shows what each folder inherits.
-- **Maintenance, verify and notifications:** email, Pushover, webhooks and ntfy.
-- **Desktop app with a tray**, or headless in Docker and Home Assistant, used from any browser.
+- **Dashboard:** one page to monitor all your backups, including Backblaze. If anything needs you, it links straight to the fix.
+- **New backup:** suggests what to back up, and shows how much junk you can leave out before you start.
+- **Scheduled backups on Kopia's engine:** encrypted, compressed, and deduplicated, to any storage Kopia supports (local or network drives, SFTP, S3 and S3-compatible, Backblaze B2, Azure, Google Cloud, and more).
+- **Policies and retention**, with a Kopia-aware editor that shows what each folder inherits, and what exclusion rules keep out.
+- **Maintenance, verify, and notifications:** email, Pushover, webhooks, and ntfy.
+- **Desktop app with a tray**, or headless in Docker and Home Assistant, used from any browser, including a new mobile UI in 2.0.
+
+### Recover
+
+- **Restore, download, or mount** any file or folder, any version, from any snapshot.
+- **Drive recovery:** see what you'd get back if a drive died today, and rehearse it with one folder. When it happens for real, one plan restores the whole drive (Pro).
+- **Check a restore:** compare the restored files with the originals, even if the originals are gone.
+- **Recovery key:** one optional key that gets you back in if you forget a repository's password.
 
 ### See inside
 
 - **Real sizes** for every folder and source: logical, physical after deduplication, and reclaimable.
-- **Search** every file in every snapshot, across all your Kopia repositories.
+- **Search** every file in every snapshot, across all your Kopia repositories, with filters like `size:>1gb`.
 - **Tree:** browse any snapshot like a disk, largest folders first.
 - **Churn:** the files and folders that add new data on every backup.
-- **Simulate** a retention policy before you use it.
-- **Excluded:** the folders on your disks that no backup covers.
+- **Excluded:** what isn't backed up on your drives, file by file, and the rule that leaves it out.
+- **Simulate** a retention policy, see what it would free, and apply it.
 - **Backblaze:** see what Backblaze Personal Backup is really backing up ([more below](#backblaze-personal-backup)).
 
 ### Clean up (Pro)
@@ -57,6 +74,7 @@ I've used Backblaze Personal Backup for over 5 years, and its app tells you very
 - **Every file Backblaze knows about,** backed up or excluded, searchable, plus a folder tree with each folder's status.
 - **What it skips, and why:** the rule that keeps each file out, and your rules that match nothing.
 - **Coverage per drive,** checked against Backblaze's own counts.
+- **What Backblaze would bring back** if a drive failed, and which files of a drive it doesn't have yet.
 - **What's waiting to upload,** which folders keep adding new files, and what was backed up each day.
 - **Health checks:** a drive that suddenly shows no backed-up files (a lost file list), an interrupted drive scan, a mass deletion, files Backblaze lost track of and queued again, and whether a newer Backblaze version is out.
 
@@ -95,7 +113,7 @@ Using another backup app or still deciding? [See how KopiaLens compares](https:/
 
 ## Free and Pro
 
-The whole backup app is free: backups, restore, search, and every analysis view, with no time limit and no account. Pro enables the actions that remove junk from inside your old backups. Most Pro actions have cleanup previews, and all Pro actions can be tested on sample data. [See pricing](https://kopialens.com/pricing).
+The whole backup app is free: backups, restore, search, and every analysis view, with no time limit and no account. Pro enables the actions that remove junk from inside your old backups, and restores a whole drive with one plan. It also lets you arrange the Dashboard, save your own themes, and look back more than 30 days at what was on a drive. Most Pro actions have cleanup previews, and all Pro actions can be tested on sample data. [See pricing](https://kopialens.com/pricing).
 
 ## How KopiaLens handles your backups
 
@@ -116,11 +134,11 @@ I test KopiaLens on my own backups every day. They're two very different shapes:
 | What's in it | A whole PC: system, apps, documents | Large data and media |
 | Shape | Many small files, very frequent snapshots | Fewer, much bigger files |
 | Stored data | About 1 TB | About 4 TB |
-| Snapshots | About 7,500 | About 3,500 |
+| Snapshots | About 9,500 | About 4,500 |
 | Paths | About 5.4 million | About 3.2 million |
 | File versions | About 19.5 million | About 18.5 million |
 
-Both are on local disks, so I haven't measured speed at this size on cloud storage, and I haven't tried repositories much bigger than these. If you do, I'd love to hear how it goes!
+Both are on local disks and index in less than 20 seconds. I haven't measured speed at this size on cloud storage, and I haven't tried repositories much bigger than these. If you do, I'd love to hear how it goes!
 
 More on memory and disk use: [Hardware and memory](https://kopialens.com/docs/hardware).
 
@@ -132,6 +150,7 @@ I built KopiaLens with a lot of AI help, mainly Claude Opus, and more than 500 h
 
 - Found a bug or want a feature? [Open an issue](../../issues/new/choose). 
 - Questions and setup help: [the docs](https://kopialens.com/docs), [Discord](https://discord.gg/22EU4cqEf6) or support@kopialens.com.
+- Pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 - Found a security problem? Please report it privately: [SECURITY.md](SECURITY.md).
 
 ## Thanks to Kopia
