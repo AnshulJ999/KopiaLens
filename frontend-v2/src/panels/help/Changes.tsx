@@ -21,12 +21,28 @@ const Words = ({ of }: { of: Token[] }): ReactNode => of.map((token, i) => {
     case "text": case "escape": return nested(token).length ? <Words key={i} of={nested(token)} /> : (token as Tokens.Text).text;
     case "paragraph": return <p key={i}><Words of={nested(token)} /></p>;
     case "list": return <List key={i} of={token as Tokens.List} />;
+    case "table": return <Table key={i} of={token as Tokens.Table} />;
     case "space": case "br": return " ";
     default: return token.raw;
   }
 });
 const List = ({ of }: { of: Tokens.List }) => (
   <ul className="list-disc space-y-1 pl-5 marker:text-muted">{of.items.map((item, i) => <li key={i}><Words of={item.tokens} /></li>)}</ul>
+);
+
+/** A row with only its first cell filled is the heading of those below it. */
+const Table = ({ of: { header, rows } }: { of: Tokens.Table }) => (
+  <div className="overflow-x-auto">
+    <table className="w-full text-left text-xs">
+      <thead><tr className="border-b border-bd">{header.map((cell, i) => <th key={i} className="py-1.5 pr-4 font-medium text-muted"><Words of={cell.tokens} /></th>)}</tr></thead>
+      <tbody>{rows.map((row, i) => (
+        <tr key={i} className="border-b border-bd-soft align-top last:border-0">
+          {row.slice(1).some((cell) => cell.text) ? row.map((cell, n) => <td key={n} className="py-1.5 pr-4"><Words of={cell.tokens} /></td>)
+            : <th colSpan={row.length} className="pt-3 pb-1 font-semibold"><Words of={row[0]?.tokens ?? []} /></th>}
+        </tr>
+      ))}</tbody>
+    </table>
+  </div>
 );
 
 /** "Added", "Changed", "Fixed", each with its lines. What is important stands out. */
