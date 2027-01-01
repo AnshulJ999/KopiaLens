@@ -1,6 +1,6 @@
 # Changelog
 
-## [2.0.0] - unreleased
+## [2.0.0] - 2027-01-01
 
 The KopiaLens you know, rebuilt in Rust and React: faster, smoother, and lighter.
 
