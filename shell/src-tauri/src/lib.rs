@@ -234,8 +234,24 @@ fn build_window(app: &AppHandle, label: String, title: String, next: String) {
             NewWindowResponse::Deny
         })
         .build();
-    if let Err(e) = built {
-        sh.server.log(&format!("could not open window {label}: {e}"));
+    match built {
+        Ok(window) => keep_on_screen(&window),
+        Err(e) => sh.server.log(&format!("could not open window {label}: {e}")),
+    }
+}
+
+/// Moves a window that reaches past the free part of its screen (without the taskbar) up or left, as far as it goes.
+fn keep_on_screen(window: &tauri::WebviewWindow) {
+    if window.is_maximized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(Some(monitor)), Ok(at), Ok(size)) = (window.current_monitor(), window.outer_position(), window.outer_size()) else { return };
+    let area = monitor.work_area();
+    let inside = |from: i32, length: u32, start: i32, room: u32| from.min(start + room as i32 - length as i32).max(start.min(from));
+    let x = inside(at.x, size.width, area.position.x, area.size.width);
+    let y = inside(at.y, size.height, area.position.y, area.size.height);
+    if (x, y) != (at.x, at.y) {
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
     }
 }
 

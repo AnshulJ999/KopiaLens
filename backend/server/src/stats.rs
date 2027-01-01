@@ -105,12 +105,27 @@ fn is_of_full_run(task: &str) -> bool {
 
 /// Whether a full run may have ended since these facts were read that a page would want to know of: one was due, or none
 /// was seen for so long that the page warns. Quick runs come every hour and change nothing a page about many repositories shows.
-fn is_full_run_awaited(info: &Value, read: f64, now: f64) -> bool {
+/// `ran`: when maintenance last did something, where that can be told. It may have been the full run that was late already.
+fn is_full_run_awaited(info: &Value, read: f64, now: f64, ran: Option<f64>) -> bool {
     let at = |value: &Value| moment(value).map(|t| t.as_microsecond() as f64 / 1e6);
-    let is_due = info["full"]["enabled"] != false && at(&info["schedule"]["nextFullMaintenance"]).is_some_and(|due| (read..=now).contains(&due));
+    let is_new = |due: f64| due >= read || ran.is_some_and(|ran| ran > read);
+    let is_due = info["full"]["enabled"] != false && at(&info["schedule"]["nextFullMaintenance"]).is_some_and(|due| due <= now && is_new(due));
     let full = info["schedule"]["runs"].as_object().into_iter().flatten().filter(|(task, _)| is_of_full_run(task));
     let last = full.flat_map(|(_, runs)| runs.as_array().into_iter().flatten()).filter_map(|r| at(&r["start"])).fold(f64::NEG_INFINITY, f64::max);
     is_due || now - last > WEEK * DAY
+}
+
+/// When maintenance last did something in a repository that is a folder: kopia writes this file anew at each run.
+fn last_written(folder: &Path) -> Option<f64> {
+    let written = fs::metadata(folder.join("kopia.maintenance.f")).ok()?.modified().ok()?;
+    Some(written.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64())
+}
+
+/// Brings facts that were read a while ago up to the quick run that came since. `every`: seconds between two.
+fn with_later_quick_run(card: &mut Value, ran: f64, every: f64) {
+    let text = |at: f64| Timestamp::from_second(at as i64).map_or(Value::Null, |t| json!(t.to_string()));
+    (card["last_quick"], card["last_quick_success"], card["last_run"]) = (text(ran), json!(true), text(ran));
+    card["next_quick"] = text(ran + every);
 }
 
 /// Reads kopia's maintenance facts now, and keeps them for the screens that only show them.
@@ -529,16 +544,23 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
     if let Some(out) = out.as_object_mut() {
         out.retain(|name, _| !["cache_at", "status_of"].contains(&name.as_str()));
     }
+    // The drive tells how full it is, and when maintenance ran, without kopia
+    let (mut space, mut ran) = (None, None);
+    if let Some(path) = out["parsed"]["storage_path"].as_str().filter(|_| !repo.demo && out["parsed"]["storage_type"] == "filesystem").map(str::to_owned) {
+        let look = tokio::task::spawn_blocking(move || (crate::host::space(Path::new(&path)), last_written(Path::new(&path))));
+        (space, ran) = tokio::time::timeout(DRIVE_LIMIT, look).await.ok().and_then(Result::ok).unwrap_or_default();
+    }
     let facts = app.saved.get(&maintenance_name(&repo));
     if is_beside_others && !repo.demo {
         let is_good = |(read, info): &(f64, Value)| {
             let age = app.now() - read;
-            age <= FRESH || age <= FRESH_WHEN_SAME && !(app.kopia.touches.can_tell(&repo) && is_full_run_awaited(info, *read, app.now()))
+            age <= FRESH || age <= FRESH_WHEN_SAME && !(app.kopia.touches.can_tell(&repo) && is_full_run_awaited(info, *read, app.now(), ran))
         };
         if !facts.as_ref().is_some_and(is_good) {
             app.look_again(&repo);
         }
     }
+    let (read, every) = facts.as_ref().map_or((at, 0.0), |(read, info)| (*read, info["quick"]["interval"].as_f64().unwrap_or(0.0) / 1e9));
     if let Some((_, info)) = facts.filter(|(read, info)| *read > at && info.as_object().is_some_and(|i| !i.is_empty())) {
         let (state, of) = (app.clone(), repo.clone());
         out = tokio::task::spawn_blocking(move || {
@@ -559,12 +581,11 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
         details.insert("limits".into(), crate::limits::of(&coexist::read_connection(&file)));
         details.insert("shared_with".into(), json!(crate::connecting::shared_with(&file).filter(|_| !repo.demo)));
     }
-    // The drive tells that without kopia
-    if let Some(path) = out["parsed"]["storage_path"].as_str().filter(|_| !repo.demo && out["parsed"]["storage_type"] == "filesystem").map(str::to_owned) {
-        let look = tokio::task::spawn_blocking(move || crate::host::space(Path::new(&path)));
-        if let Ok(Ok(Some((all, free)))) = tokio::time::timeout(DRIVE_LIMIT, look).await {
-            (out["parsed"]["capacity"], out["parsed"]["available"]) = (json!(all), json!(free));
-        }
+    if let Some((all, free)) = space {
+        (out["parsed"]["capacity"], out["parsed"]["available"]) = (json!(all), json!(free));
+    }
+    if let Some(ran) = ran.filter(|ran| *ran > read + 1.0 && every > 0.0 && out["parsed"]["maintenance"]["quick_enabled"] == true) {
+        with_later_quick_run(&mut out["parsed"]["maintenance"], ran, every);
     }
     if out["parsed"].is_object() && !repo.demo {
         out["parsed"]["last_check"] = json!(crate::jobs::last_check(&app, &repo.id));

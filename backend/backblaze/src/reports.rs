@@ -370,7 +370,7 @@ pub fn left_from(place: &Place, on: &str, most: usize) -> Value {
     let mut folders: ahash::AHashMap<String, u64> = ahash::AHashMap::new();
     let mut files = 0u64;
     for (name, changed, _) in like(&folder, "bz_done_", ".dat") {
-        let Some(file) = Some(name).filter(|_| changed >= began).and_then(|n| File::open(folder.join(n)).ok()) else { continue };
+        let Some(file) = (changed >= began).then_some(name).and_then(|n| File::open(folder.join(n)).ok()) else { continue };
         for line in BufReader::with_capacity(1 << 20, file).split(b'\n').map_while(Result::ok).filter(|l| l.starts_with(b"5\t-\t")) {
             let line = String::from_utf8_lossy(&line);
             let parts: Vec<&str> = line.trim_end_matches('\r').split('\t').collect();

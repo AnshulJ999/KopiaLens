@@ -7,6 +7,7 @@ The whole backup app is free: backups on a schedule, restore, verify, alerts and
 - smart exclude rules (same name, same extension or similar names anywhere)
 - exclude & delete
 - pruning versions: removing old versions of a file and keeping the ones you choose
+
 It also adds:
 
 - [drive recovery](drive-recovery.md) for a whole drive: one plan that restores everything and checks it. Looking at the plan and trying it with one folder are free, and so is every other restore

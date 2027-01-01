@@ -474,7 +474,8 @@ def smoke_portable(zip_path: str, version: str) -> None:
     app_dir = os.path.join(root, "KopiaLens")
     port, ctl = free_port(), free_port()
     env = {**os.environ, "KOPIALENS_PORT": str(port), "KOPIALENS_TRAY_PORT": str(ctl),
-           "KOPIALENS_SINGLE_INSTANCE": "0", "KOPIALENS_CONTROL_API": "1"}
+           "KOPIALENS_SINGLE_INSTANCE": "0", "KOPIALENS_CONTROL_API": "1",
+           "KOPIALENS_NO_UPDATE_CHECK": "1", "KOPIALENS_NO_USAGE_STATS": "1"}
     for k in ("KOPIALENS_DATA_DIR", "KOPIALENS_CONFIG_DIR", "KOPIALENS_HOME", "KOPIALENS_REPOS_FILE"):
         env.pop(k, None)
     proc = subprocess.Popen([os.path.join(app_dir, "KopiaLens.exe"), "--hidden"], cwd=app_dir, env=env)

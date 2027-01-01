@@ -42,8 +42,8 @@ export function Overview({ repo }: { repo: string }) {
   const { data: canStart = false } = useTabQuery({ ...appQuery, select: (s) => s.repos.some((r) => r.id === repo && repoKind(r) === "kopia" && !r.demo) });
   const kopia = useKopiaRepo(repo);
   const { data: backblaze = null } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => repoKind(r) === "backblaze")?.id ?? null });
-  // Somebody with Backblaze alone finds the drives in its own tabs, and gets cards that are about it
-  const isAlone = kopia === null && backblaze !== null;
+  // Somebody with Backblaze alone finds the drives in its own tabs, and gets cards that are about it. A repository behind a kopia server isn't alone
+  const { data: isAlone = false } = useTabQuery({ ...appQuery, select: (s) => s.repos.length > 0 && s.repos.every((r) => repoKind(r) === "backblaze") });
   const home = kopia ?? backblaze;
   const drives = useDrives();
   const { data: recovery } = useTabQuery(recoveryQuery);
