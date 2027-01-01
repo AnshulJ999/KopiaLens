@@ -110,9 +110,9 @@ export function ThemeButton({ onOpen }: { onOpen?: () => void }) {
   const own = useAppearance((s) => s.own);
   const dark = theme === "system" ? document.documentElement.classList.contains("dark") : themeOf(theme, own).dark;
   const choices = [
+    { id: "system", swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)", name: t("shell:themes.system") },
     ...THEMES.map(({ id, swatch }) => ({ id: id as Theme, swatch: swatch as string, name: t(`shell:themes.${id}`) })),
     ...own,
-    { id: "system", swatch: "linear-gradient(90deg, #ffffff 50%, #101918 50%)", name: t("shell:themes.system") },
   ].map(({ id, swatch, name }) => ({
     id, label: <><span className="size-3.5 shrink-0 rounded-full border border-bd" style={{ background: swatch }} />{name}</>,
   }));

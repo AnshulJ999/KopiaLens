@@ -5,20 +5,20 @@ import { isSamePaint, type Paint, painted, paintFrom, type Picture, PLAIN, TOKEN
 
 /**
  * The themes that come with KopiaLens. Their colours are the blocks of css/tokens.css, and `paint` says where the main
- * colour goes. `swatch` pictures the choice in a picker.
+ * colour goes. `swatch` pictures the choice in a picker. Pickers show them in this order: each side begins with its default.
  */
 export const THEMES = [
+  { id: "teal", dark: false, swatch: "linear-gradient(135deg, #f5f9f8 60%, #0f766e 60%)", main: "#0f766e", paint: { ...PLAIN, page: "faint", button: "full", tab: "line", cols: "full" } },
   { id: "daylight", dark: false, swatch: "#ffffff", main: "#1c1917", paint: PLAIN },
   { id: "parchment", dark: false, swatch: "linear-gradient(135deg, #f4efe5 60%, #7c4a1e 60%)", main: "#7c4a1e", paint: { ...PLAIN, button: "full", tab: "line", cols: "full" } },
-  { id: "lilac", dark: false, swatch: "linear-gradient(135deg, #ffffff 60%, #6d28d9 60%)", main: "#6d28d9", paint: { ...PLAIN, page: "white", button: "full", tab: "line", cols: "full" } },
   { id: "kopia", dark: false, swatch: "linear-gradient(135deg, #ffffff 60%, #2a7fff 60%)", main: "#2a7fff", paint: { ...PLAIN, page: "white", button: "full", tab: "line", cols: "full" } },
-  { id: "teal", dark: false, swatch: "linear-gradient(135deg, #f5f9f8 60%, #0f766e 60%)", main: "#0f766e", paint: { ...PLAIN, page: "faint", button: "full", tab: "line", cols: "full" } },
-  { id: "ember", dark: true, swatch: "#1c1917", main: "#a5b4fc", paint: PLAIN },
-  { id: "midnight", dark: true, swatch: "#111827", main: "#93c5fd", paint: PLAIN },
-  { id: "obsidian", dark: true, swatch: "#000000", main: "#a5b4fc", paint: PLAIN },
+  { id: "lilac", dark: false, swatch: "linear-gradient(135deg, #ffffff 60%, #6d28d9 60%)", main: "#6d28d9", paint: { ...PLAIN, page: "white", button: "full", tab: "line", cols: "full" } },
   { id: "lens", dark: true, swatch: "linear-gradient(135deg, #101918 60%, #2dd4bf 60%)", main: "#2dd4bf", paint: { ...PLAIN, button: "quiet" } },
+  { id: "midnight", dark: true, swatch: "#111827", main: "#93c5fd", paint: PLAIN },
   { id: "graphite", dark: true, swatch: "#18191c", main: "#8ab4f8", paint: PLAIN },
   { id: "ink", dark: true, swatch: "#11141b", main: "#7c9cff", paint: PLAIN },
+  { id: "ember", dark: true, swatch: "#1c1917", main: "#a5b4fc", paint: PLAIN },
+  { id: "obsidian", dark: true, swatch: "#000000", main: "#a5b4fc", paint: PLAIN },
 ] as const satisfies readonly { id: string; dark: boolean; swatch: string; main: string; paint: Paint }[];
 
 export type ThemeId = (typeof THEMES)[number]["id"];
@@ -61,7 +61,7 @@ interface Appearance {
 const page = document.documentElement;
 const osDark = window.matchMedia("(prefers-color-scheme: dark)");
 const statusBar = document.querySelector("meta[name=theme-color]");
-const DAYLIGHT = THEMES[0];
+const DAYLIGHT = THEMES.find((t) => t.id === "daylight") ?? THEMES[0];
 
 const oneOf = <T extends string>(values: readonly T[], value: unknown, fallback: T): T =>
   values.includes(value as T) ? (value as T) : fallback;

@@ -27,9 +27,9 @@ function Themes() {
   const state = useAppearance();
   const { theme, own: mine, lightTheme, darkTheme } = state;
   const all: { id: Theme; shows: readonly string[]; name: string; tip: string }[] = [
+    { id: "system", shows: [lightTheme, darkTheme], name: t("themes.system"), tip: s("systemTheme") },
     ...THEMES.map((x) => ({ id: x.id, shows: [x.id], name: t(`themes.${x.id}`), tip: s(x.dark ? "darkTheme" : "lightTheme") })),
     ...mine.map((x) => ({ id: x.id, shows: [x.id], name: x.name, tip: own("own") })),
-    { id: "system", shows: [lightTheme, darkTheme], name: t("themes.system"), tip: s("systemTheme") },
   ];
   return (
     <div className="space-y-2">
