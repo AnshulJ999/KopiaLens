@@ -4,6 +4,7 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 
 ## Getting started
 
+- [What's new in 2.0](whats-new-2.md): everything that changed since 1.1.2.
 - [Installing KopiaLens](install.md): Windows installer or portable, the macOS app, Linux AppImage, deb and rpm.
 - [First-time setup](getting-started.md): connecting your repositories, protecting KopiaLens, and building the first index.
 - [Repositories](repositories.md): adding, renaming, reordering, checking and removing repositories.
