@@ -587,10 +587,11 @@ pub async fn stats(app: Shared, asked: Asked) -> Answer {
     if let Some(ran) = ran.filter(|ran| *ran > read + 1.0 && every > 0.0 && out["parsed"]["maintenance"]["quick_enabled"] == true) {
         with_later_quick_run(&mut out["parsed"]["maintenance"], ran, every);
     }
-    if out["parsed"].is_object() && !repo.demo {
+    if out["parsed"].is_object() {
         out["parsed"]["last_check"] = json!(crate::jobs::last_check(&app, &repo.id));
     }
     out["blob_stats"] = json!(app.stats.blobs.lock().unwrap_or_else(PoisonError::into_inner).get(&repo.id));
-    out["computed_at"] = json!(at);
+    // A demo's clock stands still, usually long before the real one that answers are kept with
+    out["computed_at"] = json!(if repo.demo { at.min(app.now()) } else { at });
     sent(out)
 }
