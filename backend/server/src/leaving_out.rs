@@ -213,7 +213,10 @@ pub fn measure(app: &App, path: &str, asked: Vec<(String, Vec<String>)>, is_samp
     if status["available"] != true {
         return out;
     }
-    // A demo's folders are only in its lists
+    // A demo's folders are only in its lists, and nothing else is looked at for it
+    if app.is_demo && !is_listed {
+        return out;
+    }
     if !(is_sample && is_listed) && !Path::new(path).is_dir() {
         out["size"] = json!(std::fs::metadata(path).map_or(0, |m| m.len()));
         out["files"] = json!(1);

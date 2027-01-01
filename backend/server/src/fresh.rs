@@ -225,7 +225,7 @@ fn read(app: &App, repo: &str, ids: &[String], stop: &AtomicBool) -> Result<Vec<
 // ---- both together
 
 pub struct Reader<'a> {
-    app: &'a App,
+    pub app: &'a App,
     repo: &'a str,
     index: &'a Index,
     finder: Finder<'a>,

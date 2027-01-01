@@ -6,7 +6,7 @@
 // so the app itself has no code for it. No packages are needed.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, createReadStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -25,7 +25,16 @@ const WORK = env("DEMO_WORK", join(tmpdir(), "kopialens-demo"));
 const FIRST = join(WORK, "first");
 /** Where the page with the bar may be embedded, besides here. */
 const PARENTS = env("DEMO_PARENTS", "https://kopialens.com https://www.kopialens.com");
-const MOST = Number(env("DEMO_SESSIONS", "24"));
+const MOST = Number(env("DEMO_SESSIONS", "8"));
+/** Visits one address may have at the same time. */
+const MOST_EACH = Number(env("DEMO_SESSIONS_EACH", "3"));
+/** The header a proxy in front puts the visitor's address in, such as cf-connecting-ip. Without one it is the connection's own. */
+const ADDRESS = env("DEMO_ADDRESS_HEADER", "").toLowerCase();
+/** What one visitor's server may take, and what may be sent to one visitor, in megabytes. */
+const MEMORY_EACH = Number(env("DEMO_MEMORY_EACH", "300"));
+const SENT_EACH = Number(env("DEMO_SENT_EACH", "250")) * 1e6;
+/** Requests of one visitor that are answered at the same time. */
+const AT_ONCE = 48;
 const IDLE = Number(env("DEMO_IDLE_MINUTES", "10")) * 60_000;
 const LONGEST = Number(env("DEMO_LONGEST_MINUTES", "90")) * 60_000;
 const SPARE = Number(env("DEMO_SPARE", "1"));
@@ -45,13 +54,28 @@ const WRITES = [
   /^\/api\/simulate(\/all)?$/, /^\/api\/prune\/(plan|price)$/, /^\/api\/folder\/detail$/, /^\/api\/search\/(folder-versions|folder-values|versions)$/,
   /^\/api\/tree\/holders$/, /^\/api\/backblaze\/exclusions\/generate$/,
 ];
-/** Reads that only make sense on a computer of one's own. */
-const NO_READS = [/^\/api\/helpers?(\/|$)/, /^\/api\/diagnostics/, /^\/api\/tokens(\/|$)/, /^\/api\/setup\/(kopia|probe)/, /^\/control/];
+/** Every read that is let through: what the sample can answer. What looks at the computer it runs on isn't here. */
+const READS = [
+  /^\/next(\/|$)/, /^\/(assets|static)\//, /^\/(favicon\.ico|favicon\.svg|manifest\.webmanifest|health)$/,
+  /^\/api\/(access|account|approvals|audit|churn|client|config-backups|dashboard|disk-lookup|drives|licence|recoveries|recovery|repos|search|snapshots|sources|stats|tasks|tree|validate|write-mode)$/,
+  /^\/api\/actions\/(mounts|purge-plan)$/, /^\/api\/app\/(about|autostart|host|notices)$/, /^\/api\/cli\/equivalent$/, /^\/api\/disk-lookup\/computers$/,
+  /^\/api\/backblaze\/(churn|excluded\/(drives|kopia-coverage|list)|exclusions|export|folder|group-by-folder|health|left|naming-gap|overview|path-status|queue|search|sessions|stats|status)$/,
+  /^\/api\/drives\/(beside-backblaze|browse|check|differences|files|lost|lost\/(files|sums)|missing|missing\/files|only-backed-up|snapshots|sums)$/, /^\/api\/recoveries\/plan$/,
+  /^\/api\/encryption\/status$/, /^\/api\/engine\/(alerts|repo|sources|status)$/, /^\/api\/excluded\/(drives|include-cmds|list|reasons|why)$/, /^\/api\/folder\/(contents|policy|summary|versions)$/,
+  /^\/api\/help\/(changes|docs|docs\/file|info|usage-preview)$/, /^\/api\/index\/(backups|freshness|log|notices|pause|pending|runs|status)$/, /^\/api\/jobs\/(list|status)$/, /^\/api\/logs\/app$/,
+  /^\/api\/newsnap\/(check|places|source)$/, /^\/api\/onboarding\/state$/, /^\/api\/policies\/(backup-file|backups|detail|ignore-files|meta|overview|path-status|restore-cmd|stored-prices)$/,
+  /^\/api\/prune\/outliers$/, /^\/api\/restore\/check\/[\w-]+$/, /^\/api\/search\/(all-repos|breakdown|detail|export|group-by-folder|mixed|versions)$/, /^\/api\/settings\/(defaults|tables)$/,
+  /^\/api\/setup\/(providers|sample)$/, /^\/api\/snapshots\/(analyze-status|browse|delete-preview|diff)$/, /^\/api\/tasks\/detail$/,
+];
+/** The folder picker looks at the computer; here it gets the sample's folders. */
+const PICKER = "/api/actions/folders";
 /** Settings that only change how the page looks and sorts. */
 const LOOKS = /^(theme|themes?_\w+|accent\w*|density\w*|number_style|byte_units|date_style|clock|time_format|tab_order|file_icons|page_size|start_page|search_\w+|churn_\w+|group_depth\w*|\w+_by_repo|policy_\w+|header_\w+|dashboard_\w+|overview\w*|show_\w+|bz_churn_\w+|bz_queue_\w+|task_view|ask_snapshot_now|restore_open|page_address|folder_picker)$/;
 
 const sessions = new Map();
 const spares = [];
+/** Visits that are about to begin, by address: they count before their server answers. */
+const coming = new Map();
 let isEnding = false;
 const log = (...words) => console.log(new Date().toISOString().slice(0, 19), ...words);
 
@@ -87,7 +111,7 @@ async function begin() {
       KOPIALENS_LICENCE_SERVICE: "http://127.0.0.1:9/", KOPIALENS_CHECKIN_URL: "http://127.0.0.1:9/",
     },
   });
-  const session = { id, folder, port, child, began: Date.now(), used: Date.now() };
+  const session = { id, folder, port, child, began: Date.now(), used: Date.now(), open: 0, sent: 0 };
   child.on("exit", () => end(session));
   child.on("error", (e) => { log("a server didn't start:", e.message); end(session); });
   for (let i = 0; i < 300; i++) {
@@ -119,21 +143,53 @@ function fill() {
   filling = begin().then((s) => { s.isOver || spares.push(s); }, (e) => log("no spare server:", e.message)).finally(() => { filling = null; fill(); });
 }
 
-async function enter() {
-  if (!spares.length && filling) await filling;
-  const session = spares.shift() ?? (sessions.size < MOST ? await begin() : null);
-  if (!session) return null;
-  session.began = session.used = Date.now();
-  sessions.set(session.id, session);
-  fill();
-  log(`visitors: ${sessions.size}`);
-  return session;
+const number = (file) => { try { return Number(readFileSync(file, "utf8")); } catch { return NaN; } };
+/** Whether the container has memory for one more. Without a limit there is nothing to compare, and the count decides. */
+function hasMemory() {
+  const [most, now] = [number("/sys/fs/cgroup/memory.max"), number("/sys/fs/cgroup/memory.current")];
+  return !(most > 0 && now > 0) || now + 130e6 < most * 0.92;
+}
+/** What a server takes, in megabytes (on Linux). */
+const taken = (session) => { try { return Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${session.child.pid}/status`, "utf8"))?.[1] ?? 0) / 1024; } catch { return 0; } };
+
+const addressOf = (req) => String((ADDRESS && req.headers[ADDRESS]) || req.socket.remoteAddress || "").slice(0, 64);
+
+async function enter(address) {
+  const soon = [...coming.values()].reduce((all, n) => all + n, 0);
+  const theirs = [...sessions.values()].filter((s) => s.address === address).length + (coming.get(address) ?? 0);
+  if (sessions.size + soon >= MOST || theirs >= MOST_EACH) return null;
+  coming.set(address, (coming.get(address) ?? 0) + 1);
+  try {
+    if (!spares.length && filling) await filling;
+    const session = spares.shift() ?? (hasMemory() ? await begin() : null);
+    if (!session) return null;
+    session.address = address;
+    session.began = session.used = Date.now();
+    sessions.set(session.id, session);
+    log(`visitors: ${sessions.size}`);
+    return session;
+  } finally {
+    const left = coming.get(address) - 1;
+    if (left) coming.set(address, left); else coming.delete(address);
+    fill();
+  }
 }
 
 setInterval(() => {
   const now = Date.now();
-  for (const s of sessions.values()) if (now - s.used > IDLE || now - s.began > LONGEST) end(s);
-}, 15_000).unref();
+  for (const s of sessions.values()) if (now - s.used > IDLE || now - s.began > LONGEST || s.sent > SENT_EACH || taken(s) > MEMORY_EACH) end(s);
+}, 5_000).unref();
+
+/** One folder of the sample, in the picker's shape. */
+async function pick(session, folder) {
+  const ask = (path) => fetch(`http://127.0.0.1:${session.port}${path}`).then((r) => (r.ok ? r.json() : null), () => null);
+  const at = folder && !folder.endsWith("\\") ? `${folder}\\` : folder;
+  const folders = at
+    ? ((await ask(`/api/excluded/list?path=${encodeURIComponent(folder)}`))?.items ?? []).filter((i) => i.is_dir).map((i) => ({ name: i.name, path: at + i.name }))
+    : ((await ask("/api/excluded/drives"))?.drives ?? []).map((d) => ({ name: d.path.replace(/\\$/, ""), path: d.path }));
+  const up = /^[A-Za-z]:\\?$/.test(folder) ? "" : folder.replace(/\\$/, "").replace(/\\[^\\]*$/, "").replace(/^([A-Za-z]:)$/, "$1\\");
+  return { path: folder, parent: up, folders: folders.sort((a, b) => a.name.localeCompare(b.name)), truncated: false };
+}
 
 const cookieOf = (req) => /(?:^|;\s*)kl_demo=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1];
 function answer(res, status, type, body, headers = {}) {
@@ -169,7 +225,10 @@ function pass(req, res, session, path, sent) {
   for (const name of ["cookie", "origin", "referer", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "authorization", "content-length", "connection"]) delete headers[name];
   if (isPage) headers["accept-encoding"] = "identity";
   if (sent) headers["content-length"] = sent.length;
-  const on = http.request({ host: "127.0.0.1", port: session.port, method: req.method, path: req.url, headers }, (got) => {
+  session.open++;
+  res.once("close", () => { session.open--; });
+  const on = http.request({ host: "127.0.0.1", port: session.port, method: req.method, path, headers }, (got) => {
+    got.on("data", (p) => { session.sent += p.length; });
     const out = { ...got.headers, "x-robots-tag": "noindex", "content-security-policy": `frame-ancestors 'self' ${PARENTS}` };
     delete out["set-cookie"];
     delete out["x-frame-options"];
@@ -193,27 +252,32 @@ function pass(req, res, session, path, sent) {
   on.end(sent);
 }
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (req, res) => {
   try {
-    const path = new URL(req.url, "http://demo").pathname;
+    const asked = new URL(req.url, "http://demo");
+    const path = asked.pathname;
+    // What is checked here is what the server gets, not what was written
+    const whole = path + asked.search;
     if (path === "/healthz") return answer(res, 200, "application/json", JSON.stringify({ ok: true, visitors: sessions.size }));
     if (OWN[path]) return answer(res, 200, OWN[path][1], own(OWN[path][0]), { "cache-control": "public, max-age=600" });
     if (path === "/robots.txt") return answer(res, 200, "text/plain", "User-agent: *\nDisallow: /\n");
+    // The bar needs no server, so whoever only looks at the address starts none
+    if (path === "/") return answer(res, 200, "text/html; charset=utf-8", own("index.html"));
     let session = sessions.get(cookieOf(req));
     const isPage = req.method === "GET" && (req.headers.accept ?? "").includes("text/html");
     if (!session) {
-      if (!isPage) return answer(res, 410, "application/json", JSON.stringify({ detail: "This demo has ended. Reload the page to start again." }));
-      session = await enter();
+      if (!isPage || !/^\/next(\/|$)/.test(path)) return answer(res, 410, "application/json", JSON.stringify({ detail: "This demo has ended. Reload the page to start again." }));
+      session = await enter(addressOf(req));
       if (!session) return answer(res, 503, "text/html; charset=utf-8", own("busy.html"), { "retry-after": "60" });
       res.setHeader("set-cookie", `${COOKIE}=${session.id}; Path=/; HttpOnly; SameSite=Lax${(req.headers["x-forwarded-proto"] ?? "").includes("https") ? "; Secure" : ""}`);
     }
     session.used = Date.now();
-    if (path === "/") return answer(res, 200, "text/html; charset=utf-8", own("index.html"));
-    if (NO_READS.some((r) => r.test(path))) return refuse(res);
-    if (req.method === "GET" || req.method === "HEAD") return pass(req, res, session, path);
+    if (session.open >= AT_ONCE) return answer(res, 429, "application/json", JSON.stringify({ detail: "That was a lot at once. Try again in a moment." }), { "retry-after": "2" });
+    if (req.method === "GET" && path === PICKER) return answer(res, 200, "application/json", JSON.stringify(await pick(session, asked.searchParams.get("path") ?? "")));
+    if (req.method === "GET" || req.method === "HEAD") return READS.some((r) => r.test(path)) ? pass(req, res, session, whole) : refuse(res);
     if (req.method !== "POST" || !WRITES.some((r) => r.test(path))) return refuse(res);
     const sent = await body(req);
-    return pass(req, res, session, path, path === "/api/settings" ? onlyLooks(sent) : sent);
+    return pass(req, res, session, whole, path === "/api/settings" ? onlyLooks(sent) : sent);
   } catch (e) {
     log("a request failed:", e.message);
     if (!res.headersSent) answer(res, 500, "text/plain", "Something went wrong in the demo. Reload the page to start again.");
@@ -229,4 +293,6 @@ rmSync(WORK, { recursive: true, force: true });
 mkdirSync(WORK, { recursive: true });
 copied(DATA, FIRST);
 if (!existsSync(SERVER)) throw new Error(`${SERVER} isn't there`);
-server.listen(PORT, env("HOST", "0.0.0.0"), () => { log(`the demo is at http://127.0.0.1:${PORT}`); fill(); });
+// Slow or idle connections are let go
+Object.assign(server, { headersTimeout: 15_000, requestTimeout: 30_000, maxConnections: 600 });
+server.listen(PORT, env("HOST", "127.0.0.1"), () => { log(`the demo is at http://127.0.0.1:${PORT}`); fill(); });

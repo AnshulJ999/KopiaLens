@@ -33,7 +33,7 @@ COPY frontend/vendor/icons/fluent-emoji /app/static/vendor/icons/fluent-emoji
 COPY docs /app/docs
 COPY webdemo/online /app/online
 COPY --from=data . /demo/data
-ENV PORT=8080 DEMO_DATA=/demo/data DEMO_SERVER=/app/kopialens-server DEMO_UI=/app/ui DEMO_DOCS=/app/docs TZ=UTC
+ENV PORT=8080 HOST=0.0.0.0 DEMO_DATA=/demo/data DEMO_SERVER=/app/kopialens-server DEMO_UI=/app/ui DEMO_DOCS=/app/docs TZ=UTC
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
