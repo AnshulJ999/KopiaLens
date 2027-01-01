@@ -1,13 +1,18 @@
 # Free and Pro
 
-The whole backup app is free: backups on a schedule, restore, verify, alerts and maintenance, and every view inside your backups (sizes, duplicates, reclaimable space, churn, search, snapshots, policies) with every preview. **Pro** adds restoring a whole drive, and the actions that remove data from inside your backups:
+The whole backup app is free: backups on a schedule, restore, verify, alerts and maintenance, and every view inside your backups (sizes, duplicates, reclaimable space, churn, search, snapshots, policies) with every preview. **Pro** adds the actions that remove data from inside your backups:
 
 - removing files from snapshots (the file panel, folder and filter removals, their dry runs, commands and scripts)
 - deleting every snapshot that holds a file
 - smart exclude rules (same name, same extension or similar names anywhere)
 - exclude & delete
 - pruning versions: removing old versions of a file and keeping the ones you choose
+It also adds:
+
 - [drive recovery](drive-recovery.md) for a whole drive: one plan that restores everything and checks it. Looking at the plan and trying it with one folder are free, and so is every other restore
+- [what was on a drive](excluded.md#a-drive-on-an-earlier-day) more than 30 days ago. The last 30 days and the newest list of each drive are free
+- [themes of your own](settings.md#themes): where the main colour goes, corners, every single colour, and saving, sharing, and importing themes. All ready-made themes, the main colour, and contrast are free
+- arranging the cards of the [Dashboard](dashboard.md#the-cards)
 
 Deleting snapshots you pick yourself, running maintenance, and excluding a single file or folder stay free.
 
@@ -33,7 +38,7 @@ Subscription and Patreon licences renew on their own a few days before they end,
 
 A subscription added from a licence file renews the same way once the computer is online. A computer that never goes online needs a new licence file after each yearly payment.
 
-When a licence ends, KopiaLens keeps working as the free version. Nothing is locked or lost. Licences that are refunded stop working once KopiaLens next checks its list of withdrawn licences.
+When a licence ends, KopiaLens keeps working as the free version. Nothing is lost: your own themes and your arranged Dashboard stay as they are, and you can change them again with Pro. Licences that are refunded stop working once KopiaLens next checks its list of withdrawn licences.
 
 ## Docker and servers
 

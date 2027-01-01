@@ -48,6 +48,8 @@ Each scan of a drive is also a snapshot of what was on it, so you can look back.
 - **Compare two dates…**, at the end of the list, compares an earlier day with another one instead of with now.
 - The **×** on the date returns to the comparison with your backups. Drive snapshots only hold names, sizes, and dates, so they can't say what was backed up that day.
 
+The last 30 days are free, and so is the newest list of each drive, however old it is. Earlier days need **Pro** ([Free and Pro](licensing.md)).
+
 Folders kept as **Latest only**, such as caches, have no file names for earlier days. They show their size and number of files, and by how much these grew or shrank. [Lists of your drives](disk-scanning.md#lists-of-your-drives) explains how long snapshots are kept and how to keep the full history of a folder.
 
 This shows which files there were. It can't bring them back: for that, restore them from a backup ([Restore](restore.md)).

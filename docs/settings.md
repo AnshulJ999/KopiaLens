@@ -44,10 +44,11 @@ The other sections are described below.
 
 | Setting | What it does |
 |---|---|
-| **Theme** | A light and a dark theme. **System** follows your computer's light or dark setting. **Customize…** changes a theme or makes your own ([Themes](#themes)). Saved on the server, so it follows you between browsers |
+| **Theme** | A light and a dark theme, each shown as a small picture. **System** follows your computer's light or dark setting. **Customize…** changes a theme or makes your own ([Themes](#themes)). Saved on the server, so it follows you between browsers |
 | **Density** | Row height and text size. **Custom** shows two sliders: one for the text, one for the space around things |
 | **Table alignment** | How table columns line up unless a table or column has its own choice ([Tables](tables.md#table-layout)). **Auto**, the default, puts numbers on the right and text on the left |
 | **Table layouts** | **Reset all tables…** puts the columns, widths, and sorting of every table back to the defaults, after a backup of your settings |
+| **Switching tabs** | How one tab gives way to the next: **Cross-fade** (the default), **Slide**, or **No motion** |
 | **Tab order** | **Reset to default** puts the tabs back in their first order. To move a tab, drag it in the tab row |
 | **Font** | The font for the whole app: one that comes with KopiaLens, your system's own, or any font installed on your computer. For that one, type its name into **Installed font…** |
 | **File and folder icons** | The icons before names in Tree, Search, Churn, Excluded and the panels: **Material** (the default, an icon per file type), **Filled**, **Outline**, **Fluent Emoji** or **System Emoji** (drawn by your device, so it looks different on other systems) |
@@ -72,18 +73,22 @@ The other sections are described below.
 To change a theme, right-click the theme button at the top of the window and select **Customize…**, or use **Customize…** beside the themes in Settings. It opens beside the page, so you see every change at once while you keep using KopiaLens.
 
 1. Pick the theme to start from.
-2. Choose a **Main colour**, one of the ready-made ones or your own.
-3. Under **Where it goes**, choose which parts take it on: the header, the main button, the tab row, the selected tab, the column headers, the page, the rows, the Dashboard's cards, and a line at the top edge.
+2. Choose a **Main colour**, one of the ready-made ones or your own. Every coloured part of the theme takes it on: the main button, the selected tab, the selected row, and links. Warnings, delete buttons, and charts keep their own colours.
+3. Choose a **Contrast**: **Softer**, **Normal**, or **Higher**.
 
-**Corners and contrast** and **Every colour** go further: square or round corners, higher contrast, and each colour by itself. KopiaLens keeps text, warnings, and delete buttons readable whatever you choose.
+With [Pro](licensing.md), you can go further:
 
-A theme you changed says **changed**. From there:
+- **Where it goes** says which parts take on the main colour, and how strongly: the header, the main button, the tab row, the selected tab, the column headers, the page, the rows, the selected row, the Dashboard's cards, and a line at the top edge. **Page** can also be white, or a colour of your own. Lines and greys then follow that colour.
+- **Corners** makes corners square or round.
+- **Every colour** sets each colour by itself.
 
-- **Save as new theme…** keeps it under a name of its own. It then stands with the other themes.
-- **Update** saves the changes in your own theme.
-- **Reset** takes the changes back.
+KopiaLens keeps text readable whatever you choose.
 
-The **…** menu exports a theme to a file and imports one, for example to share it or to use it in another KopiaLens. Your own themes can also be renamed and deleted there.
+A theme you changed says **changed**. **Reset** takes the changes back. With Pro, **Save as new theme** keeps them under a name of its own, beside the other themes, and **Update** saves later changes in it.
+
+The **…** menu shares a theme. **Copy as text** puts it into one line that you can send to someone, and **Paste a theme…** adds a theme from such a line. **Export to a file** and **Import from a file…** do the same with a file. Your own themes can also be renamed and deleted there.
+
+Without Pro, you can still try every option on the page. What you try goes back when you close the panel. Your main colour and contrast stay.
 
 ## Desktop app
 

@@ -46,7 +46,20 @@ To dismiss a problem, select its **×**. It stays away, on every device, until s
 
 Select a repository or a folder to open it.
 
-To move, widen, hide, or add cards, select **Arrange**. Drag a card, or use its buttons. **Back to the default** undoes all of it.
+To move, widen, hide, or add cards, select **Arrange**. Drag a card, or use its buttons. **Back to the default** undoes all of it. Arranging the Dashboard needs **Pro** ([Free and Pro](licensing.md)).
+
+### With Backblaze alone
+
+If you have no kopia repository, the Dashboard shows four cards:
+
+| Card | What it shows |
+|---|---|
+| **Where your backups go** | How Backblaze is doing, and how much it holds |
+| **Your drives** | How much of each drive is in Backblaze, and how much is in no backup |
+| **Backed up lately** | How many files Backblaze backed up on each of the last days, and their size |
+| **Most new files in 30 days** | The folders most of the new files came from |
+
+The other cards come with your first repository.
 
 ## After a first setup
 

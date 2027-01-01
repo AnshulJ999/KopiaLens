@@ -23,11 +23,13 @@ The page is a rehearsal while the drive is there: nothing is restored. At the to
 
 - To back up what would be gone, select a folder or file, then select **Back up what's missing…**.
 - To see another drive, select **Another drive…**.
-- To go by an earlier scan, choose a day in the list that says **As of now**.
+- To go by an earlier scan, choose a day in the list that says **As of now**. Days older than 30 days need **Pro**. The newest scan of each drive is always free.
 
 A repository that is on this drive too doesn't count, because its backups would be gone with it. The plan names it. If you have a copy of that repository elsewhere, connect the copy first.
 
 These figures count every snapshot, also old ones. The [Dashboard](dashboard.md) only counts the latest ones, so it can show more files in no backup.
+
+With Backblaze alone, the page shows what Backblaze would bring back of each drive and what would be gone. Backblaze restores only through its own website, so the plan names what to order there. Trying it with one folder and restoring from kopia need a repository.
 
 ## Try it with one folder
 
@@ -80,7 +82,7 @@ To move a drive that still works to a new one, select **Restore all of it…**. 
 ## What it needs
 
 - Restoring needs the **Restores allowed** permission or higher, for every repository the plan uses ([Permissions](settings.md#permissions)).
-- Looking at a plan and trying it with one folder are free. Restoring a whole drive needs **Pro** ([Free and Pro](licensing.md)).
+- Looking at a plan and trying it with one folder are free. Restoring a whole drive, and a new plan that goes by a scan older than 30 days, need **Pro** ([Free and Pro](licensing.md)).
 - A drive of another computer is restored with the KopiaLens on that computer.
 
 ## Related

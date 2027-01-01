@@ -4,19 +4,30 @@
 
 ![Screenshot: the source table, with the strip above it](images/dashboard.png)
 
+## Simple and Advanced
+
+The switch above the table changes how much it shows:
+
+- **Simple** answers the everyday questions: how big a folder is, how many snapshots it has, when it was last backed up, and when the next backup runs.
+- **Advanced** shows every column, also those about space.
+
+Each of the two keeps its own columns, order, widths, and sorting. Arrange both as you like and switch between them. **Reset layout**, in the menu of any column header, puts back only the one you are in.
+
+KopiaLens starts with **Simple** if you made your first repository in it, and with **Advanced** if you already had one.
+
 ## What it shows
 
-One row per source. Above the table, **Repository holds** shows the space the whole repository takes, with data that several sources share counted once.
+One row per source. Above the table, **Repository holds** shows the space the whole repository takes, with data that several sources share counted once. **Simple** shows a part of these columns.
 
 | Column | What it means |
 |---|---|
 | **Source** | The folder kopia backs up |
 | **Owner** | The user and computer that back it up, as `user@computer`. Hidden while every folder has the same owner |
-| **Snaps** | How many snapshots of this folder the repository holds |
-| **Files** | Files in the latest snapshot |
-| **Files (all)** | Every file in any snapshot of this folder |
 | **Size** | The latest snapshot's size when it was made, as on disk ([logical](glossary.md#logical)). Files you remove from it later stay counted |
+| **Files** | Files in the latest snapshot |
 | **Physical** | The space the latest snapshot takes in the repository ([physical](glossary.md#physical)) |
+| **Snaps** | How many snapshots of this folder the repository holds |
+| **Files (all)** | Every file in any snapshot of this folder |
 | **Physical (all)** | The space every snapshot of this folder takes together ([physical (all)](glossary.md#physical-all)) |
 | **Last snapshot** | When the newest snapshot was taken. A coloured time with a dotted line means that this backup [was stopped](#a-backup-that-was-stopped) |
 | **Next snapshot** | When the schedule takes the next one. **overdue** means the scheduled time has passed and no backup has finished |
@@ -27,9 +38,9 @@ These columns show where the space goes:
 | Column | What it means |
 |---|---|
 | **Accum** | The space all versions take, divided by the space of the latest snapshot ([accum](glossary.md#accum)) |
+| **Dedup** | The sizes of all snapshots added up, divided by the space they take |
 | **% of repo** | This source's share of the space the repository takes |
 | **Reclaimable** | The space that deleting every snapshot of this source gives back ([reclaimable](glossary.md#reclaimable)) |
-| **Dedup** | The sizes of all snapshots added up, divided by the space they take |
 | **Pins** | Snapshots with a [pin](glossary.md#pin), which retention never removes |
 
 To show or hide a column, right-click any column header ([Tables](tables.md)).

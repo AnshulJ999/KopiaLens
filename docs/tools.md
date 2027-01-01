@@ -16,6 +16,8 @@ The Tools tab puts KopiaLens's bigger tools in one place. Each card shows a figu
 
 **Drive recovery**, **Missing files**, **Drive history**, **Check a restore**, and **Compare with Backblaze** need the lists of your drives ([Set it up once](excluded.md#set-it-up-once)).
 
+In Backblaze's view, the tab shows the tools that work without a repository: **Drive recovery**, **Compare with Backblaze**, **Drive history**, and **Check a restore**.
+
 ## Check a restore
 
 After a restore, this compares every restored file with the original. The original can be gone, because KopiaLens goes by the last scan of its folder.
