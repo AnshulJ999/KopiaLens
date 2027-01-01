@@ -835,8 +835,30 @@ pub struct Drive {
     pub place: Option<Place>,
 }
 
+/// A made-up drive of a demo, whose list stands in the data folder as a real drive's does.
+#[derive(serde::Deserialize)]
+pub struct SampleDrive {
+    pub id: String,
+    pub path: String,
+    pub used: u64,
+    pub total: u64,
+    #[serde(default)]
+    kind: String,
+}
+
+/// The drives a demo shows instead of this computer's. Empty for one that has none, and for a real install.
+pub fn sample_drives(app: &App) -> Vec<SampleDrive> {
+    let about = crate::overview::sample(app).map(|mut s| s["drives"].take());
+    about.and_then(|d| serde_json::from_value(d).ok()).unwrap_or_default()
+}
+
 /// Whether a disk is quick with many readers at once, as far as that is known.
 pub fn kind(app: &App, path: &str) -> &'static str {
+    if app.is_demo {
+        let all = sample_drives(app);
+        let of = all.iter().filter(|d| below(path, &d.path).is_some()).max_by_key(|d| d.path.len());
+        return ["ssd", "hdd", "network"].into_iter().find(|k| of.is_some_and(|d| d.kind == *k)).unwrap_or("unknown");
+    }
     held(&app.disk.kinds).entry(disk_of(path)).or_insert_with(|| kind_of(path))
 }
 
@@ -867,7 +889,7 @@ pub fn all_own_drives(app: &App) -> Vec<Value> {
 /// This computer's own drives, then the places somebody added.
 pub fn drives(app: &App) -> Vec<Drive> {
     if app.is_demo {
-        return vec![];
+        return sample_drives(app).into_iter().map(|d| Drive { path: d.path, used: d.used, total: d.total, place: None }).collect();
     }
     let disks = crate::host::disks();
     let mut out: Vec<Drive> = vec![];
