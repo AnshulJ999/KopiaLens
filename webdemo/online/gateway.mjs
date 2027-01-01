@@ -21,6 +21,8 @@ const SERVER = env("DEMO_SERVER", "/app/kopialens-server");
 const UI = env("DEMO_UI", "/app/ui");
 const DOCS = env("DEMO_DOCS", "");
 const WORK = env("DEMO_WORK", join(tmpdir(), "kopialens-demo"));
+/** One copy beside the visitors' folders, so that they can share its large tables wherever the data comes from. */
+const FIRST = join(WORK, "first");
 /** Where the page with the bar may be embedded, besides here. */
 const PARENTS = env("DEMO_PARENTS", "https://kopialens.com https://www.kopialens.com");
 const MOST = Number(env("DEMO_SESSIONS", "24"));
@@ -71,7 +73,7 @@ const freePort = () => new Promise((done, failed) => {
 async function begin() {
   const id = randomBytes(18).toString("base64url");
   const folder = join(WORK, id);
-  copied(DATA, join(folder, "data"));
+  copied(FIRST, join(folder, "data"));
   const [port, tray] = [await freePort(), await freePort()];
   const home = join(folder, "home");
   mkdirSync(home, { recursive: true });
@@ -225,5 +227,6 @@ for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => {
 });
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(WORK, { recursive: true });
+copied(DATA, FIRST);
 if (!existsSync(SERVER)) throw new Error(`${SERVER} isn't there`);
 server.listen(PORT, env("HOST", "0.0.0.0"), () => { log(`the demo is at http://127.0.0.1:${PORT}`); fill(); });

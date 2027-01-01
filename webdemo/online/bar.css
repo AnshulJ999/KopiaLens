@@ -18,7 +18,7 @@ nav button[aria-current] { background: #fff; color: #0b4f4a; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 aside:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 14px; background: var(--hint); color: #d9fffa; }
 aside p { margin: 0; }
-aside button { padding: 3px 10px; border: 1px solid rgb(255 255 255 / .35); border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+aside button { flex: none; white-space: nowrap; padding: 3px 10px; border: 1px solid rgb(255 255 255 / .35); border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 iframe { flex: 1; width: 100%; border: 0; }
 @media (max-width: 1100px) { .note { display: none; } }
 @media (max-width: 640px) { header { flex-wrap: wrap; gap: 8px; } .brand { flex: 1; } nav { order: 3; flex-basis: 100%; } aside { align-items: flex-start; } }

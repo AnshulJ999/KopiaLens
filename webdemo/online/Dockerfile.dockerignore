@@ -1,0 +1,11 @@
+*
+!VERSION
+!CHANGELOG.md
+!backend/
+backend/target
+!docs/
+!frontend/
+!frontend-v2/
+frontend-v2/node_modules
+frontend-v2/dist
+!webdemo/online/
