@@ -18,7 +18,7 @@
     if (kl.density) root.dataset.density = kl.density;
     if (kl.sort_arrows === "all") root.dataset.sortarrows = "all";
     const t = root.dataset.theme;
-    const dark = t && t !== "system" ? ["ember", "midnight", "pine", "obsidian"].includes(t)
+    const dark = t && t !== "system" ? ["ember", "midnight", "obsidian", "lens", "graphite", "ink"].includes(t)
       : window.matchMedia("(prefers-color-scheme: dark)").matches;
     root.classList.toggle("dark", dark);
   } catch (e) { /* no saved appearance: the page default stands */ }

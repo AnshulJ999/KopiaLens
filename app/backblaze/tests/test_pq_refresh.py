@@ -130,16 +130,23 @@ def test_progress_file_matches_the_tray_and_reaper_glob(pq_env, tmp_path):
 def test_refresh_writes_and_clears_the_progress_file(pq_env, monkeypatch):
     con, root, bzroot = pq_env
     _write_filelist(root, "C", "aaa")
+    _write_filelist(root, "D", "aaa")
     stages: list[str] = []
+    said: list[dict] = []
     real = indexer._write_progress
 
     def capture(stage):
         stages.append(stage)
         real(stage)
+        said.append(indexer.progress())
 
     monkeypatch.setattr(indexer, "_write_progress", capture)
     indexer.refresh(force=True)
     assert "starting" in stages and "publishing" in stages and any(s.startswith("reindexing") for s in stages)
+    # What the app shows meanwhile: nothing yet, then each drive with the share behind it, then all of it.
+    second = next(p for p in said if p["drive"] == "D:")
+    assert said[0]["share"] is None and said[-1] == {"drive": None, "at": None, "of": None, "share": 1.0}
+    assert (second["at"], second["of"]) == (2, 2) and 0.4 < second["share"] < 0.6
     import config
     assert not os.path.exists(os.path.join(config.DATA_DIR, "index_progress_repobz.json"))
 

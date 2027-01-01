@@ -15,7 +15,7 @@ Something big got into your backups by mistake: a folder of virtual machines, a 
 | The folder should never be backed up | **Exclude & delete…**: a rule for future snapshots, then removed from the old ones ([guide](guide-exclude-and-delete.md)) |
 | The folder should stay backed up, but its old versions should go | **Prune snapshots…**: keep the newest and remove it from the rest ([Prune versions](prune.md)) |
 | The folder is gone from disk and already excluded | **Delete folder…**: remove it from the snapshots ([Delete from backups](delete-files.md#delete-a-folder)) |
-| It's a source of its own that you don't need at all | **Delete this source…** on the Dashboard ([Deleting snapshots and sources](delete-snapshots.md#delete-a-source)) |
+| It's a source of its own that you don't need at all | **Delete this source…** in **Sources** ([Deleting snapshots and sources](delete-snapshots.md#delete-a-source)) |
 
 ## 3. Big folders: delete the biggest files first
 

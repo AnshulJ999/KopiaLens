@@ -1,0 +1,18 @@
+{
+  "justNow": "just now",
+  "soon": "in a moment",
+  "none": "—",
+  "pending": "…",
+  "notYet": "not yet",
+  "notYetTip": "Filled in by the next index run",
+  "failed": "error",
+  "failedTip": "Couldn't work this out",
+  "elapsed": {
+    "seconds": "{{s}}s",
+    "minutes": "{{m}}m {{s}}s",
+    "hours": "{{h}}h {{m}}m"
+  },
+  "seconds": "{{s}} s",
+  "minutes": "{{m}} m {{s}} s",
+  "hours": "{{h}} h {{m}} m"
+}

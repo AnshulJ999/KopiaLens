@@ -19,6 +19,8 @@ from ..core import jobs, writemode
 from ..core.sources import invalidate as invalidate_sources
 from ..licensing import features
 from . import freeids
+from .answers import answers
+from .shapes.jobs import JobList, JobStatus, JobStop
 
 
 def _on_this_computer(repo: str, path: str) -> bool:
@@ -144,7 +146,7 @@ def _resolve_params(kind: str, repo: str, params: dict) -> dict:
         if not _on_this_computer(repo, path):
             raise jobs.JobRefused(f"{path} is not on this computer")
         return {"path": path, "description": (params.get("description") or "").strip(),
-                "source": source, "via_server": bool(params.get("via_server"))}
+                "source": source, "via_server": bool(params.get("via_server")), "first": bool(params.get("first"))}
     if kind == "snapshot_estimate":
         path = (params.get("path") or "").strip()
         if not path or not _on_this_computer(repo, path):
@@ -249,6 +251,21 @@ def _local_storage_path(repo: str) -> str | None:
     return (storage.get("config") or {}).get("path") or None
 
 
+def _index_first(repo: str) -> None:
+    """Without an index the app shows nothing of a repository, however many backups it has. So its
+    first backup is followed by the first index; of several started together, the last one is."""
+    from config import is_demo
+
+    from ..core import reindexq
+    from ..main import nightly_success_ts
+    from ..settings import load_settings
+    if is_demo(repo) or nightly_success_ts(repo) or (load_settings().get("kopialens") or {}).get("index_mode") == "off":
+        return
+    if any(j["kind"] == "snapshot_create" and j["repo"] == repo and j["state"] == "running" for j in jobs.list_jobs()):
+        return
+    reindexq.request(repo, wait=0, reason="first")
+
+
 def _on_done(job: dict) -> None:
     """A completed remove/delete refreshes the source listing and queues the incremental
     reindex so the UI reflects reality. A maintenance run refreshes the Stats figures. Any write
@@ -277,6 +294,8 @@ def _on_done(job: dict) -> None:
         return
     if job.get("kind") in ("snapshot_create", "snapshot_pin") and job.get("state") == "done":
         invalidate_sources(job["repo"])  # the snapshot list reads kopia's own listing
+        if job["kind"] == "snapshot_create":
+            _index_first(job["repo"])
         return
     if job.get("dry") or not job.get("mutating") or job.get("held"):
         return
@@ -310,6 +329,7 @@ def _require_pro(kind: str, repo: str, params: dict) -> None:
 
 
 @router.post("/jobs/start")
+@answers(JobStatus)
 def start(payload: JobStartRequest) -> dict:
     if payload.kind not in jobs.KINDS:
         raise HTTPException(status_code=409, detail=f"unknown job kind: {payload.kind}")
@@ -326,6 +346,7 @@ def start(payload: JobStartRequest) -> dict:
 
 
 @router.get("/jobs/status")
+@answers(JobStatus)
 def status(job_id: str, after: int = 0) -> dict:
     s = jobs.job_status(job_id, after) or jobs.history_status(job_id, after)
     if s is None:
@@ -334,6 +355,7 @@ def status(job_id: str, after: int = 0) -> dict:
 
 
 @router.post("/jobs/stop")
+@answers(JobStop)
 def stop(payload: JobStopRequest) -> dict:
     try:
         return jobs.stop_job(payload.job_id)
@@ -342,6 +364,7 @@ def stop(payload: JobStopRequest) -> dict:
 
 
 @router.get("/jobs/list")
+@answers(JobList)
 def list_all() -> dict:
     """In-memory registry (running + the last 50 finished) merged with the on-disk history
     so Activity survives a restart. Memory wins per job_id; newest first."""

@@ -1,0 +1,80 @@
+{
+  "clearSelection": "Clear selection",
+  "nothing": "Nothing to show",
+  "rows_one": "{{shown}} row",
+  "rows_other": "{{shown}} rows",
+  "downloadCsv": "Download CSV",
+  "showAll": "Show all {{total}}",
+  "asTable": "Show as a table",
+  "align": "Align",
+  "aligns": {
+    "default": "Table default",
+    "start": "Left",
+    "center": "Centre",
+    "end": "Right"
+  },
+  "times": "Times",
+  "timesAs": {
+    "default": "Default (header button)",
+    "relative": "How long ago",
+    "absolute": "Date",
+    "both": "Date and how long ago"
+  },
+  "sizeToFit": "Size to fit",
+  "sizeAllToFit": "Size all to fit",
+  "pin": "Pin to left",
+  "unpin": "Unpin",
+  "columns": "Columns",
+  "resetLayout": "Reset layout",
+  "exportCsv": "Export CSV",
+  "rowsPerPage": "Rows per page",
+  "allRows": "All",
+  "perPage": "Per page",
+  "pageOf": "Page {{page}} of {{pages}}",
+  "pages": {
+    "first": "First",
+    "firstTip": "First page",
+    "prev": "Previous",
+    "prevTip": "Previous page",
+    "next": "Next",
+    "nextTip": "Next page",
+    "last": "Last",
+    "lastTip": "Last page",
+    "counter": "{{from}}-{{to}} of {{all}} rows"
+  },
+  "layout": {
+    "open": "Table layout…",
+    "title": "Table layout: {{table}}",
+    "align": "Alignment",
+    "aligns": {
+      "auto": "Auto",
+      "start": "Left",
+      "center": "Centre",
+      "end": "Right"
+    },
+    "appDefault": "App default ({{align}})",
+    "alignNote": "Auto puts numbers on the right and text on the left. Right-click a column header to align one column.",
+    "width": "Width",
+    "fill": "Fill the width",
+    "fit": "Fit to contents",
+    "widthNote": "Fit to contents makes each column as wide as its longest value, so wide tables scroll sideways.",
+    "reset": "Reset this table",
+    "resetTip": "Widths, order, hidden columns, sort, alignment and pinned columns go back to the defaults"
+  },
+  "copy": {
+    "name_one": "Name",
+    "name_other": "{{count}} names",
+    "path_one": "Path",
+    "path_other": "{{count}} paths",
+    "source_one": "Source",
+    "source_other": "{{count}} sources",
+    "id_one": "Snapshot ID",
+    "id_other": "{{count}} snapshot IDs",
+    "row_one": "Row",
+    "row_other": "{{count}} rows",
+    "donePath_one": "Path copied",
+    "donePath_other": "{{count}} paths copied",
+    "doneRow_one": "Row copied",
+    "doneRow_other": "{{count}} rows copied"
+  }
+}

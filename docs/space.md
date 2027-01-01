@@ -57,10 +57,13 @@ Reclaimable always answers "what does this delete give back", so it depends on w
 
 | Where you see it | What deleting means |
 |---|---|
-| Dashboard row | Every snapshot of that source |
+| A row in Sources | Every snapshot of that source |
 | Snapshots tab | That snapshot alone |
 | File panel | Removing that file, or every version of it, from the snapshots that hold it |
-| Folder panel and delete plans | The files and snapshots the plan lists |
+| Folders in Tree, Search, and the folder panel | Removing that folder alone, in every version. Copies of its files elsewhere stay |
+| Delete plans | The files and snapshots the plan lists |
+
+A folder can hold files that also exist somewhere else, such as a copy of your photos. Deleting only that folder gives back little, because the other copies still need the data. A small **+** figure then says how much more comes back if the identical copies elsewhere go too. That's also how you find duplicates: a folder with a low Reclaimable and a high **+** is mostly a copy. When you delete by **Exact content**, the plan includes those copies and lists them.
 
 That is why Reclaimable is usually far smaller than Physical (all). Most data in a repository is shared between snapshots, and shared data comes back only when the last thing using it goes.
 

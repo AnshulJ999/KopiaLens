@@ -9,17 +9,16 @@ Changing [retention](glossary.md#retention) is the cleanest way to free space, b
 
 ## 2. Try a new policy
 
-1. Select **Simulate retention…**.
-2. Enter the numbers to keep: **Latest**, **Hourly**, **Daily**, **Weekly**, **Monthly**, **Annual**.
-3. Select **Run**.
+1. Select **Simulate retention…**. The row **In force** shows the numbers kopia uses now.
+2. Type the numbers you want to try below them. A box you leave empty stays as it is.
 
-Simulate shows, per source, how many snapshots the policy keeps and deletes, and what that frees. Nothing changes in the repository ([Simulate](simulate.md)).
+Simulate shows at once how many snapshots stay and go, and what that frees. Nothing changes in the repository ([Simulate](simulate.md)).
 
 Try a few versions. For example, compare keeping 12 monthly snapshots with keeping 24.
 
 ## 3. Check the total
 
-With **All sources**, the line above the table gives the total. It's less than the sources' figures added up when sources share data, because shared data comes back only when every source deletes it.
+With **All sources**, the line above the table gives the total. When sources share data, it differs from the sources' figures added up, because shared data comes back only when every source deletes it.
 
 ## 4. Protect what must stay
 
@@ -32,12 +31,15 @@ Retention never removes a pinned snapshot.
 
 ## 5. Apply it
 
-1. Open the **Policies** tab and select the policy: **Global policy** for every source, or the source's own.
-2. Open **Retention** and enter the same numbers.
-3. Check **What the new retention keeps**: it counts the snapshots each source keeps and drops.
-4. Select **Review and save…**, then **Save changes**.
+For one source:
 
-Kopia deletes the dropped snapshots the next time it backs up each source. The space comes back after the next full maintenance ([When the space comes back](space.md#when-the-space-comes-back)).
+1. Select **Apply…** in Simulate.
+2. Choose **Only this folder**, or the policy it follows today, which changes every folder that follows it.
+3. Look through the snapshots that go, then select **Save policy…**.
+
+For several sources, select them in the table and choose **Apply to … sources…**.
+
+Kopia deletes the dropped snapshots after its next backup of each source. To delete them right away, choose **Save and delete now…** instead. The space comes back after the next full maintenance ([When the space comes back](space.md#when-the-space-comes-back)).
 
 ## Related
 

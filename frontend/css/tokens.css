@@ -73,6 +73,7 @@
   --accent-bd: #b0a7dd;
   --accent-bg: #efecf9;
   --accent-solid: #4a3f96;
+  --mark: #7c4a1e;
 
   --term-bg: #f3eee4;
   --term-fg: #433d31;
@@ -301,6 +302,7 @@
   --accent: #a5b4fc;
   --accent-bd: #3730a3;
   --accent-bg: #26244a;
+  --mark: #a5b4fc;
   --accent-solid: #4f46e5;
 
   --term-bg: #141210;
@@ -373,6 +375,7 @@
   --accent: #a5b4fc;
   --accent-bd: #3730a3;
   --accent-bg: #1d1d33;
+  --mark: #a5b4fc;
   --accent-solid: #4f46e5;
 
   --term-bg: #0a0a0a;

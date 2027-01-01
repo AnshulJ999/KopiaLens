@@ -39,13 +39,13 @@ If you tick a policy that inherits its rules, the dialog offers to copy the inhe
 ## Save it
 
 1. Check **Changes**: each policy and the rule it gets.
-2. Select **Exclude…**.
+2. Select **Exclude…**, then **Add rule**.
 
 KopiaLens backs up the repository's policies before it writes the rule. The next snapshot of each source leaves the files out.
 
 ## Exclude and delete
 
-**Exclude & delete…** opens the same dialog. After the rule, select **Next: delete** to remove the files from the existing snapshots too ([Exclude and delete](delete-files.md#exclude-and-delete)).
+**Exclude & delete…** starts with the same choices. After the rule, select **Next: delete** to remove the files from the existing snapshots too ([Exclude and delete](delete-files.md#exclude-and-delete)).
 
 ## Related
 

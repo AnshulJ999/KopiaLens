@@ -25,6 +25,8 @@ from ..core.applog import REPEATS, get_logger
 from ..core import audit
 from ..core.kopia import kopia, page_kopia_ok
 from ..index import sidecache
+from .answers import answers
+from .shapes.stats import DescriptionSaved, LimitsSaved, PasswordChanged, RepositoryStats
 
 router = APIRouter(tags=["stats"])
 log = get_logger("stats")
@@ -136,7 +138,8 @@ def _maintenance_health(repo: str, maint: dict, status: dict) -> tuple[dict, lis
     runs: list[tuple] = []
     full_windows: list[tuple] = []
     pad = dt.timedelta(minutes=30)
-    for task, task_runs in (maint.get("schedule") or {}).get("runs", {}).items():
+    # A repository that never had maintenance says null.
+    for task, task_runs in ((maint.get("schedule") or {}).get("runs") or {}).items():
         full_task = task.startswith("full-") or task in _FULL_ONLY_TASKS
         for run in task_runs:
             start = _parse_ts(run.get("start") or "")
@@ -455,6 +458,7 @@ def refresh_stats(repo: str) -> None:
 
 
 @router.get("/stats")
+@answers(RepositoryStats)
 def stats(repo: str, refresh: bool = False) -> dict:
     """Fast read-only repo-level info for the Stats tab. Served from cache (serve-stale, saved
     across restarts); a stale cache is refreshed in the background. ``refresh`` recomputes now.
@@ -482,6 +486,7 @@ class DescriptionRequest(BaseModel):
 
 
 @router.post("/stats/description")
+@answers(DescriptionSaved)
 def set_description(payload: DescriptionRequest) -> dict:
     """Change this connection's description (`kopia repository set-client --description`)."""
     import config
@@ -498,6 +503,32 @@ def set_description(payload: DescriptionRequest) -> dict:
                             or "kopia couldn't change the description.")
     threading.Thread(target=refresh_stats, args=(repo,), daemon=True).start()
     return {"ok": True, "description": text}
+
+
+class LimitsRequest(BaseModel):
+    repo: str
+    upload: float = 0
+    download: float = 0
+
+
+@router.post("/repository/limits")
+@answers(LimitsSaved)
+def set_limits(payload: LimitsRequest) -> dict:
+    """Speed limits of a connection in bytes a second, 0 for none. The Rust server does this."""
+    raise HTTPException(status_code=501, detail="This version can't set speed limits.")
+
+
+class PasswordRequest(BaseModel):
+    repo: str
+    current: str
+    new: str
+
+
+@router.post("/repository/password")
+@answers(PasswordChanged)
+def change_password(payload: PasswordRequest) -> dict:
+    """A new password for a repository. The Rust server does this."""
+    raise HTTPException(status_code=501, detail="This version can't change a repository's password.")
 
 
 def set_blob_stats(repo: str, text: str) -> None:

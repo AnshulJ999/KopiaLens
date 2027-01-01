@@ -16,6 +16,8 @@ and the Home Assistant add-on's config.yaml; `desktop` stamps it into the Tauri 
 and tauri.conf.json are never edited by hand.
 
 Output: <BUILD_ROOT>/release/<version>/ (or KOPIALENS_RELEASE_DIR) plus release.log there.
+A commit with the Rust server (backend/) ships that one, others the Python one; KOPIALENS_SERVER=python or =rust
+says otherwise (which_server.py).
 KOPIALENS_RELEASE_SKIP_TESTS=1 skips the test step while iterating. A build carries the Notes widget
 (Settings > Experimental, off by default) when its sources are present. --testing (old name --with-notes) makes a testing
 build: Experimental and Notes start switched on, its files are named -testing and it writes no
@@ -50,6 +52,7 @@ import appversion  # noqa: E402
 import installer_test  # noqa: E402
 import notes_bundle  # noqa: E402
 import updater_key  # noqa: E402
+import which_server  # noqa: E402
 from datetime import datetime, timezone
 
 KL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -68,6 +71,8 @@ OUT_DIR = os.path.join(BUILD_ROOT, "out")
 STAGE = os.path.join(SHELL, "release-stage")
 SHELL_TARGET = os.path.join(BUILD_ROOT, "shell-target")
 PORTABLE_MARKER = "KopiaLens-portable.txt"
+# Which server the build ships: the Rust one (backend/), or the Python one compiled with Nuitka.
+RUST_SERVER = which_server.is_rust()
 KEYS_FILE = os.path.join(KL_ROOT, "app", "licensing", "keys.py")
 LICENSEKIT_DIR = os.path.join(REPO_ROOT, "LicenseKit")
 SYNC_MAX_AGE_DAYS = 7
@@ -127,9 +132,8 @@ def versions() -> dict:
         cargo = re.search(r'^version\s*=\s*"([^"]+)"', fh.read(), re.M).group(1)
     with open(os.path.join(SHELL, "tauri.conf.json"), encoding="utf-8") as fh:
         tauri = json.load(fh)["version"]
-    with open(os.path.join(KL_ROOT, "app", "core", "kopiabin.py"), encoding="utf-8") as fh:
-        kopia = re.search(r'^TESTED_VERSION\s*=\s*"([^"]+)"', fh.read(), re.M).group(1)
-    return {"app": app, "cargo": cargo, "tauri": tauri, "kopia": kopia}
+    copies = which_server.rust_copies() if RUST_SERVER else which_server.python_copies()
+    return {"app": app, "cargo": cargo, "tauri": tauri, "kopia": copies["kopia's tested version"]}
 
 
 def release_version() -> str:
@@ -156,12 +160,11 @@ def stamp_ha_config(version: str) -> None:
 
 
 def updater_keys() -> tuple[str, str]:
-    """The updater public key in tauri.conf.json and the server's copy in checkin.py."""
+    """The updater public key in tauri.conf.json and the copy of the server that ships."""
     with open(os.path.join(SHELL, "tauri.conf.json"), encoding="utf-8") as fh:
         shell_key = json.load(fh).get("plugins", {}).get("updater", {}).get("pubkey", "")
-    with open(os.path.join(KL_ROOT, "app", "core", "checkin.py"), encoding="utf-8") as fh:
-        m = re.search(r'^UPDATE_PUBKEY = "([^"]*)"', fh.read(), re.M)
-    return shell_key, m.group(1) if m else ""
+    copies = which_server.rust_copies() if RUST_SERVER else which_server.python_copies()
+    return shell_key, copies["the updater's public key"]
 
 
 def rust_env(*flags: str) -> dict:
@@ -409,6 +412,10 @@ def check_running(base: str, version: str, data_root: str, kopia_root: str) -> N
     status, page = http(base + "/")
     if status != 200 or b"<html" not in page[:2000].lower():
         fail(f"smoke: / returned {status}")
+    for picture in ("vendor/icons/material/file.svg", "logos/tray/k3g.png"):
+        status, body = http(f"{base}/static/{picture}")
+        if status != 200 or not body:
+            fail(f"smoke: /static/{picture} returned {status}")
     status, body = http(base + "/api/app/about")
     if status != 200:
         fail(f"smoke: /api/app/about returned {status}")
@@ -435,8 +442,8 @@ def check_running(base: str, version: str, data_root: str, kopia_root: str) -> N
 
 
 def smoke_sample(base: str) -> None:
-    """The sample data end to end: a worker process builds a small repository and its index, then a
-    search reads it - the packaged build's own subprocess, DuckDB and Parquet paths."""
+    """The sample data end to end, then a search in it. The Rust server downloads it (packaging/sample_data.py
+    makes that file), the Python one builds it on the spot."""
     status, body = http(base + "/api/setup/sample", "POST", timeout=30)
     if status != 200:
         fail(f"smoke: sample data did not start ({status}): {body[:200]!r}")
@@ -455,7 +462,7 @@ def smoke_sample(base: str) -> None:
     found = json.loads(body) if status == 200 else {}
     if not (found.get("results") if isinstance(found, dict) else None):
         fail(f"smoke: searching the sample data returned nothing ({status}): {body[:200]!r}")
-    log(f"  smoke: sample data built and indexed in {time.time() - started:.0f} s, search OK")
+    log(f"  smoke: sample data ready in {time.time() - started:.0f} s, search OK")
 
 
 def smoke_portable(zip_path: str, version: str) -> None:
@@ -467,7 +474,8 @@ def smoke_portable(zip_path: str, version: str) -> None:
     app_dir = os.path.join(root, "KopiaLens")
     port, ctl = free_port(), free_port()
     env = {**os.environ, "KOPIALENS_PORT": str(port), "KOPIALENS_TRAY_PORT": str(ctl),
-           "KOPIALENS_SINGLE_INSTANCE": "0", "KOPIALENS_CONTROL_API": "1"}
+           "KOPIALENS_SINGLE_INSTANCE": "0", "KOPIALENS_CONTROL_API": "1",
+           "KOPIALENS_NO_UPDATE_CHECK": "1", "KOPIALENS_NO_USAGE_STATS": "1"}
     for k in ("KOPIALENS_DATA_DIR", "KOPIALENS_CONFIG_DIR", "KOPIALENS_HOME", "KOPIALENS_REPOS_FILE"):
         env.pop(k, None)
     proc = subprocess.Popen([os.path.join(app_dir, "KopiaLens.exe"), "--hidden"], cwd=app_dir, env=env)
@@ -556,6 +564,9 @@ def sandbox_licensing() -> str:
     with open(KEYS_FILE, encoding="utf-8") as fh:
         if re.search(r'^\s*"s1"\s*:', fh.read(), re.M):
             found.append("key s1 in app/licensing/keys.py")
+    rust = which_server.rust_copies()
+    if "sandbox" in rust.get("the licence service's address", "") or "s1" in rust.get("the licence keys", {}):
+        found.append("SERVICE or KEYS in backend/server/src/licence.rs")
     return ", ".join(found)
 
 
@@ -574,6 +585,9 @@ def step_check() -> None:
         log(f"  WARNING: building {version}, but the newest kopialens/v* tag here is {newest}")
     if v["cargo"] != version or v["tauri"] != version:
         log(f"  note: Cargo.toml {v['cargo']} / tauri.conf.json {v['tauri']}; the build is stamped {version}")
+    with open(os.path.join(KL_ROOT, "CHANGELOG.md"), encoding="utf-8") as fh:
+        if f"\n## [{version}]" not in fh.read():
+            log(f"  WARNING: CHANGELOG.md has no section for {version}, so the update window and What's new have nothing to show. A beta needs its own")
     sandbox = sandbox_licensing()
     if sandbox and "-" not in version and not _ctx["testing"] and not _ctx["update_endpoint"]:
         msg = f"a final version ({version}) still uses the sandbox licence service: {sandbox}"
@@ -584,17 +598,21 @@ def step_check() -> None:
     if not shell_key:
         fail("no updater public key in shell/src-tauri/tauri.conf.json (plugins.updater.pubkey)")
     if shell_key != server_key:
-        fail("UPDATE_PUBKEY in app/core/checkin.py differs from the updater key in tauri.conf.json")
+        fail(f"the updater key of the server ({'KEY in backend/server/src' if RUST_SERVER else 'UPDATE_PUBKEY in app/core'}/checkin) differs from the one in tauri.conf.json")
+    # Many tools here still read the Python code, so its copies have to be the same
+    if differ := which_server.differences():
+        fail("the two servers don't agree on " + "; ".join(differ))
     if "desktop" in _ctx["steps"]:
         signing_env()   # asks for the key password now, not after the server build
-    log(f"  {PLATFORM}-{ARCH}, kopia {v['kopia']}, updater key matches")
+    log(f"  {PLATFORM}-{ARCH}, the {'Rust' if RUST_SERVER else 'Python'} server, kopia {v['kopia']}, updater key matches")
 
 
 def step_tests() -> None:
     if os.environ.get("KOPIALENS_RELEASE_SKIP_TESTS"):
         log("  SKIPPED (KOPIALENS_RELEASE_SKIP_TESTS)")
         return
-    run([sys.executable, "-m", "pytest", os.path.relpath(KL_ROOT, REPO_ROOT).replace("\\", "/"), "-q",
+    suite = os.path.join(KL_ROOT, "tests" if RUST_SERVER else os.path.join("app", "tests"))
+    run([sys.executable, "-m", "pytest", os.path.relpath(suite, REPO_ROOT).replace("\\", "/"), "-q",
          "-p", "no:cacheprovider"], REPO_ROOT, "tests.log")
 
 
@@ -604,8 +622,22 @@ def step_server() -> None:
         notes = notes_bundle.stage(os.path.join(BUILD_ROOT, "devnotes-stage"), testing=_ctx["testing"])
     else:
         log("WARNING: Notes widget sources not found; this build ships without Notes")
-    run([BUILD_PYTHON, os.path.join(KL_ROOT, "packaging", "build_server.py")], KL_ROOT, "nuitka.log",
+    script, log_name = ("build_rust_server.py", "server.log") if RUST_SERVER else ("build_server.py", "nuitka.log")
+    run([BUILD_PYTHON, os.path.join(KL_ROOT, "packaging", script)], KL_ROOT, log_name,
         {"KOPIALENS_BUILD_OUT": OUT_DIR, "KOPIALENS_BUILD_NOTES": notes})
+
+
+def stage_scanner(server: str) -> None:
+    """The disk scanner, next to the server program, where core/disklookup looks for it."""
+    scanner_target = os.path.join(BUILD_ROOT, "scanner-target")
+    run(["cargo", "build", "--release", "--manifest-path", os.path.join(KL_ROOT, "shell", "disk-scanner", "Cargo.toml")],
+        KL_ROOT, "scanner.log",
+        {"CARGO_TARGET_DIR": scanner_target, **rust_env(*(["-C", "target-feature=+crt-static"] if WINDOWS else []))})
+    scanner = os.path.join(server, "kopialens-scan" + EXE)
+    shutil.copy2(os.path.join(scanner_target, "release", "kopialens-scan" + EXE), scanner)
+    probe = subprocess.run([scanner, "--version"], capture_output=True, text=True, timeout=30)
+    if probe.returncode != 0:
+        fail(f"kopialens-scan --version failed ({probe.returncode}): {probe.stderr.strip()[:200]}")
 
 
 def step_stage() -> None:
@@ -630,16 +662,8 @@ def step_stage() -> None:
                 needs = sorted(set(re.findall(rb"(?i)(?:vcruntime|msvcp)\d+[a-z0-9_]*\.dll", fh.read())))
             if needs:
                 fail(f"bin/{name}.exe needs {b', '.join(needs).decode()}, which a fresh Windows doesn't have")
-    # The disk scanner sits next to the server program, where core/disklookup looks for it.
-    scanner_target = os.path.join(BUILD_ROOT, "scanner-target")
-    run(["cargo", "build", "--release", "--manifest-path", os.path.join(KL_ROOT, "shell", "disk-scanner", "Cargo.toml")],
-        KL_ROOT, "scanner.log",
-        {"CARGO_TARGET_DIR": scanner_target, **rust_env(*(["-C", "target-feature=+crt-static"] if WINDOWS else []))})
-    scanner = os.path.join(server, "kopialens-scan" + EXE)
-    shutil.copy2(os.path.join(scanner_target, "release", "kopialens-scan" + EXE), scanner)
-    probe = subprocess.run([scanner, "--version"], capture_output=True, text=True, timeout=30)
-    if probe.returncode != 0:
-        fail(f"kopialens-scan --version failed ({probe.returncode}): {probe.stderr.strip()[:200]}")
+    if not RUST_SERVER:   # that one has the scanner inside
+        stage_scanner(server)
     if WINDOWS:
         stage_es(server)
         # Logo icons for desktop shortcuts (Properties > Change Icon); built by build_logos.py.
@@ -650,7 +674,11 @@ def step_stage() -> None:
                "--parts", os.path.join(_ctx["dest"], f"{NOTICES_PART}{PLATFORM}-{ARCH}.json")]
     if WINDOWS:
         notices += ["--es-license", os.path.join(server, "es-LICENSE.txt")]
-    for crate in (SHELL, os.path.join(KL_ROOT, "shell", "cli-launcher"), os.path.join(KL_ROOT, "shell", "disk-scanner")):
+    if RUST_SERVER:
+        notices.append("--no-python")
+    crates = [SHELL, os.path.join(KL_ROOT, "shell", "cli-launcher"),
+              os.path.join(KL_ROOT, "backend") if RUST_SERVER else os.path.join(KL_ROOT, "shell", "disk-scanner")]
+    for crate in crates:
         notices += ["--cargo", os.path.join(crate, "Cargo.toml")]
     run(notices, KL_ROOT, "notices.log")
     log(f"  staged {server}")

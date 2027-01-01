@@ -18,7 +18,7 @@ No file names, paths or backup contents ever leave your computer. KopiaLens chec
 
 ### Why does KopiaLens start kopia with `--insecure`?
 
-When KopiaLens runs backups for a repository, or when **Listing backend** is set to keep a kopia server running, it starts a kopia server in the background. That server listens only on this computer (`127.0.0.1`), on a random port, with a random password made for each start, and nothing on your network can reach it. `--insecure` means the server doesn't use HTTPS, which a connection that never leaves the computer doesn't need. `--disable-csrf-token-checks` turns off a protection for kopia's own web page in a browser. KopiaLens talks to the server directly, not through a browser. Your repository stays encrypted as always.
+When KopiaLens runs backups for a repository, and while it reads one for its index, it starts a kopia server in the background. That server listens only on this computer (`127.0.0.1`), on a random port, with a random password made for each start, and nothing on your network can reach it. `--insecure` means the server doesn't use HTTPS, which a connection that never leaves the computer doesn't need. `--disable-csrf-token-checks` turns off a protection for kopia's own web page in a browser. KopiaLens talks to the server directly, not through a browser. Your repository stays encrypted as always.
 
 ### Where does KopiaLens keep its data?
 
@@ -83,7 +83,7 @@ It's reached through a kopia server, which doesn't allow the reads an index need
 
 Check these in order:
 
-1. The **Backups:** button on the Dashboard names the app that runs them. If it's another app, that app must be running.
+1. The **Backups:** button in **Sources** names the app that runs them. If it's another app, that app must be running.
 2. If it's KopiaLens, KopiaLens must be open. The desktop app runs in the tray.
 3. The folder's policy needs a schedule. A new repository has none until you set one ([Policy editor](policy-editor.md#schedule)).
 4. Backups may be paused. The top bar shows **Backups paused** with a **Resume** button.
@@ -108,7 +108,9 @@ See [Forgot your password](sign-in.md#forgot-your-password).
 
 ### I forgot my repository password.
 
-Nobody can recover it, not kopia and not KopiaLens. Without it, the backups can't be read. A computer whose connection already has the password saved keeps working, so don't remove that connection. Store the password somewhere safe, such as a password manager.
+If you have a [recovery key](recovery-key.md) that covers the repository, select **Use recovery key** where the password is asked for.
+
+Without one, nobody can recover it, not kopia and not KopiaLens, and the backups can't be read. A computer whose connection already has the password saved keeps working, so don't remove that connection. On that computer, you can still create a recovery key in **Settings → Recovery key**, if you know your KopiaLens password.
 
 ### I lost the encryption password and the recovery key.
 

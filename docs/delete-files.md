@@ -29,7 +29,7 @@ Matching by file name removes every file with that name, including files outside
 - **Sources**: which sources hold the file, and which hold the same content at another path.
 - **Files**: the files that go, including other same-named files and identical copies.
 - **Versions** and **Reclaimable**: how many versions go, and the space that comes back.
-- **What gets removed**: the list of paths. **Show all** lists every one, and **Show as a table** shows them in a table.
+- **What gets removed**: the list of paths. **Show all** lists every one in a table.
 - **Identical files with other names**: copies the delete doesn't touch, which keep their data stored.
 
 ## Delete a folder
@@ -56,6 +56,14 @@ A plan holds at most 200000 files. A bigger match is planned for its biggest fil
 
 The delete runs as a job in the [job panel](job-panel.md). KopiaLens deletes exactly the files the preview listed. If the index changed since the preview, the job says so. If the preview is too old, the panel previews again before it runs.
 
+Deletes in one repository run one after another. A second one waits until the first is done, and starts by itself ([While a job runs](job-panel.md#while-a-job-runs)).
+
+## When deleted files come back
+
+If a backup runs while a delete does, kopia can list the old snapshots again beside the new ones. This is rare. KopiaLens notices it the next time it reads the list of snapshots, shows a message at the top of the page, and sends a notification.
+
+Select **Remove the old ones…** to delete them. The snapshots without the deleted files stay. If such a newer copy is gone by then, KopiaLens keeps the old one, so you never lose the last copy of a snapshot this way.
+
 ## When the space comes back
 
 A delete removes the files from the snapshots straight away. The space comes back after kopia's next full maintenance ([When the space comes back](space.md#when-the-space-comes-back)). The job panel offers **Run maintenance…** when it's done.
@@ -66,9 +74,11 @@ KopiaLens updates its index 5 minutes after the last delete, so the Tree and Sea
 
 **Exclude & delete…** does two things in order: it adds an exclusion rule, so future snapshots leave the files out, then it removes them from the old snapshots. Without the rule, the next snapshot backs the files up again.
 
-1. The first step is the [exclude dialog](exclude.md).
-2. Select **Next: delete**. The panel lists the files to delete and any source that still backs them up.
-3. Select **Dry run the delete**, then **Exclude and delete…**.
+One window goes through three steps: **Exclude**, **Delete** and **Review**. **Back** returns to a step without losing what you set.
+
+1. Set the rule, as in the [exclude dialog](exclude.md). Select **Next: delete**.
+2. Check the files to delete, and any source that still backs them up. Select **Dry run the delete** to check it first. Select **Next: review**.
+3. Check the rules and the delete together. Select **Exclude and delete…** and confirm.
 
 KopiaLens backs up the policies before it adds each rule. If a rule can't be added, the delete doesn't run.
 

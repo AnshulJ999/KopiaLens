@@ -1,0 +1,21 @@
+{
+  "all": "All repositories",
+  "each": "Per repository",
+  "same": "Same as all ({{level}})",
+  "help": "What each level allows",
+  "changed": "Permissions changed",
+  "stops": "Read-only and Restores allowed stop KopiaLens's scheduled backups for that repository.",
+  "noPassword": "Set a KopiaLens password to require it for Full Access.",
+  "may": {
+    "read_only": "Browse, search, mount and download",
+    "restores": "Also restore to disk",
+    "non_destructive": "Also snapshots, pins, policies, descriptions and maintenance",
+    "full": "Also delete files, snapshots and sources"
+  },
+  "full": {
+    "title": "Allow Full Access?",
+    "body": "Full Access allows deleting files and snapshots.",
+    "password": "KopiaLens password",
+    "confirm": "Allow Full Access"
+  }
+}

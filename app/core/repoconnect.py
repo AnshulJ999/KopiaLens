@@ -935,24 +935,31 @@ def find_repo_folders(roots: list[str], depth: int = FIND_DEPTH) -> list[str]:
             continue
         if level >= depth:
             continue
+        subs: list[str] = []
         try:
             with os.scandir(folder) as it:
-                subs = sorted(e.path for e in it if not e.name.startswith(".") and e.is_dir(follow_symlinks=False))
+                for e in it:
+                    if time.monotonic() >= deadline or len(subs) >= _FIND_FOLDERS:
+                        break
+                    if not e.name.startswith(".") and e.is_dir(follow_symlinks=False):
+                        subs.append(e.path)
         except OSError:
             continue
-        queue.extend((s, level + 1) for s in subs)
+        queue.extend((s, level + 1) for s in sorted(subs))
     if queue:
         log.info("repository search stopped after %d folders", seen)
     return found
 
 
-def detect_folders() -> dict:
-    """In Docker: the attached folders, and the kopia repositories inside them for setup to offer.
-    Already-connected ones are marked, the same way as `detect_configs`."""
+def detect_folders(search: bool = True) -> dict:
+    """In Docker: the attached folders, and with ``search`` the kopia repositories inside them for setup
+    to offer. Already-connected ones are marked, the same way as `detect_configs`."""
     from . import coexist, host
     if config.DEMO_INSTANCE or not host.in_docker():
         return {"docker": False, "attached": [], "folders": []}
     attached = host.attached_folders()
+    if not search:
+        return {"docker": True, "attached": attached, "folders": []}
     _, known_storage = _known_connections()
     folders = []
     for path in find_repo_folders(attached):

@@ -10,7 +10,7 @@ Everything below lives in the **?** menu at the top right of KopiaLens.
 2. Select **Open a GitHub issue**. KopiaLens saves a diagnostics file to your downloads and opens a new GitHub issue with your text filled in.
 3. Drag the diagnostics file into the issue.
 
-The diagnostics file has file and folder names hidden. **Preview** shows what's in it. To send only your text, clear **Attach a diagnostics file**. Pro users can select **Email support** instead of opening an issue.
+The diagnostics file has file and folder names hidden. **Preview** shows what's in it. To send only your text, clear **Attach a diagnostics file**. To write to us privately instead of opening an issue, select **Email support**.
 
 Before reporting, check whether the same thing happens in KopiaUI or the `kopia` command. If it does, it's most likely a kopia problem, and the [kopia project](https://github.com/kopia/kopia/issues) is the right place for it.
 
@@ -37,10 +37,14 @@ A bundle never contains passwords, keys, licence codes or the encryption key. Yo
 
 **? → Check for updates** checks now. KopiaLens also checks once a day. See [Update checks and usage stats](usage-stats.md) for what that sends and how to turn it off.
 
-When an update is out, **Update available** in the top bar opens its details.
+When an update is out, **Update available** appears in the top bar. Select it to see what's new in every version since yours, and to get the update.
 
 - **Installed Windows app:** click **Install and restart**, or **Install update** in the tray menu. If an index or a job is running, KopiaLens waits until it finishes. It then closes, installs the update and opens again.
 - **Portable copy, Docker and other installs:** click **Get it** to open the download page, then install it the way you installed KopiaLens.
+
+**Skip this version** hides the reminder until the next version comes out. **Settings → About** still offers the one you skipped.
+
+After an update, KopiaLens shows once what's new. To see it again, select **What's new** in **Settings → About**.
 
 If your licence covers an earlier major version (for example a lifetime licence for 2.x), KopiaLens tells you before you update to a version it doesn't cover, and points you to the newest version it does.
 
@@ -54,3 +58,5 @@ In the desktop app, the **?** menu also has:
 
 - **Zoom:** smaller, larger and back to 100%. Ctrl+minus, Ctrl+plus, Ctrl+0 and Ctrl+mouse wheel do the same.
 - **Open in browser:** the same KopiaLens in your web browser. It isn't shown when **Settings → Remote access** is set to **This window only**.
+
+**Ctrl+N** (Cmd+N on a Mac) opens another window at the same place, for example to look at two repositories side by side.

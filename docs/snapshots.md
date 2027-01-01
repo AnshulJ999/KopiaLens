@@ -11,7 +11,7 @@ Pick **All sources** or one source in the list at the top left. KopiaLens rememb
 | Column | What it means |
 |---|---|
 | **Source** | The folder the snapshot is of (only with **All sources**) |
-| **Start** | When the snapshot started |
+| **Snap time** | When the snapshot started |
 | **Description** | The snapshot's description, if it has one |
 | **Logical** | The snapshot's size, as on disk |
 | **Physical** | The space this snapshot takes in the repository |
@@ -25,14 +25,11 @@ Pick **All sources** or one source in the list at the top left. KopiaLens rememb
 
 Reclaimable counts each snapshot on its own. Deleting two snapshots often frees more than their two numbers added up, because data they share comes back only when both go. The delete panel works out the real total for the snapshots you select.
 
-## Churn and Reclaimable need Analyze
+## Churn and Reclaimable come from the index
 
-The **Churn (new)** and **Reclaimable** columns stay empty until they are worked out.
+KopiaLens works out **Churn (new)** and **Reclaimable** each time you open the list. With **All sources** selected, the list is sorted by Reclaimable, so the snapshots that free the most come first.
 
-- With one source selected, select **Analyze** to work them out for that source.
-- With **All sources** selected, **Analyze** works them out for every source. The list is then sorted by Reclaimable, so the snapshots that free the most come first.
-
-**Numbers from the last run** means the figures belong to the previous index run. Select **Analyze** to bring them up to date.
+A snapshot that is newer than the index has no figures yet, and the list says **Numbers from the last run**. The next index run adds them.
 
 For a repository reached through a kopia server, the space columns don't show: KopiaLens has no index for it ([Browse-only](glossary.md#browse-only)).
 
@@ -51,11 +48,12 @@ Click a row to select it. Hold Ctrl or Shift to select several. Right-click open
 | Restore a whole snapshot | Right-click it and select **Restore this snapshot…** ([Restore](restore.md)) |
 | Mount a snapshot | Right-click it and select **Mount** ([Mount](restore.md#mount)) |
 | Change the description | Right-click it and select **Edit description…** |
-| Compare two snapshots | Select two, right-click and select **Compare 2 snapshots**. KopiaLens shows kopia's list of what changed |
+| Compare two snapshots | Select two, right-click and select **Compare 2 snapshots**. KopiaLens lists every new, changed, and deleted file with its size before and after |
 | Pin or unpin | Select one or more, right-click and select **Pin…** or **Unpin**. The default pin name is `do-not-delete`. **Rename pin…** renames it on every selected snapshot |
 | Delete | Select one or more and select **Delete snapshot…** at the top right ([Deleting snapshots and sources](delete-snapshots.md)) |
 | Try a retention policy | Select **Simulate retention…** ([Simulate](simulate.md)) |
-| Copy IDs | Right-click and select **Copy snapshot ID** |
+| Copy IDs | Right-click and select **Copy → Snapshot ID** |
+| Look inside a snapshot behind a kopia server | Double-click it, or right-click it and select **Browse files** |
 
 Kopia saves a pinned or re-described snapshot under a new ID. KopiaLens reloads the list afterwards.
 

@@ -4,6 +4,7 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 
 ## Getting started
 
+- [What's new in 2.0](whats-new-2.md): everything that changed since 1.1.2.
 - [Installing KopiaLens](install.md): Windows installer or portable, the macOS app, Linux AppImage, deb and rpm.
 - [First-time setup](getting-started.md): connecting your repositories, protecting KopiaLens, and building the first index.
 - [Repositories](repositories.md): adding, renaming, reordering, checking and removing repositories.
@@ -40,7 +41,8 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 ## Security
 
 - [Sign-in and your account](sign-in.md): the KopiaLens password, staying signed in, signing out other devices, and resetting a forgotten password.
-- [Encryption](encryption.md): encrypting what KopiaLens stores on disk, the recovery key, and unlocking after a restart.
+- [Recovery key](recovery-key.md): one key that gets back forgotten passwords, for your backups and for KopiaLens.
+- [Encryption](encryption.md): encrypting what KopiaLens stores on disk, and unlocking after a restart.
 - [Remote access and HTTPS](remote-access.md): who can open KopiaLens, HTTPS certificates, and running it behind a reverse proxy.
 - [API tokens](api-tokens.md): access for scripts, the command line and AI agents, what a token can and can't do, and revoking one.
 
@@ -61,7 +63,8 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 
 ## Screens
 
-- [Dashboard](dashboard.md): every source, what it holds and what it costs.
+- [Dashboard](dashboard.md): whether everything is backed up, across all repositories.
+- [Sources](sources.md): every folder of a repository, what it holds and what it costs.
 - [Snapshots](snapshots.md): pin, compare, restore and delete snapshots.
 - [Simulate](simulate.md): what a retention policy would keep and free.
 - [Tree](tree.md): folders and files by size, in any snapshot.
@@ -70,13 +73,16 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 - [Repository](repository.md): health, storage, maintenance and settings.
 - [Excluded](excluded.md): what on your disks no backup covers.
 - [Policies](policies.md): every policy, and how they apply.
+- [Tools](tools.md): the bigger tools in one place, checking a restore, and comparing with Backblaze.
+- [Drive recovery](drive-recovery.md): what would come back if a drive failed, and restoring it when one has.
 - [Tasks](tasks.md): backups, maintenance and jobs, running and finished.
 - [Logs](logs.md): what KopiaLens did, and its own log.
 - [Backblaze](backblaze.md): what Backblaze Personal Backup backs up.
-- [Indexing](indexing.md): when the index updates, the indexing panel, and index backups.
+- [Indexing](indexing.md): when the index updates, the indexing panel, and copies of KopiaLens's data.
 - [Disk scanning](disk-scanning.md): how KopiaLens reads your disks, and checking network shares and other computers.
 - [Settings](settings.md): every section and its defaults.
-- [Tables](tables.md): columns, alignment, widths, times and rows per page in any table.
+- [Tables](tables.md): columns, alignment, widths, times, the keyboard and rows per page in any table.
+- [KopiaLens on a phone or tablet](phone.md): how to open it there, and what looks different.
 
 ## Panels
 
@@ -89,7 +95,7 @@ KopiaLens is an app for exploring, analysing and managing [Kopia](https://kopia.
 - [Restore, download and mount](restore.md): get files back from a snapshot.
 - [Policy editor](policy-editor.md): every policy setting.
 - [Maintenance](maintenance.md): run kopia's maintenance by hand.
-- [New snapshot](new-snapshot.md): back up any folder now.
+- [New backup](new-snapshot.md): start backing up folders.
 - [Job panel](job-panel.md): a running action's progress and result.
 
 ## Thanks to Kopia

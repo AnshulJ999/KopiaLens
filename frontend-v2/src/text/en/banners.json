@@ -1,0 +1,81 @@
+{
+  "sample": "You're looking at sample data. Actions here change nothing.",
+  "connect": "Connect your repository",
+  "repoSettings": "Repository settings",
+  "setup": {
+    "title": "Setup isn't finished.",
+    "none": "Setup isn't finished: no repository is connected.",
+    "finish": "Finish setup"
+  },
+  "files": {
+    "settings": "settings file",
+    "repos": "repository list",
+    "users": "sign-in accounts file"
+  },
+  "file": {
+    "recovered": "Your {{file}} was damaged. KopiaLens restored the last good copy, from {{when}}.",
+    "reset": "Your {{file}} was damaged and no backup had a good copy, so it started from defaults.",
+    "kept": "The damaged file was kept as {{name}}.",
+    "open": "Open Config Backups"
+  },
+  "noAnswer": {
+    "title": "KopiaLens isn't answering",
+    "note": "This page shows what it knew last."
+  },
+  "unlisted": "Couldn’t list the snapshots in {{name}}",
+  "newerData": {
+    "title": "A newer KopiaLens has used this data",
+    "note": "Everything here keeps working. What the newer version added may not show."
+  },
+  "olderKey": {
+    "title": "Your recovery key opens KopiaLens, but not your backups",
+    "note": "Create a new key that opens both. The old one works until then.",
+    "create": "Create recovery key…",
+    "later": "Not now"
+  },
+  "index": {
+    "from": "The index for {{repo}} was damaged. KopiaLens switched to the copy from {{when}}.",
+    "last": "The index for {{repo}} was damaged. KopiaLens switched to the last good copy.",
+    "note": "The next index brings it up to date."
+  },
+  "back": {
+    "files": {
+      "title_one": "{{count}} snapshot in {{repo}} is back as it was before you deleted files from it",
+      "title_other": "{{count}} snapshots in {{repo}} are back as they were before you deleted files from them",
+      "note": "This can happen when a backup runs during a delete. The snapshots without those files are still there.",
+      "remove": "Remove the old ones…"
+    },
+    "snapshots": {
+      "title_one": "{{count}} deleted snapshot in {{repo}} is back",
+      "title_other": "{{count}} deleted snapshots in {{repo}} are back",
+      "note": "This can happen when a backup runs during a delete.",
+      "remove": "Delete again…"
+    }
+  },
+  "indexing": {
+    "title": "Building the first index…",
+    "note": "You can keep using KopiaLens. The pages fill in when it finishes.",
+    "slow": "This is slower than usual because the repository's password isn't saved.",
+    "password": "Enter password…",
+    "show": "Show progress"
+  },
+  "notIndexed": {
+    "title": "This repository isn't indexed yet",
+    "off": "Automatic updates are off. Start indexing to see this repository's data.",
+    "interval": "It runs with the next automatic update, or start it now.",
+    "daily": "It runs automatically at {{time}}, or start it now.",
+    "start": "Start indexing"
+  },
+  "blocked": {
+    "title": "{{conflict}} KopiaLens stopped its own backups here.",
+    "note": "Close the other app, or hand the backups back to it."
+  },
+  "stopped": {
+    "title": "KopiaLens stopped running backups for this repository.",
+    "again": "Trying again {{when}}."
+  },
+  "server": {
+    "title": "Browse-only: this repository is reached through a kopia server",
+    "note": "Snapshots, folders, restore, pins and policies work here. You see the snapshots your server account may see. Space analysis, dedup and cleanup need direct access to the storage: run KopiaLens on the computer that runs the kopia server, or connect to the storage itself."
+  }
+}

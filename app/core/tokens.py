@@ -351,6 +351,7 @@ _WRITES: dict[str, object] = {
         "remove-list", "remove-plan", "remove-plan-dry-run", "snapshot-delete-dry-run", "compact",
         "mount", "mount-browse", "mount-open", "unmount", "unmount-all")},
     **{f"POST /api/actions/{p}": PERSON for p in ("remove-bat", "remove-files", "snapshot-delete")},
+    "POST /api/newsnap/measure": READ,
     **{f"POST /api/policies/{p}": READ for p in (
         "diff", "exclusion-targets", "exclusion-variants", "multi-plan", "preview", "price", "resolve")},
     "POST /api/policies/backup": APP,
@@ -365,6 +366,8 @@ _WRITES: dict[str, object] = {
     "POST /api/snapshots/pin": REPO,
     "POST /api/snapshots/set-reclaim": APP,
     "POST /api/stats/description": REPO,
+    "POST /api/repository/limits": PERSON,       # a very low one would keep backups from finishing
+    "POST /api/repository/password": NEVER,
     "POST /api/jobs/start": _job,
     **{f"POST /api/{p}": APP for p in ("jobs/stop", "tasks/cancel", "engine/cancel")},   # any Stop
     **{f"POST /api/disk-lookup/{p}": APP for p in ("count", "stop", "left")},   # reads the disk, keeps it busy
@@ -373,12 +376,14 @@ _WRITES: dict[str, object] = {
     "POST /api/engine/source-resume": APP,
     "POST /api/engine/pause": PERSON,            # pausing backups is the unsafe side
     "POST /api/engine/source-pause": PERSON,
-    **{f"POST /api/index/{p}": APP for p in ("backups/copy", "build", "notices/{notice_id}/dismiss",
+    **{f"POST /api/index/{p}": APP for p in ("backups/copy", "build", "build-all", "notices/{notice_id}/dismiss",
                                              "pause", "pending/run", "resume", "stop")},
     "POST /api/app/restart": APP,
     "POST /api/app/autostart": _autostart,
     "POST /api/help/install-update": PERSON,     # stops indexing and jobs, then restarts the app
     "POST /api/help/feedback": PERSON,           # sends a message to the developer
+    "POST /api/help/skip-update": PERSON,        # hides an update from the user
+    "POST /api/help/changes/seen": PERSON,
     **{f"POST /api/backblaze/{p}": APP for p in ("exclusions/generate", "import-archive", "refresh")},
     "POST /api/config-backups": APP,
     "POST /api/config-backups/notices/{notice_id}/dismiss": APP,

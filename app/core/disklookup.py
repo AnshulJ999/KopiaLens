@@ -61,6 +61,11 @@ def end_demo_request(token: contextvars.Token) -> None:
     _DEMO_REQUEST.reset(token)
 
 
+def demo_now() -> bool:
+    """This request is about sample data, which is never looked for on the disk."""
+    return bool(DEMO_INSTANCE) or _DEMO_REQUEST.get()
+
+
 def _kl() -> dict:
     try:
         return load_settings().get("kopialens", {}) or {}
@@ -69,7 +74,7 @@ def _kl() -> dict:
 
 
 def mode() -> str:
-    if DEMO_INSTANCE or _DEMO_REQUEST.get():
+    if demo_now():
         return "off"   # fake paths can exist on this machine; a demo never reads the disk
     m = str(_kl().get("disk_lookup", "everything")).lower()
     return m if m in MODES else "everything"

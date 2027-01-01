@@ -1,0 +1,16 @@
+{
+  "title": "Choose a folder",
+  "path": "Folder path",
+  "pathHint": "/data/restored",
+  "pathHintWindows": "D:\\Restored",
+  "up": "Up",
+  "upTip": "Up one folder",
+  "go": "Go",
+  "empty": "No folders inside this one.",
+  "noDrives": "No drives found.",
+  "truncated": "Showing the first 5,000 folders. Type a path to go further.",
+  "choose": "Choose this folder",
+  "browse": "Browse…",
+  "lookForWindow": "Choose a folder in the window that opened.",
+  "cantOpen": "Couldn't open the folder window: {{reason}}"
+}

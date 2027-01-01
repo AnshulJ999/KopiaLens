@@ -17,7 +17,8 @@ Find it in the Tree, Search or Churn. Open its **Details** to check:
 4. Check **Leaves out** and **Changes**, then select **Next: delete**.
 5. Check the list of files to delete. If a source still backs the folder up, the panel says so.
 6. Select **Dry run the delete**. Kopia checks the delete without changing anything.
-7. Select **Exclude and delete…** and confirm.
+7. Select **Next: review**, and check the rule and the delete together.
+8. Select **Exclude and delete…** and confirm.
 
 KopiaLens first adds the rule, with a policy backup before each change. Then it removes the folder from the snapshots. If the rule can't be added, the delete doesn't run.
 

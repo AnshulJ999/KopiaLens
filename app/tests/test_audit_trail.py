@@ -73,3 +73,21 @@ def test_size_bytes_tracks_the_file(tmp_path):
     recs = audit.read_tail(5)
     assert json.loads(open(tmp_path / "audit.jsonl", encoding="utf-8").readline())["action"] == "remove-files"
     assert recs[0]["action"] == "remove-files"
+
+
+def test_rows_and_filter_counts_follow_the_chosen_repository():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.audit import router
+
+    audit.audit("executed", "remove-files", repo="1", rc=0)
+    audit.audit("executed", "maintenance", repo="2", rc=1)
+    audit.audit("executed", "snapshot-delete", repo="2", summary={"dry": True}, rc=0)
+    app = FastAPI()
+    app.include_router(router)
+    everything = TestClient(app).get("/audit").json()
+    second = TestClient(app).get("/audit?repo=2").json()
+    assert everything["counts"] == {"changes": 2, "snapshots": 0, "previews": 1, "failed": 1}
+    assert [r["repo"] for r in second["records"]] == ["2", "2"]
+    assert second["counts"] == {"changes": 1, "snapshots": 0, "previews": 1, "failed": 1}

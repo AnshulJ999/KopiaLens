@@ -36,8 +36,8 @@ Several sources in one folder usually means subfolders with their own policies, 
 
 Right-click a row:
 
-- By source: **Details of its top folder**, **Show snapshots**, **Show in Tree**, **Search this source**, **Simulate this source**, **Copy source**.
-- By folder: **Details** ([Folder panel](folder-panel.md)), **Show in Search**, **Exclude & delete…**, **Delete folder from backups…**, **Copy path**.
+- By source: **Details of its top folder**, **Show snapshots**, **Show in Tree**, **Search this source**, **Simulate this source**, **Copy**.
+- By folder: **Details** ([Folder panel](folder-panel.md)), **Show in Search**, **Exclude & delete…**, **Delete folder from backups…**, **Copy**.
 - By file type: **Search this extension**.
 
 The numbers are saved and shown again next time. To work them out again now, select **Recompute now** in the **…** menu. **Export CSV** is in the same menu.

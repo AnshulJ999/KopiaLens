@@ -13,6 +13,7 @@ The first index reads every snapshot in the repository, so it takes the longest.
 - You can keep using KopiaLens while it runs. Closing the indexing panel doesn't stop it.
 - With several repositories, they're indexed one after another.
 - If it stops, for any reason, the next run continues from where it was.
+- If KopiaLens can't find the repository's password on this computer, a notice says so and indexing takes longer. Select **Enter password…**, and the rest of the run speeds up.
 
 First-time setup shows an estimate before it starts ([First-time setup](getting-started.md#3-build-the-index)).
 
@@ -23,6 +24,7 @@ After the first index, each run reads only what changed: the snapshots taken sin
 By default, KopiaLens updates the index once a day at 23:00. Change it in **Settings → Indexing → Kopia indexing**:
 
 - **Once a day, at a set time**.
+- **Once a day, and when I open KopiaLens**: besides the daily run, KopiaLens looks for new backups when you open it and indexes them within seconds, at most once an hour. Set both times below it. While KopiaLens isn't open in a window or a browser, it doesn't look for any.
 - **Every N hours**: every 4, 6, 12 or 24 hours.
 - **Off, only when I start it**.
 
@@ -30,21 +32,21 @@ Indexing runs one repository at a time, in its own process, so KopiaLens stays l
 
 After you delete files or snapshots, KopiaLens updates the index on its own 5 minutes after the last delete. Back-to-back deletes share one update.
 
-To update the index now, select **Index** in the top bar. For a repository that has never been indexed, the button says **Index now**.
+To update the index now, select **Index** in the top bar. For a repository that has never been indexed, the button says **Index now**. **Index all repositories**, in **Settings → Indexing** and behind the chips next to the tabs, updates every index, one after another. Stopping one of these runs also cancels the ones that wait.
 
 ### Pause indexing
 
 **Pause indexing** in **Settings → Indexing** (or the tray menu) stops automatic runs for a while, or until you resume. The top bar then shows **Indexing paused** with a **Resume** button. The pause is kept when KopiaLens restarts.
 
-While paused, these wait: scheduled index runs, the update after deletes, the daytime Dashboard rebuild and the Backblaze update. Anything you start yourself still runs. A run that was due during the pause starts soon after it ends.
+While paused, these wait: scheduled index runs, the update after deletes and the Backblaze update. Anything you start yourself still runs. A run that was due during the pause starts soon after it ends.
 
 ## How fresh the index is
 
 The top bar shows the index state of the repository you're looking at, for example **Index 7552/7572**: 7552 of the repository's 7572 snapshots are indexed. Snapshots taken since the last run aren't in the index yet.
 
-Next to the tabs, a small chip per repository shows when it was last indexed, for example **Repo 1 · 20h ago**. A chip turns amber when an index run seems to have been missed, and shows **!** when the last run failed. Hover over a chip to see the reason.
+Next to the tabs, a small chip per repository shows when it was last indexed, for example **Repo 1 · 20h ago**. A chip turns amber when an index run seems to have been missed, and shows **!** when the last run failed. Select a chip to see the reason, who runs the repository's backups, and **Index now**. With several repositories in a narrow window, the chips join into one. **Repository status** in **Settings → Appearance** sets where they show.
 
-When an update finishes while you work, **Index updated** appears with a **Reload** button. Select it to see the new numbers.
+When an update finishes while you work, the new numbers load on their own. If a panel is open or rows are selected, **Index updated** appears with a **Reload** button instead, so nothing changes while you work with it.
 
 ## The indexing panel
 
@@ -61,16 +63,8 @@ The stages are:
 
 | Stage | What it does |
 |---|---|
-| Index snapshots | Reads the new snapshots' folders and files from kopia |
-| Dashboard numbers | Works out the Dashboard's space columns |
-| Snapshot analysis | Works out each snapshot's churn and reclaimable space |
-| Churn | Builds the Churn tab's figures |
-| Folder reclaimable space | Works out the biggest folders' reclaimable space ahead of time |
-| Policies | Reads the repository's policies and checks KopiaLens's copy of the retention rules |
-| Policy sizes | Works out what each exclusion rule keeps out |
-| Ignore files | Finds rule files such as `.kopiaignore` |
-| Biggest files | Ranks the files with the most stored space, for Search's sorting |
-| Next snapshot times | Works out when each source is backed up next |
+| Index snapshots | Reads the new snapshots' folders and files from kopia and puts the index together |
+| Policies | Reads the repository's policies and rule files such as `.kopiaignore`, and checks KopiaLens's copy of the retention rules |
 
 ## Stopping an index
 
@@ -94,12 +88,32 @@ These settings are in **Settings → Advanced**:
 
 **Rebuild full index** in **Settings → Indexing** reads every snapshot again instead of only what changed. It's rarely needed and much slower. Use it only if the numbers look wrong after a normal update.
 
-## Index backups
+## Copies of KopiaLens's data
 
-Find these in **Settings → Indexing → Index backups**.
+Find these in **Settings → Indexing → Copies of KopiaLens's data**.
 
 - **Keep older versions**: KopiaLens keeps this many earlier versions of each repository's index (1 by default, up to 3, or Off for none). Each one takes extra disk space, up to the size of the index itself. Settings shows how much they use.
-- **Copy to a folder**: a copy of each index in a folder you choose, updated after every index run. Pick a folder on another drive, so the copy survives if the drive holding KopiaLens's data fails. **Copy now** makes the first copy straight away. In Docker, the folder must be on a mounted volume.
+- **Copy to a folder**: a copy of everything KopiaLens needs, in a folder you choose. It holds the indexes, the [lists of your drives](disk-scanning.md#lists-of-your-drives), your settings and accounts, the encryption key files, and how your repositories are reached. Pick a folder on another disk, so the copy survives if the disk holding KopiaLens's data fails. **Copy now** makes the first copy straight away. In Docker, the folder must be on a mounted volume. The setup page of the Excluded tab offers the same folder.
+- **Go on from a copy**: lets a new KopiaLens go on where the old one ended.
+
+Indexes are copied after every index run, lists of drives once a day, and settings within a minute of a change. If the folder can't be reached, KopiaLens tries again every hour. It refuses a folder that holds another program's `config` folder or the copy of another KopiaLens, and one inside its own data folder.
+
+**Repository passwords** are never in the copy in the open. If KopiaLens encrypts its own data ([Encryption](encryption.md)), they are locked like the rest, and your KopiaLens password opens them. If you have a [recovery key](recovery-key.md), the passwords it covers are in the copy too, locked with the key. Without either, they stay out, and you type them again after a failure.
+
+### Go on from a copy
+
+If the disk with KopiaLens's data failed, or you move to another computer:
+
+1. Install KopiaLens. On its first page, select **Go on from the copy**. Later, use **Settings → Indexing → Go on from a copy**. It has to be a new install, without an index of its own.
+2. Choose the folder with the copy and select **Look inside**. KopiaLens shows which computer made it, when, and what it holds.
+3. Enter the password or [recovery key](recovery-key.md) of the old install, if KopiaLens asks for it.
+4. Select **Go on from this copy**, then restart KopiaLens. If the copy is encrypted, KopiaLens asks for the password or recovery key once more.
+
+If it breaks off, for example because the drive was unplugged, select **Go on from this copy** again. KopiaLens continues where it stopped.
+
+After the restart, KopiaLens connects your repositories again by itself. If a drive isn't plugged in yet, it tries again every hour. Your backups themselves are never in the copy, and they aren't touched.
+
+### If an index is damaged
 
 If the current index is damaged (a file is missing or broken), KopiaLens switches to the newest good version on its own, first from the older versions, then from the copy folder, and shows a notice. The next index run brings it up to date in minutes instead of reading the whole repository again.
 

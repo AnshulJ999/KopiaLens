@@ -37,7 +37,7 @@ _CHURN_TAIL_BYTES = 30 * 1024 * 1024  # read ~last 30 MB of bzfileids for "recen
 _ROLLUP_MIN = 20_000  # depth-1 folders with >= this many files also get a depth-2 rollup (the slow ones)
 
 # Lightweight progress/state for the /api/backblaze/status endpoint (no kopia-style start_build).
-_STATE: dict = {"building": False, "last_run": 0.0, "last_summary": None, "last_error": None}
+_STATE: dict = {"building": False, "last_run": 0.0, "last_summary": None, "last_error": None, "reading": None}
 
 
 # ---- worker progress file ------------------------------------------------------
@@ -52,7 +52,7 @@ def _write_progress(stage: str) -> None:
     matches that glob. Atomic write; a failure never affects the refresh itself."""
     try:
         # Plain on purpose (no paths in it): the keyless tray reads it too.
-        payload = {"repo": "bz", "stage": stage, "pid": os.getpid(), "updated": time.time()}
+        payload = {"repo": "bz", "stage": stage, "pid": os.getpid(), "updated": time.time(), **(_STATE["reading"] or {})}
         import config
         os.makedirs(config.DATA_DIR, exist_ok=True)
         tmp = _progress_path() + ".tmp"
@@ -64,10 +64,53 @@ def _write_progress(stage: str) -> None:
 
 
 def _clear_progress() -> None:
+    _STATE["reading"] = None
     try:
         os.remove(_progress_path())
     except Exception:  # noqa: BLE001
         pass
+
+
+class _Reading:
+    """How much of Backblaze's file lists a refresh has read, by their size. It goes into the progress
+    file, because the app shows it while another process does the reading."""
+
+    EVERY = 0.5  # seconds between two writes
+
+    def __init__(self, vols) -> None:
+        self._sizes = [parsers.size_of(v.filelist) for v in vols]
+        self._written = 0.0
+
+    def start(self, at: int, vol) -> None:
+        """The refresh has come to its `at`-th drive, counted from 0."""
+        self._at, self._stage = at, f"reindexing {vol.label}"
+        _STATE["reading"] = {"drive": vol.label, "at": at + 1, "of": len(self._sizes), "share": self._share(0)}
+
+    def tell(self, position: int) -> None:
+        now = time.monotonic()
+        if now - self._written >= self.EVERY:
+            self._written = now
+            _STATE["reading"]["share"] = self._share(position)
+            _write_progress(self._stage)
+
+    def done(self) -> None:
+        """Every list is read; what is left has no length known in advance."""
+        _STATE["reading"] = {"share": 1.0}
+
+    def _share(self, position: int) -> float:
+        total = sum(self._sizes)
+        return round((sum(self._sizes[:self._at]) + position) / total, 4) if total else 0.0
+
+
+def progress() -> dict | None:
+    """What a running refresh is busy with: the drive being read and the share of all file lists that
+    is behind it. None when it says nothing yet."""
+    try:
+        with open(_progress_path(), encoding="utf-8") as fh:
+            info = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return {"drive": info.get("drive"), "at": info.get("at"), "of": info.get("of"), "share": info.get("share")}
 # Atomic overlap guard for refresh_via_worker: a plain _STATE["building"] check-then-set is a race
 # between two near-simultaneous triggers (double-clicked refresh POST, or POST + the bg cycle) -
 # both could pass the check before either sets it, launching two worker subprocesses that then
@@ -139,7 +182,7 @@ def _write_rollup(con, root_lc: str, roll1: dict, roll2: dict, sep: str = "\\", 
         con.executemany("INSERT INTO folder_rollup VALUES(?,?,?,?,?,?,?,?,?)", rows)
 
 
-def _walk_drive(vol, engine, emit) -> tuple[int, int, int, dict, dict]:
+def _walk_drive(vol, engine, emit, on_read=None) -> tuple[int, int, int, dict, dict]:
     """Parse + classify one drive's filelist, dedupe by path, emit rows in batches of _BATCH
     (tuple order = pq.SCHEMA column order), and accumulate the shallow folder rollups.
     Returns (total, backed, excluded, roll1, roll2) - the store-specific sink (SQLite insert or
@@ -162,7 +205,7 @@ def _walk_drive(vol, engine, emit) -> tuple[int, int, int, dict, dict]:
     root = vol.root
     root_lc = root.lower()
     prefix = vol.mount.rstrip("/") if sep == "/" else ""
-    for mtime_hex, size, full_path in parsers.iter_filelist(vol.filelist):
+    for mtime_hex, size, full_path in parsers.iter_filelist(vol.filelist, on_read):
         if prefix and full_path.startswith("/") and not full_path.lower().startswith(root_lc):
             full_path = prefix + full_path
         plc = full_path.lower()
@@ -200,7 +243,7 @@ def _nested(vol, vols) -> bool:
     return any(o is not vol and o.root.lower() != r and o.root.lower().startswith(r) for o in vols)
 
 
-def _reindex_drive(con, vol, engine, vols=()) -> tuple[int, int, int]:
+def _reindex_drive(con, vol, engine, vols=(), on_read=None) -> tuple[int, int, int]:
     """Replace one drive's `files` rows in the SQLite store from its filelist. Returns
     (total, backed, excluded) counts."""
     con.execute("DELETE FROM files WHERE drive=?", [vol.key])
@@ -208,12 +251,12 @@ def _reindex_drive(con, vol, engine, vols=()) -> tuple[int, int, int]:
     def emit(batch):
         con.executemany("INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?)", batch)
 
-    total, backed, excluded, roll1, roll2 = _walk_drive(vol, engine, emit)
+    total, backed, excluded, roll1, roll2 = _walk_drive(vol, engine, emit, on_read)
     _write_rollup(con, vol.root.lower(), roll1, roll2, paths.sep(), _nested(vol, vols))
     return total, backed, excluded
 
 
-def _reindex_drive_pq(vol, engine, staged: str) -> tuple[int, int, int, dict, dict]:
+def _reindex_drive_pq(vol, engine, staged: str, on_read=None) -> tuple[int, int, int, dict, dict]:
     """Build one drive's rows into a staged Parquet file; the SQLite `files` table is
     untouched. Returns (total, backed, excluded, roll1, roll2) - the caller writes the rollups
     to the slim SQLite and publishes the staged file into the new generation."""
@@ -222,7 +265,7 @@ def _reindex_drive_pq(vol, engine, staged: str) -> tuple[int, int, int, dict, di
         def emit(batch):
             writer.write_table(pq.table_from_rows(batch))
 
-        total, backed, excluded, roll1, roll2 = _walk_drive(vol, engine, emit)
+        total, backed, excluded, roll1, roll2 = _walk_drive(vol, engine, emit, on_read)
     finally:
         writer.close()
     return total, backed, excluded, roll1, roll2
@@ -404,7 +447,7 @@ def _refresh_stats_kv(con) -> None:
 def _refresh_churn(con) -> None:
     """Roll up the most-recent fileids tail by depth-2 folder = 'recently added' signal."""
     fp = paths.fileids_path()
-    size = parsers.fileids_total_size(fp)
+    size = parsers.size_of(fp)
     if not size:
         return
     offset = max(0, size - _CHURN_TAIL_BYTES)
@@ -791,12 +834,14 @@ def refresh(force: bool = False) -> dict:
                 # "waiting for Backblaze's first scan"; the next refresh rebuilds once one lands.
                 pq.clear(pq_gen)
                 pq_rels = {}
-            for vol in vols:
+            reading = _Reading(vols)
+            for at, vol in enumerate(vols):
                 src = f"filelist:{vol.key}"
                 try:
                     st = os.stat(vol.filelist)
                 except OSError:
                     continue
+                reading.start(at, vol)
                 prev = bbdb.ingest_get(con, src)  # (mtime, size, digest) or None
                 have_rows = (vol.key in pq_rels if parquet else
                              con.execute("SELECT 1 FROM files WHERE drive=? LIMIT 1", [vol.key]).fetchone())
@@ -844,7 +889,7 @@ def refresh(force: bool = False) -> dict:
                     if parquet:
                         _write_progress(f"reindexing {vol.label}")
                         staged = pq.staged_path(vol.key, pq_gen)
-                        total, backed, excluded, roll1, roll2 = _reindex_drive_pq(vol, engine, staged)
+                        total, backed, excluded, roll1, roll2 = _reindex_drive_pq(vol, engine, staged, reading.tell)
                         if pq.ensure_staged_state(staged):   # the highest encryption level
                             _write_progress(f"encrypting {vol.label}")
                         _write_rollup(con, vol.root.lower(), roll1, roll2, paths.sep(), _nested(vol, vols))
@@ -852,7 +897,7 @@ def refresh(force: bool = False) -> dict:
                         pq_moves.append((staged, rel))
                         pq_rels[vol.key] = rel
                     else:
-                        total, backed, excluded = _reindex_drive(con, vol, engine, vols)
+                        total, backed, excluded = _reindex_drive(con, vol, engine, vols, reading.tell)
                     _write_progress(f"indexing {vol.label}")
                     if digest is None:
                         try:
@@ -876,6 +921,7 @@ def refresh(force: bool = False) -> dict:
                             [vol.key]).fetchone()
                         drives[vol.key] = {"total": row[0] or 0, "backed": row[1] or 0,
                                            "excluded": row[2] or 0, "reindexed": False}
+            reading.done()
             if changed or force:
                 _write_progress("publishing")
                 if parquet:

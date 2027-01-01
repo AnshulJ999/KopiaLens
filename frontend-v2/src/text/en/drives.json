@@ -1,0 +1,225 @@
+{
+  "title": {
+    "first": "See what isn't backed up",
+    "later": "Drives and schedule"
+  },
+  "lead": "KopiaLens lists the files on your drives and compares them with your backups. Each list is also a snapshot, so you can look up what was on a drive on an earlier day. It only reads, and nothing is read before you start.",
+  "back": "Back to Excluded",
+  "notNow": "Not now",
+  "part": {
+    "drives": "Which drives",
+    "when": "How often",
+    "latest": "Folders that change all the time",
+    "prints": "Fingerprints",
+    "copy": "A second copy"
+  },
+  "kind": {
+    "ssd": "SSD",
+    "hdd": "Hard disk",
+    "network": "Network",
+    "unknown": "Drive"
+  },
+  "drive": {
+    "used": "{{size}} used",
+    "new": "new",
+    "away": "Not connected",
+    "none": "No drives found.",
+    "folders": "Folders",
+    "foldersCount_one": "{{count}} folder",
+    "foldersCount_other": "{{count}} folders",
+    "facts": "{{files}} files · listed {{when}}",
+    "forNow": "Listed by Everything until the first scan is done",
+    "snapshots_one": "{{count}} snapshot",
+    "snapshots_other": "{{count}} snapshots",
+    "next": "next scan {{when}}",
+    "notYet": "Not scanned yet",
+    "failed": "The last scan failed: {{reason}}",
+    "takes": "takes {{size}}"
+  },
+  "folder": {
+    "lead": "Folders keep their full history, except the ones ticked under 3. Choose something else for a folder here, and it counts for everything in it.",
+    "add": "Add folder…",
+    "typed": "Folder path",
+    "addTyped": "Add",
+    "wrong": "Enter a folder on {{drive}}",
+    "there": "This folder is already here",
+    "keep": "What is kept for {{path}}",
+    "remove": "Remove {{path}}",
+    "full": "Full history",
+    "latest": "Latest only",
+    "skip": "Don't scan"
+  },
+  "settings": {
+    "full": "Every snapshot has its files.",
+    "latest": "Only the newest snapshot has its files. Older ones keep its size and number of files.",
+    "skip": "It isn't listed at all."
+  },
+  "everything": "Let Everything help with the first list",
+  "everythingTip": "Shows your drives within seconds. KopiaLens's own list takes over as soon as it is ready.",
+  "when": {
+    "label": "Scan",
+    "1": "Every hour",
+    "6": "Every 6 hours",
+    "12": "Every 12 hours",
+    "24": "Every day",
+    "72": "Every 3 days",
+    "168": "Every week",
+    "0": "Only when I start it",
+    "note": "After the first scan, KopiaLens reads only what changed, where the system can tell.",
+    "noteNever": "Lists go out of date until you scan again."
+  },
+  "keep": {
+    "title": "Snapshots to keep",
+    "hourly": "Hourly",
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "yearly": "Yearly",
+    "note": "Unchanged files are stored once, so older snapshots take little space. Hourly only matters if you scan more than once a day."
+  },
+  "latest": {
+    "lead": "For these, only the newest snapshot has every file. Older ones keep each folder's size and number of files, but not the names.",
+    "repositories": "Kopia repositories",
+    "repositoriesAbout": "Only their total size, always. Their files mean nothing by themselves."
+  },
+  "prints": {
+    "lead": "A fingerprint proves that a restored file is exactly what it was.",
+    "backups": "Use the fingerprints of your backups",
+    "backupsAbout": "Backblaze has one for each of its files. This takes seconds and reads no files.",
+    "read": "Also read every file",
+    "readAbout": "Covers files that Backblaze doesn't have, and finds files that went bad on the disk. The first time can take hours for a hard disk. After that, only new and changed files are read."
+  },
+  "copy": {
+    "on": "Keep a copy of KopiaLens's data on another disk",
+    "about": "Drive lists, backup indexes, settings, accounts, and repository connections, updated once a day. If this computer's main disk fails, a new KopiaLens can go on from this folder.",
+    "folder": "Folder",
+    "browse": "Browse…",
+    "sameDisk": "This folder is on the same disk as KopiaLens's data, so both would be lost together.",
+    "noOther": "There is no other disk in this computer. A network folder or an external drive works too.",
+    "locked": "Repository passwords are in the copy too. It is encrypted, and only your KopiaLens password or recovery key opens it.",
+    "open": "Repository passwords stay out of the copy, because KopiaLens's encryption is off. You would type them again.",
+    "missing": "Choose a folder for the copy"
+  },
+  "sum": {
+    "label": "Summary",
+    "drives_one": "{{count}} drive",
+    "drives_other": "{{count}} drives",
+    "used": "{{size}} in use",
+    "on_one": "On for {{count}} drive",
+    "on_other": "On for {{count}} drives",
+    "runs": "Scans",
+    "kept": "Kept",
+    "keptOf": "{{hourly}} hourly, {{daily}} daily, {{weekly}} weekly, {{monthly}} monthly, {{yearly}} yearly",
+    "reads": "Reads files",
+    "readsYes": "Yes, for fingerprints",
+    "readsNo": "No, only their names and sizes",
+    "copy": "Copy",
+    "copyNone": "None",
+    "first": "The first scan takes up to a few minutes for an SSD, and longer for a hard disk. You can go on using KopiaLens.",
+    "nothing": "Pick at least one drive"
+  },
+  "start": "Start",
+  "save": "Save changes",
+  "saving": "Saving…",
+  "saved": "Changes saved",
+  "started": "Scanning your drives",
+  "lose": {
+    "title": "Drop the earlier files of these folders?",
+    "body": "Older snapshots will only keep their size and number of files. What is on the disk doesn't change.",
+    "callout": "This can't be undone.",
+    "folders": "Folders",
+    "confirm": "Drop earlier files"
+  },
+  "leave": {
+    "title": "Leave without saving?",
+    "body": "Your changes on this page will be lost.",
+    "confirm": "Leave"
+  },
+  "work": {
+    "list": "Scanning {{drive}}",
+    "take": "Taking over fingerprints for {{drive}}",
+    "read": "Reading files on {{drive}} for fingerprints",
+    "check": "Checking restored files",
+    "next": "Next: {{drives}}",
+    "stop": "Stop",
+    "stopIt": "Stop: {{what}}",
+    "pause": "Pause",
+    "ofFiles": "{{done}} of {{all}} files",
+    "ofBytes": "{{done}} of {{all}}"
+  },
+  "paused": "Reading files on {{drive}} is paused.",
+  "goOn": "Continue",
+  "lockedComputer": "{{computer}} is locked. Unlock KopiaLens on it to update its lists.",
+  "scan": "Scan now",
+  "scanTip": "Scan the drives again now",
+  "gone": "This folder isn't on the drive any more.",
+  "setUp": "Set up drives",
+  "doubted": {
+    "title": "{{drive}} holds much less than before",
+    "note": "If its files were deleted or moved on purpose, confirm it. Until then, no earlier snapshot is thinned out.",
+    "confirm": "That's right"
+  },
+  "without": {
+    "index": "{{names}} isn't indexed yet, so its backups don't count here.",
+    "indexMany": "{{names}} aren't indexed yet, so their backups don't count here.",
+    "rules": "The rules of {{names}} couldn't be read, so some reasons may be missing."
+  },
+  "computer": {
+    "here": "This computer",
+    "add": "Add a computer…",
+    "edit": "Edit",
+    "connected": "Connected",
+    "silent": "Last heard from {{when}}",
+    "never": "Not heard from yet",
+    "old": "Its KopiaLens version doesn't fit this one. Update both.",
+    "left": "Disconnected. Its last lists stay."
+  },
+  "addComputer": {
+    "title": "Add a computer",
+    "lead": "The other computer lists its own drives and sends the lists here. It can't see your backups, and nothing on it is changed.",
+    "code": "Code",
+    "good": "Good until {{time}}, for one computer",
+    "over": "This code is no longer good.",
+    "newCode": "New code",
+    "app": "With the KopiaLens app",
+    "appSteps": "On the other computer, open Settings > Disk scanning, choose Join another KopiaLens, and enter this address and code.",
+    "command": "Without the app",
+    "address": "Address of this KopiaLens",
+    "addressHere": "Use the address you open this KopiaLens with from another computer.",
+    "unreachable": "Other computers can't reach this KopiaLens yet. Allow it under Settings > Remote access first.",
+    "openRemote": "Remote access",
+    "waiting": "Waiting for the other computer…",
+    "added": "{{name}} was added. Its drives show up in a moment.",
+    "done": "Done"
+  },
+  "join": {
+    "open": "Join…",
+    "title": "Join another KopiaLens",
+    "lead": "This computer then lists its drives and sends the lists there. On the other KopiaLens, open Excluded, choose Drives and schedule, and add a computer to get a code.",
+    "address": "Address of the other KopiaLens",
+    "code": "Code",
+    "go": "Join",
+    "busy": "Joining…",
+    "done": "Joined. The drives of this computer show up there in a moment.",
+    "joined": "Joined {{address}}",
+    "sends": "Joined {{address}}, last contact {{when}}",
+    "failed": "Can't reach {{address}}: {{reason}}",
+    "locked": "Joined {{address}}. Unlock KopiaLens to send lists.",
+    "leave": "Leave",
+    "leaveTitle": "Leave the other KopiaLens?",
+    "leaveBody": "This computer stops sending its lists. The ones it has sent stay there."
+  },
+  "editComputer": {
+    "title": "Edit {{name}}",
+    "name": "Name",
+    "host": "Name in your backups",
+    "hostNote": "Its files are compared with the backups of this computer.",
+    "disconnect": "Disconnect",
+    "disconnectTitle": "Disconnect {{name}}?",
+    "disconnectBody": "It stops sending lists. The lists it has sent stay here.",
+    "remove": "Remove with its lists",
+    "removeTitle": "Remove {{name}} and its lists?",
+    "removeBody": "The lists of its drives and all their snapshots are deleted. Its files and your backups aren't touched.",
+    "save": "Save"
+  }
+}

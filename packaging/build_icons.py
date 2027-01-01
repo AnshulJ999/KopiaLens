@@ -29,6 +29,7 @@ MAP = ROOT / "packaging" / "icons.json"
 VENDOR = ROOT / "frontend" / "vendor" / "icons"
 OUT = ROOT / "frontend" / "css" / "icons.css"
 MATERIAL_JS = ROOT / "frontend" / "js" / "fileicons-material.js"
+NEW_UI = ROOT / "frontend-v2" / "src" / "ui" / "icons"
 
 # Pinned sources. Phosphor (MIT), Tabler (MIT), Lucide (ISC), Material Icon Theme (MIT).
 _PH = "https://cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/"
@@ -157,6 +158,14 @@ def build_fluent(cfg: dict) -> None:
     _fetch_files(jobs)
 
 
+def build_new_ui(icons: dict) -> None:
+    """The file icons for frontend-v2: the material map as JSON, and only the file-kind masks as CSS."""
+    body = MATERIAL_JS.read_text(encoding="utf-8").split("const MATERIAL_ICONS = ", 1)[1].rstrip().rstrip(";")
+    (NEW_UI / "material.gen.json").write_text(body + "\n", encoding="utf-8", newline="\n")
+    rules = [_rule(f".ic-{name}", src) for name, src in sorted(icons.items()) if name.startswith(("t-", "tf-"))]
+    (NEW_UI / "files.gen.css").write_text(HEADER + "".join(rules), encoding="utf-8", newline="\n")
+
+
 def main() -> None:
     data = json.loads(MAP.read_text(encoding="utf-8"))
     if "_material" in data:
@@ -164,6 +173,7 @@ def main() -> None:
     if "_fluent" in data:
         build_fluent(data["_fluent"])
     icons = {k: v for k, v in data.items() if not k.startswith("_")}
+    build_new_ui(icons)
     lines = [HEADER]
     for name, src in sorted(icons.items()):
         lines.append(_rule(f".ic-{name}", src))

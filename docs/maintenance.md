@@ -16,9 +16,16 @@ Open it with **Run maintenance…** in the Repository tab, or from the job panel
    - **None**: deletes unused data now.
 3. Select **Run full maintenance…** or **Run quick maintenance…** and confirm.
 
-Maintenance runs as a job in the [job panel](job-panel.md). A full run after a large delete can take hours. It keeps running in the background.
+Maintenance runs as a job in the [job panel](job-panel.md). A full run after a large delete can take hours. It keeps running in the background, and you can go on using the repository meanwhile. With **Safety: None**, deletes, pins, and the scheduled indexing of this repository wait until it's done.
 
-**Warning:** with **Safety: None**, kopia deletes unused data at once, without its usual wait. If a snapshot is running on this repository at the same time, from this computer or another, that snapshot can lose data. Use **None** only on a repository that only you use, when no snapshot is running.
+**Warning:** with **Safety: None**, kopia deletes unused data at once, without its usual wait. The files of a backup that is still running look unused to kopia, so it can delete them. The backup then ends as if all was well, and later backups don't repair it.
+
+- When KopiaLens runs this repository's backups, it takes care of that: the maintenance waits for a running backup, no other one starts meanwhile, and missed backups run right afterwards.
+- KopiaLens can't stop backups that KopiaUI, another app, or another computer makes to the same repository. Quit KopiaUI first, and use **None** only when nothing else backs up to the repository.
+
+## See what's running
+
+A full run can take hours and keep the repository's drive busy, so pages that need kopia load slowly meanwhile. The **Maintenance** card in the Repository tab, the maintenance panel, and a page that is still loading then say who runs it and since when. KopiaLens shows its own runs, KopiaUI's, and ones started with kopia's command line. It can't see maintenance that runs on another computer.
 
 ## Why the space comes back later
 

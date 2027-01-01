@@ -11,6 +11,7 @@ matches a path against any of them.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 LIKE_ESCAPE = "!"
@@ -29,7 +30,15 @@ def like_contains(query: str) -> str:
     return "%" + "%".join(like_literal(part) for part in query.split("*")) + "%"
 
 
+def _forms(query: str) -> list[str]:
+    return list(dict.fromkeys(unicodedata.normalize(f, query) for f in ("NFC", "NFD")))
+
+
 def search_patterns(query: str) -> list[str]:
     """One `%term%` pattern per unicode form of the query (NFC, NFD), `*` handled as a wildcard."""
-    forms = dict.fromkeys(unicodedata.normalize(f, query) for f in ("NFC", "NFD"))
-    return [like_contains(f) for f in forms]
+    return [like_contains(f) for f in _forms(query)]
+
+
+def search_regex(query: str) -> re.Pattern[str]:
+    """The same match, for finding out where in a text it is."""
+    return re.compile("|".join(".*?".join(map(re.escape, form.split("*"))) for form in _forms(query)), re.IGNORECASE)

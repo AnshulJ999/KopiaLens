@@ -1,0 +1,36 @@
+{
+  "title": "Diagnostics bundle",
+  "bundle": "Bundle {{id}}",
+  "also": "Also include",
+  "period": "Period for recent problems",
+  "days_one": "1 day",
+  "days_other": "{{count}} days",
+  "files": "Files in the bundle",
+  "empty": "(empty)",
+  "building": "Building…",
+  "failed": "Couldn't build the bundle: {{reason}}",
+  "always": {
+    "title": "Always included",
+    "note": "Version, system, browser, licence (Free or Pro), repositories with index size and failed index runs, changed settings. Never passwords, keys or licence codes."
+  },
+  "parts": {
+    "problems": "Recent problems",
+    "app_log": "App log",
+    "index_logs": "Indexing logs",
+    "history": "Action and job history",
+    "settings": "Settings",
+    "kopia_status": "Repository format (asks kopia)"
+  },
+  "anonymise": "Anonymise",
+  "anonymiseNote": "Replaces paths, user and computer names, emails and addresses with codes.",
+  "attach": "Download the bundle, then attach it to your report.",
+  "attached": "Diagnostics bundle {{id}} (attached).",
+  "download": "Download bundle",
+  "issue": "Open a GitHub issue",
+  "email": "Email support",
+  "noMail": "No email app opened? Write to",
+  "mail": {
+    "subject": "KopiaLens problem (bundle {{id}})",
+    "body": "What happened:\n\nWhat I expected:\n\nKopiaLens {{version}}, {{install}}. Diagnostics bundle {{id}} is attached."
+  }
+}

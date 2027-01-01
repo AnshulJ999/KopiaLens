@@ -109,8 +109,8 @@ fn own_autostart_entry(_app: &AppHandle) -> bool {
 }
 
 /// macOS tints a template icon to match its menu bar; only the one-colour choice suits that.
-fn as_template(choice: &str) -> bool {
-    cfg!(target_os = "macos") && choice == "mono"
+fn is_template(choice: &str) -> bool {
+    choice == "mono"
 }
 
 /// The tray icon shown now (choice + light/dark), so a change is applied once.
@@ -195,6 +195,7 @@ fn backups_text(b: &Value) -> String {
             },
             "starting" => "Backups: KopiaLens, starting".into(),
             "paused" => "Backups: paused".into(),
+            "maintenance" => "Backups: waiting for maintenance".into(),
             "blocked" => format!("Backups: {} is running them", app_name(s(b, "engine"))),
             "failed" => "Backups: stopped by an error".into(),
             _ => "Backups: KopiaLens".into(),
@@ -243,7 +244,12 @@ pub fn health(state: &Value) -> Health {
     }
 }
 
-fn tooltip(h: Health, state: Option<&Value>) -> String {
+/// What this copy is called: a test build beside the installed one has a name of its own.
+pub fn product(app: &AppHandle) -> String {
+    app.config().product_name.clone().unwrap_or_else(|| "KopiaLens".into())
+}
+
+fn tooltip(app: &AppHandle, h: Health, state: Option<&Value>) -> String {
     let detail = match (h, state) {
         (Health::Starting, _) => "starting".to_string(),
         (Health::Down, _) => "not running".to_string(),
@@ -262,7 +268,7 @@ fn tooltip(h: Health, state: Option<&Value>) -> String {
         }
         _ => String::new(),
     };
-    format!("KopiaLens{} - {detail}", beta(state))
+    format!("{}{} - {detail}", product(app), beta(state))
 }
 
 /// " Beta" while a copy runs (or, for an update, is offered) a beta version.
@@ -343,7 +349,8 @@ fn build_menu(app: &AppHandle, h: Health, state: Option<&Value>) -> tauri::Resul
                     menu.append(&MenuItem::with_id(app, "bresume", "Resume backups", true, None::<&str>)?)?;
                 }
                 None => {
-                    let sub = Submenu::new(app, "Pause backups", true)?;
+                    let runs_some = repos(st).iter().any(|r| backups(st, &repo_key(r)).is_some_and(|b| s(&b, "choice") == "kopialens"));
+                    let sub = Submenu::new(app, if runs_some { "Pause backups" } else { "Pause backups (KopiaLens runs none)" }, runs_some)?;
                     for (h, label) in PAUSE_CHOICES {
                         sub.append(&MenuItem::with_id(app, format!("bpause:{h}"), label, true, None::<&str>)?)?;
                     }
@@ -452,10 +459,10 @@ pub fn create(app: &AppHandle, shell: &Arc<Shell>) -> tauri::Result<()> {
     let choice = pref(state.as_ref(), "tray_icon", "k3g");
     let light = light_taskbar(app);
     *ICON_SHOWN.lock().unwrap() = format!("{choice}|{light}");
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon(&choice, light))
-        .icon_as_template(as_template(&choice))
-        .tooltip(tooltip(h, state.as_ref()))
+    let tray = TrayIconBuilder::with_id(TRAY_ID);
+    let image = icon(&choice, light);
+    let tray = if is_template(&choice) { tray.icon_templated(image) } else { tray.icon(image) };
+    tray.tooltip(tooltip(app, h, state.as_ref()))
         .menu(&menu)
         .show_menu_on_left_click(click == "menu")
         .on_menu_event(|app, event| crate::on_menu(app, event.id().as_ref()))
@@ -501,12 +508,12 @@ pub fn refresh(app: &AppHandle, shell: &Arc<Shell>, h: Health) {
         let key = format!("{choice}|{light}");
         let mut shown = ICON_SHOWN.lock().unwrap();
         if *shown != key {
-            let _ = tray.set_icon(Some(icon(&choice, light)));
-            let _ = tray.set_icon_as_template(as_template(&choice));
+            let image = Some(icon(&choice, light));
+            let _ = if is_template(&choice) { tray.set_icon_templated(image) } else { tray.set_icon(image) };
             *shown = key;
         }
     }
-    let tip = tooltip(h, state.as_ref());
+    let tip = tooltip(app, h, state.as_ref());
     let autostart = autostart_on(app);
     let menu_now = format!("{:?}|{}|{}", state.as_ref().map(menu_state), h as u8, autostart);
     let text_now = state.as_ref().map(menu_text).unwrap_or_default();
@@ -569,7 +576,16 @@ pub fn notify_changes(app: &AppHandle, shell: &Arc<Shell>, state: &Value) {
         if seen.ready && seen.jobs.get(&id).map(String::as_str) == Some("running") {
             let what = if s(&j, "kind_label").is_empty() { "Job" } else { s(&j, "kind_label") };
             match st.as_str() {
-                "done" => out.push((false, format!("{what} finished"), short(s(&j, "label")))),
+                "done" => {
+                    // A restore can be through and still have left something out.
+                    let missing = j.pointer("/not_restored/count").and_then(Value::as_u64).unwrap_or(0);
+                    let about = match missing {
+                        0 => short(s(&j, "label")),
+                        1 => "1 item couldn't be restored.".into(),
+                        n => format!("{n} items couldn't be restored."),
+                    };
+                    out.push((missing > 0, format!("{what} finished"), about));
+                }
                 "failed" => {
                     let detail = if s(&j, "error").is_empty() { s(&j, "label") } else { s(&j, "error") };
                     out.push((true, format!("{what} failed"), short(detail)));
@@ -580,7 +596,12 @@ pub fn notify_changes(app: &AppHandle, shell: &Arc<Shell>, state: &Value) {
         seen.jobs.insert(id, st);
     }
     // Backup engine alerts (backup failed, another app took over, KopiaLens's server stopped).
-    for a in state.get("alerts").and_then(Value::as_array).cloned().unwrap_or_default() {
+    let alerts = state.get("alerts").and_then(Value::as_array).cloned().unwrap_or_default();
+    // A restarted server counts from the beginning.
+    if alerts.iter().filter_map(|a| a.get("id")?.as_i64()).max().unwrap_or(0) < seen.alert {
+        seen.alert = 0;
+    }
+    for a in alerts {
         let id = a.get("id").and_then(Value::as_i64).unwrap_or(0);
         if id <= seen.alert {
             continue;

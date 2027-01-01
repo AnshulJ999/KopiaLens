@@ -1,0 +1,80 @@
+/*
+ * How things arrive and leave. Motion says where something came from; it is short, and off for people
+ * who ask their system for less of it (index.css).
+ */
+:root {
+  --kl-quick: 120ms;
+  --kl-calm: 200ms;
+  --kl-out: cubic-bezier(0.2, 0, 0, 1);
+  /* Another tab, another part inside a page or panel, and something folding. */
+  --kl-swap: 110ms;
+  --kl-settling: 140ms;
+  --kl-folding: 150ms;
+}
+:root[data-d-motionspeed="medium"] { --kl-swap: 180ms; --kl-settling: 200ms; --kl-folding: 220ms; }
+:root[data-d-motionspeed="long"] { --kl-swap: 260ms; --kl-settling: 280ms; --kl-folding: 300ms; }
+
+/* A tab's page comes in over the one before, which stays as it is underneath until this one covers it. */
+.kl-page-in { animation: kl-page-in var(--kl-swap) ease-out; }
+@keyframes kl-page-in { from { opacity: 0; } }
+.kl-page-slide { animation: kl-page-slide var(--kl-swap) var(--kl-out); }
+@keyframes kl-page-slide { from { opacity: 0; translate: calc(var(--kl-way) * 3rem) 0; } }
+
+/* Another part of the same page or panel. */
+.kl-settle { animation: kl-settle var(--kl-settling) ease-out; }
+@keyframes kl-settle { from { opacity: 0.35; } }
+
+/* Folding (ui/Fold.tsx, and every plain <details>). Only what is moving is cut off at its edge. */
+.kl-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--kl-folding) var(--kl-out), opacity var(--kl-folding) ease-out; }
+.kl-fold > * { min-width: 0; min-height: 0; overflow: hidden; }
+.kl-fold[data-open] { grid-template-rows: 1fr; opacity: 1; }
+.kl-fold[data-open] > * { overflow: visible; animation: kl-cut var(--kl-folding); }
+@keyframes kl-cut { from, to { overflow: hidden; } }
+details { interpolate-size: allow-keywords; }
+details::details-content { height: 0; overflow: hidden; opacity: 0; transition: height var(--kl-folding) var(--kl-out), opacity var(--kl-folding) ease-out, content-visibility var(--kl-folding) allow-discrete; }
+details[open]::details-content { height: auto; overflow: visible; opacity: 1; animation: kl-cut var(--kl-folding); }
+
+/* Menus and other small pop-ups grow out of the place that opened them. */
+.kl-pop { transform-origin: var(--transform-origin); transition: opacity var(--kl-quick) ease-out, scale var(--kl-quick) ease-out; }
+.kl-pop[data-starting-style], .kl-pop[data-ending-style] { opacity: 0; scale: 0.96; }
+
+/* The page behind a dialog. */
+.kl-dim { transition: opacity var(--kl-calm) ease-out; }
+.kl-dim[data-starting-style], .kl-dim[data-ending-style] { opacity: 0; }
+
+/* A phone's sidebar comes in from the left edge. */
+.kl-from-left { transition: translate var(--kl-calm) var(--kl-out); }
+.kl-from-left[data-starting-style], .kl-from-left[data-ending-style] { translate: -100% 0; }
+
+/* What stands beside the app comes in from the right edge. */
+.kl-from-right { animation: kl-from-right var(--kl-calm) var(--kl-out); }
+@keyframes kl-from-right { from { translate: 100% 0; } }
+
+/* Panels and dialogs rise a little into place. On a phone, a panel comes up from the bottom edge. */
+.kl-panel { transition: opacity var(--kl-calm) var(--kl-out), scale var(--kl-calm) var(--kl-out), translate var(--kl-calm) var(--kl-out); }
+.kl-panel[data-ending-style] { opacity: 0; scale: 0.98; transition-duration: var(--kl-quick); }
+.kl-dim[data-ending-style] { transition-duration: var(--kl-quick); }
+@starting-style {
+  .kl-panel { opacity: 0; scale: 0.98; translate: 0 0.5rem; }
+  .kl-dim { opacity: 0; }
+}
+@media (width < 40rem), ((pointer: coarse) and (height < 30rem)) {
+  .kl-panel[data-testid^="panel-"][data-ending-style] { scale: 1; translate: 0 100%; transition-duration: var(--kl-calm); }
+  @starting-style { .kl-panel[data-testid^="panel-"] { scale: 1; translate: 0 100%; } }
+}
+
+/* What is only worth saying when something takes longer than a moment. */
+.kl-late { animation: kl-late var(--kl-quick) 400ms ease-out both; }
+@keyframes kl-late { from { opacity: 0; } }
+/* What is only worth adding when that goes on and on. */
+.kl-long { animation: kl-late var(--kl-calm) 10s ease-out both; }
+
+/* Something that wasn't on the page a moment ago: a banner, a chip, the bar for picked rows. */
+.kl-arrive { --kl-from: 0 -0.25rem; transition: opacity var(--kl-calm) ease-out, translate var(--kl-calm) var(--kl-out); }
+.kl-arrive[data-from="below"] { --kl-from: 0 0.5rem; }
+.kl-arrive[data-leaving] { opacity: 0; translate: var(--kl-from); transition-duration: var(--kl-quick); }
+@starting-style { .kl-arrive { opacity: 0; translate: var(--kl-from); } }
+
+/* Busy, with no way to say how far. */
+.kl-busy { animation: kl-busy 1.4s ease-in-out infinite; }
+@keyframes kl-busy { from { translate: -100% 0; } to { translate: 340% 0; } }

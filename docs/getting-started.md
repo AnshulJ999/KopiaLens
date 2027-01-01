@@ -1,10 +1,14 @@
 # First-time setup
 
-The first time you open KopiaLens, a welcome screen says what it does and asks whether you've used kopia before. Setup then walks you through **Connect**, **Protect** and **Build the index**, and ends on a **Summary** where you can change anything before indexing starts. Everything you choose here can be changed later in Settings.
+The first time you open KopiaLens, a welcome screen says what it does and asks whether you've used kopia before. Setup then walks you through a few steps and ends on a **Summary** where you can change anything before something starts. The steps depend on your answer:
+
+- **Yes, I already have kopia backups**: **Connect**, **Protect**, and **Build the index**, described below.
+- **No, I'm new to kopia**: **Place** (where your backups live), **Protect**, and **First backup**. [Start backing up from scratch](guide-start-from-scratch.md) goes through it.
+- **I only use Backblaze Personal Backup**: KopiaLens adds Backblaze, then **Protect** and **Build the index**. Nothing is about kopia. Everything you choose here can be changed later in Settings.
 
 Each step has a **?** next to its title that opens its help. **Report a problem**, under each step, works before setup is finished.
 
-New to kopia and backups? [Start backing up from scratch](guide-start-from-scratch.md) walks you through it from the beginning.
+
 
 **On Windows**, the first run may show a "Windows protected your PC" notice, which Windows shows for new apps. Choose **More info**, then **Run anyway**.
 
@@ -14,8 +18,8 @@ KopiaLens looks for kopia connections already on this computer, including the on
 
 To add a repository that isn't listed, choose one of:
 
-- **Connect to an existing one**: pick the storage type (a folder, SFTP, S3, Backblaze B2, Google Cloud Storage, Azure, WebDAV, Rclone, Google Drive or a kopia server) and fill in its details.
-- **Create a new repository**: the same form, and kopia creates a new, empty repository there. The storage location must be empty.
+- **Connect to an existing one**: choose where it is (a folder, SFTP, S3, Backblaze B2, Google Cloud Storage, Azure, WebDAV, Rclone, Google Drive, or a kopia server) and fill in its details.
+- **Create a new repository**: choose where your backups go, and kopia creates a new, empty repository there. The place must be empty.
 
 Each repository asks for its **repository password**. This is kopia's own password for the repository, not your KopiaLens password. Kopia remembers it after the first connection, so you enter it once.
 
@@ -33,7 +37,7 @@ For full analysis, install KopiaLens on the computer that runs the kopia server,
 - **Encryption**: choose how KopiaLens stores its index on disk. **Index** (recommended) encrypts file and folder names. **Full** also encrypts history, logs and policy backups. **Off** stores plain files. By default your KopiaLens password unlocks encryption too. See [Encryption](encryption.md).
 - **Remote access** (server installs only): the domain names you open KopiaLens from, if any. IP addresses and localhost always work.
 
-If you turn encryption on, KopiaLens shows a **recovery key** next. Save it somewhere safe: it's the only way to unlock the index if you forget the password.
+Next, KopiaLens offers a **recovery key**. If you forget a password, it gets it back, for your backups and for KopiaLens. Copy it, print it, or save it as a file, and keep it away from this computer. To continue, type its last 4 characters, or select **Skip for now**. You can create one later in **Settings → Recovery key**. See [Recovery key](recovery-key.md).
 
 You can also **skip protection**. KopiaLens then opens without a password. On a server install, anyone who can reach its address can use it.
 
@@ -53,11 +57,13 @@ Once indexing starts, the progress bar narrows the estimate. The pages open as s
 - **Start indexing** builds the index now.
 - **Skip for now** leaves it for later. If automatic updates are on, indexing starts at the next scheduled time. Otherwise, start it with **Index now** in the top bar.
 
-A repository that hasn't been indexed yet shows a notice at the top of the page with a **Start indexing** button.
+A repository that hasn't been indexed yet shows a notice at the top of the page with a **Start indexing** button. A new, empty repository doesn't need that: KopiaLens indexes it by itself after its first backup.
 
 ## The summary and the tour
 
 The last step is a **Summary** of what you chose: repositories, sign-in, encryption, who runs your backups and when the index updates. **Change** next to a row takes you back to that step. **Start indexing** finishes setup and starts the first index. **Skip for now** finishes without it. **Where to start** links open help pages without leaving setup.
+
+If you made a repository for your first backup, the button is **Start the first backup** instead, and **Save a reminder…** saves a text file that says where your backups are and what each password is for, without the passwords.
 
 When KopiaLens opens, a short tour walks you through the main parts of the screen. Close it any time with ✕ or Esc. It's always in **? → Take the tour**.
 

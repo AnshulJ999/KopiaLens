@@ -94,10 +94,12 @@ def _backups() -> dict:
 def _update() -> dict | None:
     from ..core import checkin
     st = checkin.status()
-    if not st["available"]:
+    requested = checkin.install_requested()
+    under_way = requested or (st["install"] or {}).get("state") in ("waiting", "checking", "downloading", "installing")
+    if not st["available"] or (st["skipped"] and not under_way):
         return None
     return {"latest": st["latest"], "beta": st["latest_beta"], "url": st["url"], "can_install": st["can_install"], "install": st["install"],
-            "install_requested": checkin.install_requested(), "channel": st["channel"]}
+            "install_requested": requested, "channel": st["channel"]}
 
 
 @router.post("/update-progress")

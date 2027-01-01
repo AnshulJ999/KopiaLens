@@ -16,6 +16,7 @@ Each section has a **?** button that opens its help. Some sections have their ow
 | Repositories | [Repositories](repositories.md) |
 | Account | [Sign-in and your account](sign-in.md) |
 | Encryption | [Encryption](encryption.md) |
+| Recovery key | [Recovery key](recovery-key.md) |
 | Remote access | [Remote access and HTTPS](remote-access.md) |
 | API tokens | [API tokens](api-tokens.md) |
 | Licence | [Free and Pro](licensing.md) |
@@ -29,10 +30,12 @@ The other sections are described below.
 |---|---|
 | **Numbers** | How numbers are written, for example `1,234,567.8` or `1.234.567,8`. **System** follows your computer |
 | **Sizes** | **Decimal** (1 GB = 1000 MB, as kopia shows them) or **Binary** (1 GiB = 1024 MiB) |
-| **Dates**, **Times** | How dates and clock times are written. **Automatic** (the default) shows how long ago for recent activity (Dashboard, Tasks, backups) and dates for history (Snapshots, Search, Tree, versions). **Relative** always shows how long ago. **Exact** always shows the time. The clock button in the header switches between them. Right-click a time column's header to give it its own choice, including date and how long ago together |
+| **Dates**, **Times** | How dates and clock times are written. **Automatic** (the default) shows how long ago for recent activity (Dashboard, Sources, Tasks, backups) and dates for history (Snapshots, Search, Tree, versions). **Relative** always shows how long ago. **Exact** always shows the time. The clock button in the header switches between them. Right-click a time column's header to give it its own choice, including date and how long ago together |
 | **Search boxes** | **Header and Search tab**, or **Header only**: the Search tab then uses the box at the top of the window |
 | **Dedupe in Search merges** | What **Dedupe** in Search merges: **Same path** or **Identical content** ([Search](search.md#filters)) |
-| **Ask before Snapshot now** | On by default. Off: **Snapshot now** starts straight away, as in KopiaUI |
+| **Snapshot now** | What a click on **Snapshot now** does: **Ask first** (the default), **Start, and show its progress window**, or **Start, and show progress in the row**, as in KopiaUI |
+| **Open KopiaLens on** | The page KopiaLens opens on: **Dashboard** (the default), **Sources** (**Drives** in Backblaze), **Search**, **Tree**, or **Where I left off**. A bookmark or link to a page still opens that page |
+| **Address follows the page** | On by default. The browser's address names the open repository and tab, so Back and bookmarks work |
 | **Folder picker** | What **Browse…** opens in a browser: the KopiaLens folder list, or the Windows dialog (only for a browser on the computer running KopiaLens). The desktop app always uses the Windows dialog |
 | **Snapshot mount folder** | On Linux and macOS, mounted snapshots appear in folders inside this one |
 | **Mount folder on the host** | In Docker: the host folder mapped to the container's mount folder, so mount paths show as you see them on the host |
@@ -41,23 +44,51 @@ The other sections are described below.
 
 | Setting | What it does |
 |---|---|
-| **Theme** | A light and a dark theme. **System** follows your computer's light or dark setting. Saved on the server, so it follows you between browsers |
-| **Density** | Row height and text size. **Custom** shows a slider in 1% steps |
+| **Theme** | A light and a dark theme, each shown as a small picture. **System** follows your computer's light or dark setting. **Customize…** changes a theme or makes your own ([Themes](#themes)). Saved on the server, so it follows you between browsers |
+| **Density** | Row height and text size. **Custom** shows two sliders: one for the text, one for the space around things |
 | **Table alignment** | How table columns line up unless a table or column has its own choice ([Tables](tables.md#table-layout)). **Auto**, the default, puts numbers on the right and text on the left |
+| **Table layouts** | **Reset all tables…** puts the columns, widths, and sorting of every table back to the defaults, after a backup of your settings |
+| **Switching tabs** | How one tab gives way to the next: **Cross-fade** (the default), **Slide**, or **No motion** |
 | **Tab order** | **Reset to default** puts the tabs back in their first order. To move a tab, drag it in the tab row |
-| **Font** | The font for the whole app |
+| **Font** | The font for the whole app: one that comes with KopiaLens, your system's own, or any font installed on your computer. For that one, type its name into **Installed font…** |
 | **File and folder icons** | The icons before names in Tree, Search, Churn, Excluded and the panels: **Material** (the default, an icon per file type), **Filled**, **Outline**, **Fluent Emoji** or **System Emoji** (drawn by your device, so it looks different on other systems) |
 | **Sort arrows in table headers** | **Sorted column only** or **Every column** |
 | **Detail panel layout** | **Classic** shows every section of the file and folder panels in one scroll. **Tabbed** keeps the summary on screen and groups the rest |
 | **Documentation opens as** | **A popup** or **A side panel** |
 | **Policy editor layout** | **Tabs** (one section at a time) or **Scroll** (every section stacked) |
-| **Leaving a policy with unsaved changes** | **Ask first**, or **Keep the changes as a draft** |
+| **Hide overdue badges** | Off by default. On: **Sources** no longer marks backups that didn't start on time. The Dashboard still says so |
+| **Leaving a policy with unsaved changes** | **Ask first**, or **Keep the changes as a draft**. Drafts stay in this browser until you save or discard them |
 | **Repo labels** | **Short** (Repo 1, Repo 2, BZ) or **Full** (the repository's name) in chips, headers and log columns |
+| **Repository status** | Where each repository's index state shows: **Automatic** (a chip each beside the tabs, joined into one when there is no room), **Always one chip**, or **In the top bar** |
+| **Clicking a repository's status** | **Shows its details**, or **Switches to it** |
 | **Logo** | The mark next to the KopiaLens name |
 | **Retention chips** | The colours of retention reasons in the Snapshots tab: **One colour**, **By type, like KopiaUI**, or **Custom colour** |
 | **Pro badge** | The small Pro mark next to the KopiaLens name while a licence is active |
+| **Beta badge** | The small Beta mark next to the KopiaLens name in a test version |
 
 **Logo** picks the mark next to the KopiaLens name in the header and on the browser tab: Disc (the default), K, Ring or Tile. None hides it.
+
+### Themes
+
+To change a theme, right-click the theme button at the top of the window and select **Customize…**, or use **Customize…** beside the themes in Settings. It opens beside the page, so you see every change at once while you keep using KopiaLens.
+
+1. Pick the theme to start from.
+2. Choose a **Main colour**, one of the ready-made ones or your own. Every coloured part of the theme takes it on: the main button, the selected tab, the selected row, and links. Warnings, delete buttons, and charts keep their own colours.
+3. Choose a **Contrast**: **Softer**, **Normal**, or **Higher**.
+
+With [Pro](licensing.md), you can go further:
+
+- **Where it goes** says which parts take on the main colour, and how strongly: the header, the main button, the tab row, the selected tab, the column headers, the page, the rows, the selected row, the Dashboard's cards, and a line at the top edge. **Page** can also be white, or a colour of your own. Lines and greys then follow that colour.
+- **Corners** makes corners square or round.
+- **Every colour** sets each colour by itself.
+
+KopiaLens keeps text readable whatever you choose.
+
+A theme you changed says **changed**. **Reset** takes the changes back. With Pro, **Save as new theme** keeps them under a name of its own, beside the other themes, and **Update** saves later changes in it.
+
+The **…** menu shares a theme. **Copy as text** puts it into one line that you can send to someone, and **Paste a theme…** adds a theme from such a line. **Export to a file** and **Import from a file…** do the same with a file. Your own themes can also be renamed and deleted there.
+
+Without Pro, you can still try every option on the page. What you try goes back when you close the panel. Your main colour and contrast stay.
 
 ## Desktop app
 
@@ -79,18 +110,16 @@ These apply to the KopiaLens desktop app and its tray icon.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Kopia indexing** | Once a day at 23:00 | When the index updates: **Once a day, at a set time**, **Every N hours**, or **Off, only when I start it** ([Indexing](indexing.md#when-the-index-updates)) |
+| **Kopia indexing** | Once a day at 23:00 | When the index updates: **Once a day, at a set time**, **Once a day, and when I open KopiaLens**, **Every N hours**, or **Off, only when I start it** ([Indexing](indexing.md#when-the-index-updates)) |
 | **Pause indexing** | | Stops automatic index runs for a while |
-| **Dashboard numbers** | Rebuild with nightly indexing | Or **Also rebuild during the day**. The Dashboard's refresh button rebuilds them at any time |
 | **Full rebuild** | | **Rebuild full index** reads every snapshot again. Rarely needed, and much slower |
-| **Index backups** | | Older versions of the index and a copy in another folder ([Index backups](indexing.md#index-backups)) |
-| **Quick refresh** | 1 hour, while you use KopiaLens | How often next snapshot times and the Search start page are brought up to date. **While you use KopiaLens** skips it when nobody has used KopiaLens in that time; **Off, nightly only** leaves it to the nightly run. Repository details refresh once a day, and when you open them |
-| **Dashboard auto-refresh** | 30 minutes | How often an open Dashboard checks for new numbers |
-| **Dashboard rebuild interval** | 4 hours | With **Also rebuild during the day**: how often the size columns are rebuilt |
+| **Copies of KopiaLens's data** | | Older versions of the index, a copy of everything KopiaLens needs in another folder, and going on from such a copy ([Copies of KopiaLens's data](indexing.md#copies-of-kopialenss-data)) |
+| **Quick refresh** | 1 hour, while you use KopiaLens | How often next snapshot times are brought up to date. **While you use KopiaLens** skips it when nobody has used KopiaLens in that time; **Off, nightly only** leaves it to the nightly run. Repository details refresh once a day, and when you open them |
+| **Sources auto-refresh** | 30 minutes | How often **Sources** checks for new numbers while it's open |
 
 ## Disk scanning
 
-How KopiaLens reads your disks for the Excluded tab and rule previews, and the network shares and other places it checks. Every setting is on its own page: [Disk scanning](disk-scanning.md#settings).
+The lists KopiaLens keeps of your drives, the drives of other computers, how folders without a list are read, and the network shares and other places it checks. Every setting is on its own page: [Disk scanning](disk-scanning.md#settings).
 
 ## Backblaze
 
@@ -100,7 +129,6 @@ How KopiaLens reads your disks for the Excluded tab and rule previews, and the n
 | **Backblaze updates** | **When Backblaze's file lists change**, or **Off, only when I start it**. Separate from kopia indexing |
 | **Backblaze data folder** | Where the Backblaze client keeps its file lists, on this computer or a shared folder from another one. Empty finds it on its own. KopiaLens never writes there |
 | **Backblaze data is from** | **Detect automatically**, **This computer** or **Another computer**. Another computer turns off the comparison with this computer's Kopia backups |
-| **File index format** | **Parquet** (the default, smaller and faster) or **SQLite** (the older format). Switching rebuilds it at the next Backblaze update |
 | **Reindex minimum gap** | How long to wait after Backblaze's own scan changes before reading it again |
 | **History retention** | How many days of folder history to keep for the trends |
 | **Collapse prefixes** | Paths that show as one row in the Queue, Churn and folder views, instead of one row per subfolder |
@@ -145,8 +173,6 @@ These have sensible defaults. Change them when you have a reason.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Memory limit** | Automatic | The most memory each repository's index may use, in the app and while indexing. Automatic is based on the computer's memory (restart) |
-| **Processor threads** | Automatic | How many processor threads each repository's index may use, in the app and while indexing. Automatic is up to half the computer's processors in the app (fewer with a small memory limit) and up to 4 while indexing. More threads are faster but need more memory (restart) |
 | **Indexing time limit** | 4 hours | A run that takes longer is stopped. The next run continues where it left off |
 | **First index time limit** | 24 hours | The same for a first index |
 | **Give up on an unreachable repository after** | 30 minutes | The run stops, keeps its progress, and the next repository can index |
@@ -156,11 +182,7 @@ These have sensible defaults. Change them when you have a reason.
 | **Retry after a failed run** | 15 minutes | How long to wait before trying again |
 | **Retries per scheduled slot** | 1 | 0 means a failed run waits for the next scheduled one |
 | **When quitting KopiaLens** | Let indexing finish | Or **Stop indexing**. **Restart** always lets indexing finish |
-| **Folder reclaimable space ahead of time** | 15 minutes | How long each night's run spends working out folder sizes ahead of time, biggest folders first. Other folders are worked out when you open them. 0 turns it off |
 | **Quiet period after startup** | 5 minutes | How long after KopiaLens starts before background work begins (restart) |
-
-| **Ranked files** | 10000 | How many of the biggest files are ranked exactly for Search's sorting |
-| **Listing backend** | Run kopia when needed | How KopiaLens asks kopia for snapshot lists. **Keep a kopia server running** is the other choice (restart) |
 
 ### App
 
@@ -187,5 +209,6 @@ Shown when **Experimental features** is on (Advanced). These features are still 
 About shows the KopiaLens and kopia versions, whether KopiaLens runs as the desktop app or a server, where its data folder is, the data format version and the system it runs on.
 
 - **Check now** checks for a newer version ([Getting help](getting-help.md#updates)).
+- **What's new** lists what changed in the version you have.
 - **Copy details** copies these facts for a bug report.
 - **Create diagnostics bundle…** collects logs and details into one file ([Getting help](getting-help.md#diagnostics-bundle)).

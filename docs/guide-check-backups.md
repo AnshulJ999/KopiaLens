@@ -4,11 +4,11 @@ A backup you never check can fail without telling you. This guide checks the fou
 
 ## 1. Are backups running?
 
-1. Open the **Dashboard** and sort by **Last snapshot**.
+1. Open the **Dashboard**. Its first line says whether everything is backed up, and **All folders** lists late folders first ([Dashboard](dashboard.md)). For one repository, open **Sources** and sort by **Last snapshot**.
 2. Look at **Next snapshot**. **overdue** means a scheduled backup didn't happen.
 3. Open the **Tasks** tab and select **Failed** to see backups that failed or finished with errors. Open one to read kopia's log.
 
-If backups don't run at all, check who runs them: the **Backups** button on the Dashboard names the app ([Who runs backups](backups.md#who-runs-backups)). KopiaLens runs backups only while it's open.
+If backups don't run at all, check who runs them: the **Backups** button in **Sources** names the app ([Who runs backups](backups.md#who-runs-backups)). KopiaLens runs backups only while it's open.
 
 To get told when a backup fails, set up a notification ([Notifications](notifications.md)).
 
@@ -18,7 +18,7 @@ To get told when a backup fails, set up a notification ([Notifications](notifica
 2. Keep **Not backed up** selected and open each drive.
 3. Look for folders marked **NOT backed up** or **partial** that you expected to be in your backups ([Excluded](excluded.md)).
 
-To back up a missing folder, use **New snapshot…** on the Dashboard. To see why something is left out, open its **Details**: the panel lists the exclusion rules that apply.
+To back up a missing folder, use **New backup…** on the Dashboard. To see why something is left out, open its **Details**: the panel lists the exclusion rules that apply.
 
 ## 3. Is the repository healthy?
 
@@ -35,6 +35,8 @@ Try a restore now, before you need one:
 1. Pick a file you know, in Search or the Tree.
 2. Right-click it and select **Download**, or restore it **Next to the original** ([Restore files](guide-restore-files.md)).
 3. Open it and check it.
+
+To try it with a whole folder and have every file compared, open **Tools → Drive recovery** and select **Try it with one folder…** ([Drive recovery](drive-recovery.md#try-it-with-one-folder)).
 
 ## How often
 

@@ -112,7 +112,7 @@ fn on_download(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
             *LAST_DOWNLOAD.lock().unwrap() = path.clone();
         }
         let detail = json!({ "ok": success, "name": name, "folder": folder.unwrap_or_else(|| "Downloads".into()) });
-        let _ = webview.eval(&format!(
+        let _ = webview.eval(format!(
             "window.dispatchEvent(new CustomEvent('kl-downloaded', {{ detail: {detail} }}))"));
     }
     true
@@ -132,15 +132,53 @@ pub fn open_window(app: &AppHandle, repo: Option<String>) {
         return;
     }
     let mut next = "/".to_string();
-    let mut title = "KopiaLens".to_string();
+    let mut title = tray::product(app);
     if let Some(r) = &repo {
         next.push_str(&format!("?repo={}", encode(r)));
         let name = sh.state.lock().unwrap().as_ref()
             .and_then(|st| st.get("repos")?.as_array()?.iter()
                 .find(|x| x.get("repo").and_then(Value::as_str) == Some(r.as_str()))?
                 .get("name")?.as_str().map(str::to_string));
-        title = format!("KopiaLens - {}", name.unwrap_or_else(|| format!("Repo {r}")));
+        title = format!("{title} - {}", name.unwrap_or_else(|| format!("Repo {r}")));
     }
+    build_window(app, label, title, next);
+}
+
+/// Another window at the address one of them shows. Not on the thread that asks: Windows waits forever for a window that
+/// is made while a page is being answered.
+fn open_another(app: &AppHandle, from: &Url) {
+    let rest: Vec<(String, String)> = from.query_pairs().into_owned().filter(|(k, _)| k != "new-window").collect();
+    let mut at = from.clone();
+    at.set_query(None);
+    if !rest.is_empty() {
+        at.query_pairs_mut().extend_pairs(rest);
+    }
+    let next = at.query().map_or_else(|| at.path().to_string(), |q| format!("{}?{q}", at.path()));
+    let app = app.clone();
+    thread::spawn(move || {
+        let free = (2..=50).map(|n| format!("window-{n}")).find(|l| app.get_webview_window(l).is_none());
+        if let Some(label) = free {
+            build_window(&app, label, tray::product(&app), next);
+        }
+    });
+}
+
+/// Opens "Forgot password?" with a code that lets this window set a new one. The server gives it to this app only.
+fn open_reset(app: &AppHandle, label: &str, page: &Url) {
+    let (app, label, mut page) = (app.clone(), label.to_string(), page.clone());
+    thread::spawn(move || {
+        let said = shell(&app).server.post("/api/shell/reset-code", json!({})).ok();
+        let code = said.as_ref().and_then(|v| v.get("code")?.as_str()).unwrap_or_default();
+        // Also without one, so that the page opens and isn't asked for again
+        page.query_pairs_mut().append_pair("code", code);
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.navigate(page);
+        }
+    });
+}
+
+fn build_window(app: &AppHandle, label: String, title: String, next: String) {
+    let sh = shell(app);
     // A one-time code turns into the window cookie the "This window only" access mode asks for.
     let url = match sh.server.post("/api/shell/open-code", json!({})).ok()
         .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_string)) {
@@ -150,6 +188,7 @@ pub fn open_window(app: &AppHandle, repo: Option<String>) {
     let Ok(parsed) = Url::parse(&url) else { return };
     let port = sh.server.port();
     let (app2, label2) = (app.clone(), label.clone());
+    let (app3, label3) = (app.clone(), label.clone());
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed));
     if let Some(p) = &sh.server.portable {
         // A portable copy keeps its sign-in cookies with its data, not in the user profile.
@@ -159,12 +198,17 @@ pub fn open_window(app: &AppHandle, repo: Option<String>) {
         .title(title)
         .inner_size(1440.0, 900.0)
         .min_inner_size(820.0, 560.0)
+        .prevent_overflow()
         .on_download(on_download)
         .on_navigation(move |u| {
             if same_origin(u, port) && u.query_pairs().any(|(k, _)| k == "kl-reveal-download") {
                 if let Some(p) = LAST_DOWNLOAD.lock().unwrap().clone() {
                     let _ = tauri_plugin_opener::reveal_item_in_dir(p);
                 }
+                return false;
+            }
+            if same_origin(u, port) && u.path().ends_with("/login/recover") && !u.query_pairs().any(|(k, _)| k == "code") {
+                open_reset(&app3, &label3, u);
                 return false;
             }
             if same_origin(u, port) || u.scheme() == "about" {
@@ -178,6 +222,8 @@ pub fn open_window(app: &AppHandle, repo: Option<String>) {
             // menu's "Open in browser" marks its link to leave the window instead.
             if same_origin(&u, port) && u.query_pairs().any(|(k, _)| k == "open-in-browser") {
                 open_external(u.as_str());
+            } else if same_origin(&u, port) && u.query_pairs().any(|(k, _)| k == "new-window") {
+                open_another(&app2, &u);
             } else if same_origin(&u, port) {
                 if let Some(w) = app2.get_webview_window(&label2) {
                     let _ = w.navigate(u);
@@ -188,8 +234,24 @@ pub fn open_window(app: &AppHandle, repo: Option<String>) {
             NewWindowResponse::Deny
         })
         .build();
-    if let Err(e) = built {
-        sh.server.log(&format!("could not open window {label}: {e}"));
+    match built {
+        Ok(window) => keep_on_screen(&window),
+        Err(e) => sh.server.log(&format!("could not open window {label}: {e}")),
+    }
+}
+
+/// Moves a window that reaches past the free part of its screen (without the taskbar) up or left, as far as it goes.
+fn keep_on_screen(window: &tauri::WebviewWindow) {
+    if window.is_maximized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(Some(monitor)), Ok(at), Ok(size)) = (window.current_monitor(), window.outer_position(), window.outer_size()) else { return };
+    let area = monitor.work_area();
+    let inside = |from: i32, length: u32, start: i32, room: u32| from.min(start + room as i32 - length as i32).max(start.min(from));
+    let x = inside(at.x, size.width, area.position.x, area.size.width);
+    let y = inside(at.y, size.height, area.position.y, area.size.height);
+    if (x, y) != (at.x, at.y) {
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
     }
 }
 
@@ -423,6 +485,11 @@ pub fn run() {
     let context = tauri::generate_context!();
     let resource_dir = tauri::utils::platform::resource_dir(context.package_info(), &tauri::utils::Env::default()).ok();
     let located = Server::locate(resource_dir);
+    if std::env::args().any(|a| a == "--reset-password") {
+        // The server's program asks for it, and a running KopiaLens notices the new one by itself.
+        let done = located.is_some_and(|s| s.reset_password());
+        std::process::exit(if done { 0 } else { 1 });
+    }
     // One copy per data folder: a second launch opens the running copy's window (or quits it).
     // KOPIALENS_SINGLE_INSTANCE=0 lets an isolated test copy run beside the real one.
     let mut first: Option<instance::Instance> = None;

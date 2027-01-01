@@ -11,7 +11,7 @@ Backblaze Personal Backup runs on Windows and Mac. KopiaLens reads its data on t
 1. Open **Settings → Backblaze**.
 2. Select **Add Backblaze**. KopiaLens finds the client's data folder on its own.
 
-Backblaze then appears in the repository list at the top of the window. Select it there to open its tabs. If Backblaze isn't on this computer, select **Backblaze on another computer?** and enter the shared **bzdata** folder. You can also point at a folder by hand in **Backblaze data folder**.
+Backblaze then appears in the repository list at the top of the window. Select it there to open its tabs. While KopiaLens reads Backblaze's lists for the first time, the page shows which drive it is on and how far it is. If Backblaze isn't on this computer, select **Backblaze on another computer?** and enter the shared **bzdata** folder. You can also point at a folder by hand in **Backblaze data folder**.
 
 KopiaLens only reads the Backblaze folder. It never writes there, and it can't delete, restore or change anything in Backblaze.
 
@@ -21,17 +21,37 @@ On a Mac, macOS can stop KopiaLens from reading Backblaze's data folder. Setup t
 
 | Tab | What it shows |
 |---|---|
-| **Dashboard** | How many files and how much data Backblaze has selected, what is left to upload, coverage per drive, recently added folders and a breakdown by file type |
-| **Search** | Every path Backblaze knows, backed up or excluded. Filter by drive, status and extension. Use `*` as a wildcard, for example `report*2024`. **By folder** groups the results |
+| **Dashboard** | The same page as for your repositories. With Backblaze alone, it has cards of its own ([With Backblaze alone](dashboard.md#with-backblaze-alone)) |
+| **Drives** | How many files and how much data Backblaze has selected, what is left to upload, coverage per drive, recently added folders and a breakdown by file type |
+| **Search** | Every path Backblaze knows, backed up or excluded. Filter by drive, status and extension. Type words, quotes, `-`, and `OR` as in [Search](search.md#search-for-a-file), and the filters `ext:`, `size:`, and `name:`. **By folder** groups the results |
 | **Tree** | Backblaze's backup by folder, with each folder's status: backed up, excluded or mixed |
-| **Excluded** | What on disk Backblaze doesn't back up, worked out from Backblaze's own scan and its exclusion rules. **Also in Kopia** shows folders that a kopia repository backs up too |
+| **Excluded** | What on disk Backblaze doesn't back up, worked out from Backblaze's own scan and its exclusion rules. **Also in Kopia** shows folders that a kopia repository backs up too, once you have one |
 | **Exclusions** | Backblaze's exclusion rules: your folder rules, excluded extensions, and its built-in rules. Shows what each rule keeps out, and rules that match nothing on disk now |
 | **Churn** | Recently added files by folder, to spot folders that keep changing |
 | **Queue** | Files waiting to be uploaded, by folder and by drive |
-| **Sessions** | What Backblaze uploaded each day, its backup runs, and its own count of uploads that worked or failed |
-| **Health** | Signs of trouble in Backblaze's own records, the installed Backblaze version and whether a newer one is out |
+| **Sessions** | What Backblaze uploaded each day, how many files left the backup, its backup runs, and its own count of uploads that worked or failed |
+| **Health** | Signs of trouble in Backblaze's own records, days on which many files left the backup, the installed Backblaze version and whether a newer one is out |
+| **Tools** | What would come back if a drive failed, what Backblaze doesn't have, and what was on a drive on an earlier day ([Tools](tools.md)) |
 
 Backblaze writes a new file list about once or twice a day, so most numbers change about that often. The upload queue changes as Backblaze uploads; the Queue page shows when Backblaze last updated it.
+
+## Lists of your drives
+
+Backblaze no longer records which files it leaves out. KopiaLens can find them by listing your drives and comparing the lists with Backblaze's. **Excluded**, **Tools**, and **Your drives** on the Dashboard need these lists.
+
+1. In **Excluded**, select **Choose drives…**. You can also open **Settings → Disk scanning** and select **Set up…**.
+2. Check the drives, then select **Start**.
+
+You don't need a kopia repository for this. [Lists of your drives](disk-scanning.md#lists-of-your-drives) explains every choice on the page.
+
+## When many files leave the backup
+
+Backblaze keeps a deleted file only as long as your version history runs. **Health** tells you when very many files left your backup on one day:
+
+- **They moved.** Backblaze found as many files in other folders around that day, as after you renamed a folder. There is nothing to do.
+- **They are gone.** The files are no longer on your drives. **Show files** lists the folders they were in. If you didn't delete them, restore them on Backblaze's website before your version history runs out.
+
+KopiaLens works this out from the numbers of files in Backblaze's records. Where only some of the files turned up again, it says **About**.
 
 ## Backblaze on another computer
 

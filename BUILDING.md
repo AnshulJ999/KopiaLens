@@ -4,29 +4,37 @@ Most people should use the [official downloads](https://kopialens.com/download).
 
 ## Run from source
 
-You need Python 3.13 or newer and [kopia](https://kopia.io/docs/installation/).
+You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer, Python 3.13 or newer for the build scripts, and [kopia](https://kopia.io/docs/installation/).
 
 ```
-pip install -r requirements.txt
-python main.py
+python packaging/build_ui.py
+cd backend
+set KOPIALENS_DATA_DIR=C:\path\to\a\data\folder
+set KOPIALENS_UI=..\frontend-v2\dist
+set KOPIALENS_DOCS=..\docs
+cargo run --profile quick -p kopialens-server
 ```
 
-KopiaLens opens on `http://127.0.0.1:7123`. Set `KOPIALENS_PORT` to use another port, and `KOPIALENS_DATA_DIR` to choose where its settings and index are kept.
+(`export NAME=...` on macOS and Linux.) KopiaLens opens on `http://127.0.0.1:7123`; set `KOPIALENS_PORT` to use another port. `KOPIALENS_DATA_DIR` is where its settings and index are kept. A build without a version number needs one, so that it never opens an installed copy's data.
 
 KopiaLens looks for kopia on `PATH`, in the usual install locations, and in the copy KopiaUI bundles. Set `KOPIALENS_KOPIA` to point it at a specific kopia binary.
 
-To reset the sign-in password: `python main.py --reset-password`.
+To reset the sign-in password: `cargo run --profile quick -p kopialens-server -- --reset-password`.
 
-## Tests
+How the two parts are put together: [backend/README.md](backend/README.md) and [frontend-v2/README.md](frontend-v2/README.md).
+
+## Checks
 
 ```
-pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest
+cargo clippy --all-targets          (in backend)
+npm run check                       (in frontend-v2: types and rules)
 ```
 
-GitHub runs the same suite on Linux and macOS after every push to `main` or `beta` and for pull requests.
+GitHub compiles the server on Linux and macOS and starts it on an empty data folder after every push to `main` or `beta` and for pull requests.
 
-The browser tests in `app/tests/ui` also need kopia, Playwright (`pip install playwright`, then `python -m playwright install chromium`) and the disk scanner (`cargo build --release` in `shell/disk-scanner`, with [Rust](https://rustup.rs) installed); they are skipped when kopia or Chromium is missing.
+The tests of the server start the finished program on throwaway repositories, with kopia as the judge: `pip install -r tests/requirements.txt`, then `python -m pytest tests`. [tests/README.md](tests/README.md) says what is in them and how to write one.
+
+The Python server of KopiaLens 1.x keeps its own tests while it is here: `pip install -r requirements.txt -r requirements-dev.txt`, then `python -m pytest app/tests`.
 
 ## Commit checks
 
@@ -34,20 +42,17 @@ The browser tests in `app/tests/ui` also need kopia, Playwright (`pip install pl
 
 ## Build the server
 
-The release server is compiled with [Nuitka](https://nuitka.net), which needs a C compiler (Visual Studio Build Tools on Windows, gcc on Linux, the Xcode command line tools on macOS):
-
 ```
-pip install nuitka==4.2.2
 set KOPIALENS_BUILD_OUT=C:\path\to\build-output
-python packaging/build_server.py
+python packaging/build_rust_server.py
 ```
 
-(`export KOPIALENS_BUILD_OUT=...` on macOS and Linux.) The output is `kopialens.dist/` in that folder.
+(`export KOPIALENS_BUILD_OUT=...` on macOS and Linux.) The output is `kopialens.dist/` in that folder: one program with the interface and the docs beside it, which needs neither Python nor Node.js. Rust needs a C compiler for some libraries: Visual Studio Build Tools on Windows, gcc on Linux, or the Xcode command line tools on macOS.
 
 ## Build the Docker image
 
 ```
-docker build -f packaging/docker/Dockerfile -t kopialens:local .
+docker build -f packaging/docker/Dockerfile.rust -t kopialens:local .
 ```
 
 ## What the official builds add

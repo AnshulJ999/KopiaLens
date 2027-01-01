@@ -19,6 +19,12 @@ from fastapi.responses import StreamingResponse
 
 from ..backblaze import indexer, paths
 from ..backblaze import queries as bzq
+from .answers import answers
+from .shapes.backblaze import (BackblazeChurn, BackblazeCoverageDrives, BackblazeCoverageList, BackblazeExclusions, BackblazeFolder,
+                               BackblazeFolderGroups, BackblazeHealth, BackblazeImport, BackblazeKopiaCoverage, BackblazeNamingGaps,
+                               BackblazeNewRule, BackblazeOverview, BackblazeQueue, BackblazeRefresh, BackblazeSearchPage,
+                               BackblazeSessions, BackblazeStats, BackblazeStatus)
+from .shapes.panels import BackblazePathStatus
 
 router = APIRouter(prefix="/api/backblaze", tags=["backblaze"])
 
@@ -111,9 +117,11 @@ def _archive_path() -> str:
 
 # ---- index status / manual refresh -----------------------------------------------------
 @router.get("/status")
+@answers(BackblazeStatus)
 def status() -> dict:
     st = indexer.state()
-    out = {"building": bool(st.get("building")), "available": paths.exists(),
+    building = bool(st.get("building"))
+    out = {"building": building, "progress": indexer.progress() if building else None, "available": paths.exists(),
            "last_run": st.get("last_run"), "last_error": st.get("last_error")}
     try:
         out.update(bzq.status())
@@ -129,6 +137,7 @@ def status() -> dict:
 
 
 @router.post("/refresh")
+@answers(BackblazeRefresh)
 def refresh(force: bool = False) -> dict:
     """Non-blocking: starts the refresh in a background thread (which itself hands off to the
     subprocess worker, see indexer.refresh_via_worker) and returns immediately. The frontend polls
@@ -142,18 +151,21 @@ def refresh(force: bool = False) -> dict:
 
 # ---- Dashboard / overview / stats ------------------------------------------------------
 @router.get("/overview")
+@answers(BackblazeOverview)
 def overview() -> dict:
     _require_data()
     return bzq.overview()
 
 
 @router.get("/stats")
+@answers(BackblazeStats)
 def stats() -> dict:
     _require_data()
     return bzq.stats()
 
 
 @router.get("/churn")
+@answers(BackblazeChurn)
 def churn(top: int = 200, depth: int = 2, collapse: bool = True) -> dict:
     _require_data()
     return bzq.churn(top=top, depth=depth, collapse=_collapse_prefixes() if collapse else None)
@@ -161,6 +173,7 @@ def churn(top: int = 200, depth: int = 2, collapse: bool = True) -> dict:
 
 # ---- Search (FTS5) ---------------------------------------------------------------------
 @router.get("/search")
+@answers(BackblazeSearchPage)
 def search(q: str = Query("", description="substring over the full path"),
            drive: str | None = None, ext: str | None = None, ext_exclude: str | None = None,
            status: str = "all", min_size: int = 0, sort: str = "size", direction: str = "desc",
@@ -171,6 +184,7 @@ def search(q: str = Query("", description="substring over the full path"),
 
 
 @router.get("/path-status")
+@answers(BackblazePathStatus)
 def path_status(path: str) -> dict:
     """Whether Backblaze backs up this exact path: {"found", "excluded", "rule", "size"}."""
     if not path:
@@ -213,16 +227,20 @@ def export(q: str = "", drive: str | None = None, ext: str | None = None, ext_ex
 
 
 @router.get("/group-by-folder")
-def group_by_folder(drive: str | None = None, depth: int = 2, status: str = "backed",
-                    min_files: int = 1, top: int = 300, collapse: bool = True) -> dict:
+@answers(BackblazeFolderGroups)
+def group_by_folder(q: str = "", drive: str | None = None, ext: str | None = None, ext_exclude: str | None = None,
+                    depth: int = 2, status: str = "backed", min_files: int = 1, top: int = 300,
+                    collapse: bool = True) -> dict:
+    """The files a search finds, added up per folder."""
     _require_data()
     return {"depth": depth, "rows": bzq.group_by_folder(
-        drive=drive, depth=depth, status=status, min_files=min_files, top=top,
-        collapse=_collapse_prefixes() if collapse else None)}
+        query=q, drive=drive, ext=ext, ext_exclude=ext_exclude, depth=depth, status=status, min_files=min_files,
+        top=top, collapse=_collapse_prefixes() if collapse else None)}
 
 
 # ---- Tree (per-drive folder browser; also used by the BZ Excluded drill) ----------------
 @router.get("/folder")
+@answers(BackblazeFolder)
 def folder(prefix: str) -> dict:
     _require_data()
     return {"prefix": prefix, "children": bzq.folder_children(prefix)}
@@ -230,36 +248,42 @@ def folder(prefix: str) -> dict:
 
 # ---- Exclusions (4 layers + impact + naming-gap + generate) ----------------------------
 @router.get("/exclusions")
+@answers(BackblazeExclusions)
 def exclusions() -> dict:
     _require_data()
     return bzq.exclusions()
 
 
 @router.post("/exclusions/generate")
+@answers(BackblazeNewRule)
 def exclusions_generate(payload: dict) -> dict:
     return bzq.generate_exclusion(payload.get("kind", "folder"), payload.get("value", ""))
 
 
 @router.get("/naming-gap")
-def naming_gap(q: str, depth: int = 2) -> dict:
+@answers(BackblazeNamingGaps)
+def naming_gap(q: str) -> dict:
     _require_data()
-    return {"query": q, "rows": bzq.naming_gap(q, depth=depth)}
+    return {"query": q, "rows": bzq.naming_gap(q)}
 
 
 # ---- Queue / Sessions / Health / Dupes -------------------------------------------------
 @router.get("/queue")
+@answers(BackblazeQueue)
 def queue(depth: int = 1, collapse: bool = True) -> dict:
     _require_data()
     return bzq.queue(depth=depth, collapse=_collapse_prefixes() if collapse else None)
 
 
 @router.get("/sessions")
+@answers(BackblazeSessions)
 def sessions(limit: int = 400) -> dict:
     _require_data()
     return bzq.sessions(limit=limit)
 
 
 @router.post("/import-archive")
+@answers(BackblazeImport)
 def import_archive(payload: dict | None = None) -> dict:
     """One-time import of the copied (readable) rotated eventlog .zips -> permanent events_archive.
     Path from the request or the configured eventlog_archive_path."""
@@ -270,6 +294,7 @@ def import_archive(payload: dict | None = None) -> dict:
 
 
 @router.get("/health")
+@answers(BackblazeHealth)
 def health() -> dict:
     _require_data()
     return bzq.health()
@@ -283,6 +308,7 @@ def dupes(min_size: int = 50_000_000, top: int = 200) -> dict:
 
 # ---- BZ-native Excluded views (+ Kopia cross-coverage column) --------------------------
 @router.get("/excluded/drives")
+@answers(BackblazeCoverageDrives)
 def excluded_drives() -> dict:
     """Per-drive BZ backed/excluded coverage (native, exact) + a Kopia cross-coverage column."""
     _require_data()
@@ -316,6 +342,7 @@ def excluded_drives() -> dict:
 
 
 @router.get("/excluded/list")
+@answers(BackblazeCoverageList)
 def excluded_list(prefix: str) -> dict:
     """BZ-native folder coverage under `prefix` (backed/excluded per child). Fast - one indexed scan.
     The Kopia cross-coverage column is fetched separately (/excluded/kopia-coverage) so navigation is
@@ -332,6 +359,7 @@ def excluded_list(prefix: str) -> dict:
 
 
 @router.get("/excluded/kopia-coverage")
+@answers(BackblazeKopiaCoverage)
 def excluded_kopia_coverage(prefix: str) -> dict:
     """Kopia cross-coverage per immediate child under `prefix` (the slow DuckDB part of the Excluded
     view, loaded lazily). Returns {seg_lc: {bytes, files, repos}}."""

@@ -3,5 +3,5 @@
 useDefault = true
 
 [allowlist]
-description = "Bundled third-party code: a keyboard shortcut in its docs reads like a key"
+description = "Bundled third-party code in older commits: a keyboard shortcut in its docs reads like a key"
 paths = ['''^shell/vendor/''']

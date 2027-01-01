@@ -24,6 +24,8 @@ from ..index.queries import (holders_for_paths, paths_for_contents, paths_named,
                              sources_for_content, versions_many)
 from ..licensing import features
 from .actions import FULL_LIST_CAP, _fmt_cmd
+from .answers import answers
+from .shapes.delete import DeletePlan, DeleteStats
 
 router = APIRouter(tags=["delete"])
 
@@ -98,6 +100,7 @@ def resolve_scope(repo: str, by: str, sources: list[str] | None, facts: dict) ->
 
 
 @router.post("/delete/plan")
+@answers(DeletePlan)
 def delete_plan(body: PlanBody) -> dict:
     files = [(f.source, f.full_path) for f in body.files if f.source and f.full_path]
     if not files:
@@ -212,6 +215,7 @@ def _removal_price(repo: str, by: str, scope: list[str], facts: dict) -> dict:
 
 
 @router.post("/delete/stats")
+@answers(DeleteStats)
 def delete_stats(body: PlanBody) -> dict:
     """Reclaimable for a removal from the delete panel, priced over every match (the panel's list
     stops at LIST_CAP), plus the other match method's figure for the side-by-side."""

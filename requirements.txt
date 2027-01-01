@@ -1,7 +1,6 @@
 fastapi==0.165.0
 uvicorn[standard]==0.54.0
 httpx==0.28.1
-orjson==3.13.0
 duckdb==1.5.6
 pyarrow==25.0.1
 pydantic==2.14.4

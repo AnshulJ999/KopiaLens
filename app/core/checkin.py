@@ -340,6 +340,30 @@ def check_now(manual: bool = False) -> bool:
     return True
 
 
+def skip_version(version: str) -> None:
+    """Stops the reminder about this version. The next one is announced again."""
+    _write_state(skipped_version=version)
+
+
+def changes_since() -> str | None:
+    """The version whose changes were shown last, or None when that never happened."""
+    seen = _read_state().get("seen_version")
+    return seen if isinstance(seen, str) and VERSION_RE.match(seen) else None
+
+
+def changes_unseen() -> bool:
+    """This copy was updated and nobody has seen what is new yet. A new install has nothing to catch
+    up on: finishing or skipping setup counts as seen."""
+    if DEMO_INSTANCE or filecrypto.writes_blocked():
+        return False
+    seen = changes_since()
+    return seen is None or _newer(APP_VERSION, seen)
+
+
+def note_changes_seen() -> None:
+    _write_state(seen_version=APP_VERSION)
+
+
 def _major(version: str | None) -> int | None:
     try:
         return int(str(version).split(".")[0])
@@ -371,6 +395,7 @@ def status() -> dict:
         "checks_enabled": enabled,
         "stats_enabled": stats_enabled(),
         "available": available,
+        "skipped": available and state.get("skipped_version") == latest,
         "latest": latest if available else None,
         "latest_beta": bool(available and info.get("stable") and _newer(latest, info["stable"])),
         "url": release_url(latest) if available else None,

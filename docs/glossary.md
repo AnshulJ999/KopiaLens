@@ -158,7 +158,7 @@ A scheduled or manual backup or maintenance run. The Tasks tab lists tasks and j
 
 ### Simulate
 
-Shows which snapshots a retention policy would keep and delete, and how much space that frees, before you change the policy.
+Shows which snapshots a retention would keep and delete, and how much space that frees, before you change a policy. You can apply the result from the same page.
 
 ### Excluded
 
@@ -184,7 +184,7 @@ The password that unlocks KopiaLens's encrypted data. By default it is your Kopi
 
 ### Recovery key
 
-A long code that unlocks KopiaLens's encrypted data if you forget the encryption password. KopiaLens shows it once, when you turn encryption on. See [Encryption](encryption.md#the-recovery-key).
+One key of 32 letters and digits that gets back forgotten passwords, for your repositories and for KopiaLens. It's optional and shown once. See [Recovery key](recovery-key.md).
 
 ### API token
 

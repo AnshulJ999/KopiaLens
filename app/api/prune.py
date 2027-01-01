@@ -10,6 +10,8 @@ from pydantic import BaseModel
 from ..index import prune
 from ..licensing import features
 from .errors import PASS_THROUGH
+from .answers import answers
+from .shapes.tools import PruneOutliers, PrunePlan, PrunePrice
 
 router = APIRouter(tags=["prune"])
 
@@ -40,6 +42,7 @@ class PriceRequest(BaseModel):
 
 
 @router.post("/prune/plan")
+@answers(PrunePlan)
 def prune_plan(body: PlanRequest) -> dict:
     if not body.full_path:
         raise HTTPException(status_code=400, detail="full_path is required")
@@ -53,6 +56,7 @@ def prune_plan(body: PlanRequest) -> dict:
 
 
 @router.post("/prune/price")
+@answers(PrunePrice)
 def prune_price(body: PriceRequest) -> dict:
     out = prune.price(body.token, body.remove)
     if out is None:
@@ -64,6 +68,7 @@ def prune_price(body: PriceRequest) -> dict:
 
 
 @router.get("/prune/outliers")
+@answers(PruneOutliers)
 def prune_outliers(repo: str, limit: int = 100) -> dict:
     try:
         out = prune.outliers(repo, max(1, min(limit, 500)))

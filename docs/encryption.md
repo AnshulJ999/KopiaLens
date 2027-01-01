@@ -20,7 +20,7 @@ Change the level at any time in **Settings → Encryption → Change level…**.
 2. Choose a level.
 3. Choose the password. **Use my KopiaLens password** is ticked by default, so one password signs you in and unlocks encryption. Untick it to use a separate encryption password.
 4. Choose whether to **unlock automatically on this computer** (see below).
-5. Save the [recovery key](#the-recovery-key) that appears next. It's shown only once.
+5. If you have no [recovery key](recovery-key.md) yet, KopiaLens offers one next. Without it, a lost password means [starting over](#lost-the-password-and-the-recovery-key).
 
 ## One password or two
 
@@ -41,18 +41,11 @@ The encryption key lives in memory. When KopiaLens restarts, the index is locked
 
 ## The recovery key
 
-The recovery key is a long code that unlocks the index if you forget the password. Copy it or download it as a file, and store it somewhere safe, away from the computer running KopiaLens: a password manager works well.
-
-With the recovery key you can:
-
-- unlock the index: select **Use recovery key** on the unlock box.
-- set a new password: select **Forgot password?** on the sign-in page (when your KopiaLens password also unlocks encryption).
-
-**New recovery key…** in **Settings → Encryption** creates a new key. The old one stops working.
+Your [recovery key](recovery-key.md) unlocks the index if you forget the password: select **Use recovery key** on the unlock box, or **Forgot password?** on the sign-in page to set a new one. The same key also gets back the passwords of your repositories. Find it in **Settings → Recovery key**.
 
 ## Lost the password and the recovery key
 
-Without either, the encrypted data can't be read, not even by KopiaLens. **Start over…** in **Settings → Encryption** (or **Lost the recovery key too?** on the unlock box) resets KopiaLens:
+Without either, the encrypted data can't be read, not even by KopiaLens. **Start over…** in **Settings → Encryption** (or **Lost the key too? Start over…** on the unlock box) resets KopiaLens:
 
 - you choose what happens to the encrypted files: **delete them permanently**, or **move them aside** into a new `encryption-reset-…` folder in the data folder in case the password turns up. **Settings → Encryption** shows moved files until you delete that folder.
 - encryption is turned off.

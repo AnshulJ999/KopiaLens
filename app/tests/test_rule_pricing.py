@@ -146,7 +146,8 @@ def test_ignore_file_not_in_effect_is_listed_but_not_priced(priced, tmp_path, mo
 def test_ignore_files_for_filters_by_target_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(policypricing, "DATA_DIR", str(tmp_path))
     assert policypricing.ignore_files_for("1")["stored"] is False
-    payload = {"version": policypricing._IGNORE_VERSION, "ts": 1.0, "budget_hit": False,
+    other = f"{UH}:C:{SEP}Other"
+    payload = {"version": policypricing._IGNORE_VERSION, "ts": 1.0, "budget_hit": False, "stopped_early": [SRC, other],
                "files": [{"path": f"{TEMP}{SEP}.kopiaignore", "name": ".kopiaignore",
                           "folder": TEMP, "source": SRC, "rules": ["*.tmp"], "in_effect": True,
                           "files": 3, "bytes": 900, "by_source": []},
@@ -160,5 +161,7 @@ def test_ignore_files_for_filters_by_target_folder(tmp_path, monkeypatch):
     under_src = policypricing.ignore_files_for("1", SRC)
     assert under_src["stored"] is True and under_src["count"] == 1
     assert under_src["files"][0]["folder"] == TEMP
+    assert under_src["stopped_early"] == [SRC]
     assert policypricing.ignore_files_for("1")["count"] == 2      # whole repo
+    assert policypricing.ignore_files_for("1")["stopped_early"] == [SRC, other]
     assert sidecache.read is not None

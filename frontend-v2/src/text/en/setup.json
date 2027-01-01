@@ -1,0 +1,263 @@
+{
+  "docs": "Open help: {{about}}",
+  "continue": "Continue",
+  "change": "Change",
+  "changeMore": "Change…",
+  "optional": "optional",
+  "on": "On",
+  "off": "Off",
+  "unchanged": "Unchanged",
+  "inSettings": "Change in Settings",
+  "close": "Close setup",
+  "steps": {
+    "label": "Setup steps",
+    "welcome": "Welcome",
+    "connect": "Connect",
+    "place": "Place",
+    "protect": "Protect",
+    "start": "Index",
+    "first": "First backup",
+    "summary": "Summary"
+  },
+  "help": {
+    "need": "Need help?",
+    "started": "Getting started",
+    "trouble": "Having trouble?",
+    "report": "Report a problem"
+  },
+  "code": {
+    "title": "Enter the setup code",
+    "lead": "Setup was open for 30 minutes after KopiaLens started. To continue, enter the setup code from the KopiaLens log, or restart KopiaLens to reopen setup.",
+    "docker": "In Docker: <code>docker logs</code> followed by the container name.",
+    "busy": "Checking…"
+  },
+  "welcome": {
+    "title": "Welcome to KopiaLens",
+    "lead": "Back up your files on a schedule, and see what's inside your backups.",
+    "beside": "Works alongside however you use kopia today: KopiaUI, BlinkDisk or the command line.",
+    "nothing": "Setup takes a few minutes. Nothing is backed up or changed before you say so.",
+    "used": "Have you used kopia before?",
+    "yes": "Yes, I already have kopia backups",
+    "yesNote": "Connect the repositories you use.",
+    "no": "No, I'm new to kopia",
+    "noNote": "Choose a place for your backups, and make the first one.",
+    "backblaze": "I only use Backblaze Personal Backup",
+    "backblazeNote": "See what it backs up and what it leaves out.",
+    "found": "Found on this computer",
+    "backblazeStep": "Add Backblaze",
+    "place": "Choose where your backups go",
+    "first": "Pick what to back up, and when",
+    "next": "Next",
+    "connect": "Connect your repositories",
+    "protect": "Protect KopiaLens",
+    "index": "Choose when the index updates",
+    "summary": "Check the summary and start",
+    "copy": "Did you use KopiaLens before, with a copy of its data in another folder?",
+    "copyGo": "Go on from the copy",
+    "go": "Start setup"
+  },
+  "skip": {
+    "now": "Skip setup",
+    "title": "Skip setup?",
+    "laterTitle": "Finish setup later?",
+    "later": "Finish later",
+    "laterLink": "Finish setup later",
+    "note": "Finish setup any time from the banner at the top.",
+    "noRepos": "None connected",
+    "index": {
+      "none": "Not built",
+      "building": "Building",
+      "built": "Built"
+    }
+  },
+  "openToAll": "Anyone who can reach this address can open KopiaLens and act on your repositories.",
+  "openHome": "The Home Assistant sidebar still asks for Home Assistant's sign-in. If you give KopiaLens its own port, anyone who can reach that port can open it.",
+  "connect": {
+    "title": "Connect a repository",
+    "about": "Connect your repositories",
+    "lead": "Pick the kopia repositories you already use, or add one.",
+    "newcomerTitle": "Where should your backups go?",
+    "newcomer": "Best is a place away from the files you back up, such as another drive. KopiaLens makes an encrypted folder there, called a repository.",
+    "backblazeTitle": "Backblaze on this computer",
+    "backblaze": "KopiaLens reads Backblaze's own file lists. It never changes anything in Backblaze.",
+    "more": "Want backups of your own as well, on a drive you choose? You can add them any time with New backup.",
+    "kopiaToo": "I have kopia backups too"
+  },
+  "place": {
+    "title": "Where should your backups live?",
+    "lead": "Choose a place away from the files you back up. KopiaLens makes one encrypted folder there, called a repository.",
+    "repository": "Kopia's word for the place that holds all your backups. Everything in it is encrypted.",
+    "label": "Where the backups go",
+    "remote": "In the cloud, or on a server",
+    "name": "My backups",
+    "spots": {
+      "drive": {
+        "name": "Another drive in this computer",
+        "about": "Fast, and safe when the first drive fails"
+      },
+      "usb": {
+        "name": "USB drive",
+        "about": "Plug it in for backups, keep it somewhere else"
+      },
+      "nas": {
+        "name": "NAS or network folder",
+        "about": "A box at home, or a shared folder"
+      },
+      "attached": {
+        "name": "A folder attached to this container",
+        "about": "Such as a NAS or another drive"
+      }
+    },
+    "about": {
+      "b2": "Cloud storage",
+      "s3": "AWS, Wasabi, MinIO, Cloudflare R2…",
+      "rclone": "Dropbox, OneDrive, and many more",
+      "server": "Browse only"
+    },
+    "folder": "Folder",
+    "free": "{{drive}} has {{size}} free.",
+    "made": "KopiaLens makes the folder if it isn't there yet.",
+    "password": "<b>This password opens your backups, and nobody can reset it.</b> Save it in a password manager or on paper, away from this computer.",
+    "go": "Create it",
+    "without": "Continue without a repository",
+    "already": "Already on this computer",
+    "ticked": "What is ticked here is added too.",
+    "have": "Have a kopia repository already?",
+    "haveOther": "Have one somewhere else?",
+    "connect": "Connect to it"
+  },
+  "keep": {
+    "one": "One password to keep: the <b>repository password</b> opens your backups.",
+    "two": "Two passwords to keep: the <b>repository password</b> opens your backups, the <b>KopiaLens password</b> opens this app.",
+    "three": "Three passwords to keep: the <b>repository password</b> opens your backups, the <b>KopiaLens password</b> opens this app, and the <b>encryption password</b> unlocks its index.",
+    "save": "Save a reminder…",
+    "saveTip": "A text file that says where your backups are and what each password is for. The passwords aren't in it.",
+    "file": {
+      "top": "Reminder for my KopiaLens backups, {{day}}\n\nThe backups are here:\n{{where}}",
+      "repository": "Repository password\nOpens the backups, also on another computer. Nobody can reset it.\nWhere I keep it: ______________________________",
+      "app": "KopiaLens password (username: {{user}})\nOpens the KopiaLens app. It doesn't open the backups.\nWhere I keep it: ______________________________",
+      "index": "Encryption password\nUnlocks KopiaLens's list of files. It doesn't open the backups.\nWhere I keep it: ______________________________",
+      "back": "To get files back on another computer: install KopiaLens there, connect to the repository at the place above, and enter the repository password.",
+      "end": "No passwords are in this file. Keep it away from this computer too."
+    }
+  },
+  "first": {
+    "lead": "Filled in with what suits most people. Change anything you like, now or later. Nothing starts before the summary.",
+    "note": "The first backup copies everything and can take a while. Later ones only copy what changed.",
+    "skip": "I'll do this later",
+    "start": "Start the first backup",
+    "failed": "The backup couldn't be started.",
+    "goTo": "Backups go to",
+    "backsUp": "Backs up",
+    "leavesOut": "Leaves out",
+    "follows": "as in the Global policy"
+  },
+  "kopia": {
+    "missing": "KopiaLens couldn't find kopia on this computer. Enter where kopia is installed.",
+    "use": "Use this kopia"
+  },
+  "sample": {
+    "try": "Try with sample data",
+    "tip": "Downloads an invented repository (about 11 MB) to look around first",
+    "busy": "Getting sample data…",
+    "done": "Sample data added",
+    "still": "The sample data is still here.",
+    "remove": "Remove sample data"
+  },
+  "protect": {
+    "title": "Protect KopiaLens",
+    "about": "Sign-in and encryption",
+    "lead": "Who can open KopiaLens, and how its index is stored.",
+    "second": "A second password, for opening this app. Your backups keep their own.",
+    "encryptionTip": "KopiaLens keeps a list of your files so it can search them. This decides whether that list is encrypted on this computer.",
+    "password": "KopiaLens password",
+    "same": "Use my KopiaLens password for encryption too",
+    "encryptionShort": "Use an encryption password of at least {{count}} characters.",
+    "encryptionDiffer": "The encryption passwords don't match.",
+    "docker": "In Docker, the index stays locked after each restart until someone enters the password, and the nightly index waits until then. To unlock on start, give Docker the password in a key file (see the Docker help).",
+    "rememberTip": "On: KopiaLens unlocks the index by itself after a restart. Off: someone types the password after every restart.",
+    "keyNext": "Next, you can save a recovery key. It's the only way back in if you forget the password.",
+    "remote": "Remote access",
+    "hosts": "Domain names you open KopiaLens from",
+    "hostsNote": "Not needed for an IP address or localhost. Separate several with commas.",
+    "skip": "Skip protection",
+    "busy": "Setting up…",
+    "later": "You can also change these any time in Settings."
+  },
+  "levelTips": {
+    "off": "Anyone who can open KopiaLens's data folder can read the file names in the index.",
+    "index": "The same protection kopia gives your backups: file names in the index need the password.",
+    "full": "Stricter than kopia: also history, logs and policy backups need the password."
+  },
+  "skipProtect": {
+    "title": "Continue without a password?",
+    "note": "You can add a password any time in Settings → Account.",
+    "confirm": "Continue without a password"
+  },
+  "start": {
+    "title": "Build the index",
+    "lead": "KopiaLens reads your snapshots once to build its index. After that it only reads what changed.",
+    "backblaze": "KopiaLens reads Backblaze's file lists to build its index, and updates it when they change.",
+    "sample": "Ready to look around",
+    "sampleLead": "The sample data is ready. Connect your own repository any time from the repository menu.",
+    "time": "Estimated time",
+    "timeTip": "A rough guess from the number of snapshots and files in them. Later updates read only new snapshots, so they're much faster.",
+    "size": "Index size",
+    "keepUsing": "You can keep using KopiaLens while it runs. With several repositories, they're indexed one after another."
+  },
+  "backups": {
+    "title": "Backups",
+    "docs": "Who runs your backups",
+    "tip": "The app that takes snapshots on schedule. One app per repository should do it.",
+    "by": "run by {{app}}",
+    "note": "Who takes snapshots on schedule. Change it any time with the Backups button in Sources.",
+    "checking": "Checking…",
+    "unknown": "Couldn't check",
+    "nothing": "Nothing yet"
+  },
+  "updates": {
+    "title": "Keep the index up to date",
+    "daily": "Update automatically every day",
+    "interval": "Update automatically at the interval set in Settings",
+    "changes": "Update automatically every day, and when I open KopiaLens",
+    "time": "Update at",
+    "note": "Only new snapshots are read. Change this any time in Settings → Indexing."
+  },
+  "summary": {
+    "title": "Summary",
+    "lead": "Check what you chose. Change anything before you start.",
+    "repositories": "Repositories",
+    "browseOnly": "{{name}} (browse-only, not indexed)",
+    "madeBy": "Made by",
+    "also": "Also shows",
+    "updates": "Updates the index",
+    "daily": "Every day at {{time}}",
+    "interval": "At the interval set in Settings",
+    "changes": "Every day at {{time}}, and when you open KopiaLens",
+    "time": "Estimated index time",
+    "itself": "unlocks automatically",
+    "waiting": "waiting for this computer's keychain",
+    "refused": "password needed after a restart (this computer's keychain didn't accept the key)"
+  },
+  "next": {
+    "title": "Where to start",
+    "first": "Set up your first backup",
+    "dashboard": "See your backups on the Dashboard",
+    "space": "Find what takes the most space",
+    "read": "Read Getting started"
+  },
+  "skipIndex": {
+    "title": "Skip indexing for now?",
+    "body": "Pages stay empty until the index is built.",
+    "starts": "Indexing starts {{when}} because automatic updates are on. You can start it any time with Index in the top bar.",
+    "never": "Automatic updates are off, so nothing runs until you start it with Index in the top bar.",
+    "today": "at {{time}} today",
+    "tomorrow": "at {{time}} tomorrow",
+    "within": "within the update interval set in Settings",
+    "confirm": "Skip for now"
+  },
+  "startIndexing": "Start indexing",
+  "starting": "Starting…",
+  "open": "Open KopiaLens",
+  "opening": "Opening…"
+}

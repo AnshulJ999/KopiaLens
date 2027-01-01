@@ -20,6 +20,10 @@ from ..index.store import NoIndex
 from ..index.snapanalysis import batched, compute_source, read_analysis, reclaimable_files
 from . import freeids
 from .errors import PASS_THROUGH
+from .answers import answers
+from .shapes.activity import AnalysisStart, AnalysisStatus, PinCommand, SnapshotDiff, SnapshotFolder
+from .shapes.browse import Snapshots
+from .shapes.delete import SnapshotDeletePreview, SnapshotsReclaim
 
 router = APIRouter(tags=["snapshots"])
 _UNREADABLE = "kopia could not read this folder. Check the connection and try again."
@@ -74,6 +78,7 @@ def _analysis(repo: str, key: str) -> dict:
 
 
 @router.get("/snapshots")
+@answers(Snapshots)
 def snapshots(repo: str, source: str | None = None, source_index: int | None = None) -> dict:
     """Snapshots for a source, merged with persisted per-snapshot churn + reclaimable (when
     available; computed by the background pre-warm or the analyze endpoint). source="*ALL*"
@@ -110,6 +115,7 @@ def snapshots(repo: str, source: str | None = None, source_index: int | None = N
 
 
 @router.post("/snapshots/analyze")
+@answers(AnalysisStart)
 def analyze(repo: str, source: str | None = None, reclaim: bool = True) -> dict:
     """Kick a background per-snapshot analysis (churn + reclaimable) for one source. Poll
     /snapshots to pick up results when ``analyzing`` flips back to false."""
@@ -132,6 +138,7 @@ def analyze(repo: str, source: str | None = None, reclaim: bool = True) -> dict:
 
 
 @router.post("/snapshots/analyze-all")
+@answers(AnalysisStart)
 def analyze_all(repo: str, reclaim: bool = True) -> dict:
     """Compute churn + reclaimable for EVERY source in the repo, in the background, and cache it.
     Reclaimable reads the materialized content_refs (kept fresh by the dashboard refresh), so this
@@ -168,12 +175,14 @@ def analyze_all(repo: str, reclaim: bool = True) -> dict:
 
 
 @router.get("/snapshots/analyze-status")
+@answers(AnalysisStatus)
 def analyze_status(repo: str) -> dict:
     return {"repo": repo, "analyzing_all": repo in _ANALYZING_ALL,
             "last_run": _LAST_ALL.get(repo)}
 
 
 @router.post("/snapshots/set-reclaim")
+@answers(SnapshotsReclaim)
 def set_reclaim_route(payload: SetReclaimRequest) -> dict:
     """Accurate combined reclaim for the SELECTED set of snapshots: union(deleted) - union(kept),
     not the per-snapshot sum. Exact for a single-source selection. Can be slow the first time on a
@@ -189,6 +198,7 @@ def set_reclaim_route(payload: SetReclaimRequest) -> dict:
 
 
 @router.post("/snapshots/pin")
+@answers(PinCommand)
 def pin(payload: PinRequest) -> dict:
     """Generate (never execute) a pin/unpin command for the selected snapshots."""
     if not payload.snapshot_ids:
@@ -205,6 +215,7 @@ def _iso(value) -> str:
 
 
 @router.get("/snapshots/browse")
+@answers(SnapshotFolder)
 def browse(repo: str, source: str, snapshot_id: str, path: str = "") -> dict:
     """One folder of one snapshot, read on demand: the index when it holds the folder, kopia
     otherwise. Needs no index, so it also serves repos reached through a kopia server."""
@@ -254,6 +265,7 @@ def browse(repo: str, source: str, snapshot_id: str, path: str = "") -> dict:
 
 
 @router.get("/snapshots/diff")
+@answers(SnapshotDiff)
 def diff(repo: str, id1: str | None = None, id2: str | None = None, run: bool = False) -> dict:
     """Diff two snapshots. run=false -> the command; run=true -> execute and return the text."""
     if not id1 or not id2:
@@ -268,6 +280,7 @@ def diff(repo: str, id1: str | None = None, id2: str | None = None, run: bool = 
 
 
 @router.get("/snapshots/delete-preview")
+@answers(SnapshotDeletePreview)
 def delete_preview(repo: str, ids: str = "", precise: bool = False, limit: int = 60) -> dict:
     """What gets reclaimed by deleting the selected snapshots.
     Fast = largest files new in them (delta). Precise (single snapshot) = the ACCURATE

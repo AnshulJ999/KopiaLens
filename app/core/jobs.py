@@ -143,6 +143,7 @@ def _record_history(job: dict) -> None:
     rewrite at HISTORY_FILE_LINES - old records fall off the end. Best-effort."""
     rec = {
         "job_id": job["job_id"], "kind": job["kind"], "kind_label": job["kind_label"],
+        "also_deletes": bool(job.get("also_deletes")),
         "repo": job["repo"], "label": job["label"], "dry": job["dry"],
         "mutating": job["mutating"], "state": job["state"], "rc": job["rc"],
         "error": job["error"], "detail": job.get("detail") or {},
@@ -314,7 +315,7 @@ def _build_commands(kind: str, repo: str, params: dict) -> tuple[list[list[str]]
         from . import engine
         # Snapshot now on a repository KopiaLens runs: its own server takes it, the job follows it.
         if engine.running(repo):
-            stripped = [_server_snapshot(repo, params["source"], stripped[0])]
+            stripped = [_server_snapshot(repo, params["source"], stripped[0], first=bool(params.get("first")))]
     return stripped, meta
 
 
@@ -377,6 +378,7 @@ def _new_job(kind: str, repo: str, label: str, meta: dict, cmds: list[list[str]]
     return {
         "job_id": job_id, "kind": kind, "repo": repo,
         "kind_label": KINDS[kind]["label"] if not meta.get("then") else "Excluding and deleting",
+        "also_deletes": bool(meta.get("then")),
         "label": label,
         "mutating": (KINDS[kind]["mutating"] or bool(meta.get("then"))) and not meta.get("dry"),
         "dry": bool(meta.get("dry")),
@@ -629,7 +631,36 @@ def _server_estimate(repo: str, path: str, cli_cmd: list[str]):
     return run
 
 
-def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
+_SETTLING = 5          # seconds before the rate says anything about the time left
+
+
+def _time_left(seconds: float) -> str:
+    minutes, secs = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes}m" if hours else f"{minutes}m {secs}s" if minutes else f"{secs}s"
+
+
+def _server_progress(counters: dict, seconds: float) -> tuple[float | None, str]:
+    """Percent done and time left of a backup that kopia's server runs. It reports counters only, so
+    both come from its own estimate, which it makes while the backup goes on: never quite 100%."""
+    def value(name: str) -> int:
+        return (counters.get(name) or {}).get("value") or 0
+
+    total = value("Estimated Bytes")
+    done = value("Processed Bytes") or value("Hashed Bytes") + value("Cached Bytes")
+    if not total or not done:
+        return None, ""
+    share = min(1.0, done / total)
+    pct = min(99, int(share * 100))
+    if seconds <= _SETTLING or share >= 1:
+        return pct, f"{pct}%"
+    return pct, f"{pct}% · {_time_left(seconds * (1 - share) / share)} left"
+
+
+_OWN_START = 3         # seconds the server gets to start a new folder by itself
+
+
+def _server_snapshot(repo: str, source: str, cli_cmd: list[str], first: bool = False):
     """Snapshot now through KopiaLens's own kopia server: trigger it, find the server's task (the
     trigger returns no id) and follow it - counters, log lines, Stop. Tasks lists the server's task,
     not this job. Falls back to the command line if the server can't start it."""
@@ -644,7 +675,14 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
         srv = engine.running(repo)
         try:
             before = _snap_tasks(srv)
-            live = next((t for t in before if not t.get("endTime")), None)
+            if first:
+                # The server starts a folder without a backup by itself where it catches up on missed
+                # ones, and is done with a small one at once. Asking as well would make a second.
+                own = time.time() + _OWN_START
+                while not before and time.time() < own:
+                    time.sleep(0.2)
+                    before = _snap_tasks(srv)
+            live = next((t for t in before if first or not t.get("endTime")), None)
             if live is None:
                 engine.trigger_snapshot(repo, source)
                 seen = {t.get("id") for t in before}
@@ -659,7 +697,7 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
             log.warning("server snapshot for %s: %s - using the command line", source, exc)
             return _stream_one(job, cli_cmd, lf)
         job["server_task"] = job["detail"]["server_task"] = f"engine:{repo}:{srv.tag}.{tid}"
-        cancelled, t, seen = False, {}, []
+        cancelled, t, seen, began = False, {}, [], time.time()
         while True:
             if job["stop_requested"] and not cancelled:
                 cancelled = True
@@ -674,6 +712,7 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
                 return 1, f"KopiaLens's kopia server stopped answering: {exc}"
             job["counters"] = {k: {"value": int(v.get("value") or 0), "units": v.get("units") or "",
                                    "level": v.get("level") or ""} for k, v in (t.get("counters") or {}).items()}
+            job["progress_pct"], job["progress_text"] = _server_progress(job["counters"], time.time() - began)
             new, gap = engine._new_log_entries(seen, entries)   # kopia keeps the newest 1000 lines
             seen = entries
             lines = (["… kopia dropped some log lines before KopiaLens could read them"] if gap else []) + \
@@ -688,6 +727,9 @@ def _server_snapshot(repo: str, source: str, cli_cmd: list[str]):
                 break
             time.sleep(1)
         ok = (t.get("status") or "").upper() == "SUCCESS"
+        job["progress_text"] = ""
+        if ok:
+            job["progress_pct"] = 100.0
         return (0, "") if ok else (1, t.get("errorMessage") or "The snapshot was cancelled.")
     return run
 

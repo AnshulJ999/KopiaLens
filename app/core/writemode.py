@@ -60,6 +60,8 @@ ROUTES: dict[tuple[str, str], object] = {
     ("POST", "/api/engine/identity"): _N,
     ("POST", "/api/snapshots/pin"): _N,
     ("POST", "/api/stats/description"): _N,
+    ("POST", "/api/repository/limits"): _N,
+    ("POST", "/api/repository/password"): _F,
     ("POST", "/api/client/scripts"): _N,
     ("POST", "/api/policies/save"): _N,
     ("POST", "/api/policies/restore"): _N,
@@ -80,11 +82,12 @@ NO_REPO_WRITE = {
     "/api/app/restart", "/api/app/autostart", "/api/index/pause", "/api/index/resume", "/api/config-backups",
     "/api/config-backups/{backup_id}/restore", "/api/config-backups/import",
     "/api/config-backups/import/apply", "/api/config-backups/notices/{notice_id}/dismiss",
-    "/api/index/pending/run", "/api/index/build", "/api/settings", "/api/settings/table",
+    "/api/index/pending/run", "/api/index/build", "/api/index/build-all", "/api/settings", "/api/settings/table",
     "/api/index/backups/copy", "/api/index/notices/{notice_id}/dismiss",
     "/api/delete/plan", "/api/delete/stats",
     "/api/engine/pause", "/api/engine/resume", "/api/engine/source-pause", "/api/engine/source-resume",
-    "/api/help/check-updates", "/api/help/install-update", "/api/help/feedback", "/api/folder/detail", "/api/jobs/stop",
+    "/api/help/check-updates", "/api/help/install-update", "/api/help/skip-update", "/api/help/changes/seen", "/api/help/feedback", "/api/folder/detail", "/api/jobs/stop",
+    "/api/newsnap/measure",                      # reads this computer's disk
     "/api/tasks/cancel", "/api/engine/cancel",   # stopping writes nothing
     "/api/notify/profile/test", "/api/notify/webhook/test",
     "/api/policies/resolve", "/api/policies/multi-plan", "/api/policies/preview", "/api/policies/price",

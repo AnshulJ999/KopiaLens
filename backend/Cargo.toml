@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = ["backblaze", "cli", "disk", "files", "index", "server", "state"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+ahash = "0.8"
+memchr = "2"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+codegen-units = 16
+debug = "line-tables-only"
+
+# What an install gets
+[profile.ship]
+inherits = "release"
+codegen-units = 1
+debug = false
+lto = "thin"
+strip = true
+
+# For trying things out: nearly as fast as release, and quick to build again
+[profile.quick]
+inherits = "release"
+opt-level = 2
+codegen-units = 256
+incremental = true
+debug = false
+
+# The work that takes time lies in the libraries
+[profile.quick.package.kopialens-server]
+opt-level = 1

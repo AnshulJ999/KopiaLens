@@ -13,6 +13,9 @@ from pydantic import BaseModel
 from config import DEMO_INSTANCE, DEMO_SHOW, LICENCE_SERVICE_URL, PRICING_URL
 
 from ..licensing import features, licence
+from .answers import answers
+from .shapes.start import Licence
+from .shapes.upkeep import PatreonClaim, PatreonSignIn
 
 router = APIRouter(tags=["licence"])
 
@@ -46,34 +49,40 @@ def _run(fn, *args):
 
 
 @router.get("/licence")
+@answers(Licence)
 def get_licence() -> dict:
     return _state()
 
 
 @router.post("/licence")
+@answers(Licence)
 def add_licence(body: TextBody) -> dict:
     _run(licence.add, body.text)
     return _state()
 
 
 @router.post("/licence/activate")
+@answers(Licence)
 def activate(body: KeyBody) -> dict:
     _run(licence.activate, body.key)
     return _state()
 
 
 @router.post("/licence/renew")
+@answers(Licence)
 def renew_licence() -> dict:
     _run(licence.renew_now)
     return _state()
 
 
 @router.post("/licence/patreon/start")
+@answers(PatreonSignIn)
 def patreon_start() -> dict:
     return _run(licence.patreon_start)
 
 
 @router.post("/licence/patreon/claim")
+@answers(PatreonClaim)
 def patreon_claim(body: SessionBody) -> dict:
     if not body.session:
         raise HTTPException(status_code=400, detail="No sign-in in progress.")
@@ -82,6 +91,7 @@ def patreon_claim(body: SessionBody) -> dict:
 
 
 @router.delete("/licence")
+@answers(Licence)
 def remove_licence(id: str = "") -> dict:
     licence.remove(id)
     return _state()

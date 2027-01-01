@@ -24,7 +24,7 @@ def test_asset_version_is_an_epoch_stamp():
 
 
 def test_compose_stamps_appearance_onto_html(monkeypatch):
-    monkeypatch.setattr(m, "load_settings", lambda: {"kopialens": {"theme": "midnight", "density": "compact"}})
+    monkeypatch.setattr(m.webui, "load_settings", lambda: {"kopialens": {"theme": "midnight", "density": "compact"}})
     html = m._compose_html()
     assert 'data-theme="midnight"' in html
     assert 'data-density="compact"' in html
@@ -33,13 +33,13 @@ def test_compose_stamps_appearance_onto_html(monkeypatch):
 def test_compose_falls_back_on_unknown_appearance_values(monkeypatch):
     # settings.json is hand-editable and the template is autoescape=False, so an unknown
     # value must never reach the page (validated server-side, not escaped).
-    monkeypatch.setattr(m, "load_settings", lambda: {"kopialens": {"theme": 'x"><script>alert(1)</script>', "density": "bogus"}})
+    monkeypatch.setattr(m.webui, "load_settings", lambda: {"kopialens": {"theme": 'x"><script>alert(1)</script>', "density": "bogus"}})
     html = m._compose_html()
     assert 'data-theme="system"' in html and 'data-density="normal"' in html
     assert "alert(1)" not in html
 
 
 def test_compose_stamps_defaults_when_appearance_absent(monkeypatch):
-    monkeypatch.setattr(m, "load_settings", lambda: {"kopialens": {}})
+    monkeypatch.setattr(m.webui, "load_settings", lambda: {"kopialens": {}})
     html = m._compose_html()
     assert 'data-theme="system"' in html and 'data-density="normal"' in html

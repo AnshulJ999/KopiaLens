@@ -90,7 +90,7 @@ Cloud repositories (S3, B2, SFTP and the rest) need no folder: connect them in s
 KopiaLens can run your backups from the container (choose **KopiaLens** in **Who runs backups…**). It backs up only folders mounted into the container, so:
 
 - **Mount each folder at its host path**, as above. kopia files a snapshot under the path it read, so `/home/me/photos` inside the container continues the host's `/home/me/photos` history.
-- **Connect as the host's name.** kopia also files every snapshot under a `user@computer` name. Inside a container that would be `root@kopialens`, a separate history from the host's. When you connect the repository, open **More options** and fill **Connect as user** and **Connect as computer** with the name your existing snapshots use (it shows in the Snapshots tab, for example `me@my-server`). To fix an existing connection, KopiaLens offers **Connect as** in **Who runs backups…** when the names differ only in capitals. Otherwise, reconnect with the right name.
+- **Connect as the host's name.** kopia also files every snapshot under a `user@computer` name. Inside a container that would be `root@kopialens`, a separate history from the host's. When you connect the repository, open **Advanced options** and fill in **Connect as** with the user and computer your existing snapshots use (it shows in the Snapshots tab, for example `me@my-server`). To fix an existing connection, KopiaLens offers **Connect as** in **Who runs backups…** when the names differ only in capitals. Otherwise, reconnect with the right name.
 - **Read access.** The container's user (see below) must be able to read every folder it backs up. Restores also need write access.
 
 **Docker Desktop on Windows can't continue Windows backups.** A Linux container sees `/data/photos`, not `D:\Photos`, so its snapshots start a new history. Back up Windows folders with the KopiaLens desktop app instead. Docker on Windows is fine for analysis.
@@ -115,10 +115,22 @@ Without FUSE everything else works, and the Mount buttons say what is missing.
 
 Docker Desktop (Windows and macOS) runs containers inside a hidden Linux machine, so mounts work inside the container but can't appear in Explorer or Finder.
 
+## Snapshot scripts in Docker
+
+A policy can [run a script before and after a backup](backups.md#snapshot-scripts). In a container this is off, because everybody who may change policies could then run commands in it. To allow it, add this to the `environment` part of your compose file and recreate the container:
+
+```yaml
+      KOPIALENS_ALLOW_SCRIPTS: "1"
+```
+
+Then open a policy's Advanced section and use **Turn on scripts**, once for each repository.
+
+The scripts run inside KopiaLens's own container, so they can't stop or start other containers. If you already have a script on the host that prepares your data, let it start the backup when it's done: `docker exec kopialens klens snapshot <repo> <source>` ([Command line](cli.md)).
+
 ## Restarting and updating
 
 - **Restart…** at the bottom of Settings, next to Close, stops the container, and Docker starts it again through `restart: unless-stopped`.
-- `docker compose stop` stops KopiaLens cleanly. An index pass that was running is picked up again later. The previous index stays usable.
+- `docker compose stop` stops KopiaLens cleanly. An index pass that was running is picked up again later. The previous index stays usable. A backup that was running keeps what it has uploaded, and the next one goes on from there.
 - To update, pull or build the new image and run `docker compose up -d`. Your `/config` folder carries everything over.
 
 ## Who can reach it

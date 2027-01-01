@@ -27,13 +27,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "byte_units": "decimal",     # decimal (GB, kopia's default) | binary (GiB)
         "date_style": "system",      # system | dmy (9 Oct 2026) | mdy (Oct 9, 2026) | iso (2026-10-09)
         "clock": "system",           # system (this computer's own clock) | 12 | 24
+        "ui": "classic",             # classic | new - the page "/" opens (/next and /classic open either)
+        "page_address": True,        # new UI: the browser's address follows the page
         # ---- appearance (themes + density) ---------------------------------------------------
         # data-theme/data-density are stamped into the rendered page so it paints correctly
         # before any JS runs. light_theme/dark_theme are the two slots the nav quick switch
         # flips between. Values are validated against the known lists before use.
         "theme": "system",           # daylight|parchment|slate|lilac|kopia|sky|teal|ember|midnight|obsidian|lens|graphite|ink|system
         "density": "normal",         # comfortable|normal|compact|dense|custom
-        "density_pct": 100,          # density="custom": root text size in percent (80-115)
+        "density_pct": 100,          # density="custom": root text size in percent (70-140; the classic UI shows 80-115)
+        "density_space": 100,        # density="custom", new UI: the space around things in percent (40-160)
         "font": "inter",             # inter|geist|plex|system (bundled in frontend/vendor/fonts)
         "sort_arrows": "sorted",     # sorted|all - table header sort arrows
         "file_icons": "material",    # material|filled|outline|fluent|emoji - icons before file and folder names
@@ -136,6 +139,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "logo": "k3g",               # header logo: k3g | k6s | k3a | tile | none
         "tray_icon": "k3g",          # desktop app tray icon (api/shell.PREFS lists the choices)
         "ask_snapshot_now": True,    # confirm before Snapshot now
+        "snapshot_progress": "panel",   # panel|button - where Snapshot now shows how it goes (new UI)
+        "repo_status": "auto",       # auto|one|top - where each repository's index state shows (new UI)
+        "repo_chip_click": "card",   # card|switch - what a click on a repository's state does (new UI)
         "task_view": "popup",        # Tasks: details as a full-size popup or a small panel
         "retention_chips": "kopiaui",  # Snapshots retention chips: kopiaui | uniform | custom
         "retention_chip_color": "#2563eb",  # the custom chip colour

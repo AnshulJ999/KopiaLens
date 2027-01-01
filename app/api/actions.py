@@ -44,6 +44,11 @@ from ..index.physical import batch_detail, copies_outside, folder_detail
 from ..index.queries import paths_named, remove_targets, remove_targets_summary
 from ..licensing import features
 from ..settings import load_settings
+from .answers import answers
+from .shapes.common import Ok
+from .shapes.delete import RemoveDetail, RemoveList, RemovePlan, RemoveScript, SelectionSpace
+from .shapes.panels import PurgePlan
+from .shapes.restoring import (ComputerFolders, DryRun, Mounts, NewMount, Opening, PickedFolder, SnapshotDeleteCommands, UnmountedAll)
 
 router = APIRouter(tags=["actions"])
 log = get_logger("actions")
@@ -187,6 +192,7 @@ def mount(payload: MountRequest) -> dict:
 
 
 @router.post("/actions/mount-open")
+@answers(NewMount)
 def mount_open(payload: MountOpenRequest) -> dict:
     """Mount a snapshot (auto drive letter if none given) and open Explorer at the file/folder
     inside it. Tracked in the mount manager like any other mount."""
@@ -221,6 +227,7 @@ def mount_open(payload: MountOpenRequest) -> dict:
 
 
 @router.post("/actions/snapshot-delete")
+@answers(SnapshotDeleteCommands)
 def snapshot_delete(payload: SnapshotDeleteRequest) -> dict:
     """The exact delete commands (preview, nothing happens). Space frees on the next maintenance
     run (kopia's own step). Executing is the job runner's, not a route's - the old
@@ -307,6 +314,7 @@ def _dry_response(r: dict) -> dict:
 
 
 @router.post("/actions/remove-files-dry-run")
+@answers(DryRun)
 def remove_files_dry_run_route(payload: RemoveFilesRequest) -> dict:
     """RUN remove-files without --commit: kopia walks every snapshot in scope and reports what it
     would rewrite, changing nothing. Synchronous (spinner); the shared job runner streams it later."""
@@ -533,6 +541,7 @@ def _remove_items(t: dict, by: str) -> tuple[list[str], str]:
 
 
 @router.post("/actions/remove-plan")
+@answers(RemovePlan)
 def remove_plan(payload: RemovePlanRequest) -> dict:
     """Preview the chunked delete for the matched set: counts, scope sources, batch count, the
     biggest-file preview, and the full dry-run + commit command text (copy-pasteable). Nothing runs."""
@@ -711,6 +720,7 @@ def _remove_detail(payload: RemovePlanRequest) -> dict:
 
 
 @router.post("/actions/remove-detail")
+@answers(RemoveDetail)
 def remove_detail(payload: RemovePlanRequest) -> dict:
     """On-demand reclaim/freeable/shared for the matched set (a button, not auto). A whole folder
     under one source -> folder_detail; otherwise -> batch_detail over every matched file (a top-N
@@ -729,6 +739,7 @@ def remove_detail(payload: RemovePlanRequest) -> dict:
 
 
 @router.post("/actions/remove-bat")
+@answers(RemoveScript)
 def remove_bat(payload: RemovePlanRequest) -> dict:
     """Write the chunked commit commands to a timestamped .bat (each batch logs kopia's output to a
     .log next to it) so the user can run + monitor it themselves. Returns the file paths."""
@@ -749,6 +760,7 @@ def remove_bat(payload: RemovePlanRequest) -> dict:
 
 
 @router.post("/actions/remove-list")
+@answers(RemoveList)
 def remove_list(payload: RemovePlanRequest) -> dict:
     """Every file the plan removes, as CSV (Pro). A file-name plan also lists the same-named files
     outside the selection, since kopia removes those too."""
@@ -774,6 +786,7 @@ def remove_list(payload: RemovePlanRequest) -> dict:
 
 
 @router.post("/actions/remove-plan-dry-run")
+@answers(DryRun)
 def remove_plan_dry_run(payload: RemovePlanRequest) -> dict:
     """RUN the chunked plan's dry run (remove-files without --commit) over the matched set.
     Synchronous; output capped, full text logged to data/logs."""
@@ -791,6 +804,7 @@ def remove_plan_dry_run(payload: RemovePlanRequest) -> dict:
 
 
 @router.post("/actions/snapshot-delete-dry-run")
+@answers(DryRun)
 def snapshot_delete_dry_run_route(payload: SnapshotDeleteRequest) -> dict:
     """RUN snapshot delete without --delete: kopia lists exactly what it would delete.
     Synchronous (spinner); the shared job runner streams it later."""
@@ -800,6 +814,7 @@ def snapshot_delete_dry_run_route(payload: SnapshotDeleteRequest) -> dict:
 
 
 @router.post("/actions/browse-folder")
+@answers(PickedFolder)
 def browse_folder(payload: dict, request: Request) -> dict:
     """Open the Windows folder dialog on this PC and return the chosen path. Only for a browser on
     this PC: anywhere else the dialog would open on a screen nobody is looking at."""
@@ -813,6 +828,7 @@ def browse_folder(payload: dict, request: Request) -> dict:
 
 
 @router.get("/actions/folders")
+@answers(ComputerFolders)
 def folders(path: str = "") -> dict:
     """The in-app folder browser: the folders inside ``path`` on this machine, or the roots."""
     from ..core import host
@@ -845,6 +861,7 @@ class BatchDetailRequest(BaseModel):
 
 
 @router.post("/actions/batch-detail")
+@answers(SelectionSpace)
 def batch_detail_route(payload: BatchDetailRequest) -> dict:
     """Union (content-aware/deduped) footprint for a multi-file selection - the multi-file
     equivalent of /search/detail. Can be slow the first time on a big selection (walks each
@@ -873,22 +890,26 @@ def compact(payload: dict) -> dict:
 
 
 @router.get("/actions/mounts")
+@answers(Mounts)
 def mounts() -> dict:
     return {"mounts": list_mounts()}
 
 
 @router.post("/actions/unmount")
+@answers(Ok)
 def do_unmount(payload: UnmountRequest) -> dict:
     return {"ok": unmount(payload.pid)}
 
 
 @router.post("/actions/unmount-all")
+@answers(UnmountedAll)
 def do_unmount_all() -> dict:
     from ..core import mounts
     return {"unmounted": mounts.unmount_all()}
 
 
 @router.post("/actions/mount-browse")
+@answers(Opening)
 def mount_browse(payload: UnmountRequest) -> dict:
     """Open Explorer on a running mount (at the path it was opened for, else its root)."""
     from ..core import mounts
@@ -901,6 +922,7 @@ def mount_browse(payload: UnmountRequest) -> dict:
 
 
 @router.get("/actions/purge-plan")
+@answers(PurgePlan)
 def purge_plan(repo: str, source: str | None = None, full_path: str | None = None) -> dict:
     if not source or not full_path:
         raise HTTPException(status_code=400, detail="source and full_path are required")

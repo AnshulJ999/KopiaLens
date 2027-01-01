@@ -1,0 +1,145 @@
+{
+  "title": "Exclude",
+  "both": "Exclude and delete",
+  "help": "What the rule matches and where it goes",
+  "bothHelp": "Exclude first, then remove from old snapshots",
+  "global": "Global",
+  "leave": {
+    "ask": "Close without adding the rule?",
+    "note": "The exclusion you set up was not added to any backup."
+  },
+  "backupFirst": "A policy backup is taken first.",
+  "items_one": "{{count}} item",
+  "items_other": "{{count}} items",
+  "rules_one": "{{count}} rule",
+  "rules_other": "{{count}} rules",
+  "policies_one": "{{count}} policy",
+  "policies_other": "{{count}} policies",
+  "nextDelete": "Next: delete",
+  "nextReview": "Next: review",
+  "steps": {
+    "at": "Step {{at}} of 3",
+    "exclude": "Exclude",
+    "delete": "Delete",
+    "review": "Review"
+  },
+  "match": {
+    "label": "Match",
+    "exact": "This item",
+    "parent": "Its folder",
+    "name": "Same name",
+    "extension": "Same extension",
+    "similar": "Similar names",
+    "custom": "Custom"
+  },
+  "picked": "Smart picked this so the rule reaches every backup holding it.",
+  "level": {
+    "label": "Exclude",
+    "whole": "{{name}} (whole backup)"
+  },
+  "place": {
+    "label": "Where",
+    "here": "In {{folder}} only",
+    "under": "Under {{folder}}",
+    "any": "Anywhere"
+  },
+  "similar": {
+    "hint": "name pattern, e.g. log-*.txt",
+    "note": "Numbers and dates became *. Edit it if you like."
+  },
+  "custom": {
+    "hint": "kopia ignore pattern, e.g. /Users/*/Cache/**",
+    "note": "Written as-is to every ticked policy. A leading / starts from each backup's own folder.",
+    "bad": "That pattern can't be used: {{reason}}",
+    "negated": "A leading ! brings matching files back instead of leaving them out.",
+    "nothing": "Matches nothing in the index."
+  },
+  "goes": "Where the rule goes",
+  "reach": {
+    "smart": "Smart",
+    "manual": "Choose myself"
+  },
+  "reading": "Reading policies…",
+  "readingPolicy": "Reading the policy…",
+  "nowhere": "No backup holds this path.",
+  "alreadyOut": "already excluded",
+  "policy": {
+    "pick": "Smart pick",
+    "start": "No rules yet · this starts its list",
+    "folder": "Folder policy · {{rules}} · applies to every backup that includes this folder",
+    "child": "Gets its rules from {{from}}",
+    "none": "No rules",
+    "used_one": "used by {{count}} of these backups",
+    "used_other": "used by {{count}} of these backups",
+    "unused": "no backup here uses it",
+    "for": "for {{roots}}",
+    "keep": "Keep the {{rules}} it gets from {{from}}",
+    "keepNote": "They're copied into this policy with the new rule. Later changes there won't reach it."
+  },
+  "drops": "{{policy}} stops using {{rules}} from {{from}}. Files those rules leave out start being backed up again.",
+  "coverage": {
+    "already": "Already left out of every backup that holds it.",
+    "one": "The backup stops backing this up.",
+    "both": "Both backups stop backing this up.",
+    "all": "All {{all}} backups stop backing this up.",
+    "some_one": "{{some}} of {{count}} backup stops backing this up. Still backed up by {{names}}.",
+    "some_other": "{{some}} of {{count}} backups stop backing this up. Still backed up by {{names}}.",
+    "more_one": "+{{count}} more",
+    "more_other": "+{{count}} more"
+  },
+  "leavesOut": "Leaves out",
+  "checkingIndex": "checking the index…",
+  "checkAgain": "Check again",
+  "upTo": "up to {{amount}}",
+  "cantCheck": "Couldn't check {{policy}}: {{reason}}",
+  "why": {
+    "write": "Write a pattern above.",
+    "nothing": "Nothing to add.",
+    "pick": "Pick where the rule goes."
+  },
+  "matched": "Matched files",
+  "filter": "Filter this list",
+  "shown": "Showing {{shown}} of {{total}}, biggest first",
+  "openInSearch": "Open in Search",
+  "changes": "Changes",
+  "ask_one": "Add this exclusion rule?",
+  "ask_other": "Add {{count}} exclusion rules?",
+  "add_one": "Add rule",
+  "add_other": "Add {{count}} rules",
+  "askNote": "A policy backup is taken first. Remove rules later in the Policies tab.",
+  "fact": {
+    "rule_one": "Rule",
+    "rule_other": "Rules",
+    "addedTo": "Added to",
+    "result": "Result",
+    "items": "Items",
+    "copies": "{{rule}} (copies {{rules}} from {{from}})",
+    "stops": "{{rule}} (stops using {{rules}} from {{from}})"
+  },
+  "many": {
+    "exactTip": "Smart may switch an item to Same name so the rule reaches every backup",
+    "extensionTip": "Folders keep This item",
+    "here": "In its folder only",
+    "under": "Under its folder",
+    "on_one": "{{on}} of {{count}}",
+    "on_other": "{{on}} of {{count}}",
+    "reading": "Reading policies…",
+    "nowhere": "No backup holds this",
+    "noPick": "No Smart pick - open it on its own",
+    "already": "Already left out",
+    "some_one": "{{some}} of {{count}} backup stops",
+    "some_other": "{{some}} of {{count}} backups stop",
+    "all_one": "Backup stops",
+    "all_other": "All {{count}} backups stop",
+    "coverage_one": "{{done}} of {{count}} item leaves every backup source that holds it.",
+    "coverage_other": "{{done}} of {{count}} items leave every backup source that holds them."
+  },
+  "still": "Still backed up by {{sources}}. Its next snapshot backs this up again.",
+  "noneStill": "Every source in the delete stops backing this up.",
+  "review": {
+    "ask": "Exclude and delete?",
+    "rules": "Rules",
+    "first": "Rules are added first. A policy backup is taken before each.",
+    "note": "Rules are added first. If one fails, the delete waits for you."
+  }
+}

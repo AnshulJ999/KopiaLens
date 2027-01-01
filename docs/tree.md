@@ -12,14 +12,16 @@ The bar at the top sets what the Tree lists.
 2. **Show:**
    - **Full snapshot**: everything in one snapshot, as it was then. With **All sources**, the latest snapshot of each source.
    - **Changed in this snapshot**: only what changed since the snapshot before it.
-   - **Reclaimable if deleted**: the files whose space deleting this snapshot gives back, biggest first. With **All sources**, it lists only snapshots already worked out with **Analyze** in the [Snapshots](snapshots.md) tab.
+   - **Reclaimable if deleted**: the files whose space deleting this snapshot gives back, biggest first.
    - **All snapshots**: every file that any snapshot holds, including files since deleted from disk.
 3. **Snapshot:** with one source, pick the snapshot. With **All sources**, pick **Latest** or a week. A week lists what each source backed up that week. Files that didn't change that week aren't listed.
 
 ## Views
 
-- **List** shows one folder at a time. Double-click a folder to open it. **↑** goes up one level.
-- **Tree** opens folders in place with the arrow beside each name.
+- **Tree**, the default, opens folders in place with the arrow beside each name.
+- **List** shows one folder at a time. Double-click a folder to open it. **↑** goes up one level. When you come back to the tab, the folder you were in is still open.
+
+KopiaLens remembers which one you chose.
 
 ## What it shows
 
@@ -29,7 +31,7 @@ The bar at the top sets what the Tree lists.
 | **Size** | Its size, as on disk ([logical](glossary.md#logical)) |
 | **Physical** | The space its newest version takes in the repository |
 | **Physical (all)** | The space every version takes together. Worked out for the rows on screen |
-| **Reclaimable** | The space that removing it from the backups gives back. Worked out for the rows on screen |
+| **Reclaimable** | The space that removing only this from the backups gives back. A small **+** beside a folder's figure is what more comes back if the identical copies elsewhere go too. Worked out for the rows on screen |
 | **Share of folder** | Its share of the folder's size, as a bar |
 | **Files** | Files inside it |
 | **Versions** | For a file, how many versions are backed up. For a folder, how many different states it has had |
@@ -56,10 +58,10 @@ Right-click a row:
 - **Show in Search** lists the folder's files, or files with that name, in [Search](search.md).
 - **Restore…**, **Download** or **Mount** ([Restore, download and mount](restore.md)).
 - **Exclude…** keeps it out of future snapshots ([Exclude](exclude.md)).
-- **Prune versions…** removes old versions and keeps the ones you choose ([Prune versions](prune.md)).
+- **Prune versions…** on a file, or **Prune snapshots…** on a folder, removes old versions and keeps the ones you choose ([Prune versions](prune.md)).
 - **Delete from backups…** or **Delete folder from backups…** removes it from existing snapshots ([Delete from backups](delete-files.md)).
 - **Exclude & delete…** does both: no future snapshots and none of the old ones.
-- **Copy path**.
+- **Copy**: the name, the path, the source, or the whole row ([Tables](tables.md#copy-from-a-table)).
 
 To act on several rows, select them with Ctrl or Shift and right-click.
 

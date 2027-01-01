@@ -30,7 +30,7 @@ The first index reads everything once, so it takes the longest ([First index](in
 
 ## Before the first index finishes
 
-The **Snapshots** tab, browsing a snapshot's files, restoring from it and the **Policies** tab work straight away, because they read kopia directly. The **Dashboard**, **Tree**, **Search**, **Churn** and **Repository** tabs need the index. Until the first index finishes, they show a notice with **Start indexing**.
+The **Snapshots** tab, browsing a snapshot's files, restoring from it and the **Policies** tab work straight away, because they read kopia directly. The **Sources**, **Tree**, **Search**, **Churn**, and **Repository** tabs need the index. Until the first index finishes, they show a notice with **Start indexing**.
 
 ## Where the index lives
 
@@ -38,7 +38,7 @@ The index is a set of files in KopiaLens's data folder, one set per repository. 
 
 Its size depends on how many files and versions your backups hold, not on how big the files are. For example, one repository with about 5.4 million paths and 19.5 million file versions has an index of about 1.35 GB.
 
-You can encrypt the index ([Encryption](encryption.md)), keep older versions of it, and keep a copy on another drive ([Index backups](indexing.md#index-backups)).
+You can encrypt the index ([Encryption](encryption.md)), keep older versions of it, and keep a copy on another drive ([Copies of KopiaLens's data](indexing.md#copies-of-kopialenss-data)).
 
 ## Using KopiaLens while it indexes
 
@@ -51,7 +51,7 @@ An index run builds a complete new index beside the current one, then switches t
 
 Indexing runs in a separate process that ends when the run is done. Its memory is released then, so KopiaLens stays light the rest of the time. Repositories are indexed one at a time.
 
-**Settings → Advanced → Memory limit** caps the memory each repository's index may use. The default is based on your computer's memory ([Hardware and memory](hardware.md)).
+The index is only in memory while you use it, and a few minutes later it is let go ([Hardware and memory](hardware.md)).
 
 ## Snapshots taken after a run
 

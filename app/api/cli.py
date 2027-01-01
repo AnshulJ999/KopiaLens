@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException
 import config
 
 from ..core.kopia import _quote_arg, _repo_args
+from .answers import answers
+from .shapes.stats import KopiaCommands
 
 router = APIRouter(tags=["cli"])
 
@@ -19,6 +21,7 @@ _COMMANDS = {
 
 
 @router.get("/cli/equivalent")
+@answers(KopiaCommands)
 def equivalent(repo: str, what: str, target: str = "") -> dict:
     if repo not in config.REPOS or config.repo_kind(repo) != "kopia":
         raise HTTPException(status_code=404, detail=f"unknown repository: {repo}")

@@ -79,6 +79,16 @@ def current() -> str:
     return _CURRENT.get()
 
 
+def own_path(raw: str | None) -> str:
+    """``raw`` when it is a path inside this app, else "/". For addresses a request asks to be sent
+    back to. A browser also reads ``//host``, and a slash with a backslash, as another site."""
+    value = raw or "/"
+    if (not value.startswith("/") or value.startswith("//") or "\\" in value
+            or any(ord(c) < 32 for c in value)):
+        return "/"
+    return value
+
+
 def url(path: str) -> str:
     """An app path (``/login``) as the browser must request it."""
     return current() + path

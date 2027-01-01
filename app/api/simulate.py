@@ -7,11 +7,14 @@ from fastapi import APIRouter, HTTPException
 from ..core.retention import simulate, simulate_all, validate_retention
 from ..models import SimRequest
 from .errors import PASS_THROUGH
+from .answers import answers
+from .shapes.tools import AllSourcesSimulation, Simulation
 
 router = APIRouter(tags=["simulate"])
 
 
 @router.post("/simulate")
+@answers(Simulation)
 def post_simulate(payload: SimRequest) -> dict:
     """Single-source simulate when ``source`` is given; otherwise the combined all-sources pass."""
     try:
@@ -27,6 +30,7 @@ def post_simulate(payload: SimRequest) -> dict:
 
 
 @router.post("/simulate/all")
+@answers(AllSourcesSimulation)
 def post_simulate_all(payload: SimRequest) -> dict:
     try:
         return simulate_all(payload.repo, payload.policy.model_dump(), refresh=payload.refresh)

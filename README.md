@@ -159,13 +159,12 @@ KopiaLens is built by one independent developer. If you'd like to back its devel
 KopiaLens is built on the work of these open-source projects:
 
 - [Kopia](https://github.com/kopia/kopia): the backup engine underneath everything
-- [DuckDB](https://github.com/duckdb/duckdb) and [Apache Arrow / Parquet](https://github.com/apache/arrow): the index
-- [FastAPI](https://github.com/fastapi/fastapi) and [Uvicorn](https://github.com/encode/uvicorn): the server
+- [Apache Arrow and Parquet](https://github.com/apache/arrow-rs) and [rayon](https://github.com/rayon-rs/rayon): the index
+- [axum](https://github.com/tokio-rs/axum) and [tokio](https://github.com/tokio-rs/tokio): the server
 - [Tauri](https://github.com/tauri-apps/tauri): the desktop app
-- [Alpine.js](https://github.com/alpinejs/alpine), [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) and [Tabulator](https://github.com/olifolkerd/tabulator): the interface
+- [React](https://github.com/facebook/react), [TanStack Query and Router](https://github.com/TanStack), [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss), and [Tabulator](https://github.com/olifolkerd/tabulator): the interface
 - [Phosphor Icons](https://github.com/phosphor-icons/core): icons
-- [cryptography](https://github.com/pyca/cryptography) and [argon2-cffi](https://github.com/hynek/argon2-cffi): encryption
-- [Nuitka](https://github.com/Nuitka/Nuitka): compiling the server
+- [RustCrypto](https://github.com/RustCrypto) and [rustls](https://github.com/rustls/rustls): encryption
 - [Everything](https://www.voidtools.com) by voidtools: fast disk lookups on Windows
 
 The full list of components and their licences ships with every release (`THIRD-PARTY-NOTICES.txt`) and is in the app under **Settings → About → Third-party notices**.

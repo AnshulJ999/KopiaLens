@@ -17,6 +17,9 @@ import config
 
 from ..core import audit, kopiabin, notify
 from ..core.kopia import _repo_args
+from .answers import answers
+from .shapes.common import Ok
+from .shapes.stats import NotificationProfiles
 
 router = APIRouter(tags=["notify"])
 
@@ -55,6 +58,7 @@ def _scrub(cfg: dict) -> dict:
 
 
 @router.get("/notify/profiles")
+@answers(NotificationProfiles)
 def profiles(repo: str) -> dict:
     _need(repo)
     res = _kopia(repo, ["notification", "profile", "list", "--json", "--raw"])
@@ -83,6 +87,7 @@ class ProfileRequest(BaseModel):
 
 
 @router.post("/notify/profile")
+@answers(Ok)
 def save_profile(payload: ProfileRequest) -> dict:
     """Create or update a profile (``test`` also sends a test message first)."""
     _need(payload.repo)
@@ -123,6 +128,7 @@ class ProfileName(BaseModel):
 
 
 @router.post("/notify/profile/test")
+@answers(Ok)
 def test_profile(payload: ProfileName) -> dict:
     _need(payload.repo)
     res = _kopia(payload.repo, ["notification", "profile", "test", f"--profile-name={payload.name}"])
@@ -132,6 +138,7 @@ def test_profile(payload: ProfileName) -> dict:
 
 
 @router.post("/notify/profile/delete")
+@answers(Ok)
 def delete_profile(payload: ProfileName) -> dict:
     _need(payload.repo)
     res = _kopia(payload.repo, ["notification", "profile", "delete", f"--profile-name={payload.name}"])
@@ -143,6 +150,7 @@ def delete_profile(payload: ProfileName) -> dict:
 
 
 @router.post("/notify/webhook/test")
+@answers(Ok)
 def test_webhook() -> dict:
     """Send a test message through KopiaLens's own webhook (Settings > Notifications)."""
     try:

@@ -1,0 +1,21 @@
+/* A documentation page (docs/markdown.ts makes its HTML). */
+.kl-doc { font-size: var(--fs-md); line-height: 1.65; color: var(--fg); }
+.kl-doc > * { max-width: 52rem; }
+.kl-doc > * + * { margin-top: 0.75em; }
+.kl-doc h1 { margin-bottom: 0.5em; font-size: 1.5em; font-weight: 600; }
+.kl-doc h2 { margin-top: 1.6em; padding-bottom: 0.25em; border-bottom: 1px solid var(--bd-soft); font-size: 1.2em; font-weight: 600; }
+.kl-doc h3 { margin-top: 1.3em; font-size: 1.05em; font-weight: 600; }
+.kl-doc :is(h1, h2, h3) { scroll-margin-top: 0.75rem; }
+.kl-doc a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.kl-doc ul { padding-left: 1.4em; list-style: disc; }
+.kl-doc ol { padding-left: 1.4em; list-style: decimal; }
+.kl-doc li + li { margin-top: 0.25em; }
+.kl-doc code { padding: 0.1em 0.3em; border-radius: var(--r-sm); background: var(--surface2); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+.kl-doc pre { padding: 0.75em 1em; border-radius: var(--r-md); background: var(--surface2); overflow-x: auto; }
+.kl-doc pre code { padding: 0; background: none; overflow-wrap: normal; }
+.kl-doc blockquote { padding-left: 0.9em; border-left: 3px solid var(--bd); color: var(--muted); }
+.kl-doc table { display: block; border-collapse: collapse; overflow-x: auto; }
+.kl-doc :is(th, td) { padding: 0.35em 0.7em; border: 1px solid var(--bd); text-align: left; vertical-align: top; }
+.kl-doc th { background: var(--head); font-weight: 600; }
+.kl-doc img { max-width: 100%; border: 1px solid var(--bd-soft); border-radius: var(--r-md); }
+.kl-doc-missing { display: flex; align-items: center; justify-content: center; min-height: 7rem; padding: 1rem; border: 1px dashed var(--bd); border-radius: var(--r-md); background: var(--surface2); color: var(--muted); font-size: var(--fs-xs); text-align: center; }

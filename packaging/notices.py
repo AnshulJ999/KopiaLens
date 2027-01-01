@@ -1,6 +1,6 @@
 """Write THIRD-PARTY-NOTICES.txt: the licences of everything a KopiaLens build ships.
 
-    python packaging/notices.py <out file> [--python <exe>] [--kopia-license <file>] [--es-license <file>]
+    python packaging/notices.py <out file> [--python <exe> | --no-python] [--kopia-license <file>] [--es-license <file>]
         [--cargo <Cargo.toml>]... [--cargo-metadata <json>]... [--target <rust triple>] [--parts <json>]
     python packaging/notices.py merge <out file> <parts json>...
 
@@ -8,7 +8,9 @@
 (the release's own THIRD-PARTY-NOTICES.txt, covering every platform).
 
 Python packages are read from the interpreter that compiles the server (the build venv): every
-package requirements.txt pulls in, plus Python itself and Nuitka's runtime. Rust crates come from
+package requirements.txt pulls in, plus Python itself and Nuitka's runtime. With the Rust server there
+is none of that (`--no-python`), nor the classic UI's scripts. The new UI's build lists
+the npm packages it contains, so it has to be built first. Rust crates come from
 `cargo metadata` (normal dependencies for the target; build tools and proc-macros are not shipped).
 Identical licence texts are printed once, with every component that uses them.
 """
@@ -23,6 +25,8 @@ import sys
 
 KL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR = os.path.join(KL_ROOT, "frontend", "vendor")
+# Written by the new UI's build: the npm packages that are in it (frontend-v2/vite.config.ts).
+UI_LICENCES = os.path.join(KL_ROOT, "frontend-v2", "dist", "licences.json")
 RULE = "=" * 78
 LICENSE_NAME = re.compile(r"^(licen[cs]e|copying|notice|unlicense)", re.I)
 
@@ -155,14 +159,19 @@ def add_python(n: Notices, python: str) -> None:
     n.section("Python runtime and packages (server)", lines)
 
 
+# The sets for files and folders in Settings > Appearance: two as pictures, two in the page's styles.
+NEW_UI_ICONS = ("material", "fluent-emoji", "tabler", "tabler-filled")
+
+
 def _vendor_version(pattern: str) -> str:
     found = glob.glob(os.path.join(VENDOR, pattern))
     m = re.search(r"-(\d+(?:\.\d+)+)", os.path.basename(found[0])) if found else None
     return m.group(1) if m else ""
 
 
-def add_web(n: Notices) -> None:
-    items = [
+def add_web(n: Notices, classic: bool) -> None:
+    """What stands in frontend/vendor. The new UI takes its fonts and the icons of files from there."""
+    items = [] if not classic else [
         ("Alpine.js", _vendor_version("alpine-*.min.js"), "MIT", [os.path.join(VENDOR, "alpine-LICENSE.txt")]),
         ("Tabulator", _vendor_version("tabulator-*.min.js"), "MIT", [os.path.join(VENDOR, "tabulator-LICENSE.txt")]),
         ("marked", _vendor_version("marked-*.min.js"), "MIT", [os.path.join(VENDOR, "marked-LICENSE.txt")]),
@@ -172,9 +181,9 @@ def add_web(n: Notices) -> None:
     for lic in sorted(glob.glob(os.path.join(VENDOR, "fonts", "*-LICENSE.txt"))):
         items.append((os.path.basename(lic).removesuffix("-LICENSE.txt") + " font", "", "SIL Open Font License 1.1", [lic]))
     for folder in sorted(glob.glob(os.path.join(VENDOR, "icons", "*", ""))):
-        lic = os.path.join(folder, "LICENSE.txt")
-        if os.path.isfile(lic):
-            items.append((os.path.basename(os.path.dirname(folder)) + " icons", "", "", [lic]))
+        lic, name = os.path.join(folder, "LICENSE.txt"), os.path.basename(os.path.dirname(folder))
+        if os.path.isfile(lic) and (classic or name in NEW_UI_ICONS):
+            items.append((name + " icons", "", "", [lic]))
     lines = []
     for name, version, lic, files in items:
         missing = [f for f in files if not os.path.isfile(f)]
@@ -184,6 +193,18 @@ def add_web(n: Notices) -> None:
         lines.append(f"{label}" + (f" - {lic}" if lic else ""))
         n.add(label, [_read(f) for f in files])
     n.section("Web interface (scripts, styles, fonts, icons)", lines)
+
+
+def add_ui(n: Notices) -> None:
+    if not os.path.isfile(UI_LICENCES):
+        raise SystemExit("notices: the new UI isn't built. Run: python packaging/build_ui.py")
+    lines = []
+    for p in sorted(json.loads(_read(UI_LICENCES)), key=lambda p: p["name"]):
+        label = f"{p['name']} {p['version']}"
+        text = p.get("text") or ""
+        lines.append(f"{label} - {p.get('identifier') or 'see package'}" + ("" if text else " (no licence file in the package)"))
+        n.add(label, [text])
+    n.section("Web interface (npm packages)", lines)
 
 
 def add_programs(n: Notices, kopia_license: str | None, es_license: str | None) -> None:
@@ -259,7 +280,7 @@ def add_rust(n: Notices, metas: list[dict]) -> None:
             note = " (no licence file in the crate" + (f"; authors: {authors})" if authors else ")")
         lines.append(f"{label} - {p.get('license') or 'see crate'}{note}")
         n.add(label, texts)
-    n.section("Rust crates (desktop app, command-line launcher, disk scanner)", lines)
+    n.section("Rust crates", lines)
 
 
 def merge(out: str, parts: list[str]) -> None:
@@ -282,6 +303,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out")
     ap.add_argument("--python", default=sys.executable)
+    ap.add_argument("--no-python", action="store_true", help="the build has the Rust server")
     ap.add_argument("--kopia-license")
     ap.add_argument("--es-license")
     ap.add_argument("--cargo", action="append", default=[], help="a Cargo.toml whose crates ship")
@@ -294,8 +316,10 @@ def main(argv: list[str] | None = None) -> None:
         args.target = next((ln.split(":", 1)[1].strip() for ln in host.splitlines() if ln.startswith("host:")), None)
     n = Notices()
     add_programs(n, args.kopia_license, args.es_license)
-    add_python(n, args.python)
-    add_web(n)
+    if not args.no_python:
+        add_python(n, args.python)
+    add_web(n, classic=not args.no_python)
+    add_ui(n)
     metas = [_cargo_metadata(m, args.target) for m in args.cargo]
     for path in args.cargo_metadata:
         with open(path, encoding="utf-8") as fh:

@@ -1,0 +1,9 @@
+{
+  "name": "kopialens-api-types",
+  "private": true,
+  "description": "openapi-typescript for packaging/api_types.py, apart from the frontend because it needs TypeScript 5",
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

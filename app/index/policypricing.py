@@ -819,8 +819,10 @@ def precompute_ignore_files(repo: str) -> dict:
                     for b in res["breakdown"]]
                 item["priced"] = True
         out.append(item)
-    payload = {"version": _IGNORE_VERSION, "ts": time.time(), "files": out,
-               "budget_hit": budget_hit}
+    payload = {"version": _IGNORE_VERSION, "ts": time.time(), "files": out, "budget_hit": budget_hit,
+               # The backups whose folder on disk wasn't searched to the end.
+               "stopped_early": sorted(s for s, how in (ignore_map.get("disk_search") or {}).items()
+                                       if how == "stopped early")}
     if not sidecache.write(_IGNORE_NAME % repo, payload, base=DATA_DIR):
         log.error("ignore files repo=%s store write failed", repo)
     log.info("ignore files repo=%s: %d file(s), %d in effect, %.1fs%s", repo, len(out),
@@ -837,6 +839,7 @@ def ignore_files_for(repo: str, target: str | None = None) -> dict:
                 "files": [], "detail": "no ignore files stored yet - available after the next "
                                        "index run"}
     files = list(data.get("files") or [])
+    stopped = list(data.get("stopped_early") or [])
     if target in ("global", "(global)"):
         target = None                     # Global covers every source (trap 37's boundary rule)
     if target:
@@ -847,6 +850,9 @@ def ignore_files_for(repo: str, target: str | None = None) -> dict:
         files = [f for f in files
                  if rlayers.user_host_of(f.get("source") or "") == uh
                  and rlayers.under(f.get("folder") or "", folder, sep, fold)]
+        stopped = [s for s in stopped if rlayers.user_host_of(s) == uh
+                   and (rlayers.under(pathrules.source_root(s), folder, sep, fold)
+                        or rlayers.under(folder, pathrules.source_root(s), sep, fold))]
     return {"repo": repo, "target": target, "stored": True, "ts": data.get("ts"),
-            "count": len(files), "files": files,
+            "count": len(files), "files": files, "stopped_early": stopped,
             "budget_hit": bool(data.get("budget_hit"))}

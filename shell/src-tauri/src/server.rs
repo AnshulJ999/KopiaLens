@@ -1,8 +1,8 @@
 // Starting, stopping and talking to the KopiaLens server.
 //
 // Two layouts: an install or portable copy ships the compiled server in `server/` beside this
-// program (Tauri's resource folder) and runs it with `--server`; a source checkout runs
-// `python main.py` from the KopiaLens folder.
+// program (Tauri's resource folder) and runs it with `--server`; a source checkout runs the server
+// compiled last in its `backend` folder, or `python main.py` where none is compiled.
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
@@ -23,6 +23,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub enum Layout {
     Installed { exe: PathBuf },
+    Compiled { root: PathBuf, exe: PathBuf },
     Source { root: PathBuf, python: String },
 }
 
@@ -121,16 +122,13 @@ const PORTABLE_DATA_FILE: &str = "KopiaLens-data.txt";
 fn installed_in(dir: &Path) -> Option<(Layout, PathBuf)> {
     let root = dir.join("server");
     let exe = root.join(server_exe_name());
-    exe.is_file().then(|| (Layout::Installed { exe }, root))
+    exe.is_file().then_some((Layout::Installed { exe }, root))
 }
 
 fn find_layout(resource_dir: Option<PathBuf>) -> Option<(Layout, PathBuf)> {
     if let Some(home) = env("KOPIALENS_HOME") {
         let root = PathBuf::from(home);
-        if let Some(found) = installed_in(&root) {
-            return Some(found);
-        }
-        return Some((Layout::Source { root: root.clone(), python: python() }, root));
+        return Some(installed_in(&root).unwrap_or_else(|| checkout(root)));
     }
     let me = std::env::current_exe().ok()?;
     let dir = me.parent()?.to_path_buf();
@@ -139,14 +137,23 @@ fn find_layout(resource_dir: Option<PathBuf>) -> Option<(Layout, PathBuf)> {
             return Some(found);
         }
     }
-    // Source checkout: the shell is built inside KopiaLens/shell/, so walk up to main.py.
-    for anc in dir.ancestors() {
-        if anc.join("main.py").is_file() && anc.join("config.py").is_file() {
-            let root = anc.to_path_buf();
-            return Some((Layout::Source { root: root.clone(), python: python() }, root));
-        }
-    }
-    None
+    // Source checkout: the shell is built inside KopiaLens/shell/, so walk up to the server's code.
+    let is_checkout = |d: &&Path| d.join("backend").join("Cargo.toml").is_file() || (d.join("main.py").is_file() && d.join("config.py").is_file());
+    dir.ancestors().find(is_checkout).map(|d| checkout(d.to_path_buf()))
+}
+
+/// KOPIALENS_PYTHON asks for the Python server, even where the other one is compiled.
+fn checkout(root: PathBuf) -> (Layout, PathBuf) {
+    let compiled = |profile: &str| {
+        let exe = root.join("backend").join("target").join(profile).join(server_exe_name());
+        Some((exe.metadata().ok()?.modified().ok()?, exe))
+    };
+    let newest = ["ship", "release", "quick", "debug"].into_iter().filter_map(compiled).max_by_key(|(at, _)| *at);
+    let layout = match newest {
+        Some((_, exe)) if env("KOPIALENS_PYTHON").is_none() => Layout::Compiled { root: root.clone(), exe },
+        _ => Layout::Source { root: root.clone(), python: python() },
+    };
+    (layout, root)
 }
 
 fn python() -> String {
@@ -217,7 +224,7 @@ impl Server {
         let app_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
         let portable = portable_dir(&app_dir);
         let dev = match &layout {
-            Layout::Source { root, .. } => dev_env(root, "KOPIALENS_DATA_DIR").map(PathBuf::from),
+            Layout::Source { root, .. } | Layout::Compiled { root, .. } => dev_env(root, "KOPIALENS_DATA_DIR").map(PathBuf::from),
             Layout::Installed { .. } => None,
         };
         let (data_dir, cfg_dir) = data_dirs(&root, portable.as_ref(), dev.as_ref());
@@ -295,6 +302,35 @@ impl Server {
         })
     }
 
+    /// Lets somebody who forgot the sign-in password set a new one. On Windows this app has no console, so it opens one.
+    pub fn reset_password(&self) -> bool {
+        let (Layout::Installed { exe } | Layout::Compiled { exe, .. }) = &self.layout else { return false };
+        #[cfg(windows)]
+        let mut cmd = {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x10;
+            let shown = exe.display().to_string();
+            // `cmd` runs nothing by the long form of a path
+            let path = match shown.strip_prefix(r"\\?\UNC\") {
+                Some(share) => format!(r"\\{share}"),
+                None => shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_owned(),
+            };
+            let mut c = Command::new("cmd");
+            c.raw_arg(format!("/k \"\"{path}\" --reset-password\"")).creation_flags(CREATE_NEW_CONSOLE);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = Command::new(exe);
+            c.arg("--reset-password");
+            c
+        };
+        if let Some(d) = &self.data_env {
+            cmd.env("KOPIALENS_DATA_DIR", d);
+        }
+        cmd.status().is_ok_and(|s| s.success())
+    }
+
     pub fn start(&self) {
         if self.child_pid().is_some() {
             return;
@@ -307,6 +343,14 @@ impl Server {
             Layout::Installed { exe } => {
                 let mut c = Command::new(exe);
                 c.arg("--server");
+                c
+            }
+            Layout::Compiled { root, exe } => {
+                let mut c = Command::new(exe);
+                // Beside an installed server lie its pages and docs; here they are in the checkout
+                c.arg("--server")
+                    .env("KOPIALENS_UI", root.join("frontend-v2").join("dist"))
+                    .env("KOPIALENS_DOCS", root.join("docs"));
                 c
             }
             Layout::Source { root, python } => {
@@ -393,7 +437,7 @@ impl Server {
     /// line, never by PID alone (PIDs get recycled).
     fn is_server_cmd(&self, cmd: &str) -> bool {
         match &self.layout {
-            Layout::Installed { exe } => {
+            Layout::Installed { exe } | Layout::Compiled { exe, .. } => {
                 cmd.contains(&exe.to_string_lossy().to_lowercase()) && cmd.contains("--server")
             }
             Layout::Source { root, .. } => cmd.contains(&root.join("main.py").to_string_lossy().to_lowercase()),
@@ -401,7 +445,8 @@ impl Server {
     }
 
     fn processes() -> System {
-        let mut sys = System::new();
+        // Only systems KopiaLens has no desktop app for have no such list
+        let mut sys = System::new().expect("a list of programs");
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -473,6 +518,12 @@ impl Server {
         out
     }
 
+    /// An index run is a process of the Python server's worker, or the Rust server started with `--index`.
+    fn is_index_run(p: &sysinfo::Process) -> bool {
+        let is_server = p.name().to_string_lossy().starts_with("kopialens-server");
+        Self::cmdline(p).contains("app.index.worker") || is_server && p.cmd().iter().any(|a| a == "--index")
+    }
+
     /// Ends running index workers on quit, confirmed by command line. A worker reading folders is
     /// first asked to save and stop (the same flag the app's Stop writes) and gets up to a minute;
     /// anything still running after that is killed. The next start records the run as interrupted.
@@ -483,9 +534,7 @@ impl Server {
         for w in self.workers() {
             let Some(pid) = w.get("pid").and_then(Value::as_u64) else { continue };
             let Some(p) = sys.process(Pid::from_u32(pid as u32)) else { continue };
-            let cmd = Self::cmdline(p);
-            let reading = cmd.contains("app.index.worker")
-                && w.get("stage").and_then(Value::as_str) == Some("index");
+            let reading = Self::is_index_run(p) && w.get("stage").and_then(Value::as_str) == Some("index");
             let repo = match w.get("repo") {
                 Some(Value::String(s)) => Some(s.clone()),
                 Some(Value::Number(n)) => Some(n.to_string()),
@@ -500,14 +549,14 @@ impl Server {
                     continue;
                 }
             }
-            if cmd.contains("app.index.worker") || cmd.contains("app.backblaze.worker") {
+            if Self::is_index_run(p) || Self::cmdline(p).contains("app.backblaze.worker") {
                 self.log(&format!("stopping the index worker pid {pid} on quit"));
                 p.kill();
             }
         }
         // A finished worker's pid can be reused, so "still running" means still that worker.
         let still_worker = |sys: &System, pid: u32| {
-            sys.process(Pid::from_u32(pid)).is_some_and(|p| Self::cmdline(p).contains("app.index.worker"))
+            sys.process(Pid::from_u32(pid)).is_some_and(Self::is_index_run)
         };
         let deadline = Instant::now() + GRACE;
         while !asked.is_empty() && Instant::now() < deadline {

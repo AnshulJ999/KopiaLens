@@ -1,0 +1,16 @@
+{
+  "title": "Mounted snapshots",
+  "refresh": "Refresh",
+  "none": "No mounted snapshots. Mount one from Snapshots, Tree, or a file's Versions.",
+  "snapshot": "snapshot {{id}}",
+  "from": "snapshot {{when}}",
+  "open": "Open",
+  "unmount": "Unmount",
+  "all": {
+    "button": "Unmount all",
+    "ask_one": "Unmount {{count}} snapshot?",
+    "ask_other": "Unmount {{count}} snapshots?",
+    "confirm_one": "Unmount {{count}}",
+    "confirm_other": "Unmount {{count}}"
+  }
+}

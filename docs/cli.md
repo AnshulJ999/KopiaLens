@@ -41,6 +41,7 @@ Instead of logging in, a script can set `KOPIALENS_TOKEN`, or pass `--token`. To
 | `klens jobs` / `klens job <id> --wait` | Recent jobs, or follow one to its end |
 | `klens logs --level warning` | The KopiaLens log |
 | `klens approval <id>` | The status of an approval request |
+| `klens helper join <address> <code>` | Send the lists of this computer's drives to another KopiaLens ([Add another computer](disk-scanning.md#add-another-computer)). `klens helper status` shows how it goes, and `klens helper leave` ends it |
 | `klens docs` / `klens docs cli` | The list of docs pages, or one page |
 | `klens api GET /api/repos` | Call any API route (`--data` for a JSON body, `--query key=value`) |
 
