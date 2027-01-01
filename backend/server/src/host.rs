@@ -127,10 +127,17 @@ pub fn free_space(folder: &Path) -> Option<u64> {
 
 /// How large that disk is, and what is free there.
 pub fn space(folder: &Path) -> Option<(u64, u64)> {
-    let folder = folder.canonicalize().ok()?;
-    let shown = folder.to_string_lossy();
-    let shown = Path::new(shown.strip_prefix(r"\\?\").unwrap_or(&shown)).to_owned();
-    disks().iter().filter(|d| shown.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| (d.total_space(), d.available_space()))
+    kopialens_disk::volume::space_of(&folder.canonicalize().ok()?)
+}
+
+/// The same for a folder that may lie on a share that is off. `None` also if it takes too long.
+pub fn space_soon(folder: &Path) -> Option<(u64, u64)> {
+    let (tell, heard) = mpsc::channel();
+    let folder = folder.to_owned();
+    std::thread::spawn(move || {
+        let _ = tell.send(space(&folder));
+    });
+    heard.recv_timeout(Duration::from_millis(500)).ok()?
 }
 
 fn system() -> &'static str {

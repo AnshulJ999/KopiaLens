@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
+from pathlib import Path
 
 import psutil
 
+from support.kopia import Repository
 from support.server import end, holding, until
 
 PASSWORD = "a password for the tests"
@@ -42,6 +45,25 @@ def test_continued_or_made_anew(box):
         assert continued == says(k, repo)
         names = {r["name"] for r in continued["search"]["results"]}
         assert "later.txt" in names and "b.txt" in names and "deep.dat" not in names
+
+
+def test_free_space_is_that_of_the_storage(box):
+    """Not that of the disk around it, which a list of the computer's disks names for network folders and the like."""
+    memory = Path("/dev/shm")
+    place = Path(tempfile.mkdtemp(prefix="kopialens-", dir=memory if memory.is_dir() else None))
+    try:
+        repo = Repository(place / "one").create()
+        repo.write("docs/a.txt", "a")
+        repo.back_up("docs")
+        with box.kopialens(repo) as k:
+            k.index()
+            told, true = k.get("/api/stats", repo="1")["parsed"], shutil.disk_usage(repo.storage)
+            assert told["capacity"] == true.total
+            assert abs(told["available"] - true.free) < true.total / 50
+            [row] = json.loads((k.data / "repos.json").read_text(encoding="utf-8"))["repos"]
+            assert row["capacity"]["capacity"] == true.total
+    finally:
+        shutil.rmtree(place, ignore_errors=True)
 
 
 def test_kopialens_and_the_run_die_in_the_middle(box):

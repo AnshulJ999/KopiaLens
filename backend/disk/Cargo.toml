@@ -23,7 +23,7 @@ libc = "0.2"
 rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 dispatch2 = "0.3"
 libc = "0.2"
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFString", "CFUUID", "std"] }

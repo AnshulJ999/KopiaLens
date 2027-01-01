@@ -17,7 +17,8 @@ use windows_sys::Wdk::Storage::FileSystem::{FileHardLinkInformation, NtQueryInfo
 use windows_sys::Win32::Foundation::{ERROR_HANDLE_EOF, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_TRAVERSE,
-    FILE_WRITE_ATTRIBUTES, FileBasicInfo, FileIdBothDirectoryInfo, FileIdType, GetFileInformationByHandleEx, OpenFileById, SYNCHRONIZE, SetFileInformationByHandle,
+    FILE_WRITE_ATTRIBUTES, FileBasicInfo, FileIdBothDirectoryInfo, FileIdType, GetDiskFreeSpaceExW, GetFileInformationByHandleEx, OpenFileById, SYNCHRONIZE,
+    SetFileInformationByHandle,
 };
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 use windows_sys::Win32::System::Ioctl::{FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_UNPRIVILEGED_USN_JOURNAL, IOCTL_STORAGE_GET_DEVICE_NUMBER, USN_REASON_CLOSE};
@@ -34,6 +35,15 @@ const SHARE_ALL: u32 = 7;
 /// A block of 64 KB is the most a network share answers with.
 const BLOCK: usize = 64 << 10;
 const JOURNAL_BLOCK: usize = 1 << 20;
+
+/// How large a folder's volume is, and what this user may still write there.
+pub fn space_of(folder: &Path) -> Option<(u64, u64)> {
+    let path: Vec<u16> = folder.as_os_str().encode_wide().chain([u16::from(b'\\'), 0]).collect();
+    let (mut free, mut all) = (0, 0);
+    // SAFETY: the path ends with a zero, and both numbers live through the call
+    let is_told = unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &raw mut free, &raw mut all, std::ptr::null_mut()) };
+    (is_told != 0).then_some((all, free))
+}
 
 fn number<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
     b.get(at..at + N).and_then(|v| v.try_into().ok()).unwrap_or([0; N])

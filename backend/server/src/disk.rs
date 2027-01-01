@@ -876,8 +876,8 @@ pub fn drives(app: &App) -> Vec<Drive> {
     }
     for place in places(app) {
         if !out.iter().any(|d| key(&d.path) == key(&place.path)) {
-            let of = disks.iter().filter(|d| is_within(&key(&place.path), &key(&d.mount_point().to_string_lossy()))).max_by_key(|d| d.mount_point().as_os_str().len());
-            out.push(Drive { path: place.path.clone(), used: of.map_or(0, used), total: of.map_or(0, |d| d.total_space()), place: Some(place) });
+            let (total, free) = crate::host::space_soon(Path::new(&place.path)).unwrap_or_default();
+            out.push(Drive { path: place.path.clone(), used: total.saturating_sub(free), total, place: Some(place) });
         }
     }
     out

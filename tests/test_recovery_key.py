@@ -36,8 +36,7 @@ def test_a_forgotten_repository_password(box):
         k.post("/api/recovery/repository", {"repo": "1", "allow": True})
         assert len(key_files(repo)) == 1 and b"throwaway" not in key_files(repo)[0].read_bytes()
         assert password_by(k, key=key.lower().replace("-", " ").replace("0", "o"), repo="1") == "throwaway"
-        i = next(i for i, c in enumerate(key) if c in "23456")
-        status, said = k.ask("/api/recovery/use", {"key": key[:i] + "7" + key[i + 1:], "repo": "1"})
+        status, said = k.ask("/api/recovery/use", {"key": ("7" if key[0] != "7" else "8") + key[1:], "repo": "1"})
         assert status == 401 and "typing mistake" in said["detail"]
         assert k.ask("/api/recovery/use", {"key": key, "repo": "2"})[0] == 401, "one it doesn't cover"
         assert holding(k.root, key.encode(), key.replace("-", "").encode()) == []

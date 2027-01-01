@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from support.server import until
+
 
 def everything(repo) -> dict:
     return json.loads(repo.kopia("policy", "export"))
@@ -132,7 +134,9 @@ def test_the_next_backup_is_when_kopia_makes_it(box):
         k.index()
         ours = {r["source"]: minute(r["next_snapshot"]) for r in k.get("/api/dashboard", repo="1")["rows"]}
         k.run_backups()
-        kopias = {s["source"]: minute(s["next"]) for s in k.get("/api/engine/sources", repo="1")["sources"]}
+        # kopia's server answers a moment before it has looked its sources up
+        planned = until(lambda: k.get("/api/engine/sources", repo="1")["sources"], lambda all_: len(all_) == len(ways))
+        kopias = {s["source"]: minute(s["next"]) for s in planned}
     assert set(ours) == {repo.source(name) for name in ways}
     assert ours == kopias
 

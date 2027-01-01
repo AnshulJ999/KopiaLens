@@ -55,6 +55,37 @@ fn of_drive(_top: &Path) -> Option<String> {
     None
 }
 
+/// How large the volume is that a folder lies on, and what is free there, as its own file system says. A list of the computer's
+/// disks can lack network folders and others, and the disk around them would answer in their place. Can wait long for a share
+/// that is off.
+pub fn space_of(folder: &Path) -> Option<(u64, u64)> {
+    space_by_system(folder).filter(|(all, _)| *all > 0)
+}
+
+#[cfg(windows)]
+fn space_by_system(folder: &Path) -> Option<(u64, u64)> {
+    crate::windows::space_of(folder)
+}
+
+/// By `statfs`, since `statvfs` counts in 32 bits there.
+#[cfg(target_os = "macos")]
+fn space_by_system(folder: &Path) -> Option<(u64, u64)> {
+    let told = rustix::fs::statfs(folder).ok()?;
+    let block = u64::from(told.f_bsize);
+    Some((told.f_blocks * block, told.f_bavail * block))
+}
+
+#[cfg(target_os = "linux")]
+fn space_by_system(folder: &Path) -> Option<(u64, u64)> {
+    let told = rustix::fs::statvfs(folder).ok()?;
+    Some((told.f_blocks * told.f_frsize, told.f_bavail * told.f_frsize))
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn space_by_system(_folder: &Path) -> Option<(u64, u64)> {
+    None
+}
+
 /// The physical disk a folder lies on, to tell whether two drives would fail together. `None`: nobody can say.
 #[cfg(windows)]
 pub fn disk_of(top: &Path) -> Option<String> {
