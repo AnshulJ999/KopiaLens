@@ -6,7 +6,7 @@ import { useOpenPlace } from "@/address/place";
 import { openTab } from "@/address/view";
 import { api } from "@/api/client";
 import { appUrl } from "@/boot";
-import { appQuery, repoKind } from "@/data/app";
+import { appQuery, repoKind, useKopiaRepo } from "@/data/app";
 import { allDrives, drivesStateQuery } from "@/data/drives";
 import { helpQuery } from "@/data/help";
 import { hostQuery } from "@/data/host";
@@ -162,7 +162,10 @@ function IndexCopies() {
 function DriveLists() {
   const { t } = useTranslation(["settings", "drives"]);
   const { repo: opened } = useOpenPlace();
-  const { data: repo } = useQuery({ ...appQuery, select: (s) => { const all = s.repos.filter((r) => repoKind(r) === "kopia"); return (all.find((r) => r.id === opened) ?? all[0])?.id; } });
+  // The page belongs to all backups, and opens in Backblaze's tab where there is no kopia repository
+  const kopia = useKopiaRepo(opened);
+  const { data: backblaze } = useQuery({ ...appQuery, select: (s) => s.repos.find((r) => repoKind(r) === "backblaze")?.id });
+  const repo = kopia ?? backblaze;
   const { data: state } = useQuery(drivesStateQuery);
   const close = useClosePanel();
   const on = state?.set_up ? allDrives(state).filter((d) => d.on).length : 0;

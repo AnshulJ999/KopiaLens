@@ -96,6 +96,11 @@ pub struct Record {
     pub uploaded: BTreeMap<String, u64>,
     /// Its sizes are the files'. Earlier versions took their numbers for them, so such a record is read once more.
     pub is_sized: bool,
+    /// Files that left the backup on each day, and files that came without an upload because Backblaze had them already.
+    pub gone: BTreeMap<String, u64>,
+    pub known: BTreeMap<String, u64>,
+    /// Those two were counted. Earlier versions didn't, so such a record is read once more.
+    pub is_counted: bool,
 }
 
 /// Everything about one computer's Backblaze that isn't in its list of files.

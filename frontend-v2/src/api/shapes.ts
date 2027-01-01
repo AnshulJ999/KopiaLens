@@ -219,11 +219,21 @@ export interface BackblazeAdded {
   started: boolean;
 }
 
-export interface BackblazeBigUpload {
-  ts: string;
-  bytes: number | null;
-  detail: string | null;
-  src: string | null;
+/** A day on which very many files left the backup. */
+export interface BackblazeLeft {
+  day: string;
+  files: number;
+  /** They only went to another folder. */
+  is_moved: boolean;
+  /** Some of them did, so nobody knows the exact number. */
+  is_about: boolean;
+}
+
+export interface BackblazeLeftFrom {
+  files: number;
+  /** How many folders there are, of which the largest come with the answer. */
+  count: number;
+  folders: { folder: string; files: number }[];
 }
 
 export interface BackblazeCategory {
@@ -291,6 +301,8 @@ export interface BackblazeDay {
   bytes: number | null;
   /** Without the files whose content Backblaze already had. */
   uploaded?: number;
+  /** Files that left the backup that day, because they were deleted or moved. */
+  gone?: number;
 }
 
 export interface BackblazeDrive {
@@ -381,6 +393,7 @@ export interface BackblazeHealth {
   ok: boolean;
   issues: string[];
   notices: BackblazeNotice[];
+  left: BackblazeLeft[];
   drives: BackblazeDriveTotals[];
   remaining: BackblazeRemaining;
   version: BackblazeVersion;
@@ -504,7 +517,6 @@ export interface BackblazeSearchPage {
 export interface BackblazeSessions {
   runs: BackblazeRun[];
   uploads: BackblazeUploadDay[];
-  deletion_events: BackblazeBigUpload[];
   backup_days: BackblazeDay[];
   last_30d: BackblazeWindow;
 }

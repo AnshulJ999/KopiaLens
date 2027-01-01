@@ -1,7 +1,7 @@
 import { SquaresFour } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { appQuery, repoKind } from "@/data/app";
+import { appQuery, repoKind, useKopiaRepo } from "@/data/app";
 import { jobsQuery } from "@/data/jobs";
 import { recoveryQuery } from "@/data/recovery";
 import { useTabQuery } from "@/data/tabQuery";
@@ -40,14 +40,18 @@ export function Overview({ repo }: { repo: string }) {
   const { data: isRunning = false } = useTabQuery({ ...jobsQuery, select: (jobs) => jobs.some((j) => j.kind === "snapshot_create" && j.state === "running") });
   const alerts = useAlerts(useTroubles(places ?? [], now), now);
   const { data: canStart = false } = useTabQuery({ ...appQuery, select: (s) => s.repos.some((r) => r.id === repo && repoKind(r) === "kopia" && !r.demo) });
-  const { data: home = null } = useTabQuery({ ...appQuery, select: (s) => { const kopia = s.repos.filter((r) => repoKind(r) === "kopia"); return (kopia.find((r) => r.id === repo) ?? kopia[0])?.id ?? null; } });
+  const kopia = useKopiaRepo(repo);
+  const { data: backblaze = null } = useTabQuery({ ...appQuery, select: (s) => s.repos.find((r) => repoKind(r) === "backblaze")?.id ?? null });
+  // Somebody with Backblaze alone finds the drives in its own tabs, and gets cards that are about it
+  const isAlone = kopia === null && backblaze !== null;
+  const home = kopia ?? backblaze;
   const drives = useDrives();
   const { data: recovery } = useTabQuery(recoveryQuery);
   const [arranging, setArranging] = useState(false);
   if (!all || !places) return <Loading />;
   const known = new Set(alerts.dismissed.flatMap((x) => (x.kind === "late" ? x.rows.map((r) => lateKey(x.place.id, r.source)) : [])));
-  const facts = { places, all, runs, known, drives, recovery, home, now };
-  const showMissing = () => { if (home !== null) showUnsaved(home, "missing"); };
+  const facts = { places, all, runs, known, drives, recovery, home, isAlone, now };
+  const showMissing = () => { if (kopia !== null) showUnsaved(kopia, "missing"); };
   return (
     <div className="h-full overflow-auto" data-testid="overview">
       <div className="mx-auto max-w-[110rem] space-y-3 pb-4">
@@ -60,7 +64,7 @@ export function Overview({ repo }: { repo: string }) {
         } />
         <GettingStarted places={places} now={now} />
         <Board name="overview" arranging={arranging} onDone={() => setArranging(false)}
-          cards={CARDS.map(({ Body, ...card }) => ({ ...card, title: t(`overview:cards.${card.id}`), body: <Body {...facts} /> }))} />
+          cards={CARDS.filter((c) => c.about === "both" || (c.about === "backblaze") === isAlone).map(({ Body, ...card }) => ({ ...card, title: t(`overview:cards.${card.id}`), body: <Body {...facts} /> }))} />
       </div>
     </div>
   );

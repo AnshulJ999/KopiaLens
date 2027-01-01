@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Answer } from "@/api/schema";
 import { appKey } from "./areas";
@@ -30,6 +30,12 @@ export interface AppState {
 
 export const repoKind = (repo: Repo): RepoKind =>
   repo.kind === "backblaze" ? "backblaze" : repo.via_server ? "server" : "kopia";
+
+/** The kopia repository to use for something that belongs to none: the open one, or the first. `null`: there is only Backblaze. */
+export function useKopiaRepo(open: string | undefined): string | null {
+  const { data = null } = useQuery({ ...appQuery, select: (s) => { const all = s.repos.filter((r) => repoKind(r) === "kopia"); return (all.find((r) => r.id === open) ?? all[0])?.id ?? null; } });
+  return data;
+}
 
 /** Asked before anything else: while setup is needed, nothing else loads. */
 export const setupQuery = queryOptions({

@@ -37,6 +37,7 @@ const days: TableSpec<Day> = {
     { id: "day", title: "backblaze:columns.day", card: "title", min: 9, cell: { kind: "time", day: true, value: (r) => r.day } },
     { id: "files", title: "backblaze:columns.filesBackedUp", card: "note", cardText: (r) => filesText(r.files ?? 0), min: 9, cell: { kind: "count", value: (r) => r.files } },
     { id: "bytes", title: "backblaze:columns.uploaded", card: "value", min: 8, cell: { kind: "size", value: (r) => r.uploaded ?? r.bytes } },
+    { id: "gone", title: "backblaze:columns.gone", tip: "backblaze:tips.gone", min: 6, cell: { kind: "count", value: (r) => r.gone || NOTHING } },
   ],
 };
 const runs: TableSpec<Run> = {
@@ -69,7 +70,7 @@ export function Sessions({ repo }: { repo: string }) {
   const layout = usePref("bz_sessions_layout") === "beside" ? "beside" : "stacked";
   const beside = layout === "beside";
   if (!data) return error ? <ViewError title={t("failed")} error={error} onRetry={() => void refetch()} /> : null;
-  const { last_30d: month, deletion_events: deletions } = data;
+  const { last_30d: month } = data;
   const tall = beside ? "h-[17rem] @min-[60rem]:h-auto @min-[60rem]:min-h-0 @min-[60rem]:flex-1" : "h-[17rem]";
   const dayTable = <Part spec={days} rows={data.backup_days} may={may} height={tall} />;
   const total = (children?: ReactNode) => (
@@ -100,19 +101,6 @@ export function Sessions({ repo }: { repo: string }) {
     <Page className="@container">
       {beside ? total() : total(<div className="mt-2">{dayTable}</div>)}
       {beside ? <div className="grid min-h-[20rem] flex-1 shrink-0 gap-3 @min-[60rem]:shrink @min-[60rem]:grid-cols-3">{parts}</div> : parts}
-      {deletions.length > 0 && (
-        <div className="shrink-0" data-testid="bz-deletions">
-          <h2 className="mb-1 text-sm font-medium text-danger">{t("sessions.deletions")} <span className="text-xs font-normal text-muted">{t("sessions.deletionsNote")}</span></h2>
-          <ul className="rounded border border-danger-bd text-xs">
-            {deletions.map((d) => (
-              <li key={`${d.ts} ${d.detail}`} className="flex items-center gap-2 border-b border-bd-soft px-2 py-0.5 last:border-b-0">
-                <span className="w-44 shrink-0 text-muted">{format.time(d.ts.replace(" ", "T"), true).shown}</span>
-                <span className="shrink-0 tabular-nums">{format.size(d.bytes ?? 0)}</span><span className="break-all text-danger" translate="no">{d.detail}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </Page>
   );
 }

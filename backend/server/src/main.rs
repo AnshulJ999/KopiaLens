@@ -841,6 +841,7 @@ fn routes() -> Router<Shared> {
         .route("/api/backblaze/queue", read(backblaze::queue))
         .route("/api/backblaze/sessions", read(backblaze::sessions))
         .route("/api/backblaze/health", read(backblaze::health))
+        .route("/api/backblaze/left", read(backblaze::left))
         .route("/api/backblaze/excluded/drives", read(backblaze::covered_drives))
         .route("/api/backblaze/excluded/list", read(backblaze::covered))
         .route("/api/backblaze/excluded/kopia-coverage", read(backblaze::kopia_coverage))

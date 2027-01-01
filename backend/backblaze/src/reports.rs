@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::history::{Record, State};
 use crate::place::{Place, Volumes};
-use crate::read::{attribute, day, day_and_time, digits, like, local, moment, names_in, number, state, text, whole_attribute};
+use crate::read::{attribute, day, digits, like, local, moment, names_in, number, state, text, whole_attribute};
 
 /// How much of the end of Backblaze's list of all files it ever saw is looked at for new ones.
 const RECENT: u64 = 30 * 1024 * 1024;
@@ -22,8 +22,10 @@ const ROLLBACK: u64 = 1_000_000_000;
 /// Older signs of trouble aren't shown any more.
 const SHOWN_DAYS: f64 = 60.0;
 const KEEP: usize = 20;
-/// A record of uploads this large hints that very much changed at once.
-const LARGE_RECORD: u64 = 100_000_000;
+/// From how many files on it is worth saying that they left the backup on one day: a twentieth of them all, within these.
+const MANY_GONE: std::ops::RangeInclusive<u64> = 1_000..=20_000;
+/// Backblaze finds files in their new place some days before it lets go of the old one, or right after.
+const MOVES_WITHIN: (f64, f64) = (3.0, 1.0);
 
 fn lines(path: &Path, from: u64) -> Vec<String> {
     let read = || -> std::io::Result<Vec<u8>> {
@@ -225,7 +227,7 @@ pub fn note(place: &Place, state: &mut State, at: f64) {
 fn read_record(path: &Path) -> Option<Record> {
     const FIELDS: usize = 14;
     let list = BufReader::with_capacity(1 << 20, File::open(path).ok()?);
-    let (mut out, mut purged) = (Record { is_sized: true, ..Record::default() }, AHashSet::new());
+    let (mut out, mut purged) = (Record { is_sized: true, is_counted: true, ..Record::default() }, AHashSet::new());
     for line in list.split(b'\n').map_while(Result::ok) {
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end_matches('\r');
@@ -244,6 +246,11 @@ fn read_record(path: &Path) -> Option<Record> {
         let (Some(day), Ok(size)) = (parts[3].get(..8).filter(|d| d.bytes().all(|b| b.is_ascii_digit())), parts[12].parse::<u64>()) else { continue };
         // A day of removals only is known as well, with nothing in it
         let day = format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..8]);
+        if parts[1] == "-" {
+            *out.gone.entry(day.clone()).or_default() += 1;
+        } else if parts[1] == "=" && parts[7].starts_with("k0") {
+            *out.known.entry(day.clone()).or_default() += 1;
+        }
         let (sum, new) = (out.days.entry(day.clone()).or_default(), out.uploaded.entry(day).or_default());
         if parts[1] == "!" || matches!(parts[1], "+" | "=") && parts[7].starts_with("k0") {
             *sum = (sum.0 + 1, sum.1 + size);
@@ -264,7 +271,7 @@ fn note_records(place: &Place, state: &mut State, at: f64) {
     }
     for (name, changed, size) in like(&folder, "bz_done_", ".dat") {
         let before = state.records.get(&name);
-        if before.is_some_and(|b| b.is_sized && (b.changed - changed).abs() < 1e-3 && b.size == size) {
+        if before.is_some_and(|b| b.is_sized && b.is_counted && (b.changed - changed).abs() < 1e-3 && b.size == size) {
             continue;
         }
         let Some(mut now) = read_record(&folder.join(&name)) else { continue };
@@ -326,18 +333,63 @@ fn note_log(place: &Place, state: &mut State) {
     }
 }
 
-fn large_records(place: &Place, at: f64) -> Vec<Value> {
-    let mut all = like(&place.at(&["bzbackup", "bzdatacenter"]), "bz_done_", ".dat");
-    all.retain(|r| r.2 > LARGE_RECORD);
-    all.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let one = |(name, changed, size): &(String, f64, u64)| {
-        let days = (at - changed) / 86_400.0;
-        json!({"ts": day_and_time(*changed), "bytes": size, "detail": format!("{} MB ({days:.0}d ago){}", size / 1_000_000, if days < 20.0 { " ACTIVE" } else { " historical" }), "src": name})
-    };
-    all.iter().map(one).collect()
+/// What the records say per day about files that left the backup, or that came without an upload.
+fn per_day(state: &State, of: fn(&Record) -> &BTreeMap<String, u64>) -> BTreeMap<&str, u64> {
+    let mut all = BTreeMap::new();
+    for (day, files) in state.records.values().flat_map(of) {
+        *all.entry(day.as_str()).or_default() += files;
+    }
+    all
 }
 
-pub fn sessions(place: &Place, state: &State, limit: usize, at: f64) -> Value {
+/// Days of the last weeks on which very many files left the backup, the newest first. Files that only went to another folder
+/// are found there without an upload, so about as many of those around that day say that nothing is lost. `backed`: the files
+/// in the backup.
+pub fn left(state: &State, backed: u64, at: f64) -> Vec<Value> {
+    const DAY: f64 = 86_400.0;
+    let (gone, known) = (per_day(state, |r| &r.gone), per_day(state, |r| &r.known));
+    let least = (backed / 20).clamp(*MANY_GONE.start(), *MANY_GONE.end());
+    let since = |days: f64| day(at - days * DAY);
+    let one = |(on, files): (&&str, &u64)| {
+        let noon = moment(&format!("{on} 12:00:00"))?;
+        let (from, to) = (day(noon - MOVES_WITHIN.0 * DAY), day(noon + MOVES_WITHIN.1 * DAY));
+        let found: u64 = known.range(from.as_str()..=to.as_str()).map(|(_, n)| n).sum();
+        let is_moved = found * 5 >= files * 4;
+        let lost = files.saturating_sub(found);
+        let is_worth_it = if is_moved { *on >= since(14.0).as_str() } else { lost >= least };
+        is_worth_it.then(|| json!({"day": on, "files": if is_moved { *files } else { lost }, "is_moved": is_moved, "is_about": !is_moved && found > 0}))
+    };
+    gone.range(since(30.0).as_str()..).filter(|(_, n)| **n >= least).rev().filter_map(one).take(3).collect()
+}
+
+/// The folders whose files left the backup on a day, those with the most first.
+pub fn left_from(place: &Place, on: &str, most: usize) -> Value {
+    let wanted: String = on.chars().filter(char::is_ascii_digit).collect();
+    let folder = place.at(&["bzbackup", "bzdatacenter"]);
+    let began = moment(&format!("{on} 00:00:00")).unwrap_or(0.0) - 86_400.0;
+    let mut folders: ahash::AHashMap<String, u64> = ahash::AHashMap::new();
+    let mut files = 0u64;
+    for (name, changed, _) in like(&folder, "bz_done_", ".dat") {
+        let Some(file) = Some(name).filter(|_| changed >= began).and_then(|n| File::open(folder.join(n)).ok()) else { continue };
+        for line in BufReader::with_capacity(1 << 20, file).split(b'\n').map_while(Result::ok).filter(|l| l.starts_with(b"5\t-\t")) {
+            let line = String::from_utf8_lossy(&line);
+            let parts: Vec<&str> = line.trim_end_matches('\r').split('\t').collect();
+            if parts.len() < 14 || parts[3].get(..8) != Some(wanted.as_str()) {
+                continue;
+            }
+            files += 1;
+            let at = parts[13].rfind(['\\', '/']).unwrap_or(0);
+            *folders.entry(parts[13][..at].to_owned()).or_default() += 1;
+        }
+    }
+    let count = folders.len();
+    let mut folders: Vec<(String, u64)> = folders.into_iter().collect();
+    folders.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    folders.truncate(most);
+    json!({"files": files, "count": count, "folders": folders.iter().map(|(f, n)| json!({"folder": f, "files": n})).collect::<Vec<_>>()})
+}
+
+pub fn sessions(state: &State, limit: usize, at: f64) -> Value {
     // An end belongs to the start before it. Backblaze writes one only for runs that uploaded something
     let (mut runs, mut started) = (vec![], None);
     for (key, (files, bytes)) in &state.sessions {
@@ -356,11 +408,15 @@ pub fn sessions(place: &Place, state: &State, limit: usize, at: f64) -> Value {
         let all = days.entry(day).or_default();
         *all = (all.0 + sum.0, all.1 + sum.1, all.2 + record.uploaded.get(day).copied().unwrap_or(sum.1));
     }
+    let gone = per_day(state, |r| &r.gone);
+    for day in gone.keys() {
+        days.entry(day).or_default();
+    }
     let since = day(at - 30.0 * 86_400.0);
     let lately = days.range(since.as_str()..).fold((0, 0, 0), |a, (_, b)| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
     json!({
         "runs": runs, "uploads": state.uploads.iter().rev().take(limit).map(|(d, (good, bad))| json!({"date": d, "success": good, "fail": bad})).collect::<Vec<_>>(),
-        "deletion_events": large_records(place, at), "backup_days": days.iter().rev().take(limit).map(|(d, (files, bytes, new))| json!({"day": d, "files": files, "bytes": bytes, "uploaded": new})).collect::<Vec<_>>(),
+        "backup_days": days.iter().rev().take(limit).map(|(d, (files, bytes, new))| json!({"day": d, "files": files, "bytes": bytes, "uploaded": new, "gone": gone.get(d).copied().unwrap_or(0)})).collect::<Vec<_>>(),
         "last_30d": {"files": lately.0, "bytes": lately.1, "uploaded": lately.2},
     })
 }
@@ -470,13 +526,9 @@ pub fn notices(place: &Place, state: &State, at: f64) -> Vec<Value> {
     out
 }
 
-/// Drives whose last scan broke off, and records that hint at very many deletions.
-pub fn issues(place: &Place, volumes: &Volumes, at: f64) -> Vec<String> {
-    let name = |label: &str| label.trim_end_matches(':').to_owned();
-    let cut = volumes.all.iter().filter(|v| crate::build::is_cut_short(&v.list)).map(|v| format!("{}: filelist is a stub (aborted scan)", name(&v.label)));
-    let large = large_records(place, at).into_iter().filter(|r| r["detail"].as_str().is_some_and(|d| d.ends_with("ACTIVE")));
-    let large = large.map(|r| format!("{}: {} mass-deletion event", r["src"].as_str().unwrap_or_default(), r["detail"].as_str().unwrap_or_default()));
-    cut.chain(large).collect()
+/// Drives whose last scan broke off.
+pub fn issues(volumes: &Volumes) -> Vec<String> {
+    volumes.all.iter().filter(|v| crate::build::is_cut_short(&v.list)).map(|v| format!("Backblaze's last scan of {} broke off before it was done. Its next scan usually puts that right.", v.label)).collect()
 }
 
 // ---- for the report about problems

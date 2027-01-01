@@ -9,11 +9,12 @@ export type SearchView = typeof SEARCH;
 export const TREE = { drive: "", folder: "" };
 export const EVERY_DRIVE = "*ALL*";
 
-export const EXCLUDED = { folder: "", show: "all" };
+/** The days of a drive and the page that sets up its list are those of kopia's Excluded tab, with the same words in the address. */
+export const EXCLUDED = { folder: "", show: "all", page: "", day: 0 };
 
 /** Goes into a folder of the open tab; the browser's Back returns from it. */
 export const openInTree = (repo: string, folder: string): void => changeView(repo, "tree", TREE, { folder }, true);
-export const openInExcluded = (repo: string, folder: string): void => changeView(repo, "excluded", EXCLUDED, { folder }, true);
+export const openInExcluded = (repo: string, folder: string): void => changeView(repo, "excluded", EXCLUDED, { folder, page: "", day: 0 }, true);
 /** Lists the files of a folder that was found. */
 export const listFolder = (repo: string, folder: string): void => changeView(repo, "search", SEARCH, { q: exactly(folder), folders: false, page: 1 });
 

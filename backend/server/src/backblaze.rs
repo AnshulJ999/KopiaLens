@@ -1034,7 +1034,7 @@ pub async fn sessions(app: Shared, request: Asked) -> Answer {
     let mut q = request.query();
     let limit = q.count("limit", 400);
     q.checked()?;
-    sent(asked(&app, move |app, place| Ok(reports::sessions(place, &app.backblaze.state(app, place), limit, app.now()))).await?)
+    sent(asked(&app, move |app, place| Ok(reports::sessions(&app.backblaze.state(app, place), limit, app.now()))).await?)
 }
 
 pub async fn health(app: Shared, _: Asked) -> Answer {
@@ -1042,15 +1042,24 @@ pub async fn health(app: Shared, _: Asked) -> Answer {
         let (overview, volumes, at) = (overview_of(app, place)?, place.volumes(), app.now());
         let drives = overview["rows"].as_array().cloned().unwrap_or_default();
         let is_empty = |d: &&Value| d["auth_files"] == 0 || d["total"] == 0;
-        let name = |d: &Value| d["label"].as_str().unwrap_or_default().trim_end_matches(':').to_owned();
-        let mut issues: Vec<String> = drives.iter().filter(is_empty).map(|d| format!("Drive {}: 0 files selected (possible aborted scan / F:-bug)", name(d))).collect();
-        issues.extend(reports::issues(place, &volumes, at));
+        let empty = |d: &Value| format!("Backblaze has no files of {}. If it should back that drive up, look whether the drive is connected and selected in Backblaze's settings.", d["label"].as_str().unwrap_or_default());
+        let mut issues: Vec<String> = drives.iter().filter(is_empty).map(empty).collect();
+        issues.extend(reports::issues(&volumes));
+        let (state, backed) = (app.backblaze.state(app, place), drives.iter().filter_map(|d| d["backed_files"].as_u64()).sum());
         Ok(json!({
-            "ok": issues.is_empty(), "issues": issues, "notices": reports::notices(place, &app.backblaze.state(app, place), at), "drives": drives, "remaining": reports::remaining(place),
+            "ok": issues.is_empty(), "issues": issues, "notices": reports::notices(place, &state, at), "left": reports::left(&state, backed, at), "drives": drives, "remaining": reports::remaining(place),
             "version": reports::version(place, &volumes),
         }))
     };
     sent(asked(&app, work).await?)
+}
+
+/// The folders files left the backup from on a day.
+pub async fn left(app: Shared, request: Asked) -> Answer {
+    let mut q = request.query();
+    let day = q.needed("day");
+    q.checked()?;
+    sent(asked(&app, move |_, place| Ok(reports::left_from(place, &day, 500))).await?)
 }
 
 // ---- setting it up

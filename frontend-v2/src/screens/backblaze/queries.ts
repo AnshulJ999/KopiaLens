@@ -94,6 +94,12 @@ export const healthQuery = (repo: string) => queryOptions({
   queryFn: ({ signal }) => api.get("/api/backblaze/health", { signal }),
 });
 
+/** The folders files left the backup from on a day. */
+export const leftQuery = (repo: string, day: string) => queryOptions({
+  queryKey: repoKey("backblaze", repo, "left", day),
+  queryFn: ({ signal }) => api.get("/api/backblaze/left", { query: { day }, signal }),
+});
+
 export const exclusionsQuery = (repo: string) => queryOptions({
   queryKey: repoKey("backblaze", repo, "exclusions"),
   queryFn: ({ signal }) => api.get("/api/backblaze/exclusions", { signal }),

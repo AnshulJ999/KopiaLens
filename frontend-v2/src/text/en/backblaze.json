@@ -141,6 +141,15 @@
   "tree": {
     "note": "Status shows backed, excluded or mixed"
   },
+  "day": {
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
+  "needsLists": {
+    "all": "Backblaze no longer says which files it leaves out. KopiaLens can find them by listing your drives.",
+    "some_one": "{{drives}} has no list yet, so the files Backblaze leaves out there don't show.",
+    "some_other": "{{drives}} have no list yet, so the files Backblaze leaves out there don't show."
+  },
   "excluded": {
     "show": "What to show",
     "excluded": "Not backed up",
@@ -198,6 +207,18 @@
     "minutes": "{{m}} min",
     "hours": "{{h}} h {{m}} min"
   },
+  "left": {
+    "moved": "{{n}} files moved on {{day}}.",
+    "movedNote": "Backblaze has them in their new folders. Nothing to do.",
+    "gone": "{{n}} files left your backup on {{day}},",
+    "about": "About {{n}} files left your backup on {{day}},",
+    "goneNote": "because they are no longer on your drives. If you didn't delete them, restore them before your version history runs out.",
+    "show": "Show files",
+    "title": "Files that left your backup on {{day}}",
+    "where": "{{files}} in {{count}} folders",
+    "first": "The folders with the most files:",
+    "failed": "Couldn't read Backblaze's records: {{reason}}"
+  },
   "health": {
     "ok": "No known problems found. Backup state looks healthy.",
     "okWithNotes": "No problems found. See the notes below.",
@@ -207,7 +228,7 @@
     "checks": {
       "emptyDrive": "A drive that suddenly shows no backed-up files",
       "unfinishedScan": "A drive scan Backblaze didn't finish",
-      "manyRemoved": "Many files removed from the backup at once",
+      "manyRemoved": "Many files that left the backup at once, and whether they only moved",
       "forgotten": "Files Backblaze forgot it had uploaded, so they upload again"
     },
     "outdated": "Backblaze {{installed}}. A newer version, {{newest}}, is out. Backblaze may take time to update itself.",
@@ -298,6 +319,7 @@
     "rule": "Rule",
     "day": "Day",
     "filesBackedUp": "Files backed up",
+    "gone": "Files left",
     "uploaded": "Uploaded",
     "started": "Started",
     "took": "Took",
@@ -306,6 +328,7 @@
     "failed": "Failed"
   },
   "tips": {
+    "gone": "Files that left your backup that day, because they were deleted or moved",
     "backedUp": "Size Backblaze backs up here",
     "excluded": "Size Backblaze leaves out here",
     "backedFiles": "Files Backblaze backs up here",

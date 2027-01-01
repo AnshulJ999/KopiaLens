@@ -1,6 +1,7 @@
 {
   "title": "Tools",
   "about": "Get things back, free up space, and check your backups",
+  "aboutBackblaze": "Get things back and check your backups",
   "help": "Every tool here can also be reached from where its data is.",
   "open": "Open",
   "stop": "Stop",
@@ -50,6 +51,9 @@
   "backblaze": {
     "name": "Compare with Backblaze",
     "only": "only in Backblaze, in no latest snapshot",
+    "allThere": "All there",
+    "allThereNote": "Backblaze has every file, or leaves it out by a rule",
+    "notThere": "{{files}} aren't in Backblaze",
     "about": "What Backblaze has of each folder, and what it doesn't",
     "found": "Backblaze doesn't have {{files}} of this folder ({{size}})",
     "foundNone": "Backblaze has every file of this folder, or leaves it out by a rule",
@@ -111,6 +115,8 @@
   "recovery": {
     "name": "Drive recovery",
     "about": "What would come back from where, and one plan to restore it all.",
+    "aboutAlone": "What Backblaze would bring back of each drive, and what would be gone.",
+    "fromBackblaze": "From Backblaze",
     "goneIf": "gone if {{drive}} fails today",
     "open": "Open the plan…",
     "openDrive": "What if {{drive}} fails?",
@@ -121,6 +127,7 @@
     "working": "Working out the plan…",
     "key": {
       "kopia": "from kopia",
+      "fromBackblaze": "from Backblaze",
       "backblaze": "only in Backblaze",
       "nowhere": "in no backup"
     },

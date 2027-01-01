@@ -36,7 +36,9 @@
     "space": "Disk space",
     "drives": "Your drives",
     "risk": "Files at risk",
-    "ready": "Ready to restore"
+    "ready": "Ready to restore",
+    "bzdays": "Backed up lately",
+    "bznew": "Most new files in 30 days"
   },
   "driveList": {
     "unset": "See how much of each drive has a backup, and what doesn't.",
@@ -53,6 +55,10 @@
     "waits": "New or changed",
     "kopiaKey": "in kopia",
     "backblazeKey": "only in Backblaze",
+    "inBackblaze": "In Backblaze",
+    "inBackblazeKey": "in Backblaze",
+    "inBackblazeTip": "Backblaze has backed it up",
+    "nowhereAloneTip": "Backblaze leaves it out, or hasn't got to it yet",
     "nowhereKey": "in no backup",
     "repositoryKey": "kopia's own files",
     "kopiaTip": "In the latest snapshots of at least one repository",

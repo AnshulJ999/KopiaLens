@@ -24,7 +24,7 @@ const TABS: Record<RepoKind, Tab[]> = {
     ...tabs("policies", "tools", "tasks", "logs"),
   ],
   server: tabs("snapshots", "policies", "tasks", "logs"),
-  backblaze: [{ id: "bz-dashboard", slug: "drives" }, ...["search", "tree", "excluded", "exclusions", "churn", "queue", "sessions", "health"].map((slug) => ({ id: `bz-${slug}`, slug }))],
+  backblaze: [{ id: "bz-dashboard", slug: "drives" }, ...["search", "tree", "excluded", "exclusions", "churn", "queue", "sessions", "health", "tools"].map((slug) => ({ id: `bz-${slug}`, slug }))],
 };
 
 /** The tab with the table of everything that is backed up: a repository's folders, or Backblaze's drives. */

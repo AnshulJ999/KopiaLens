@@ -4,7 +4,7 @@ import type {
   About, AccessUpdate, Account, AccountChange, AllReposSearchPage, AllSourcesSimulation, AnalysisStart, AnalysisStatus, AnswerRequest, ApiTokens,
   AppLog, AppState, Approval, Approvals, AttachRequest, AuditLog, Autostart, AutostartRequest, BackblazeAddRequest, BackblazeAdded, BackblazeChurn,
   BackblazeCoverageDrives, BackblazeCoverageList, BackblazeExclusions, BackblazeFolder, BackblazeFolderGroups, BackblazeFolderRequest,
-  BackblazeHealth, BackblazeKopiaCoverage, BackblazeNamingGaps, BackblazeNewRule, BackblazeOverview, BackblazePathStatus, BackblazeQueue,
+  BackblazeHealth, BackblazeKopiaCoverage, BackblazeLeftFrom, BackblazeNamingGaps, BackblazeNewRule, BackblazeOverview, BackblazePathStatus, BackblazeQueue,
   BackblazeRefresh, BackblazeSearchPage, BackblazeSessions, BackblazeSetup, BackblazeStats, BackblazeStatus, BackupBody, BackupComputers,
   BackupPlaces, BackupsDetail, BatchDetailRequest, BesideBackblaze, ChangePasswordRequest, ChoiceRequest, Churn, CodeRequest, ComputerFolders,
   ConfigBackup, ConfigBackups, ConnectRequest, ConnectionCheck, ConnectionMove, ConnectionMoved, ConnectionRestored, ContainerFolders, CopyOfAll,
@@ -93,6 +93,7 @@ export interface Routes {
   "/api/backblaze/folder": { get: { query: { prefix: string }; answer: BackblazeFolder } };
   "/api/backblaze/group-by-folder": { get: { query: { q?: string; words?: string; drive?: string | null; ext?: string | null; ext_exclude?: string | null; depth?: number; status?: string; min_files?: number; top?: number; collapse?: boolean }; answer: BackblazeFolderGroups } };
   "/api/backblaze/health": { get: { answer: BackblazeHealth } };
+  "/api/backblaze/left": { get: { query: { day: string }; answer: BackblazeLeftFrom } };
   "/api/backblaze/naming-gap": { get: { query: { q: string }; answer: BackblazeNamingGaps } };
   "/api/backblaze/overview": { get: { answer: BackblazeOverview } };
   "/api/backblaze/path-status": { get: { query: { path: string }; answer: BackblazePathStatus } };

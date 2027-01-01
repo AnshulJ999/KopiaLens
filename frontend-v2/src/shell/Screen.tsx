@@ -28,6 +28,7 @@ export function Screen({ place }: { place: Place }) {
 
 function Content({ place: { repo, tab } }: { place: Place }) {
   if (tab === "dashboard") return <Overview repo={repo} />;
+  if (tab === "tools") return <Tools key={repo} repo={repo} />;
   if (repo === "bz") return <Backblaze repo={repo} tab={tab} />;
   if (tab === "new-backup") return <NewBackup key={repo} repo={repo} />;
   if (tab === "sources") return <Dashboard repo={repo} />;
@@ -36,7 +37,6 @@ function Content({ place: { repo, tab } }: { place: Place }) {
   if (tab === "search") return <Search key={repo} repo={repo} />;
   if (tab === "churn") return <Churn key={repo} repo={repo} />;
   if (tab === "excluded") return <Excluded key={repo} repo={repo} />;
-  if (tab === "tools") return <Tools key={repo} repo={repo} />;
   if (tab === "tasks") return <Tasks key={repo} repo={repo} />;
   if (tab === "logs") return <Logs key={repo} repo={repo} />;
   if (tab === "repository") return <Repository key={repo} repo={repo} />;
