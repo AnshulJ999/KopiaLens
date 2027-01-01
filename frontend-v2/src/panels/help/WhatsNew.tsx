@@ -41,7 +41,7 @@ function WhatsNew({ onClose }: { onClose: () => void }) {
   }, [isNews]);
   if (!help) return null;
   return (
-    <Panel id="whats-new" size="medium" title={t("whatsNew", { version: versionName(help.update) })} subtitle={date && format.day(Date.parse(date) / 1000)} onClose={onClose}
+    <Panel id="whats-new" size="large" title={t("whatsNew", { version: versionName(help.update) })} subtitle={date && format.day(Date.parse(date) / 1000)} onClose={onClose}
       footer={{ start: <a href={`${help.links.repo}/releases`} target="_blank" rel="noopener noreferrer" className="text-xs text-muted underline underline-offset-2 hover:text-fg">{t("allReleases")}</a>, end: <CloseButton /> }}>
       <div className="p-4"><ChangeList of="installed" /></div>
     </Panel>
