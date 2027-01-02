@@ -39,6 +39,8 @@ const LOOKED_EACH = Number(env("DEMO_LOOKED_EACH", "300")) * 1e6;
 /** Servers of visitors' own at the same time, and for one address. */
 const MOST_OWN = Number(env("DEMO_OWN", "3"));
 const MOST_OWN_EACH = Number(env("DEMO_OWN_EACH", "1"));
+/** Whoever hasn't clicked for this long gives their server up when somebody else needs the place. */
+const GIVES_WAY = Number(env("DEMO_OWN_GIVES_WAY_SECONDS", "60")) * 1000;
 /** The header a proxy in front puts the visitor's address in, such as cf-connecting-ip. Without one it is the connection's own. */
 const ADDRESS = env("DEMO_ADDRESS_HEADER", "").toLowerCase();
 /** What a server may take, and what may be sent to one visitor, in megabytes. */
@@ -239,12 +241,23 @@ function done(visitor) {
   if (next) next(); else heavyNow--;
 }
 
+const hasRoom = () => [...visitors.values()].filter((v) => v.own).length + starting < MOST_OWN && hasMemory();
+/** Ends the server of whoever has been quiet the longest, if that is long enough. */
+function makeWay(among) {
+  const quiet = among.filter((v) => v.own && Date.now() - v.acted > GIVES_WAY).sort((a, b) => a.acted - b.acted)[0];
+  if (quiet) end(quiet.own);
+  return !!quiet;
+}
+
 /** Gives a visitor a server of their own, with the looks they have chosen. Null when there is no room for one. */
 function move(visitor) {
   if (visitor.own) return visitor.own;
   visitor.moving ??= (async () => {
     const others = theirsOf(visitor.address).filter((v) => v !== visitor && (v.own || v.moving));
-    if ([...visitors.values()].filter((v) => v.own).length + starting >= MOST_OWN || others.length >= MOST_OWN_EACH || !hasMemory()) return null;
+    if (others.length >= MOST_OWN_EACH && !makeWay(others)) return null;
+    // An ended server needs a moment to give its memory back
+    if (!hasRoom() && makeWay([...visitors.values()])) await new Promise((r) => setTimeout(r, 400));
+    if (!hasRoom()) return null;
     starting++;
     try {
       const made = await begin();

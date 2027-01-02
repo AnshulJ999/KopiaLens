@@ -5,7 +5,7 @@ export const STOPS = [
   {
     name: "Find a lost file", to: "1/search?q=annual%20report&deleted=true", start: "Alex deleted a report almost a year ago",
     hint: "Alex deleted this report almost a year ago. The backups still have it: right-click it, choose Restore, and put it back where it came from.",
-    touch: "Alex deleted this report almost a year ago. The backups still have it: tap its dots, choose Restore, and put it back where it came from.",
+    touch: "Alex deleted this report almost a year ago. Tap its dots, choose Restore, and put it back where it came from.",
     tries: [{ name: "Photos from Iceland", to: "1/search?q=iceland" }, { name: "Videos over 1 GB", to: "1/search?q=size%3A%3E1gb%20ext%3Amp4" }, { name: "Invoices", to: "1/search?q=invoice%20ext%3Apdf" }],
   },
   { name: "What takes the space?", to: "1/tree?source=*ALL*", start: "See what each folder costs in the backups", hint: "Open any folder to see what it takes up in the backups, and what deleting it would free." },

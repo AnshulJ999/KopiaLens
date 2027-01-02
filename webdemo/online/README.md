@@ -54,6 +54,7 @@ A hosting service gives the port in `PORT`. Visits are kept in memory, so allow 
 | `DEMO_LOOKED_EACH` | 300 | What one address can load in an hour without a visit, in megabytes |
 | `DEMO_OWN` | 3 | Most visitors with a server of their own, about 100 MB each |
 | `DEMO_OWN_EACH` | 1 | The same for one address |
+| `DEMO_OWN_GIVES_WAY_SECONDS` | 60 | Whoever hasn't clicked for this long gives their server up when somebody else needs the place |
 | `DEMO_OWN_IDLE_MINUTES` | 4 | A visitor's own server ends after this long without a click |
 | `DEMO_IDLE_MINUTES` | 10 | A visitor whose page asks for nothing for this long is let go |
 | `DEMO_LONGEST_MINUTES` | 90 | The longest visit |

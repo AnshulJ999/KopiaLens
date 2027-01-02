@@ -9,6 +9,9 @@ const nav = document.querySelector("nav");
 const tip = document.querySelector("#tip");
 const done = document.querySelector("#done");
 const welcome = document.querySelector("dialog");
+const more = document.querySelector("#more");
+const veil = document.querySelector("#veil");
+const isPhone = matchMedia("(max-width: 640px)");
 const isTouch = matchMedia("(hover: none)").matches;
 const make = (tag, more, ...children) => { const e = Object.assign(document.createElement(tag), more); e.append(...children); return e; };
 const seen = { has: () => { try { return !!sessionStorage.getItem("kl-demo-welcome"); } catch { return false; } }, note: () => { try { sessionStorage.setItem("kl-demo-welcome", "1"); } catch { /* it is shown again then */ } } };
@@ -28,7 +31,22 @@ function go(stop) {
   open(stop.to);
 }
 
-for (const stop of STOPS) nav.append(make("button", { type: "button", textContent: stop.name, onclick: () => go(stop) }));
+/** The stops on a phone, where they are a menu. */
+function unfold(isOpen) {
+  more.setAttribute("aria-expanded", String(isOpen));
+  veil.hidden = !isOpen;
+}
+more.addEventListener("click", () => unfold(more.getAttribute("aria-expanded") === "false"));
+veil.addEventListener("click", () => unfold(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !veil.hidden) { unfold(false); more.focus(); } });
+isPhone.addEventListener("change", () => unfold(false));
+
+// The hint floats over the app on a phone, so it leaves with the first tap there, before a menu or a dialog opens under it
+const leaveWithTap = () => frame.contentDocument?.addEventListener("click", () => { if (isPhone.matches) tip.hidden = true; }, true);
+frame.addEventListener("load", leaveWithTap);
+if (frame.contentDocument?.readyState === "complete") leaveWithTap();
+
+for (const stop of STOPS) nav.append(make("button", { type: "button", textContent: stop.name, onclick: () => { unfold(false); go(stop); } }));
 nav.firstElementChild.setAttribute("aria-current", "true");
 for (const bar of [tip, done]) bar.querySelector("button").addEventListener("click", () => { bar.hidden = true; });
 
