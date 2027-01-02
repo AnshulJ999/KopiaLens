@@ -3,7 +3,7 @@
 # The data is made elsewhere and comes in by name. Build (from the KopiaLens folder):
 #   docker build -f webdemo/online/Dockerfile --build-context data=<the sample's folder> -t kopialens-demo .
 # Run:
-#   docker run --rm -p 7850:8080 --read-only --tmpfs /tmp:size=1500m,mode=1777 --memory 2g kopialens-demo
+#   docker run --rm -p 7850:8080 --read-only --tmpfs /tmp:size=300m,mode=1777 --memory 512m kopialens-demo
 ARG DEBIAN=trixie
 
 FROM --platform=$BUILDPLATFORM node:24-slim AS ui
@@ -19,7 +19,7 @@ COPY docs docs
 COPY frontend frontend
 COPY frontend-v2 frontend-v2
 COPY backend backend
-ARG PROFILE=release
+ARG PROFILE=ship
 ARG JOBS=8
 RUN --mount=type=cache,target=/target --mount=type=cache,target=/usr/local/cargo/registry/cache \
     cd backend && CARGO_TARGET_DIR=/target cargo build --locked -j "${JOBS}" --profile "${PROFILE}" -p kopialens-server && cp "/target/${PROFILE}/kopialens-server" /kopialens-server
