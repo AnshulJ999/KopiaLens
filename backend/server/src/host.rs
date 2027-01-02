@@ -283,7 +283,7 @@ pub async fn about(app: Shared, asked: Asked) -> Answer {
         "folder_picker": if has_picker && app.own.settings.text("folder_picker") == "native" && is_here(&client) { "native" } else { "browser" },
         "native_picker_possible": has_picker,
         "mount": {"ok": can_mount, "reason": missing, "dir": mount_folder(&app), "host_dir": app.own.settings.text("mount_host_path")},
-        "data_persistent": is_data_kept(&app.own.data),
+        "data_persistent": app.is_demo || is_data_kept(&app.own.data),
         "restart": restarts_through(&app),
     }))
 }
