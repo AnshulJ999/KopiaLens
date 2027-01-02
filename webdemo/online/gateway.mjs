@@ -1,18 +1,20 @@
 // The online demo. Everybody who looks around shares one KopiaLens server on invented data; whoever runs an action gets a server
 // of their own, on a copy of the same data, so nobody sees what somebody else did. How the page looks is kept here for each visitor.
+// What the pages ask first was recorded and comes with the page (ready.js), so most clicks need no server at all.
 //
 //   DEMO_DATA=<data folder> DEMO_SERVER=<kopialens-server> DEMO_UI=<frontend-v2/dist> node gateway.mjs
 //
 // The servers listen on this machine only. What a demo can't need, or what would reach outside of it, is refused here,
 // so the app itself has no code for it. No packages are needed.
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STOPS } from "./stops.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const env = (name, usual) => process.env[name] || usual;
@@ -21,17 +23,24 @@ const DATA = env("DEMO_DATA", "/demo/data");
 const SERVER = env("DEMO_SERVER", "/app/kopialens-server");
 const UI = env("DEMO_UI", "/app/ui");
 const DOCS = env("DEMO_DOCS", "");
+const ICONS = env("DEMO_ICONS", "/app/static/vendor/icons");
+/** What record.mjs wrote. Without it, the pages ask the server for everything. */
+const ANSWERS = env("DEMO_ANSWERS", "/demo/answers");
 const WORK = env("DEMO_WORK", join(tmpdir(), "kopialens-demo"));
 /** One copy beside the visitors' folders, so that they can share its large tables wherever the data comes from. */
 const FIRST = join(WORK, "first");
 /** Where the page with the bar may be embedded, besides here. */
 const PARENTS = env("DEMO_PARENTS", "https://kopialens.com https://www.kopialens.com");
-const MOST = Number(env("DEMO_SESSIONS", "60"));
+const MOST = Number(env("DEMO_SESSIONS", "200"));
 /** Visits one address may have at the same time. */
-const MOST_EACH = Number(env("DEMO_SESSIONS_EACH", "6"));
+const MOST_EACH = Number(env("DEMO_SESSIONS_EACH", "20"));
+/** What one address may load in an hour without a visit: pages, files, and recorded answers, in megabytes. */
+const LOOKED_EACH = Number(env("DEMO_LOOKED_EACH", "300")) * 1e6;
 /** Servers of visitors' own at the same time, and for one address. */
 const MOST_OWN = Number(env("DEMO_OWN", "3"));
 const MOST_OWN_EACH = Number(env("DEMO_OWN_EACH", "1"));
+/** Whoever hasn't clicked for this long gives their server up when somebody else needs the place. */
+const GIVES_WAY = Number(env("DEMO_OWN_GIVES_WAY_SECONDS", "60")) * 1000;
 /** The header a proxy in front puts the visitor's address in, such as cf-connecting-ip. Without one it is the connection's own. */
 const ADDRESS = env("DEMO_ADDRESS_HEADER", "").toLowerCase();
 /** What a server may take, and what may be sent to one visitor, in megabytes. */
@@ -72,7 +81,7 @@ const NOTED = [/^\/api\/help\/changes\/seen$/, /^\/api\/onboarding\/(dismiss|clo
 const POLLS = /^\/api\/(engine\/(status|alerts)|client|jobs\/(list|status)|index\/(status|pending|freshness|notices|log)|snapshots\/analyze-status|tasks|write-mode|approvals|app\/host)$/;
 /** Every read that is let through: what the sample can answer. What looks at the computer it runs on isn't here. */
 const READS = [
-  /^\/next(\/|$)/, /^\/(assets|static)\//, /^\/(favicon\.ico|favicon\.svg|manifest\.webmanifest|health)$/,
+  /^\/static\//, /^\/(favicon\.ico|favicon\.svg|manifest\.webmanifest|health)$/,
   /^\/api\/(access|account|approvals|audit|churn|client|config-backups|dashboard|disk-lookup|drives|licence|recoveries|recovery|repos|search|snapshots|sources|stats|tasks|tree|validate|write-mode)$/,
   /^\/api\/actions\/(mounts|purge-plan)$/, /^\/api\/app\/(about|autostart|host|notices)$/, /^\/api\/cli\/equivalent$/, /^\/api\/disk-lookup\/computers$/,
   /^\/api\/backblaze\/(churn|excluded\/(drives|kopia-coverage|list)|exclusions|export|folder|group-by-folder|health|left|naming-gap|overview|path-status|queue|search|sessions|stats|status)$/,
@@ -103,13 +112,13 @@ let starting = 0;
 let isEnding = false;
 const log = (...words) => console.log(new Date().toISOString().slice(0, 19), ...words);
 
-/** A server's folder. Large tables are never changed in place, so all copies share them. */
+/** A server's folder. Large tables and Backblaze's own lists are never changed in place, so all copies share them. */
 function copied(from, to) {
   mkdirSync(to, { recursive: true });
   for (const entry of readdirSync(from, { withFileTypes: true })) {
     const [source, target] = [join(from, entry.name), join(to, entry.name)];
     if (entry.isDirectory()) copied(source, target);
-    else if (entry.name.endsWith(".parquet") && statSync(source).size > LARGE) { try { linkSync(source, target); } catch { copyFileSync(source, target); } }
+    else if (/\.(parquet|dat)$/.test(entry.name) && statSync(source).size > LARGE) { try { linkSync(source, target); } catch { copyFileSync(source, target); } }
     else copyFileSync(source, target);
   }
 }
@@ -232,12 +241,23 @@ function done(visitor) {
   if (next) next(); else heavyNow--;
 }
 
+const hasRoom = () => [...visitors.values()].filter((v) => v.own).length + starting < MOST_OWN && hasMemory();
+/** Ends the server of whoever has been quiet the longest, if that is long enough. */
+function makeWay(among) {
+  const quiet = among.filter((v) => v.own && Date.now() - v.acted > GIVES_WAY).sort((a, b) => a.acted - b.acted)[0];
+  if (quiet) end(quiet.own);
+  return !!quiet;
+}
+
 /** Gives a visitor a server of their own, with the looks they have chosen. Null when there is no room for one. */
 function move(visitor) {
   if (visitor.own) return visitor.own;
   visitor.moving ??= (async () => {
     const others = theirsOf(visitor.address).filter((v) => v !== visitor && (v.own || v.moving));
-    if ([...visitors.values()].filter((v) => v.own).length + starting >= MOST_OWN || others.length >= MOST_OWN_EACH || !hasMemory()) return null;
+    if (others.length >= MOST_OWN_EACH && !makeWay(others)) return null;
+    // An ended server needs a moment to give its memory back
+    if (!hasRoom() && makeWay([...visitors.values()])) await new Promise((r) => setTimeout(r, 400));
+    if (!hasRoom()) return null;
     starting++;
     try {
       const made = await begin();
@@ -261,6 +281,7 @@ setInterval(() => {
     if (now - v.used > IDLE || now - v.began > LONGEST || v.sent > SENT_EACH) leave(v);
     else if (v.own && (now - v.acted > IDLE_OWN || taken(v.own) > MEMORY_EACH)) end(v.own);
   }
+  for (const [address, looker] of lookers) if (now - looker.since > 3_600_000) lookers.delete(address);
   void renew();
 }, 5_000).unref();
 
@@ -283,8 +304,64 @@ function answer(res, status, type, body, headers = {}) {
 const json = (res, body, status = 200) => answer(res, status, "application/json", JSON.stringify(body));
 const refuse = (res) => json(res, { detail: REFUSED }, 409);
 
-const OWN = { "/demo-clock.js": ["clock.js", "text/javascript"], "/demo-bar.js": ["bar.js", "text/javascript"], "/demo-bar.css": ["bar.css", "text/css"] };
-const own = (name) => readFileSync(join(HERE, name), "utf8").replaceAll("{{NOW}}", NOW);
+const TYPES = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".html": "text/html; charset=utf-8" };
+/** Every file that may be sent, by its address. An address that isn't in here is no file, whatever is written in it. */
+const files = new Map();
+function shelve(address, folder) {
+  if (!existsSync(folder)) return;
+  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+    const file = join(entry.parentPath, entry.name);
+    if (entry.isFile() && TYPES[extname(entry.name)]) files.set(address + relative(folder, file).replaceAll("\\", "/"), file);
+  }
+}
+/** The recorded answers, under names that change with what is in them. */
+const recorded = {};
+for (const name of ["first", "rest"]) {
+  const file = join(ANSWERS, `${name}.json`);
+  if (!existsSync(file)) continue;
+  recorded[name] = `/demo-answers/${name}-${createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12)}.json`;
+  files.set(recorded[name], file);
+}
+shelve("/assets/", join(UI, "assets"));
+shelve("/static/vendor/icons/", ICONS);
+
+/** What the app's page will ask for first: the front page fetches it while that page is still on its way. */
+const early = () => {
+  const page = join(ANSWERS, "page.html");
+  const asked = existsSync(page) ? [...readFileSync(page, "utf8").matchAll(/<(?:script|link)[^>]* (?:src|href)="(\/assets\/index-[\w-]+\.(?:js|css))"/g)].map((m) => m[1]) : [];
+  return [...new Set(asked), recorded.first].filter(Boolean).map((a) => `<link rel="preload" as="fetch" href="${a}" crossorigin>`).join("");
+};
+/** The demo's own pages and scripts, with what they need to know written into them. */
+const own = (name) => readFileSync(join(HERE, name), "utf8").replace(/\{\{([\w.]+)\}\}/g, (_, what) => ({
+  NOW, EARLY: early(), STOPS: JSON.stringify(STOPS), READY: JSON.stringify({ ...recorded, actions: ACTIONS.map((a) => a.source), minutes: LONGEST / 60_000 }),
+})[what] ?? own(what));
+
+/** What each address looked at without a visit. */
+const lookers = new Map();
+function lookerOf(address) {
+  let looker = lookers.get(address);
+  if (!looker) lookers.set(address, looker = { left: BURST, counted: Date.now(), since: Date.now(), sent: 0 });
+  return looker;
+}
+function sendFile(req, res, file, looker) {
+  const small = `${file}.br`;
+  const isSmall = /\bbr\b/.test(req.headers["accept-encoding"] ?? "") && existsSync(small);
+  const content = readFileSync(isSmall ? small : file);
+  looker.sent += content.length;
+  res.writeHead(200, { "content-type": TYPES[extname(file)], "content-length": content.length, "cache-control": "public, max-age=31536000, immutable", vary: "accept-encoding", "x-content-type-options": "nosniff", "x-robots-tag": "noindex", ...(isSmall && { "content-encoding": "br" }) });
+  res.end(req.method === "HEAD" ? undefined : content);
+}
+
+/** The app's page as the server writes it: recorded, or asked for once. */
+let bare = existsSync(join(ANSWERS, "page.html")) ? Promise.resolve(readFileSync(join(ANSWERS, "page.html"), "utf8")) : null;
+const appPage = () => (bare ??= everybodys().then(({ port }) => fetch(`http://127.0.0.1:${port}/next/1/dashboard`, { headers: { accept: "text/html" }, redirect: "error" })).then((r) => r.text()).catch((e) => { bare = null; throw e; }));
+async function sendPage(req, res, visitor, looker) {
+  const html = await appPage();
+  const isBare = req.headers["x-demo-bare"] === "1";
+  const whole = isBare ? html : painted(html, visitor?.looks ?? {}).replace(/<head([^>]*)>/i, (head) => `${head}<script>${own("clock.js")}</script><script>${own("ready.js")}</script>`);
+  looker.sent += whole.length;
+  answer(res, 200, "text/html; charset=utf-8", whole, { "content-security-policy": `frame-ancestors 'self' ${PARENTS}`, "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()" });
+}
 
 function body(req) {
   return new Promise((done, failed) => {
@@ -347,10 +424,8 @@ async function kept(req, res, visitor, path, sent) {
 }
 
 function pass(req, res, visitor, made, path, sent, isAgain = false) {
-  const isPage = req.method === "GET" && (req.headers.accept ?? "").includes("text/html");
   const headers = { ...req.headers, host: `127.0.0.1:${made.port}` };
   for (const name of ["cookie", "origin", "referer", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "authorization", "content-length", "connection"]) delete headers[name];
-  if (isPage) headers["accept-encoding"] = "identity";
   if (sent) headers["content-length"] = sent.length;
   visitor.open++;
   res.once("close", () => { visitor.open--; });
@@ -359,20 +434,8 @@ function pass(req, res, visitor, made, path, sent, isAgain = false) {
     const out = { ...got.headers, "x-robots-tag": "noindex", "content-security-policy": `frame-ancestors 'self' ${PARENTS}` };
     delete out["set-cookie"];
     delete out["x-frame-options"];
-    if (!isPage || !(got.headers["content-type"] ?? "").includes("text/html")) {
-      res.writeHead(got.statusCode, out);
-      got.pipe(res);
-      return;
-    }
-    const parts = [];
-    got.on("data", (p) => parts.push(p));
-    got.on("end", () => {
-      const html = painted(Buffer.concat(parts).toString("utf8"), visitor.looks).replace(/<head([^>]*)>/i, `<head$1><script src="/demo-clock.js"></script>`);
-      delete out["content-length"];
-      delete out.etag;
-      res.writeHead(got.statusCode, { ...out, "cache-control": "no-store" });
-      res.end(html);
-    });
+    res.writeHead(got.statusCode, out);
+    got.pipe(res);
   });
   on.on("error", () => {
     // Everybody's server may just have ended. It starts again at once, and a question can be asked twice
@@ -391,18 +454,24 @@ const server = http.createServer({ connectionsCheckingInterval: 5_000 }, async (
     // What is checked here is what the server gets, not what was written
     const whole = path + asked.search;
     if (path === "/healthz") return answer(res, 200, "application/json", JSON.stringify({ ok: true, visitors: visitors.size, own: [...visitors.values()].filter((v) => v.own).length }));
-    if (OWN[path]) return answer(res, 200, OWN[path][1], own(OWN[path][0]), { "cache-control": "public, max-age=600" });
     if (path === "/robots.txt") return answer(res, 200, "text/plain", "User-agent: *\nDisallow: /\n");
-    // The bar needs no server, so whoever only looks at the address starts none
-    if (path === "/") return answer(res, 200, "text/html; charset=utf-8", own("index.html"));
     let visitor = visitors.get(cookieOf(req));
-    const isPage = req.method === "GET" && (req.headers.accept ?? "").includes("text/html");
-    if (!visitor) {
-      if (!isPage || !/^\/next(\/|$)/.test(path)) return answer(res, 410, "application/json", JSON.stringify({ detail: "This demo has ended. Reload the page to start again." }));
+    const isPage = (req.method === "GET" || req.method === "HEAD") && (path === "/" || /^\/next(\/|$)/.test(path));
+    const file = (req.method === "GET" || req.method === "HEAD") && files.get(path);
+    if (isPage || file || path === "/demo-enter") {
+      // Pages and files need no visit, so whoever only looks at the address starts nothing. An address can't load them without end, though
+      const looker = lookerOf(addressOf(req));
+      if (!mayAsk(looker) || looker.sent > LOOKED_EACH) return answer(res, 429, "text/html; charset=utf-8", own("busy.html"), { "retry-after": "60" });
+      if (file) return sendFile(req, res, file, looker);
+      if (path === "/") return answer(res, 200, "text/html; charset=utf-8", own("index.html"));
+      if (isPage) return await sendPage(req, res, visitor, looker);
+      if (req.method !== "POST") return refuse(res);
+      if (visitor) return answer(res, 204, "text/plain", "");
       visitor = enter(addressOf(req));
-      if (!visitor) return answer(res, 503, "text/html; charset=utf-8", own("busy.html"), { "retry-after": "60" });
-      res.setHeader("set-cookie", `${COOKIE}=${visitor.id}; Path=/; HttpOnly; SameSite=Lax${(req.headers["x-forwarded-proto"] ?? "").includes("https") ? "; Secure" : ""}`);
+      if (!visitor) return json(res, { detail: BUSY }, 503);
+      return answer(res, 204, "text/plain", "", { "set-cookie": `${COOKIE}=${visitor.id}; Path=/; HttpOnly; SameSite=Lax${(req.headers["x-forwarded-proto"] ?? "").includes("https") ? "; Secure" : ""}` });
     }
+    if (!visitor) return answer(res, 410, "application/json", JSON.stringify({ detail: "This demo has ended. Reload the page to start again." }));
     visitor.used = Date.now();
     if (!POLLS.test(path)) visitor.acted = visitor.used;
     if (visitor.open >= AT_ONCE || !mayAsk(visitor)) return answer(res, 429, "application/json", JSON.stringify({ detail: "That was a lot at once. Try again in a moment." }), { "retry-after": "2" });
@@ -449,5 +518,5 @@ mkdirSync(WORK, { recursive: true });
 copied(DATA, FIRST);
 if (!existsSync(SERVER)) throw new Error(`${SERVER} isn't there`);
 // Slow or idle connections are let go
-Object.assign(server, { headersTimeout: 15_000, requestTimeout: 30_000, maxConnections: 600 });
+Object.assign(server, { headersTimeout: 15_000, requestTimeout: 30_000, maxConnections: 1000 });
 server.listen(PORT, env("HOST", "127.0.0.1"), () => { log(`the demo is at http://127.0.0.1:${PORT}`); everybodys().catch((e) => log("no server:", e.message)); });

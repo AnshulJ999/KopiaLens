@@ -483,7 +483,7 @@ fn work_out(reader: &mut Reader, work: &Work, check: Option<&Check>, stop: &Atom
     let is_there = |path: &str| !is_demo && Path::new(path).exists();
     let mut lines = vec![];
     for (((item, source), f), name) in plan.items.iter().zip(sources).zip(&found).zip(names_in_one_folder(&found)) {
-        if plan.target != Target::Folder && !is_possible_here(&item.path) {
+        if plan.target != Target::Folder && !is_demo && !is_possible_here(&item.path) {
             return Err(Refusal::bad(format!("{} is not a path on this computer. Restore to a folder instead.", item.path)));
         }
         let target = match plan.target {

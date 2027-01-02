@@ -1,28 +1,70 @@
-// The bar above the app: a few things worth seeing first, each with a line on what to look at.
-const STOPS = [
-  { name: "Overview", to: "1/dashboard", hint: "Everything that is backed up, where it goes, and whether it is on time." },
-  { name: "Find a lost file", to: "1/search?q=camera%20import&deleted=true", hint: "These videos were deleted from the disk weeks ago, and your backups still have them. Right-click one to restore it.", touch: "These videos were deleted from the disk weeks ago, and your backups still have them. Tap the dots on one to restore it." },
-  { name: "What takes the space?", to: "1/tree?source=*ALL*", hint: "Open any folder to see what it takes up in your backups, and what deleting it would free." },
-  { name: "What isn't backed up?", to: "1/excluded?folder=D%3A%5C", hint: "Every folder that no backup has. Click a status to see why, or to back it up." },
-  { name: "If a drive failed", to: "1/tools?tool=recovery&drive=demo-c", hint: "What would come back, where from, and what would be gone for good." },
-  { name: "Keep less, save space", to: "1/snapshots?view=simulate", hint: "Type other numbers and see what each folder would free, before anything changes." },
-];
+// The bar above the app: what to see first, a hint for each of it, and a line once an action has worked.
+const STOPS = {{STOPS}};
+const DONE = {
+  restore: "That's how a restore works. Now try it on your own backups.",
+  snapshot_delete: "That's how you make room. Now see what your own backups hold.",
+};
 const frame = document.querySelector("iframe");
 const nav = document.querySelector("nav");
-const tip = document.querySelector("aside");
+const tip = document.querySelector("#tip");
+const done = document.querySelector("#done");
+const welcome = document.querySelector("dialog");
+const more = document.querySelector("#more");
+const veil = document.querySelector("#veil");
+const isPhone = matchMedia("(max-width: 640px)");
+const isTouch = matchMedia("(hover: none)").matches;
+const make = (tag, more, ...children) => { const e = Object.assign(document.createElement(tag), more); e.append(...children); return e; };
+const seen = { has: () => { try { return !!sessionStorage.getItem("kl-demo-welcome"); } catch { return false; } }, note: () => { try { sessionStorage.setItem("kl-demo-welcome", "1"); } catch { /* it is shown again then */ } } };
 
-function go(stop, button) {
-  for (const b of nav.children) b.removeAttribute("aria-current");
-  button.setAttribute("aria-current", "true");
-  tip.querySelector("p").textContent = (matchMedia("(hover: none)").matches && stop.touch) || stop.hint;
+/** Changes the page inside the app. Until the app is there, the frame simply opens at that address. */
+function open(to) {
+  const inside = frame.contentWindow?.kopialensDemo;
+  if (inside) inside.go(`/next/${to}`); else frame.src = `/next/${to}`;
+}
+
+function go(stop) {
+  for (const b of nav.children) if (b.textContent === stop.name) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  nav.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  const tries = (stop.tries ?? []).map((t) => make("button", { type: "button", className: "try", textContent: t.name, onclick: () => open(t.to) }));
+  tip.querySelector("p").replaceChildren((isTouch && stop.touch) || stop.hint, ...(tries.length ? [" ", make("span", {}, "Or try: ", ...tries)] : []));
   tip.hidden = false;
-  frame.src = `/next/${stop.to}`;
+  open(stop.to);
 }
-for (const stop of STOPS) {
-  const button = Object.assign(document.createElement("button"), { type: "button", textContent: stop.name });
-  button.addEventListener("click", () => go(stop, button));
-  nav.append(button);
+
+/** The stops on a phone, where they are a menu. */
+function unfold(isOpen) {
+  more.setAttribute("aria-expanded", String(isOpen));
+  veil.hidden = !isOpen;
 }
-tip.querySelector("button").addEventListener("click", () => { tip.hidden = true; });
-frame.src = `/next/${STOPS[0].to}`;
-nav.firstElementChild?.setAttribute("aria-current", "true");
+more.addEventListener("click", () => unfold(more.getAttribute("aria-expanded") === "false"));
+veil.addEventListener("click", () => unfold(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !veil.hidden) { unfold(false); more.focus(); } });
+isPhone.addEventListener("change", () => unfold(false));
+
+// The hint floats over the app on a phone, so it leaves with the first tap there, before a menu or a dialog opens under it
+const leaveWithTap = () => frame.contentDocument?.addEventListener("click", () => { if (isPhone.matches) tip.hidden = true; }, true);
+frame.addEventListener("load", leaveWithTap);
+if (frame.contentDocument?.readyState === "complete") leaveWithTap();
+
+for (const stop of STOPS) nav.append(make("button", { type: "button", textContent: stop.name, onclick: () => { unfold(false); go(stop); } }));
+nav.firstElementChild.setAttribute("aria-current", "true");
+for (const bar of [tip, done]) bar.querySelector("button").addEventListener("click", () => { bar.hidden = true; });
+
+for (const stop of STOPS.filter((s) => s.start)) {
+  welcome.querySelector("ul").append(make("li", {}, make("button", { type: "button", onclick: () => { welcome.close(); go(stop); } }, make("b", { textContent: stop.name }), make("span", { textContent: stop.start }))));
+}
+welcome.querySelector("#around").addEventListener("click", () => welcome.close());
+welcome.addEventListener("close", seen.note);
+welcome.addEventListener("click", (e) => { if (e.target === welcome) welcome.close(); });
+if (!seen.has()) welcome.showModal();
+
+const said = new Set();
+window.addEventListener("message", ({ origin, data }) => {
+  const text = origin === location.origin && data?.demo === "done" && DONE[data.kind];
+  // Once for each kind of action, and not while another one is being read
+  if (!text || said.has(data.kind)) return;
+  said.add(data.kind);
+  done.querySelector("p").textContent = text;
+  tip.hidden = true;
+  done.hidden = false;
+});

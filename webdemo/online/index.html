@@ -5,17 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KopiaLens live demo</title>
 <meta name="description" content="Try KopiaLens in your browser. Real app, invented backups, nothing to install.">
-<link rel="stylesheet" href="/demo-bar.css">
+{{EARLY}}
+<style>{{bar.css}}</style>
 </head>
 <body>
 <header>
   <a class="brand" href="https://kopialens.com" target="_blank" rel="noopener"><b>Kopia<i>Lens</i></b><span>Live demo</span></a>
-  <nav aria-label="Things to try"></nav>
+  <button type="button" id="more" aria-expanded="false" aria-controls="stops">Things to try</button>
+  <nav id="stops" aria-label="Things to try"></nav>
   <p class="note">Invented data. Click anything.</p>
   <a class="get" href="https://kopialens.com/download" target="_blank" rel="noopener">Download free</a>
 </header>
-<aside hidden><p></p><button type="button">Got it</button></aside>
-<iframe title="KopiaLens" allow="clipboard-write"></iframe>
-<script src="/demo-bar.js"></script>
+<div id="veil" hidden></div>
+<aside id="tip" hidden><p></p><button type="button">Got it</button></aside>
+<aside id="done" role="status" hidden><p></p><a class="get" href="https://kopialens.com/download" target="_blank" rel="noopener">Download free</a><button type="button">Not now</button></aside>
+<iframe title="KopiaLens" src="/next/1/dashboard" allow="clipboard-write"></iframe>
+<dialog aria-labelledby="hello">
+  <h1 id="hello">Try KopiaLens right here</h1>
+  <p>This is Alex's PC: seven drives and two years of backups. All of it is invented, so click anything.</p>
+  <ul></ul>
+  <button type="button" id="around">Just look around</button>
+</dialog>
+<script>{{bar.js}}</script>
 </body>
 </html>
