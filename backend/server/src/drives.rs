@@ -144,6 +144,10 @@ impl Found {
 }
 
 pub fn found(app: &App) -> Vec<Found> {
+    if app.is_demo {
+        let one = |d: disk::SampleDrive| Found { kind: disk::kind(app, &d.path), id: d.id, path: d.path, used: d.used, total: d.total, place: None };
+        return disk::sample_drives(app).into_iter().map(one).collect();
+    }
     let one = |d: disk::Drive| {
         let id = volume::number_of(Path::new(&d.path), d.place.is_none());
         Found { id, kind: disk::kind(app, &d.path), path: d.path, used: d.used, total: d.total, place: d.place }
@@ -906,7 +910,7 @@ pub fn tick(app: &Shared) {
 pub fn freshen(app: &App, id: &str) {
     const FRESH: f64 = 600.0;
     let is_old = manifest(app, id).is_some_and(|m| now() - m.fresh as f64 > FRESH && !m.mark.is_null());
-    if !is_old || app.has_own_clock() || !app.drives.lists.may_freshen(id, drive_lists::LOOKED) {
+    if !is_old || app.is_demo || app.has_own_clock() || !app.drives.lists.may_freshen(id, drive_lists::LOOKED) {
         return;
     }
     if let Err(e) = make_list(app, id, Wish::Refresh) {
@@ -994,7 +998,7 @@ pub fn is_copy_elsewhere(app: &App) -> bool {
 pub fn state(app: &App) -> Value {
     let (choice, results) = (choice(app), results(app));
     let is_shut = app.own.vault.is_shut() || app.is_helper && !app.own.vault.is_open();
-    let there = if app.is_demo { vec![] } else { found(app) };
+    let there = found(app);
     let data = app.own.data.display().to_string();
     let one = |id: &str, path: &str, f: Option<&Found>| {
         let result = &results[id];
@@ -1010,7 +1014,7 @@ pub fn state(app: &App) -> Value {
     let is_away = |d: &&Chosen| d.computer.is_empty() && !there.iter().any(|f| f.id == d.id) && manifest(app, &d.id).is_some();
     drives.extend(choice.drives.iter().filter(is_away).map(|d| one(&d.id, &d.path, None)));
     json!({
-        "set_up": choice.set_up.is_some(), "available": !app.is_demo, "locked": is_shut, "options": choice.options(), "defaults": Choice::default().options(), "drives": drives,
+        "set_up": choice.set_up.is_some(), "available": !app.is_demo || !there.is_empty(), "locked": is_shut, "options": choice.options(), "defaults": Choice::default().options(), "drives": drives,
         "computers": computers::shown(app, &choice), "work": at_work(app), "now": now(), "copy": copy_of(app, &there), "has_everything": everything::asker(app).is_some(),
     })
 }

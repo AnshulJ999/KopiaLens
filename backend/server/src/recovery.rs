@@ -528,7 +528,27 @@ fn asks_for(app: &App) -> &'static str {
     }
 }
 
+/// A demo has no passwords to cover, so it shows how things look once a key was made.
+fn state_in_demo(app: &App) -> Value {
+    let day = |ago: f64| json!(app.now() - ago * 86_400.0);
+    let repos: Vec<Value> = (app.repos.list().all.iter().filter(|r| r.kind == "kopia"))
+        .map(|r| {
+            json!({
+                "repo": r.id, "state": "covered", "why": null, "in_storage": true, "in_copy": false, "may_write": true, "can_allow": false, "error": null,
+                "is_proven": true, "own_key": null, "older_key": false, "changed": day(64.0),
+            })
+        })
+        .collect();
+    json!({
+        "key": {"id": "demo", "created": day(64.0), "checked": day(12.0), "file": true}, "kopialens": true, "repos": repos, "asks_for": "account", "old_key": false,
+        "offered": true, "copy": {"folder": "", "elsewhere": false, "at": null}, "renewing": [], "left": 0,
+    })
+}
+
 fn state(app: &App) -> Value {
+    if app.is_demo {
+        return state_in_demo(app);
+    }
     let all = app.own.recovery.read();
     let copy = index_copies::config_copy(app);
     let is_elsewhere = copy.is_some() && drives::is_copy_elsewhere(app);

@@ -193,7 +193,8 @@ struct Found {
 /// searched for. `sized` is false where the disk lookup doesn't know how big a folder is.
 pub fn measure(app: &App, path: &str, asked: Vec<(String, Vec<String>)>, is_sample: bool) -> Value {
     let mut status = disk::status_for(app, is_sample);
-    if !is_sample && drive_lists::has(app, path) {
+    let is_listed = drive_lists::has(app, path);
+    if is_listed {
         (status["provider"], status["available"], status["note"]) = (json!("list"), json!(true), json!(""));
     }
     let mut lists: Vec<List> = vec![];
@@ -212,7 +213,11 @@ pub fn measure(app: &App, path: &str, asked: Vec<(String, Vec<String>)>, is_samp
     if status["available"] != true {
         return out;
     }
-    if !Path::new(path).is_dir() {
+    // A demo's folders are only in its lists, and nothing else is looked at for it
+    if app.is_demo && !is_listed {
+        return out;
+    }
+    if !(is_sample && is_listed) && !Path::new(path).is_dir() {
         out["size"] = json!(std::fs::metadata(path).map_or(0, |m| m.len()));
         out["files"] = json!(1);
         return out;

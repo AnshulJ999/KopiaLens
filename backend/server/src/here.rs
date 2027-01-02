@@ -74,11 +74,11 @@ pub async fn new_snapshot(app: Shared, asked: Asked) -> Answer {
     if host.is_empty() {
         return sent(json!({"ok": false, "error": "Couldn't read this computer's connection to the repository."}));
     }
-    // Sample data never looks at the real disk: what it has backed up counts as being there
+    // Sample data never looks at the real disk: what it has backed up counts as being there, and so does every folder above it
     let exists = if record.demo {
         let rules = &app.repos.list().rules;
         let sources = app.listing(&repo)?.keys().into_iter().map(|k| Source::new(k, rules)).collect::<Vec<_>>();
-        sources.iter().any(|s| is_in(&path, &s.root, s.separator, true))
+        sources.iter().any(|s| is_in(&path, &s.root, s.separator, true) || is_in(&s.root, &path, s.separator, true))
     } else {
         Path::new(&path).exists()
     };

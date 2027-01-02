@@ -787,6 +787,17 @@ fn states(reader: &mut Reader, listing: &Listing, rules: &HashMap<String, PathRu
     Ok((different.len(), held, used))
 }
 
+/// How many states the sources below a folder have had together. A drive that isn't backed up as a whole is such a folder.
+fn states_below(listing: &Listing, rules: &HashMap<String, PathRules>, folder: &str) -> usize {
+    let is_below = |key: &str| {
+        let of = Source::new(key, rules);
+        let fold = |t: &str| if of.case_sensitive { t.to_owned() } else { t.to_lowercase() };
+        fold(&of.root).strip_prefix(fold(folder).trim_end_matches(of.separator)).is_some_and(|rest| rest.starts_with(of.separator))
+    };
+    let different = |snapshots: &[Snapshot]| snapshots.iter().filter_map(|s| s.root.as_deref()).collect::<HashSet<_>>().len();
+    listing.sources.iter().filter(|(key, _)| is_below(key)).map(|(_, snapshots)| different(snapshots)).sum()
+}
+
 pub async fn folder_versions(app: Shared, asked: Asked) -> Answer {
     let mut q = asked.query();
     let repo = q.needed("repo");
@@ -810,7 +821,12 @@ pub async fn versions_of_folders(app: Shared, asked: Asked) -> Answer {
     let versions = app
         .ask(&repo, move |index, stop| {
             let mut reader = Reader::new(&mine, &of, index, stop)?;
-            folders.into_iter().map(|f| Ok((f.clone(), states(&mut reader, &listing, &rules, &f, None)?.0))).collect::<Result<BTreeMap<String, usize>, Refusal>>()
+            let count = |f: String| {
+                let (different, _, sources) = states(&mut reader, &listing, &rules, &f, None)?;
+                let versions = if sources > 0 { different } else { states_below(&listing, &rules, &f) };
+                Ok((f, versions))
+            };
+            folders.into_iter().map(count).collect::<Result<BTreeMap<String, usize>, Refusal>>()
         })
         .await?;
     sent(json!({"versions": versions}))

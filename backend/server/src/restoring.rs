@@ -241,14 +241,14 @@ fn names_in_one_folder(found: &[Found]) -> Vec<String> {
     found.iter().map(|f| one(&f.name)).collect()
 }
 
-/// A copy next to the original, with the snapshot's day in its name.
-fn beside(path: &str, snapshot_time: &str, separator: char, today: &str) -> String {
+/// A copy next to the original, with the snapshot's day in its name. `is_taken`: whether a path is there already.
+fn beside(path: &str, snapshot_time: &str, separator: char, today: &str, is_taken: impl Fn(&str) -> bool) -> String {
     let (folder, name) = path.trim_end_matches(separator).rsplit_once(separator).unwrap_or_default();
     let (stem, extension) = split_name(name);
     let day = times::day_here(snapshot_time).unwrap_or_else(|| today.to_owned());
     let mut out = format!("{folder}{separator}{stem} ({day}){extension}");
     let mut n = 2;
-    while Path::new(&out).exists() {
+    while is_taken(&out) {
         out = format!("{folder}{separator}{stem} ({day} {n}){extension}");
         n += 1;
     }
@@ -295,6 +295,8 @@ struct Comparing<'a> {
     wanted: Option<HashSet<String>>,
     check: Option<&'a Check>,
     stop: &'a AtomicBool,
+    /// A demo never looks at the real disk: nothing is there yet.
+    is_demo: bool,
 }
 
 /// A path the way this system tells paths apart.
@@ -319,7 +321,7 @@ impl Comparing<'_> {
         if let Some(wanted) = &mut self.wanted {
             wanted.insert(as_known_here(&path));
         }
-        let Ok(there) = std::fs::metadata(&path) else {
+        let Some(there) = (!self.is_demo).then(|| std::fs::metadata(&path).ok()).flatten() else {
             self.out.new += 1;
             return Ok(true);
         };
@@ -413,7 +415,7 @@ pub fn is_archive(target: &str) -> bool {
 }
 
 fn compare(reader: &mut Reader, found: &Found, target: &str, plan: &Plan, limit: usize, check: Option<&Check>, stop: &AtomicBool) -> Result<Value, Refusal> {
-    let mut c = Comparing { out: Compared::default(), target, limit, shown: plan.shown, wanted: plan.delete_extra.then(HashSet::new), check, stop };
+    let mut c = Comparing { out: Compared::default(), target, limit, shown: plan.shown, wanted: plan.delete_extra.then(HashSet::new), check, stop, is_demo: reader.app.is_demo };
     let archive = is_archive(target);
     if !archive {
         if is_refused_here(&found.name) {
@@ -426,7 +428,7 @@ fn compare(reader: &mut Reader, found: &Found, target: &str, plan: &Plan, limit:
             }
         }
         c.out.is_cut_off = c.out.listed >= limit;
-        if !c.out.is_cut_off && found.folder.is_some() && Path::new(target).is_dir() {
+        if !c.out.is_cut_off && !c.is_demo && found.folder.is_some() && Path::new(target).is_dir() {
             c.find_extra()?;
         }
     }
@@ -477,6 +479,8 @@ fn work_out(reader: &mut Reader, work: &Work, check: Option<&Check>, stop: &Atom
         return Err(Refusal::bad("An archive target takes one item."));
     }
     let limit = if check.is_some() { usize::MAX } else { COMPARED };
+    let is_demo = reader.app.is_demo;
+    let is_there = |path: &str| !is_demo && Path::new(path).exists();
     let mut lines = vec![];
     for (((item, source), f), name) in plan.items.iter().zip(sources).zip(&found).zip(names_in_one_folder(&found)) {
         if plan.target != Target::Folder && !is_possible_here(&item.path) {
@@ -484,7 +488,7 @@ fn work_out(reader: &mut Reader, work: &Work, check: Option<&Check>, stop: &Atom
         }
         let target = match plan.target {
             Target::Original => item.path.clone(),
-            Target::Beside => beside(&item.path, &f.snapshot_time, source.separator, today),
+            Target::Beside => beside(&item.path, &f.snapshot_time, source.separator, today, is_there),
             Target::Folder if to_archive => plan.folder.clone(),
             Target::Folder => joined(&plan.folder, &name),
         };
@@ -501,7 +505,7 @@ fn work_out(reader: &mut Reader, work: &Work, check: Option<&Check>, stop: &Atom
             "source": item.source,
             "full_path": item.path,
             "target": target,
-            "target_exists": Path::new(&target).exists(),
+            "target_exists": is_there(&target),
         });
         if let Some(is_expired) = f.is_expired {
             line["expired"] = json!(is_expired);
